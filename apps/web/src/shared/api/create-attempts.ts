@@ -50,13 +50,18 @@ export interface FormPress {
   readonly at: number;
 }
 
-function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
-  if (getApiErrorCode(error)?.code === keyUsedCode) return { status: 'keyUsed', error };
+/** Whether a failed request got no clear answer, so what it asked for may have been done. */
+export function isAnswerLost(error: unknown): boolean {
   // The api refused the old token before it read the request.
-  if (error instanceof SessionRefreshError) return { status: 'refused', error };
+  if (error instanceof SessionRefreshError) return false;
   const isRefusal =
     isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408;
-  return { status: isRefusal ? 'refused' : 'lost', error };
+  return !isRefusal;
+}
+
+function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
+  if (getApiErrorCode(error)?.code === keyUsedCode) return { status: 'keyUsed', error };
+  return { status: isAnswerLost(error) ? 'lost' : 'refused', error };
 }
 
 /**

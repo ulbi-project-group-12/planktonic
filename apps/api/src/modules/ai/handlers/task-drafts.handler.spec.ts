@@ -85,7 +85,10 @@ function setup({
       confirmAccess,
       emitDelta: () => undefined,
     });
-  const prompt = () => chat.mock.calls[0]![0].messages[1]!.content;
+  const prompt = () => {
+    const { messages } = chat.mock.calls[0]![0];
+    return (typeof messages === 'function' ? messages() : messages)[1]!.content;
+  };
   return { run, chat, sources, signal, controller, confirmAccess, prompt };
 }
 

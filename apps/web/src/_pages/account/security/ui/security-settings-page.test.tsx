@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAccessTokenProvider, setRefreshHandler } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { SecuritySettingsPage } from './security-settings-page';
 
 vi.mock('qrcode', () => ({
@@ -195,6 +195,36 @@ describe('SecuritySettingsPage', () => {
 
     answer?.();
     expect(await screen.findByText('AAAA-BBBB')).toBeVisible();
+  });
+
+  it('fails the confirmation at once without a network, keeps the code and can be closed (UL-843)', async () => {
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.post('*/api/auth/two-factor/setup', () => HttpResponse.json({ secret, otpauthUrl })),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
+    const network = goOffline(server);
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(
+      await screen.findByText('Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Authentication code')).toHaveValue('123456');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Authentication code')).not.toBeInTheDocument();
+    });
+    expect(await network.comeBack()).toEqual([]);
   });
 
   it('forgets "Copied" when setup restarts with a new key', async () => {

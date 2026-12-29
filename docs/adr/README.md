@@ -25,11 +25,11 @@ An ADR is a short record of one architectural decision: the context, what we cho
 | [0009](0009-unread-without-own-messages.md)       | Unread without own messages                               | Proposed | UL-787  |
 | [0010](0010-voice-access-revocation.md)           | Durable voice access revocation and generation identities | Proposed | UL-767  |
 | [0011](0011-repository-visibility.md)             | Who sees the data of a connected repository               | Accepted | UL-315  |
-| [0012](0012-reused-key-of-a-scheduled-message.md) | A repeated key that went out as a scheduled message       | Proposed | UL-1051 |
+| [0012](0012-reused-key-of-a-scheduled-message.md) | A repeated key that went out as a scheduled message       | Accepted | UL-1051 |
 
 The index lists every file in this folder and nothing else: no number is reserved without a file
 today. `Proposed` ADRs are written and merged but not yet accepted by the lead; until then the
-code may already follow them (0005, 0007, 0008, 0009 and 0012 do).
+code may already follow them (0005, 0007, 0008 and 0009 do).
 
 > UL-167 and UL-170 used to call the observability ADR "ADR-0003". That number belongs to the data model (UL-212, created first), so observability is ADR-0004.
 

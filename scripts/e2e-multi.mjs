@@ -79,6 +79,8 @@ const env = {
   DATABASE_URL: databaseUrl,
   REDIS_URL: redisUrl,
   E2E_MULTI_BASE_URL: baseUrl,
+  // Tests that register an account read its letter back (e2e/support/mailpit.ts).
+  E2E_MAILPIT_API_URL: `http://127.0.0.1:${ports.mailpitUi}`,
   E2E_MULTI_INSTANCES: '2',
 };
 

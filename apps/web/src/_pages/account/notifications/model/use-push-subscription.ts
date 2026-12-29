@@ -78,6 +78,8 @@ export function usePushSubscription() {
     queryKey: BROWSER_STATE_KEY,
     queryFn: readBrowserState,
     retry: false,
+    // Asks only the browser: offline too, the switch shows what an action has left there.
+    networkMode: 'always',
   });
   const config = usePushConfig({ query: { enabled: browser.data?.support === 'supported' } });
   // In one queue with the saves of a session start (`rebindPushSubscription`). The wait can outlive
@@ -91,6 +93,23 @@ export function usePushSubscription() {
         queuePushSave(() => {
           assertNotedSession(variables);
           return pushSubscribe(variables.data);
+        }),
+    },
+  });
+  // The save nobody pressed for: there is nobody to tell that it failed, so without a network it waits.
+  // The browser may have been turned off meanwhile, or subscribed anew: then it is not sent.
+  const rebind = usePushSubscribe({
+    mutation: {
+      networkMode: 'online',
+      onMutate: (variables) => {
+        noteSessionStamp(variables);
+      },
+      mutationFn: (variables) =>
+        queuePushSave(async () => {
+          const subscription = await currentBrowserSubscription();
+          if (subscription?.endpoint !== variables.data.endpoint) return;
+          assertNotedSession(variables);
+          await pushSubscribe(variables.data);
         }),
     },
   });
@@ -116,7 +135,7 @@ export function usePushSubscription() {
   // this browser before. The PUT is idempotent and moves the row to the current user.
   const publicKey = config.data?.publicKey;
   const syncedRef = useRef(false);
-  const { mutate: saveSubscription } = subscribe;
+  const { mutate: saveSubscription } = rebind;
   useEffect(() => {
     if (state !== 'on' || !publicKey || syncedRef.current) return;
     syncedRef.current = true;

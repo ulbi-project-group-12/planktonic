@@ -1,7 +1,9 @@
 import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { AdminHiddenContext } from '@/entities/platform-admin';
-import { renderWithApi } from '@/shared/lib/testing';
+import { server } from '@/shared/api-mocks-node';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import type { AuditEntry } from '../model/audit-groups';
 import { RestoreModal } from './restore-modal';
 
@@ -22,5 +24,22 @@ describe('RestoreModal', () => {
     rerender(modal(false));
 
     expect(screen.getByRole('textbox')).toHaveValue('typed reason');
+  });
+
+  it('fails at once without a network, keeps the reason and can be closed (UL-843)', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderWithApi(<RestoreModal entry={entry} onClose={onClose} />);
+    await user.type(screen.getByRole('textbox'), 'typed reason');
+    const network = goOffline(server);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check your internet connection and try again.',
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('typed reason');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(await network.comeBack()).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ import { newClientMsgId } from './client-msg-id.js';
 import { loginAsSeedUser } from './login.js';
 import { t } from './messages.js';
 import { resetMessageSendQuota } from './rate-limits.js';
-import { seedUsers, seedWorkspace } from './seed-users.js';
+import { type SeedUser, seedUsers, seedWorkspace } from './seed-users.js';
 import { expect } from './test.js';
 
 /**
@@ -77,10 +77,15 @@ export async function openOwnerBrowser(browser: Browser, testInfo: TestInfo) {
 }
 
 /** The owner's api session, to set a test up without the UI. Dispose it after. */
-export async function openOwnerApi(baseURL: string) {
+export function openOwnerApi(baseURL: string) {
+  return openSeedUserApi(baseURL, seedUsers.owner);
+}
+
+/** The api session of a seed user, apart from the browser's. Dispose it after. */
+export async function openSeedUserApi(baseURL: string, user: SeedUser) {
   const api = await playwrightRequest.newContext({ baseURL });
   const login = await api.post('/api/auth/login', {
-    data: { email: seedUsers.owner.email, password: seedUsers.owner.password },
+    data: { email: user.email, password: user.password },
   });
   expect(login.status()).toBe(200);
   const { accessToken } = (await login.json()) as { accessToken: string };

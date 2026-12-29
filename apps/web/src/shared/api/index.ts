@@ -26,6 +26,7 @@ export {
   type CreateFailure,
   type CreateOutcome,
   type FormPress,
+  isAnswerLost,
 } from './create-attempts';
 export { createQueryClient } from './query-client';
 export { withinTime } from './within-time';
@@ -49,6 +50,7 @@ export {
 export {
   ApiError,
   apiFetch,
+  NetworkError,
   RequestTimeoutError,
   SessionRefreshError,
   setAccessTokenProvider,

@@ -7,11 +7,13 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AiAfterAnswerError } from '../ai-errors.js';
-import { storedMessageCitation } from '../ai-citation-access.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
+import { cutText } from '../cut-text.js';
+import { checkedCitations } from '../sources/ai-citations.js';
+import type { AiSourceRef } from '../sources/ai-source-prompt.js';
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_THREAD_MAX_REPLIES,
@@ -92,13 +94,13 @@ export class TaskDraftsHandler implements AiHandler {
 /** The model's answer under the server's rules; nothing in it is trusted (OWASP LLM01). */
 function checkedResult(
   answer: TaskDraftsAnswer,
-  sources: ReadonlyMap<number, string>,
+  sources: ReadonlyMap<number, AiSourceRef>,
   assignable: ReadonlySet<string>,
 ): AiResult {
   const tasks = answer.tasks
     .map((task) => ({
       ...task,
-      title: cut(task.title.replace(/\s+/g, ' '), TASK_TITLE_MAX_LENGTH),
+      title: cutText(task.title.replace(/\s+/g, ' '), TASK_TITLE_MAX_LENGTH),
     }))
     .filter(({ title }) => title !== '')
     .slice(0, AI_TASK_DRAFTS_MAX);
@@ -106,27 +108,20 @@ function checkedResult(
     const id = assigneeId?.trim().toLowerCase();
     return {
       title,
-      description: cut(description, TASK_DESCRIPTION_MAX_LENGTH),
+      description: cutText(description, TASK_DESCRIPTION_MAX_LENGTH),
       assigneeId: id !== undefined && assignable.has(id) ? id : null,
     };
   });
-  const cited = new Set(tasks.flatMap((task) => task.sources));
   return AiResult.parse({
     text:
-      cut(answer.summary, SUMMARY_MAX_LENGTH) ||
+      cutText(answer.summary, SUMMARY_MAX_LENGTH) ||
       (taskDrafts.length > 0 ? 'Tasks proposed from the thread' : 'No tasks found in the thread'),
     sufficient: taskDrafts.length > 0,
-    citations: [...sources].flatMap(([n, id]) =>
-      cited.has(n) ? [storedMessageCitation(n, id)] : [],
-    ),
+    // In the order of the thread.
+    citations: checkedCitations(
+      tasks.flatMap((task) => task.sources),
+      sources,
+    ).sort((a, b) => a.n - b.n),
     taskDrafts,
   } satisfies AiResult);
-}
-
-/** Trimmed, at most `max` characters, and storable: Postgres takes no NUL and no half of a pair. */
-function cut(text: string, max: number): string {
-  const clean = text.replaceAll('\0', '').toWellFormed().trim();
-  if (clean.length <= max) return clean;
-  const end = /[\uD800-\uDBFF]/.test(clean.charAt(max - 1)) ? max - 1 : max;
-  return clean.slice(0, end).trimEnd();
 }

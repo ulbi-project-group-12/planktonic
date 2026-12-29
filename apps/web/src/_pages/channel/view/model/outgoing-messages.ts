@@ -1,5 +1,5 @@
 import type { MessageResponse } from '@app/contracts';
-import { ApiError, SessionRefreshError } from '@/shared/api';
+import { ApiError, NetworkError, SessionRefreshError } from '@/shared/api';
 import type { MentionPick } from './mention-input';
 
 /** Why a send did not go through, as shown on its row. */
@@ -347,7 +347,7 @@ function apiFailure(error: ApiError): OutgoingMessageFailure {
 }
 
 /** Thrown before a request is made when the browser reports it is offline. */
-export class OfflineError extends Error {
+export class OfflineError extends NetworkError {
   override name = 'OfflineError';
   constructor() {
     super('offline');

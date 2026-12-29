@@ -21,6 +21,7 @@ import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
+import { QaHandler } from './handlers/qa.handler.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { AiChunkRepository } from './index/ai-chunk.repository.js';
 import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
@@ -30,6 +31,7 @@ import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
 import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
+import { AiMessageSources } from './sources/ai-message-sources.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -101,9 +103,10 @@ export class AiModule {}
     },
     AiSourcesRepository,
     TaskDraftsHandler,
+    QaHandler,
     {
       provide: AI_HANDLERS,
-      inject: [TaskDraftsHandler],
+      inject: [TaskDraftsHandler, QaHandler],
       useFactory: (...handlers: AiHandler[]) => handlers,
     },
     AiRequestsRepository,
@@ -132,6 +135,8 @@ export class AiModule {}
     // The search over ai_chunks (UL-393), for the handlers of this module only.
     AiRetrievalRepository,
     AiRetrievalService,
+    // Messages as sources of a prompt (UL-946), for the handlers of this module only.
+    AiMessageSources,
   ],
   exports: [AiProvider, AiEmbedder],
 })

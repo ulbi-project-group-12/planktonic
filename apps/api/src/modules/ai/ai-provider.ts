@@ -36,7 +36,11 @@ export interface AiChatMessage {
 }
 
 export interface AiChatRequest<T> {
-  messages: readonly AiChatMessage[];
+  /**
+   * A function is asked after `beforeSend`, with no wait between its answer and the send: a prompt
+   * that `beforeSend` built from rows it has just read goes out as it is.
+   */
+  messages: readonly AiChatMessage[] | (() => readonly AiChatMessage[]);
   /** The answer's shape: sent to the provider as a JSON schema and checked here with zod. */
   schema: z.ZodType<T>;
   /** Names the schema for the provider: letters, digits, `_` and `-`, up to 64. */
@@ -137,27 +141,31 @@ export class AiProvider {
     const model = request.model ?? this.defaultModel;
     const startedAt = performance.now();
     const jsonSchema = jsonSchemaOf(request.schema);
-    const params = {
-      model,
-      messages: request.messages.map(({ role, content }) => ({ role, content })),
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- every OpenAI-compatible server (OpenRouter, Ollama, vLLM) reads max_tokens; max_completion_tokens is OpenAI's own
-      max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
-      response_format: {
-        type: 'json_schema',
-        // Strict wants every field in `required`: an optional one is `.nullable()`, never `.optional()`.
-        json_schema: { name: request.schemaName, schema: jsonSchema, strict: true },
-      },
-      // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
-      ...(request.reasoningEffort === undefined
-        ? {}
-        : { reasoning: { effort: request.reasoningEffort } }),
-    } as ChatCompletionCreateParamsNonStreaming;
+    const paramsWith = (messages: readonly AiChatMessage[]) =>
+      ({
+        model,
+        messages: messages.map(({ role, content }) => ({ role, content })),
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- every OpenAI-compatible server (OpenRouter, Ollama, vLLM) reads max_tokens; max_completion_tokens is OpenAI's own
+        max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
+        response_format: {
+          type: 'json_schema',
+          // Strict wants every field in `required`: an optional one is `.nullable()`, never `.optional()`.
+          json_schema: { name: request.schemaName, schema: jsonSchema, strict: true },
+        },
+        // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
+        ...(request.reasoningEffort === undefined
+          ? {}
+          : { reasoning: { effort: request.reasoningEffort } }),
+      }) as ChatCompletionCreateParamsNonStreaming;
 
     // The cost of any call without one; named, so that the slot says which day it was taken from.
     const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    let params: ChatCompletionCreateParamsNonStreaming;
     try {
       await request.beforeSend?.();
+      const { messages } = request;
+      params = paramsWith(typeof messages === 'function' ? messages() : messages);
     } catch (error) {
       // Nothing was sent, so the call goes back to the day. The minute frees itself.
       await this.gate.settle(this.gateKey, request.priority, -1, slot.day);

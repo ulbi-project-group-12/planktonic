@@ -22,12 +22,26 @@ export interface AiHandlerContext {
   emitDelta(text: string): void;
 }
 
+/** Where the texts of a prompt came from: ids only, a fact about the run and not about access. */
+export interface AiReadScope {
+  channelIds: string[];
+  /** The projects of the sources that have no channel. */
+  projectIds: string[];
+}
+
 export interface AiHandlerOutput {
   /** Its citations are stored as `NO_ACCESS` pointers; `AiCitationAccess` fills them on a read. */
   result: AiResult;
-  model: string;
+  /** null: no model was asked. */
+  model: string | null;
   tokensIn: number;
   tokensOut: number;
+  /**
+   * Of every source in the prompt, cited or not; empty lists when the result holds nothing of any.
+   * Stored with the result, which its author sees only while they can read all of it. Without it
+   * the result is shown for the scope of one channel only.
+   */
+  readScope?: AiReadScope;
 }
 
 /**

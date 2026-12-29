@@ -119,6 +119,10 @@ then signs in in the same tab, gets drafts of their own. The stand shows the AI 
 (`AI_PANEL_ENABLED=true` for its web server) but has no provider, so the test answers for the
 assistant with a route. A web server reused by `E2E_REUSE_SERVERS` needs that variable too.
 
+`tests/offline-dialog.spec.ts` covers a window confirmed without a network (UL-843): leaving a channel
+shows an error at once, Cancel closes the window, and no request to leave goes out when the network
+is back: the member is still in the channel after a reload.
+
 `tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
 while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
 person presses Retry, and both tabs go on with the same session, also after they reload at once.
@@ -228,7 +232,9 @@ thread longer than a page the button leaves "Load more replies" free, at 1280 an
 
 `tests/unread-two-tabs.multi.spec.ts` (UL-252): the member has two signed-in contexts on different
 replicas. The unread counter grows in both, reading in one clears the other, and closing one keeps
-the member online for the owner; closing the last one shows "Offline" within the watched time.
+the member online for the owner; closing the last one shows "Offline" within the watched time. The
+member is an account of the test's own: a seed user can stay online for up to about 55 s after an
+earlier test closed their page (ping timeout plus grace), so never expect a seed user to be offline.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs

@@ -1,6 +1,6 @@
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
-import { AiAfterAnswerError, AiResponseInvalidError } from './ai-errors.js';
+import { AiAfterAnswerError, AiEmbedFailedError, AiResponseInvalidError } from './ai-errors.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
 export interface AiFailure {
@@ -67,6 +67,7 @@ export function classifyAiFailure(error: unknown): AiFailure {
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof AiResponseInvalidError)
     return { code: 'ai.generation_failed', retryable: false };
+  if (error instanceof AiEmbedFailedError) return embedFailure(error);
   // Nothing was sent: our Redis did not answer.
   if (error instanceof ProviderGateUnavailableError)
     return { code: 'ai.generation_failed', retryable: true };
@@ -85,6 +86,18 @@ export function classifyAiFailure(error: unknown): AiFailure {
     if (status === 429 || status >= 500) return { code: 'ai.generation_failed', retryable: true };
     return { code: 'ai.generation_failed', retryable: false };
   }
+  return { code: 'ai.generation_failed', retryable: false };
+}
+
+/**
+ * A question that could not be embedded (UL-397): the provider was down or did not answer in time,
+ * which may pass. Any other refusal is about the request or the account and does not.
+ */
+function embedFailure({ kind, status }: AiEmbedFailedError): AiFailure {
+  if (status === 408 || kind === 'APIConnectionTimeoutError')
+    return { code: 'ai.provider_timeout', retryable: true };
+  if (status === undefined || status >= 500)
+    return { code: 'ai.provider_unreachable', retryable: true };
   return { code: 'ai.generation_failed', retryable: false };
 }
 

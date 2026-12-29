@@ -30,6 +30,7 @@ import {
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
 import { type AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { AiScopeAccess, type ResolvedAiScope } from './ai-scope-access.js';
+import { readStoredAnswer } from './ai-stored-answer.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
 
 /**
@@ -120,18 +121,28 @@ export class AiRequestsService {
   }
 
   /**
-   * The request as its author may read it now. The answer is a copy of what its scope says, so it
-   * goes with the right to read the scope (lead's decision 2026-12-22): without it the request
-   * stays `DONE` with no `result`. Nothing is erased, so regained access shows it again.
+   * The request as its author may read it now. The answer is a copy of what its scope and its
+   * sources say, so it goes with the right to read the scope (lead's decision 2026-12-22) and every
+   * source of its prompt, cited or not: without it the request stays `DONE` with no `result`. Nothing is erased, so regained access shows it again.
    */
   private async view(row: AiRequestRow): Promise<AiRequest> {
     const request = toAiRequest(row);
     if (request.result === null) return request;
-    if (!(await this.scopeAccess.canStillRead(row.userId, row))) {
+    if (
+      !(await this.scopeAccess.canStillRead(row.userId, row)) ||
+      !(await this.canReadSources(row))
+    ) {
       return { ...request, result: null };
     }
     const citations = await this.citations.forReader(row.userId, request.result.citations);
     return { ...request, result: { ...request.result, citations } };
+  }
+
+  private async canReadSources(row: AiRequestRow): Promise<boolean> {
+    const readScope = readStoredAnswer(row.result)?.readScope ?? null;
+    // It does not say what it was written from: only a scope of one channel answers for it.
+    if (readScope === null) return row.channelId !== null;
+    return this.scopeAccess.canReadSources(row.userId, row.workspaceId, readScope);
   }
 
   /**

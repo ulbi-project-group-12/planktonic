@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { indexedSources } from './index/ai-chunk.repository.js';
 
 const threadMessageSelect = {
   id: true,
@@ -67,6 +68,48 @@ export class AiSourcesRepository {
       select: { id: true, name: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
+  }
+
+  /**
+   * The messages of `ids` that may go to a model, in no order: live, in one of `channelIds` (what the
+   * reader may read right now) and in a public or private channel of the workspace. One about a pull
+   * request has its own rule (ADR-0011) and is left out. `forwardedBody` is null for a text that came
+   * from elsewhere: the rule of the search index.
+   */
+  async findSourceMessages(
+    workspaceId: string,
+    channelIds: readonly string[],
+    ids: readonly string[],
+  ) {
+    const rows = await this.prisma.message.findMany({
+      where: {
+        id: { in: [...ids] },
+        channelId: { in: [...channelIds] },
+        channel: { workspaceId, type: { in: ['PUBLIC', 'PRIVATE'] } },
+        deletedAt: null,
+        kind: { in: ['USER', 'STANDUP'] },
+      },
+      select: {
+        id: true,
+        channelId: true,
+        bodyText: true,
+        forwardedBody: true,
+        forwardedChannelId: true,
+        createdAt: true,
+        author: { select: { name: true } },
+        channel: { select: { name: true, projectId: true } },
+      },
+    });
+    const open = await indexedSources(
+      this.prisma,
+      { id: workspaceId },
+      rows.flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
+    );
+    return rows.map(({ forwardedChannelId, forwardedBody, ...row }) => ({
+      ...row,
+      forwardedBody:
+        forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
+    }));
   }
 
   /** Cited messages with what a link to them needs, tombstones included. */
