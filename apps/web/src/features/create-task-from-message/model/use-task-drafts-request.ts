@@ -76,7 +76,10 @@ export function useTaskDraftsRequest({
       onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: (created, _variables, sent) => {
         if (sent.session !== getSessionStamp()) return;
-        queryClient.setQueryData(getAiRequestGetQueryKey(created.id), created);
+        // Drafts come from a read only: one is cancelled when access is lost, this answer is not.
+        if (created.result === null) {
+          queryClient.setQueryData(getAiRequestGetQueryKey(created.id), created);
+        }
         acceptRequest(key, created.id);
       },
       onError: (error, _variables, sent) => {

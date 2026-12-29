@@ -7,7 +7,14 @@ import { AiRequestView } from './ai-request-view';
 import { AskAiForm } from './ask-ai-form';
 
 /** The body of the AI panel: the question form, or the state of the question asked. */
-export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
+export function AskAi({
+  workspaceSlug,
+  onOpenSource,
+}: {
+  workspaceSlug: string;
+  /** A source of the answer was opened in this tab. */
+  onOpenSource?: () => void;
+}) {
   const t = useTranslations('ai.form');
   const ai = useAiQuestion(workspaceSlug);
 
@@ -24,6 +31,7 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
         onCancel={ai.cancel}
         onNewQuestion={ai.startNew}
         onForget={ai.forget}
+        onOpenSource={onOpenSource}
       />
       {ai.requestId === null ? (
         <AskAiForm

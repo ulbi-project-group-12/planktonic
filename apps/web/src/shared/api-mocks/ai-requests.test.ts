@@ -32,11 +32,13 @@ function post(path = '') {
   });
 }
 
+const statusOf = (scenario: string) => (scenario === 'hidden' ? 'DONE' : scenario.toUpperCase());
+
 describe('aiRequestMock', () => {
-  it.each(['queued', 'running', 'done', 'error', 'cancelled'] as const)(
+  it.each(['queued', 'running', 'done', 'hidden', 'error', 'cancelled'] as const)(
     'gives a %s request that matches the contract',
     (state) => {
-      expect(AiRequest.parse(aiRequestMock(state)).status).toBe(state.toUpperCase());
+      expect(AiRequest.parse(aiRequestMock(state)).status).toBe(statusOf(state));
     },
   );
 
@@ -74,7 +76,7 @@ describe('aiRequestHandlers', () => {
     expect(read.status).toBe(200);
     expect(AiRequest.parse(await read.json())).toMatchObject({
       id: AI_REQUEST_MOCK_ID,
-      status: scenario.toUpperCase(),
+      status: statusOf(scenario),
     });
   });
 
@@ -85,7 +87,7 @@ describe('aiRequestHandlers', () => {
     expect(AiRequest.parse(await response.json()).status).toBe('CANCELLED');
   });
 
-  it.each(['done', 'error', 'cancelled'] as const)(
+  it.each(['done', 'hidden', 'error', 'cancelled'] as const)(
     '%s: refuses to cancel a finished request',
     async (scenario) => {
       server.use(...aiRequestHandlers(scenario));

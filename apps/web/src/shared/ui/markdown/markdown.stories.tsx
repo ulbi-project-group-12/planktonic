@@ -141,3 +141,31 @@ export const TaskMentions: Story = {
     },
   },
 };
+
+/** A text nobody vouches for, such as an AI answer: the same attacks, and nothing is a link. */
+export const Untrusted: Story = {
+  args: {
+    content: [
+      xssSample,
+      '',
+      'Inline [label](https://evil.example/?q=secret), bare https://evil.example, <a@evil.example>,',
+      '[reference][evil], and a footnote[^1].',
+      '',
+      '[evil]: https://evil.example',
+      '[^1]: Footnote with a [link](https://evil.example).',
+    ].join('\n'),
+    links: 'none',
+  },
+};
+
+/** Only the numbers the caller listed become marks. */
+export const WithCitations: Story = {
+  args: {
+    content: 'The launch moved to Friday [1][2]. No source has the number [7]; nor `items[1]`.',
+    links: 'none',
+    citations: {
+      numbers: new Set([1, 2]),
+      render: (n) => <sup className="px-0.5 font-bold text-brand-text">{n}</sup>,
+    },
+  },
+};

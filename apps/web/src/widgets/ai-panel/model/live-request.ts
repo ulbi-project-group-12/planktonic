@@ -6,7 +6,9 @@ import {
   AI_STATUS_EVENT,
   AiDeltaEvent,
   AiStatusEvent,
+  CHANNEL_REMOVED_EVENT,
   isAiTerminalStatus,
+  PROJECT_REMOVED_EVENT,
 } from '@app/contracts';
 import {
   getAiRequestGetQueryKey,
@@ -137,7 +139,8 @@ export function applyAiDelta(
 /**
  * Listens to the events of the session it is called in. What is sent while the connection is down is
  * never repeated: the preview goes with the connection, and every `connect` reads the question on
- * screen.
+ * screen; a finished one is read by the catch-up of the access events (`entities/channel`). With a
+ * lost channel or project goes what was written before: the api checks each piece only as it sends it.
  */
 export function subscribeToAiEvents(
   queryClient: QueryClient,
@@ -159,11 +162,15 @@ export function subscribeToAiEvents(
     await readAgain(queryClient, requestId, session, followed);
   });
   socket.on('disconnect', breakAnswerPreviews);
+  socket.on(CHANNEL_REMOVED_EVENT, breakAnswerPreviews);
+  socket.on(PROJECT_REMOVED_EVENT, breakAnswerPreviews);
   socket.on(AI_STATUS_EVENT, onStatus);
   socket.on(AI_DELTA_EVENT, onDelta);
   return () => {
     unregister();
     socket.off('disconnect', breakAnswerPreviews);
+    socket.off(CHANNEL_REMOVED_EVENT, breakAnswerPreviews);
+    socket.off(PROJECT_REMOVED_EVENT, breakAnswerPreviews);
     socket.off(AI_STATUS_EVENT, onStatus);
     socket.off(AI_DELTA_EVENT, onDelta);
     // Nobody hears the pieces from here on.

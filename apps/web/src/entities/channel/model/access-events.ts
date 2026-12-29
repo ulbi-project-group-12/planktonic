@@ -42,6 +42,7 @@ import {
   sessionStore,
   type StandupRunDetail,
 } from '@/shared/api';
+import { dropAiAnswers, isAiAnswerRead, isAiRequest } from '@/entities/ai-request/@x/channel';
 import {
   dropNotificationsOfChannels,
   dropNotificationsOfProject,
@@ -264,7 +265,8 @@ export function onChannelsLost(queryClient: QueryClient, listener: LostListener)
  * closed thread of a standup day goes too. The pull requests of open task cards are dropped and read
  * again (UL-333): a lost channel may be the one that decides who sees the repository. The cards let
  * go of the source and the linked messages in the lost channels at once too (UL-884). The open
- * notification center lets go of their names at once and reads again too (UL-1043).
+ * notification center lets go of their names at once and reads again too (UL-1043). So does every
+ * AI answer (UL-403).
  * The server already stopped sending their messages; this only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
@@ -275,6 +277,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
   const notifications = dropNotificationsOfChannels(queryClient, ids);
+  const aiAnswers = dropAiAnswers(queryClient);
   for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
@@ -341,6 +344,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     taskSources,
     channels,
     notifications,
+    aiAnswers,
   ]).then(() => {
     queryClient.removeQueries({ predicate: isClosedLostThread });
   });
@@ -529,7 +533,8 @@ function losesRefusedData(query: Query): boolean {
     isProjectScopedProtected(query) ||
     CHANNEL_DETAIL_KEY.test(key) ||
     CHANNEL_MEMBERS_KEY.test(key) ||
-    PROJECT_DETAIL_KEY.test(key)
+    PROJECT_DETAIL_KEY.test(key) ||
+    isAiRequest(query)
   );
 }
 
@@ -700,7 +705,7 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  * text, ask first. Only a success keeps them: a refusal, any other failure, or no answer within
  * `ACCESS_ANSWER_LIMIT_MS` clears them; a later `project:added` proves the removal past and ends the
  * check. Everything else is cleared at once. The task rows of the open notification center let go of
- * their names at once and are read again too (UL-1043).
+ * their names at once and are read again too (UL-1043), and AI answers go at once (UL-403).
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -726,10 +731,12 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
     const accessKeys = new Set<string>([listKey[0], detailKey[0], channelListKey[0]]);
     return recheckAccess(
       queryClient,
-      (query) => accessKeys.has(firstKey(query)) || isProtectedQuery(query),
-      isProtectedQuery,
+      (query) =>
+        accessKeys.has(firstKey(query)) || isProtectedQuery(query) || isAiAnswerRead(query),
+      (query) => isProtectedQuery(query) || isAiAnswerRead(query),
     );
   }
+  const aiAnswers = dropAiAnswers(queryClient);
   const asked = new Set(
     ended === 'unknown'
       ? queryClient
@@ -761,6 +768,7 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
           queryClient.invalidateQueries({ queryKey: detailKey }),
           queryClient.invalidateQueries({ queryKey: channelListKey }),
           notifications,
+          aiAnswers,
         ]),
       );
     })
@@ -812,8 +820,8 @@ function invalidateChannelAccessQueries(
   // `project:added`/`project:removed` may have been missed too, so project lists/details are
   // refreshed. The specific missed `project:removed` is unknown, so cached data of every protected
   // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.), of
-  // "My work", the saved messages and the search results is checked again (`recheckAccess`). Lists,
-  // details and channel data are only invalidated.
+  // "My work", the saved messages, the search results and the AI answers is checked again
+  // (`recheckAccess`). Lists, details and channel data are only invalidated.
   // At the first connect a query already refused is left alone, as `role-events` does: another
   // read would flash the loading state over "not found". Chosen before the cancel.
   const refused = new Set(
@@ -826,6 +834,7 @@ function invalidateChannelAccessQueries(
         })
       : [],
   );
+  const isProtected = (query: Query) => isProjectScopedProtected(query) || isAiAnswerRead(query);
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
@@ -833,10 +842,10 @@ function invalidateChannelAccessQueries(
       (isListKey(key) ||
         CHANNEL_DETAIL_KEY.test(key) ||
         PROJECT_DETAIL_KEY.test(key) ||
-        isProjectScopedProtected(query))
+        isProtected(query))
     );
   };
-  return recheckAccess(queryClient, isStale, isProjectScopedProtected);
+  return recheckAccess(queryClient, isStale, isProtected);
 }
 
 /**

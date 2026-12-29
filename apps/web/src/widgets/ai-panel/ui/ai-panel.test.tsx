@@ -1,6 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { ComponentProps } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { AI_REQUEST_MOCK_ID, aiRequestHandlers } from '@/shared/api-mocks';
+import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AiPanel } from './ai-panel';
 
@@ -34,6 +38,33 @@ describe('AiPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'AI assistant' }));
     expect(screen.getByRole('textbox')).toHaveValue('Half a question');
+  });
+
+  it('closes when a source is opened, and takes the focus back without scrolling', async () => {
+    server.use(...aiRequestHandlers('done'));
+    window.sessionStorage.setItem('ai-panel:sources', AI_REQUEST_MOCK_ID);
+    const push = vi.fn();
+    const router = { push, pathname: '/', asPath: '/', query: {} };
+    renderWithApi(
+      // The link navigates only where there is a router.
+      <RouterContext value={router as unknown as ComponentProps<typeof RouterContext>['value']}>
+        <AiPanel workspaceSlug="sources" />
+      </RouterContext>,
+    );
+    const button = screen.getByRole('button', { name: 'AI assistant' });
+    await userEvent.click(button);
+    const [mark] = await screen.findAllByRole('link');
+    const focus = vi.spyOn(button, 'focus');
+
+    fireEvent.click(mark!);
+    expect(push).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    // The channel is scrolling to the source at that moment.
+    expect(focus).toHaveBeenCalled();
+    for (const [options] of focus.mock.calls)
+      expect(options).toMatchObject({ preventScroll: true });
+    window.sessionStorage.clear();
   });
 
   it('speaks Russian', async () => {
