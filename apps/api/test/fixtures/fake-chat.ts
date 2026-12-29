@@ -66,6 +66,8 @@ export const failsIn200 = (code: number): FakeReply => ({
 export class FakeChat {
   /** The model of every request, in order. */
   readonly asked: string[] = [];
+  /** The body of every request, in the same order: what has left the server. */
+  readonly bodies: string[] = [];
   baseURL = '';
   private readonly scripts = new Map<string, FakeAnswer[]>();
   private server: Server | undefined;
@@ -83,6 +85,7 @@ export class FakeChat {
 
   reset(): void {
     this.asked.length = 0;
+    this.bodies.length = 0;
     this.scripts.clear();
   }
 
@@ -91,7 +94,9 @@ export class FakeChat {
       const chunks: Buffer[] = [];
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
-        const { model } = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string };
+        const body = Buffer.concat(chunks).toString('utf8');
+        const { model } = JSON.parse(body) as { model: string };
+        this.bodies.push(body);
         void this.answer(model, response);
       });
     });
