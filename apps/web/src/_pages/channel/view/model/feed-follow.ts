@@ -322,12 +322,8 @@ export function createFeedFollow() {
     if (!hold || touched.size > 0 || mouseHolds) return;
     const { gap, cutShort } = hold;
     hold = null;
-    if (place === 'left') {
-      catchUp?.(false);
-      return;
-    }
     // A fling: the scroll of a finger that has left the feed is still to come.
-    if (isLeaving()) {
+    if (place === 'following' && isLeaving()) {
       lookLater(list);
       return;
     }
@@ -362,8 +358,10 @@ export function createFeedFollow() {
     leftByReader: () => place === 'left' && leftGap !== null,
     /** The feed has been moved by a jump: where it stands now says whether it left the end. */
     standAt: (list: HTMLElement) => {
-      if (!isAtBottom(list)) leaveEnd();
-      else if (place === 'left' && isBackAtEnd(list)) place = 'following';
+      // Under a hold messages can have come below, and the reader has not moved.
+      if (!isAtBottom(list)) {
+        if (!hold) leaveEnd();
+      } else if (place === 'left' && isBackAtEnd(list)) place = 'following';
     },
     isOpeningOnTarget: () => openingOnTarget,
     endOpening: () => {
@@ -426,10 +424,6 @@ export function createFeedFollow() {
       pendingFollow?.();
     },
     scrolled,
-    /** The page itself has moved the feed, to keep its rows where they are on the screen. */
-    keptInPlace: (list: HTMLElement) => {
-      knownTop = list.scrollTop;
-    },
     /** The rows have another height. */
     rowsResized: (list: HTMLElement | null) => {
       resizedAt = performance.now();

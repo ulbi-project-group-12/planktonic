@@ -1044,10 +1044,7 @@ export function ChannelMessages({
       // A list that is only opening keeps its rows hidden, and those take no focus yet.
       if (row && document.activeElement === row) {
         // One that opens on a link or a pin finds out by itself where it stands.
-        // One that is held finds out as it is let go.
-        if (!inUnreadWindow && !follow.isOpeningOnTarget() && !follow.isHeld()) {
-          follow.standAt(scroller);
-        }
+        if (!inUnreadWindow && !follow.isOpeningOnTarget()) follow.standAt(scroller);
         setFocusUnreadRequest(null);
         return;
       }
@@ -1845,7 +1842,6 @@ export function ChannelMessages({
           const list = showWindow ? windowScroller : scrollerElement;
           if (!list || (!showWindow && follow.isFollowing())) return;
           list.scrollTop += delta;
-          if (!showWindow) follow.keptInPlace(list);
         }}
       />
       <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
@@ -1972,14 +1968,12 @@ export function ChannelMessages({
           // Rows shorter than estimated bring the end up to the reader, again with no scroll.
           // Looked at after the list has rendered the new height.
           if (follow.isFollowing()) return;
+          // One that comes before the frame is not laid out by then: its feed still looks at its end.
+          const hadNew = unseenStore.getState().count > 0;
           requestAnimationFrame(() => {
             // A list that is only being mounted, or is hidden, stands at 0.
             if (scrollerRef.current !== scroller || scroller.scrollTop === 0) return;
-            if (
-              follow.hasLeft() &&
-              unseenStore.getState().count > 0 &&
-              follow.isBackAtEnd(scroller)
-            ) {
+            if (follow.hasLeft() && hadNew && follow.isBackAtEnd(scroller)) {
               follow.follow();
               if (follow.isFollowing()) noteEndReached();
             }

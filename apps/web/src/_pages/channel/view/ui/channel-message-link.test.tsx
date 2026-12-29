@@ -443,6 +443,29 @@ describe('a link to a message of the channel (UL-859)', () => {
     expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
   });
 
+  it('does not move under a finger for a message that comes while the link opens (UL-852)', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId, 39);
+    await screen.findByText('foreign 39');
+    // It comes before the feed has found out that it opened at its end.
+    view.arrive();
+    await screen.findByRole('button', { name: '1 new message' });
+    fireEvent.touchStart(feed(), { touches: [{ clientY: 100 }] });
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END);
+    });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(41 * ROW);
+    // Longer than the feed takes to find out where it has opened.
+    await expectAt(END);
+    await expectAt(END);
+
+    fireEvent.touchEnd(feed());
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END + ROW);
+    });
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
   it('loads older messages when the link names the oldest loaded one', async () => {
     const { channelId, asked } = await serveChannel({ liveFrom: 11 });
     open(channelId, 11);
