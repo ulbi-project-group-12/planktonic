@@ -130,7 +130,11 @@ export function useAiQuestion(workspaceSlug: string) {
   useAiLiveRequest(workspaceSlug, onHeard, mayRead);
 
   const put = (request: AiRequest) => {
-    queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
+    const queryKey = getAiRequestGetQueryKey(request.id);
+    // An answer comes from a read only: when access is lost, a read under way is cancelled, and the
+    // answer to a `POST` is not.
+    if (request.result === null) queryClient.setQueryData(queryKey, request);
+    else void queryClient.invalidateQueries({ queryKey });
   };
 
   // Callbacks here and not in `mutate()`: they must run even if the panel was closed meanwhile.
@@ -213,11 +217,12 @@ export function useAiQuestion(workspaceSlug: string) {
       // it comes on screen.
       staleTime: ({ state }) =>
         state.data && isAiTerminalStatus(state.data.status) ? AI_FINISHED_STALE_MS : 0,
-      // A failed read keeps the last state and goes on, ever more slowly; a finished request
+      // A failed read keeps the last state and goes on, ever more slowly, a finished request
+      // included: the read asked whether its answer may still be shown. Otherwise a finished one
       // stops, and a lost one is forgotten below.
       refetchInterval: (query) => {
-        const status = query.state.data?.status;
-        if (status && isAiTerminalStatus(status)) return false;
+        const { data, error } = query.state;
+        if (data && isAiTerminalStatus(data.status) && !error) return false;
         return nextReadMs(readsSoFar(), connected);
       },
     },

@@ -1266,6 +1266,11 @@ describe('AskAi', () => {
       await ask();
       await post.asked;
       expect(back()).toBeDisabled();
+      server.use(
+        http.get(`*/api/ai/requests/${SECOND}`, () =>
+          HttpResponse.json({ ...aiRequestMock('done'), id: SECOND }),
+        ),
+      );
       act(() => {
         post.answer();
       });

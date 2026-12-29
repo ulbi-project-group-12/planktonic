@@ -49,10 +49,11 @@ export function AiRequestView({
   // once the question ends: each takes the focus with it. It goes to the state and never to a
   // button: an Enter pressed twice or held would press that one too.
   const statusRef = useRef<HTMLDivElement>(null);
-  const previousRef = useRef({ requestId, cancelling, waiting, unreachable });
+  const isAnswered = Boolean(answer);
+  const previousRef = useRef({ requestId, cancelling, waiting, unreachable, isAnswered });
   useEffect(() => {
     const previous = previousRef.current;
-    previousRef.current = { requestId, cancelling, waiting, unreachable };
+    previousRef.current = { requestId, cancelling, waiting, unreachable, isAnswered };
     if (requestId === null) return;
     const accepted = previous.requestId === null;
     const cancelEnded = previous.cancelling && !cancelling;
@@ -60,8 +61,11 @@ export function AiRequestView({
     const waitingChanged = previous.waiting !== waiting;
     // "Forget" goes once the question can be read again.
     const readAgain = previous.unreachable && !unreachable;
-    if (accepted || cancelEnded || waitingChanged || readAgain) focusIfLost(statusRef.current);
-  }, [requestId, cancelling, waiting, unreachable]);
+    // Lost access takes the answer away, with a source that had the focus.
+    const answerGone = previous.isAnswered && !isAnswered;
+    if (accepted || cancelEnded || waitingChanged || readAgain || answerGone)
+      focusIfLost(statusRef.current);
+  }, [requestId, cancelling, waiting, unreachable, isAnswered]);
 
   // Below a long question the message would be out of sight.
   const cancelErrorRef = useRef<HTMLParagraphElement>(null);
@@ -85,7 +89,7 @@ export function AiRequestView({
             {t('loading')}
           </p>
         ) : null}
-        {/* Not above an answer: it would move the links in it, and a finished one is not polled. */}
+        {/* Not above an answer: it would move the links in it, and the reads go on by themselves. */}
         {unreachable && answer === undefined ? <p>{t('unreachable')}</p> : null}
         {status === 'QUEUED' ? (
           <>
