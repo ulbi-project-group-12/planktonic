@@ -1,5 +1,5 @@
-import type { ReactElement } from 'react';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { type ReactElement, useState } from 'react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Toast, ToastProvider } from './toast';
@@ -11,6 +11,8 @@ import {
   toast,
 } from './toast-store';
 import { Toaster } from './toaster';
+import { Modal } from '@/shared/ui/modal';
+import { Select } from '@/shared/ui/select';
 import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
 
 // These tests assert the Russian texts; English has its own cases.
@@ -237,6 +239,92 @@ describe('Toaster (Escape)', () => {
       expect(shown('Обычный')).toBe(false);
     });
     expect(shown('Важный')).toBe(true);
+  });
+});
+
+describe('Toaster (Escape over dialogs that were open before the toast)', () => {
+  const KEPT = 'Важный';
+  const shown = () =>
+    ['Внешнее', 'Внутреннее', KEPT].filter((title) => screen.queryByText(title) !== null);
+  const escape = async () => {
+    await userEvent.keyboard('{Escape}');
+    // The toast leaves the store after its hide animation.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+  };
+
+  function Dialogs({ isRefusing, onClose }: { isRefusing: boolean; onClose: () => void }) {
+    const [open, setOpen] = useState(2);
+    const close = (left: number) => () => {
+      onClose();
+      if (!isRefusing) setOpen(left);
+    };
+    return (
+      <>
+        <Toaster />
+        <Modal isShown={open > 0} onClose={close(0)} title="Внешнее">
+          <Modal isShown={open > 1} onClose={close(1)} title="Внутреннее">
+            <input aria-label="Поле" />
+            <Select
+              aria-label="Выбор"
+              options={[{ value: 'a', label: 'Первый' }]}
+              value={[]}
+              onValueChange={vi.fn()}
+            />
+          </Modal>
+        </Modal>
+      </>
+    );
+  }
+  const renderDialogs = (keepOnEscape: boolean, isRefusing = false, prepare?: () => void) => {
+    const onClose = vi.fn();
+    renderRu(<Dialogs isRefusing={isRefusing} onClose={onClose} />);
+    prepare?.();
+    act(() => {
+      toast({ title: KEPT, keepOnEscape });
+    });
+    return onClose;
+  };
+
+  it('closes the top dialog with each Escape, and a toast with keepOnEscape stays', async () => {
+    const onClose = renderDialogs(true);
+    act(() => {
+      screen.getByLabelText('Поле').focus();
+    });
+    await escape();
+    expect(shown()).toEqual(['Внешнее', KEPT]);
+    await escape();
+    expect(shown()).toEqual([KEPT]);
+    await escape();
+    expect(shown()).toEqual([KEPT]);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks a dialog that refuses to close, once for each Escape, and closes nothing', async () => {
+    const onClose = renderDialogs(true, true);
+    await escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual(['Внешнее', 'Внутреннее', KEPT]);
+  });
+
+  it('does not close the dialog for an Escape in a list open over it', async () => {
+    const onClose = renderDialogs(true, false, () => {
+      fireEvent.click(screen.getByLabelText('Выбор'));
+    });
+    act(() => {
+      screen.getByRole('option', { name: 'Первый' }).focus();
+    });
+    await escape();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(shown()).toEqual(['Внешнее', 'Внутреннее', KEPT]);
+  });
+
+  it('closes an ordinary toast first, then the dialogs', async () => {
+    const onClose = renderDialogs(false);
+    await escape();
+    expect(shown()).toEqual(['Внешнее', 'Внутреннее']);
+    expect(onClose).not.toHaveBeenCalled();
+    await escape();
+    expect(shown()).toEqual(['Внешнее']);
   });
 });
 
