@@ -1218,8 +1218,9 @@ so do the markers of numbers that are no source. Code spans and closed fenced bl
 a line stay as they are and hold no markers. So does a fenced block inside a list or a quote, or an
 indented one (UL-398): the renderer's parser finds it, and the cleaned text is parsed again, to see
 that it is still a block and nothing leads elsewhere; else it is cleaned as text, as an indented code
-block is. A long or deeply nested answer is cleaned that way too: the parser blocks the worker while it
-reads. A client that draws the markers must leave code alone too.
+block is. The parser blocks the worker while it reads, so it is given the first 5 000 characters of an
+answer only: a block in that part is kept by the same rule, one after it is cleaned as text. So is every
+such block of a deeply nested answer. A client that draws the markers must leave code alone too.
 
 **Questions (`QA`, UL-397).** The question is embedded, the search gives the nearest windows of
 messages, and at most 120 messages go to the model, the nearest first, cut to 2 000 characters each:

@@ -129,7 +129,12 @@ export function maskCode(
   const place = (code: string): string | null => {
     if (pieces.size === MAX_PIECES) return null;
     const character = String.fromCharCode(FIRST_PLACE + pieces.size);
-    pieces.set(character, code);
+    // A block at the start of a line may hold one that the parser found, which is out already: a
+    // piece keeps the text itself, as `unmaskCode` puts back one level only.
+    pieces.set(
+      character,
+      code.replace(CODE_PLACES, (inner) => pieces.get(inner) ?? ''),
+    );
     return character;
   };
   let rest = '';

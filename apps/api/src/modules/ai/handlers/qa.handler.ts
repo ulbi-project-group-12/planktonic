@@ -153,7 +153,7 @@ function checkedAnswer(
 /** The account's language; when it has none, the one the question looks written in. */
 function languageOf(locale: string | null, question: string): Language {
   if (locale === 'ru' || locale === 'en') return locale;
-  return /\p{Script=Cyrillic}/u.test(question) ? 'ru' : 'en';
+  return /(?=\p{L})\p{Script=Cyrillic}/u.test(question) ? 'ru' : 'en';
 }
 
 function notEnough(

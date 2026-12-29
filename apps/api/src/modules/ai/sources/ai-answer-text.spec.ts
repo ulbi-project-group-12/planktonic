@@ -23,11 +23,13 @@ const clean = (text: string) => cleanAnswerText(text, prompt).text;
 /** What the renderer makes of a text: where it leads or loads from, and the markers it shows. */
 function rendered(markdown: string) {
   const addresses: string[] = [];
+  let fenced = 0;
   const markers = { text: new Set<number>(), indented: new Set<number>() };
   const walk = (node: Nodes) => {
     if ('url' in node) addresses.push(node.url);
     const start = node.position?.start.offset ?? 0;
     const indented = node.type === 'code' && !/[`~]/.test(markdown.charAt(start));
+    if (node.type === 'code' && !indented) fenced += 1;
     if (node.type === 'text' || indented) {
       for (const [, n] of node.value.matchAll(/\[([1-9]\d*)\]/g)) {
         markers[indented ? 'indented' : 'text'].add(Number(n));
@@ -36,7 +38,7 @@ function rendered(markdown: string) {
     if ('children' in node) node.children.forEach(walk);
   };
   walk(fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }));
-  return { addresses, markers };
+  return { addresses, markers, fenced };
 }
 const addressesIn = (markdown: string) => rendered(markdown).addresses;
 
@@ -373,6 +375,54 @@ describe('cleanAnswerText: code', () => {
     });
   });
 
+  it.each([
+    ['a fence after HTML', '<div>\n```\n\n- ```\n  KEEP\n  ```\n\n```'],
+    ['an unclosed fence after HTML', '<div>\n~~~\n\n> ```\n> KEEP\n> ```\n\n~~~'],
+    ['a fence a list breaks off', '<p>\n````\n\n1. ~~~\n   KEEP\n   ~~~\n````'],
+  ])('keeps the text of a block of a list inside %s', (_name, answer) => {
+    expect(clean(answer)).toContain('KEEP');
+  });
+
+  it('loses no word of blocks that overlap, put together at random', () => {
+    // HTML hides the first fence from the renderer, so the last one does not close it for us.
+    const pieces = [
+      ...[
+        '<div>\n```\n\n',
+        '<p>\n~~~\n\n',
+        '```\n',
+        '~~~\n',
+        '\n',
+        '<div>\n',
+        '````\n',
+        '- ',
+        '> ',
+      ],
+      ...[
+        '- ```\n  W\n  ```\n',
+        '1. ~~~\n   W\n   ~~~\n',
+        '> ```\n> W\n> ```\n',
+        '  ```\nW\n  ```\n',
+      ],
+      ...['- ```\n  W\n\n', 'W\n', 'W\n', '`W`\n', 'W [7]\n'],
+    ];
+    let state = 555;
+    const next = (max: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % max;
+    };
+    for (let run = 0; run < 1_000; run += 1) {
+      let words = 0;
+      const answer = Array.from({ length: 2 + next(7) }, () => pieces[next(pieces.length)])
+        .join('')
+        .replaceAll('W', () => `w${String((words += 1))}q`);
+      const text = clean(answer);
+      const lost = Array.from({ length: words }, (_, n) => `w${String(n + 1)}q`).filter(
+        (word) => !text.includes(word),
+      );
+      expect(lost, JSON.stringify({ answer, text })).toEqual([]);
+    }
+  });
+
   it('does not keep a block that the cleaning of the lines before it turns into text', () => {
     const answer = '<!---->\n2. ```\n   <!---->\n   2. ```\n      www.evil.test\n   ```';
     expect(addressesIn(clean(answer))).toEqual([]);
@@ -431,7 +481,7 @@ describe('cleanAnswerText: code', () => {
       ).toEqual([]);
       const inCode = cited.filter((n) => !markers.text.has(n) && !markers.indented.has(n));
       expect(inCode, JSON.stringify({ answer, text })).toEqual([]);
-      if (/(?:^|\n)[ \t>*\d.)-]+(?:```|~~~)/.test(text)) kept += 1;
+      if (rendered(text).fenced > 0) kept += 1;
     }
     expect(kept).toBeGreaterThan(100);
   });

@@ -379,6 +379,8 @@ describe('QaHandler: not enough', () => {
     [null, 'Why \u044D\u0442\u0430 library?', 'ru'],
     [null, 'Why this library?', 'en'],
     [null, '42 \u2014 ?! \u{1F600}', 'en'],
+    // A Cyrillic sign that is no letter.
+    [null, 'What does \u0482 mean?', 'en'],
     ['de', '\u041F\u043E\u0447\u0435\u043C\u0443?', 'ru'],
   ] as const)('speaks the language of an account with %s, asked %j: %s', async (...row) => {
     const [locale, question, language] = row;
