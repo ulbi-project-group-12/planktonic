@@ -8,9 +8,13 @@ import { AiMessageSources } from '../../src/modules/ai/sources/ai-message-source
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { patchMessage } from './support/http.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({
+  instances: ['test-api-1'],
+  realtime: false,
+  rateLimits: NO_RATE_LIMITS,
+});
 const { fixture, member, privateChannel, conversation, send } = searchHelpers(stand);
 
 let sources: AiMessageSources;
@@ -94,6 +98,13 @@ describe('messages as sources of a prompt (UL-946)', () => {
       data: { kind: 'GITHUB' },
     });
     expect(await texts(ids)).toEqual([]);
+  });
+
+  it('gives a message of a standup like one a person wrote', async () => {
+    const { id } = await send(f.publicChannelId, 'standup words');
+    await stand.prisma.message.update({ where: { id }, data: { kind: 'STANDUP' } });
+
+    expect(await texts([id])).toEqual([['standup words']]);
   });
 
   it('keeps a forwarded text only when it came from a channel of the workspace', async () => {

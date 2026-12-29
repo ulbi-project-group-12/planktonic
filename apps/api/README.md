@@ -1187,8 +1187,8 @@ prompt, each once. `AiMessageSources` reads messages by id for a person: live ro
 private channels they can read now, never a conversation, a message about a pull request, or a text
 forwarded from a conversation, another workspace or an unknown place (the note stays). Call it in
 `beforeSend`, then `confirmAccess`, and pass `messages` to `AiModelChain.chat` as a function over the
-result: what was read last is what goes out, for the next model of the chain too. `TASKS` still reads its
-thread itself, before the call and with every forwarded text in it.
+result: what was read last is what goes out, for the next model of the chain too. `numberSources` does
+not look at where a text came from: a handler with its own query, as `TASKS`, applies the rule itself.
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends
