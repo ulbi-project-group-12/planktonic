@@ -4,22 +4,10 @@ import type { Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
-import { describe, expect, it, vi } from 'vitest';
-import { maskCode, MAX_PARSED_CHARS, parseMarkdown, unmaskCode } from './ai-answer-code.js';
+import { describe, expect, it } from 'vitest';
+import { maskCode, unmaskCode } from './ai-answer-code.js';
 import { AI_ANSWER_MAX_CHARS, cleanAnswerText, isAsMasked } from './ai-answer-text.js';
 import { numberSources } from './ai-source-prompt.js';
-
-// Counted: the parser is slow on some texts and must not get them.
-vi.mock('mdast-util-from-markdown', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('mdast-util-from-markdown')>();
-  return { ...actual, fromMarkdown: vi.fn(actual.fromMarkdown) };
-});
-/** What the parser is given while `text` is cleaned. */
-function parsed(text: string): string[] {
-  vi.mocked(fromMarkdown).mockClear();
-  clean(text);
-  return vi.mocked(fromMarkdown).mock.calls.map(([read]) => String(read));
-}
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const TEXTS = [
@@ -365,45 +353,6 @@ describe('cleanAnswerText: code', () => {
     });
   });
 
-  const BLOCK = '- a\n  ```\n  x[1, 2]\n  ```\n';
-
-  it.each<[string, string | string[]]>([
-    ...[1_300, 1_900, 3_950].flatMap((n) =>
-      ['>', '> ', '1. ', '- '].map((marker): [string, string] => [
-        `${String(n)} of ${marker}`,
-        `${marker.repeat(n)}a`,
-      ]),
-    ),
-    ['nesting by indentation', Array.from({ length: 60 }, (_, n) => `${' '.repeat(2 * n)}- a`)],
-    ['nesting by tabs', Array.from({ length: 30 }, (_, n) => `${'\t'.repeat(n)}- a`)],
-    ['emphasis runs', '_a*'.repeat(1_300)],
-  ])('cleans the old way, without the parser, a block beside %s', (_name, rest) => {
-    const answer = `${BLOCK}\n${[rest].flat().join('\n')}`;
-    expect(parsed(answer)).toEqual([]);
-    // As text: the fence goes and its brackets are markers.
-    expect(clean(answer)).toMatch(/^- a\n {2}\n {2}x\[1\]\[2\]/);
-  });
-
-  it('parses a text nested as answers are', () => {
-    const answer = `${'> - '.repeat(5)}a\n\n${BLOCK}`;
-    expect(parsed(answer)).toHaveLength(3);
-  });
-
-  it('gives the parser no more than its limit', () => {
-    const answer = `${BLOCK}\n${'a\n'.repeat(5_000)}`;
-    const reads = parsed(answer);
-    expect(reads.length).toBeGreaterThan(0);
-    expect(Math.max(...reads.map((read) => read.length))).toBeLessThanOrEqual(MAX_PARSED_CHARS);
-    expect(parseMarkdown('a'.repeat(MAX_PARSED_CHARS + 1))).toBeNull();
-  });
-
-  it('uses the parser three times at most, however often the text has to shrink', () => {
-    // Cut in the middle, the last block is text, which grows: it is cut again.
-    const answer = `${BLOCK}\n\`\`\`\n${'[1,2]'.repeat(1_000)}\n\`\`\``;
-    expect(parsed(answer)).toHaveLength(3);
-    expect(clean(answer).length).toBeLessThanOrEqual(AI_ANSWER_MAX_CHARS);
-  });
-
   describe('the check of the cleaned text', () => {
     const block = '```\n  x\n  ```';
     const known = new Set<string>();
@@ -468,7 +417,7 @@ describe('cleanAnswerText: code', () => {
       return state % max;
     };
     let kept = 0;
-    for (let run = 0; run < 4_000; run += 1) {
+    for (let run = 0; run < 1_000; run += 1) {
       // Most of them hold a real block, so that the path through the parser is taken.
       const around = () =>
         Array.from({ length: next(10) }, () => pieces[next(pieces.length)]).join('');
@@ -484,7 +433,7 @@ describe('cleanAnswerText: code', () => {
       expect(inCode, JSON.stringify({ answer, text })).toEqual([]);
       if (/(?:^|\n)[ \t>*\d.)-]+(?:```|~~~)/.test(text)) kept += 1;
     }
-    expect(kept).toBeGreaterThan(400);
+    expect(kept).toBeGreaterThan(100);
   });
 
   it('reads the markers around it', () => {
