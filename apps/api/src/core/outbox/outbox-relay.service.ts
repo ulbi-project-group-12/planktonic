@@ -21,6 +21,9 @@ export const OUTBOX_RELAY_MAX_BATCHES = 50;
  * one job. `processed_at` keeps the next runs from reading the row at all. Together they make one
  * job per row; either alone does not (without the id a retried batch duplicates jobs, without the
  * mark every run rereads every row ever written).
+ *
+ * A route with `deduplication` (UL-388) is the exception: BullMQ drops a row whose id has a job
+ * waiting, and the row is still marked processed. That job does the work of both.
  */
 @Injectable()
 export class OutboxRelayService {
@@ -57,12 +60,12 @@ export class OutboxRelayService {
     for (const row of rows) {
       // relayBatch selects only known types; the guard keeps the lookup typed.
       if (!isOutboxEventType(row.type)) continue;
-      const route = OUTBOX_EVENTS[row.type];
+      const route: OutboxRoute = OUTBOX_EVENTS[row.type];
       const queued = jobs.get(route.queue) ?? [];
       queued.push({
         name: route.job,
         data: row.payload,
-        opts: { ...(route as OutboxRoute).options, jobId: row.id },
+        opts: { ...route.options, ...deduplicationOf(route, row), jobId: row.id },
       });
       jobs.set(route.queue, queued);
     }
@@ -77,4 +80,14 @@ export class OutboxRelayService {
     }
     return queue;
   }
+}
+
+/** A payload its schema refuses gets a job of its own: its processor is the one to refuse it. */
+function deduplicationOf(
+  route: OutboxRoute,
+  { payload }: OutboxRow,
+): Pick<JobsOptions, 'deduplication'> {
+  if (route.deduplication === undefined) return {};
+  const parsed = route.payload.safeParse(payload);
+  return parsed.success ? { deduplication: route.deduplication(parsed.data) } : {};
 }

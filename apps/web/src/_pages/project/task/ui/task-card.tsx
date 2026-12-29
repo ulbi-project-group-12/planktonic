@@ -90,11 +90,12 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
               {task.sourceMessage.deleted ? t('source.deleted') : t('source.noAccess')}
             </Typography>
           )}
-          {/* The link is only worth following when the reader may read the channel: with no
-              access it would land on a dead end, while a deleted message still sits in a
-              readable channel. `preview` alone cannot tell the two apart — a deleted message
-              has no preview either way — so the server says it outright. */}
-          {task.sourceMessage.channelReadable ? (
+          {/* The server names the channel and the message only to a reader of the channel; a
+              deleted message still sits in a readable one. An older server names them to everybody
+              during a deploy, hence `channelReadable` too: the link would land on a dead end. */}
+          {task.sourceMessage.channelReadable &&
+          task.sourceMessage.channelId !== null &&
+          task.sourceMessage.messageId !== null ? (
             <Link
               href={routes.channel(workspaceSlug, task.sourceMessage.channelId, {
                 message: task.sourceMessage.messageId,

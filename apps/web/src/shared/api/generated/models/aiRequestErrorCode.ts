@@ -8,6 +8,7 @@
 export type AiRequestErrorCode = (typeof AiRequestErrorCode)[keyof typeof AiRequestErrorCode];
 
 export const AiRequestErrorCode = {
+  aidisabled: 'ai.disabled',
   aiqueue_timeout: 'ai.queue_timeout',
   aigeneration_failed: 'ai.generation_failed',
   aiprovider_unauthorized: 'ai.provider_unauthorized',

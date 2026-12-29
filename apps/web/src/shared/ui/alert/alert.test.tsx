@@ -77,6 +77,17 @@ describe('Alert', () => {
     },
   );
 
+  it('keeps a busy action focusable and ignores its clicks', async () => {
+    const onClick = vi.fn();
+    renderRu(<Alert title="Ошибка" action={{ label: 'Повторить', onClick, busy: true }} />);
+    const button = screen.getByRole('button', { name: 'Повторить' });
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
+  });
+
   it('renders no close button without closable', () => {
     renderRu(<Alert title="Задача создана" />);
     expect(screen.queryByRole('button', { name: 'Закрыть' })).not.toBeInTheDocument();

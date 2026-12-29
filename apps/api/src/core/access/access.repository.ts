@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import {
+  type ChannelRole,
+  type ChannelType,
+  Prisma,
+  type ProjectRole,
+  type RepoVisibility,
+  type WsRole,
+} from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -69,6 +76,23 @@ export class AccessRepository {
     return membership?.role ?? null;
   }
 
+  /**
+   * The roles the user has at each of these projects, by the conditions of `findWorkspaceRole` and
+   * `findProjectRole`, in one read for all of them.
+   */
+  async listProjectRoles(userId: string, projectIds: readonly string[]) {
+    const own = { where: { userId, user: { deactivatedAt: null } }, select: { role: true } };
+    const projects = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] } },
+      select: { id: true, workspace: { select: { members: own } }, members: own },
+    });
+    return projects.map(({ id, workspace, members }) => ({
+      projectId: id,
+      workspaceRole: workspace.members[0]?.role ?? null,
+      projectRole: members[0]?.role ?? null,
+    }));
+  }
+
   /** The channel row every access decision and 404 is made on, plus the fields responses need. */
   async findChannel(channelId: string) {
     return this.prisma.channel.findUnique({
@@ -83,6 +107,52 @@ export class AccessRepository {
         archivedAt: true,
       },
     });
+  }
+
+  /**
+   * What `canSeeRepo` decides on: the connection, its channel and the person's roles, in one
+   * statement and so from one snapshot. Read apart, a channel the connection has just left could
+   * meet a membership of it that is newer. No role at all for a deactivated account (P-2).
+   */
+  async findRepoFacts(
+    userId: string,
+    projectRepoId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const [row] = await client.$queryRaw<
+      {
+        projectId: string;
+        visibility: RepoVisibility;
+        workspaceId: string;
+        channelId: string | null;
+        channelType: ChannelType | null;
+        channelProjectId: string | null;
+        workspaceRole: WsRole | null;
+        projectRole: ProjectRole | null;
+        channelRole: ChannelRole | null;
+      }[]
+    >`
+      SELECT r.project_id AS "projectId", r.visibility, p.workspace_id AS "workspaceId",
+        c.id AS "channelId", c.type AS "channelType", c.project_id AS "channelProjectId",
+        wm.role AS "workspaceRole", pm.role AS "projectRole", cm.role AS "channelRole"
+      FROM project_repos r
+      JOIN projects p ON p.id = r.project_id
+      LEFT JOIN channels c ON c.id = r.notify_channel_id AND c.workspace_id = p.workspace_id
+      LEFT JOIN users u ON u.id = ${userId}::uuid AND u.deactivated_at IS NULL
+      LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = u.id
+      LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+      LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = u.id
+      WHERE r.id = ${projectRepoId}::uuid
+    `;
+    if (!row) return null;
+    const { projectId, visibility, workspaceId, channelId, channelType, ...rest } = row;
+    const { channelProjectId, workspaceRole, projectRole, channelRole } = rest;
+    const notifyChannel =
+      channelId === null || channelType === null
+        ? null
+        : { id: channelId, type: channelType, workspaceId, projectId: channelProjectId };
+    const repo = { projectId, visibility, notifyChannel };
+    return { repo, workspaceRole, projectRole, channelRole };
   }
 
   async findChannelRole(userId: string, channelId: string) {
@@ -148,6 +218,22 @@ export class AccessRepository {
   }
 
   /**
+   * The projects of one workspace the user is a member of, by the conditions of `findProjectRole`.
+   * The workspace membership is checked by the caller.
+   */
+  async listMemberProjectIds(userId: string, workspaceId: string, projectId?: string) {
+    return this.prisma.projectMember.findMany({
+      where: {
+        userId,
+        ...(projectId === undefined ? {} : { projectId }),
+        project: { workspaceId },
+        user: { deactivatedAt: null },
+      },
+      select: { projectId: true },
+    });
+  }
+
+  /**
    * Readable channels across every workspace the user belongs to. The workspace membership and
    * the account being active are part of the query: a channel of a workspace the user has left
    * is not listed even if their project or channel rows are still there.
@@ -182,6 +268,35 @@ export class AccessRepository {
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
         AND (s.impersonator_id IS NULL OR (c.type = 'PUBLIC' AND ${this.liveImpersonation()}))
+    `;
+  }
+
+  /**
+   * The recipients of `listReaderSessionIds` that are not support sessions, and only while the
+   * channel is the notification channel of `projectRepoId`, when given (UL-330).
+   */
+  async listPeopleSessionIds({
+    channelId,
+    projectRepoId,
+  }: {
+    channelId: string;
+    projectRepoId?: string;
+  }) {
+    const ofRepo =
+      projectRepoId === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND EXISTS (
+            SELECT 1 FROM project_repos r
+            WHERE r.id = ${projectRepoId}::uuid AND r.notify_channel_id = c.id
+              AND r.project_id = c.project_id
+          )`;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
+        AND s.impersonator_id IS NULL ${ofRepo}
     `;
   }
 
@@ -253,6 +368,29 @@ export class AccessRepository {
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE p.id = ${projectId}::uuid ${inChannel}
         AND (s.impersonator_id IS NULL OR ${impersonationAllowed})
+    `;
+  }
+
+  /**
+   * `canSeeRepoFacts` as SQL: the active workspace members who are members of the repository's
+   * project and, under `CHANNEL`, read its notification channel. The project member is `viewer`,
+   * not `pm`, for the reason given at `listProjectTaskReaderSessionIds`.
+   */
+  async listRepoViewerIds(projectRepoId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.$queryRaw<{ id: string }[]>`
+      SELECT viewer.user_id AS id FROM project_repos r
+      JOIN projects p ON p.id = r.project_id
+      JOIN project_members viewer ON viewer.project_id = p.id
+      JOIN workspace_members wm
+        ON wm.workspace_id = p.workspace_id AND wm.user_id = viewer.user_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE r.id = ${projectRepoId}::uuid
+        AND (r.visibility = 'PROJECT' OR (r.visibility = 'CHANNEL' AND EXISTS (
+          SELECT 1 FROM channels c
+          WHERE c.id = r.notify_channel_id
+            AND c.project_id = p.id AND c.workspace_id = p.workspace_id
+            AND ${this.readableBy(Prisma.raw('viewer.user_id'))}
+        )))
     `;
   }
 

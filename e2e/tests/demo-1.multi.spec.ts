@@ -95,7 +95,11 @@ test.describe('demo 1 on two api instances', () => {
     await test.step('the owner opens the workspace and creates a project', async () => {
       await owner.getByRole('button', { name: t('workspace.create.open'), exact: true }).click();
       await expect(owner).toHaveURL(new RegExp(`/workspaces/${workspaceSlug}$`));
-      await owner.getByRole('link', { name: t('layout.projects.create') }).click();
+      // The sidebar has a link of the same name.
+      await owner
+        .getByRole('main')
+        .getByRole('link', { name: t('workspace.dashboard.createProject'), exact: true })
+        .click();
       await expect(
         owner.getByRole('heading', { name: t('project.create.title'), level: 1 }),
       ).toBeVisible();

@@ -39,6 +39,8 @@ services:
       - --metrics.prometheus.entrypoint=internal
       - --accesslog=true
       - --accesslog.format=json
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      - --accesslog.fields.headers.defaultmode=drop
       # --- behind the edge (this file) ---
       # The edge reaches this Traefik over the `edge` network; Docker gives networks private
       # addresses, and nothing outside the server can reach this entrypoint (no published port).

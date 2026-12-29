@@ -23,6 +23,7 @@ import {
   ProjectKeyParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  TaskKeyUsedResponseSchema,
   type TaskMentionsQuery,
   TaskMentionsQuerySchema,
   type TaskMentionsResponse,
@@ -51,11 +52,15 @@ export class TasksController {
   @Post('projects/:key/tasks')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Create a task in a project', operationId: 'Task_create' })
-  @ApiZodResponse(201, 'Task created', TaskResponseSchema)
+  @ApiZodResponse(
+    201,
+    'Task created, or the one already created for this clientRequestId',
+    TaskResponseSchema,
+  )
   @ApiZodResponse(
     400,
-    'Invalid task fields, workspace slug or project key',
-    ValidationErrorResponse,
+    'Invalid task fields, workspace slug or project key, or an assignee outside the project',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(
     401,
@@ -64,6 +69,11 @@ export class TasksController {
   )
   @ApiZodResponse(403, 'Task creation forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'clientRequestId was already used: for other content, or for a task its author cannot read',
+    TaskKeyUsedResponseSchema,
+  )
   createTask(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: CreateTaskRequestSchema }) body: CreateTaskRequest,

@@ -32,10 +32,31 @@
     }
   },
   "dashboard": {
-    "title": "The {product} workspace page is coming soon",
-    "address": "Address: {slug}"
+    "address": "Address: {slug}",
+    "projects": "Projects",
+    "createProject": "Create project",
+    "createFirst": "Create first project",
+    "emptyTitle": "No projects yet",
+    "emptyHint": "Create the first project to start working.",
+    "notAddedTitle": "You’re not in any project yet",
+    "notAddedHint": "Ask a workspace admin to add you to a project.",
+    "loading": "Loading projects",
+    "loadFailed": "Couldn’t load projects"
   },
   "settings": {
-    "title": "Workspace settings for {product} are coming soon"
+    "title": "Workspace settings",
+    "subtitle": "Name and address of the workspace",
+    "name": "Name",
+    "address": "Address",
+    "saved": "Saved",
+    "unknown": "No answer from the server",
+    "unknownHint": "The name may have been saved. Check your connection and the name in the workspace list, then save again if needed.",
+    "memberHint": "Only workspace owners and admins can change workspace settings.",
+    "backToWorkspace": "Back to workspace",
+    "loading": "Loading the workspace…",
+    "validation": {
+      "nameRequired": "Enter a workspace name",
+      "nameTooLong": "Name must be {max} characters or fewer"
+    }
   }
 }

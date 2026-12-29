@@ -127,8 +127,9 @@ the worker can go on sending for up to 60 seconds: its copy of the system settin
 after it was read. When the copy is older and cannot be read again, the job waits and sends nothing
 (`nothing more is sent` in the log).
 
-A deleted message, or the old text of an edited one, leaves the index at once, and the worker builds the
-windows around it again. If AI was off at that moment, run the command for the channel once it is on.
+A deleted message, or the old text of an edited one, leaves the index at once. The worker builds the
+windows around a new, edited or deleted message by itself, half a minute later or more (UL-388). If AI
+was off then, run the command for the channel once it is on.
 
 Running the command twice is safe: windows that did not change are not sent again.
 

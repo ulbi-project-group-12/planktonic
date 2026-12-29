@@ -18,13 +18,14 @@ import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
+import { useKeptTextsOf } from '../model/kept-texts';
 import { closeThread, useOpenThread } from '../model/thread';
 import { useThreadLink } from '../model/thread-link';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { MutedChannelMark, NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
-import { type ReplyEdit, ThreadPanel } from './thread-panel';
+import { ThreadPanel } from './thread-panel';
 import type { DialogOpener } from './use-external-open';
 
 interface ChannelViewProps {
@@ -34,6 +35,8 @@ interface ChannelViewProps {
   targetMessageId?: string;
   /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
   jumpToSeq?: string | null;
+  /** Whether the deployment offers the AI assistant (`AI_PANEL_ENABLED`). */
+  aiAssistant?: boolean;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -60,10 +63,13 @@ export function ChannelView({
   channelId,
   targetMessageId,
   jumpToSeq = null,
+  aiAssistant = false,
 }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
+  const denied = channel.isError && hasApiStatus(channel.error, 404);
+  useKeptTextsOf(workspaceSlug, channelId, denied);
   const workspace = useWorkspace(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);
@@ -76,8 +82,6 @@ export function ChannelView({
   const settingsRef = useRef<DialogOpener | null>(null);
   const leaveRef = useRef<DialogOpener | null>(null);
   const openRootId = useOpenThread(channelId);
-  // Unfinished edits of replies by thread: a closed panel does not lose the text (UL-841).
-  const [replyEdits, setReplyEdits] = useState<Partial<Record<string, ReplyEdit | null>>>({});
   // Before the effect below: on leaving the channel it stops following the open thread first, so
   // closing the thread does not touch the next page's address.
   const threadLink = useThreadLink(channelId);
@@ -103,8 +107,10 @@ export function ChannelView({
     );
   }
 
-  if (channel.isError) {
-    const denied = hasApiStatus(channel.error, 404);
+  // A failed read in the background keeps the page: replacing it would drop the chosen files.
+  // A refusal closes it at once.
+  const forbidden = channel.isError && hasApiStatus(channel.error, 403);
+  if (channel.isError && (channel.data === undefined || denied || forbidden)) {
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">
@@ -220,7 +226,7 @@ export function ChannelView({
                     channelId={channelId}
                     disabled={isArchived}
                   />
-                  {/* Keyed: an open form never follows the user to another channel. */}
+                  {/* Keyed: an open form never follows to another channel; its text is kept there. */}
                   <CallSummary
                     key={`call-${channelId}`}
                     channelId={channelId}
@@ -380,10 +386,8 @@ export function ChannelView({
           canModerate={canModerate}
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
-          editing={replyEdits[openRootId] ?? null}
-          onEditChange={(change) => {
-            setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));
-          }}
+          suggestTasksIn={aiAssistant ? channel.data.projectKey : null}
+          isPrivate={isPrivate}
         />
       ) : null}
     </div>

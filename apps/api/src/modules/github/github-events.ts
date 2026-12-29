@@ -16,13 +16,28 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
     'converted_to_draft',
     'synchronize',
     'review_requested',
+    'review_request_removed',
     'closed',
   ],
-  pull_request_review: ['submitted'],
+  pull_request_review: ['submitted', 'dismissed'],
   check_suite: ['completed'],
   installation: ['created', 'deleted', 'suspend', 'unsuspend'],
   installation_repositories: ['added', 'removed'],
 };
+
+/**
+ * What this version of the code does with a delivery, as a number. The api writes its own into the
+ * job, and a worker of an older version leaves such a job to a newer one instead of settling it
+ * without the new steps (a deploy replaces the api first). **Raise it by one in every change that
+ * adds a handler or gives one a new step.** 1: the pull request record (UL-322).
+ * 2: its links to tasks (UL-325). 3: reviews, requested reviewers and checks (UL-323).
+ * 4: the automatic move to review (UL-326). 5: the check results stored before (UL-1033).
+ * 6: the automatic move to done (UL-327). 7: the way back from review (UL-328).
+ * 8: the message in the notification channel (UL-330). 9: its updates, also by reviews and checks
+ * (UL-331). 10: the move to review on a review request (UL-204). 11: the signal to the open tasks
+ * (UL-333). 12: the first event of a pull request linked by hand (UL-334).
+ */
+export const GITHUB_EVENT_STEPS = 12;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {
@@ -34,10 +49,20 @@ export function isHandledGithubEvent(event: string, action: string | null): bool
 export type GithubDelivery = StoredDelivery;
 
 /**
+ * Thrown by a handler when a delivery does not concern us, e.g. its repository is not connected to
+ * any project: the delivery is settled IGNORED, with no retry and no stored error (UL-322).
+ */
+export class GithubDeliveryIgnored extends Error {
+  override readonly name = 'GithubDeliveryIgnored';
+}
+
+/**
  * A handler of one event (UL-322 and later). It is a provider of a module the worker imports,
  * marked with `@HandlesGithubEvent`; the worker finds it by that mark, so adding one never
  * touches the processor. Throwing retries the delivery (5 attempts, growing pauses); throwing
- * BullMQ's `UnrecoverableError` fails it at once. A handler must be safe to run twice for one
+ * BullMQ's `UnrecoverableError` fails it at once, `GithubDeliveryIgnored` settles it
+ * IGNORED. The message of any other error is logged and stored in `last_error`, so it must not
+ * quote the payload: Prisma's errors can, and are not let through as they are. A handler must be safe to run twice for one
  * delivery: a retry after a partial success runs it again.
  */
 export interface GithubEventHandler {

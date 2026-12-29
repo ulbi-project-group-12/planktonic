@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
@@ -37,6 +38,7 @@ const row: MessageRow = {
   threadSeq: null,
   replyCount: 0,
   lastReplyAt: null,
+  kind: 'USER',
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -86,6 +88,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         useValue: {
           findByKey: vi.fn().mockResolvedValue(null),
           findAttachments: vi.fn().mockResolvedValue([]),
+          findScheduledText: vi.fn().mockResolvedValue(null),
           ...repository,
         },
       },
@@ -163,6 +166,39 @@ describe('MessagesService', () => {
     );
   });
 
+  it("runs the caller's check in the insert transaction before the mentions, its error unchanged (UL-590)", async () => {
+    const calls: string[] = [];
+    const tx = {} as never;
+    // As the repository does: the callback runs after the insert, and a throw rolls it back.
+    const create = vi.fn(async (...args: Parameters<MessagesRepository['create']>) => {
+      const mentions = await args[5]!(tx);
+      return { row, created: true as const, mentions };
+    });
+    const filterChannelReaders = vi.fn(() => {
+      calls.push('mentions');
+      return Promise.resolve([]);
+    });
+    const service = await setup({ create }, { filterChannelReaders });
+    const check = vi.fn(() => {
+      calls.push('check');
+      return Promise.resolve();
+    });
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${OTHER}>`, undefined, [], check);
+    expect(calls).toEqual(['check', 'mentions']);
+    expect(check).toHaveBeenCalledWith(tx);
+
+    publish.mockClear();
+    messageCreated.mockClear();
+    const refusal = new Error('superseded');
+    check.mockRejectedValue(refusal);
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello', undefined, [], check)).rejects.toBe(
+      refusal,
+    );
+    expect(publish).not.toHaveBeenCalled();
+    expect(messageCreated).not.toHaveBeenCalled();
+  });
+
   it('queues a push for a fresh message only, never for a retry (UL-497)', async () => {
     const fresh = await setup({ create: vi.fn().mockResolvedValue({ row, created: true }) });
     await fresh.create(CHANNEL, AUTHOR, KEY, 'hello');
@@ -195,6 +231,65 @@ describe('MessagesService', () => {
     expect(result.created).toBe(false);
     expect(result.message).toMatchObject({ id: row.id, seq: '7', body: 'hello' });
   });
+
+  // UL-1051: what a scheduled message went out with is known also once it was edited or deleted.
+  describe.each([
+    ['as it was sent', { body: 'changed' }],
+    ['edited since', { body: 'changed later', version: 2 }],
+    ['deleted since', { body: '', version: 2, deletedAt: new Date() }],
+  ])('a key that went out as a scheduled message, %s', (_state, change) => {
+    const found = { ...row, ...change };
+    const findScheduledText = vi.fn().mockResolvedValue('changed');
+
+    it.each([
+      ['before the insert', { findByKey: vi.fn().mockResolvedValue(found) }],
+      ['by the insert', { create: vi.fn().mockResolvedValue({ row: found, created: false }) }],
+    ])('refuses a send of another text, found %s', async (_when, repository) => {
+      const service = await setup({ findScheduledText, ...repository });
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'message.client_msg_id_reused' },
+      });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('gives a retry of its own text the message back', async () => {
+      const service = await setup({ findScheduledText, findByKey: () => Promise.resolve(found) });
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'changed')).resolves.toMatchObject({
+        created: false,
+        message: { id: row.id },
+      });
+    });
+  });
+
+  it('gives the message back when it says by now what is sent (UL-1051)', async () => {
+    const service = await setup({
+      findScheduledText: vi.fn().mockResolvedValue('changed'),
+      findByKey: vi.fn().mockResolvedValue({ ...row, body: 'hello', version: 2 }),
+    });
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).resolves.toMatchObject({
+      created: false,
+    });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "tells the author's list when the send settled a scheduled message (%s)",
+    async (settledSchedule, times) => {
+      const service = await setup({
+        create: vi.fn().mockResolvedValue({ row, created: true, settledSchedule }),
+      });
+      await service.create(CHANNEL, AUTHOR, KEY, 'hello');
+      expect(publishToUser).toHaveBeenCalledTimes(times);
+      if (settledSchedule) {
+        expect(publishToUser).toHaveBeenCalledWith(`user:${AUTHOR}`, 'scheduled-messages:changed', {
+          channelId: CHANNEL,
+        });
+      }
+    },
+  );
 
   it('treats an uppercase channel id in the path as the same channel', async () => {
     const service = await setup({ create: vi.fn().mockResolvedValue({ row, created: false }) });
@@ -431,6 +526,95 @@ describe('MessagesService', () => {
     expect(messages[0]?.reactions).toEqual([{ emoji: '👍', count: 2, mine: true }]);
     expect(messages[1]).not.toHaveProperty('reactions');
     expect(messages[2]).not.toHaveProperty('reactions');
+  });
+
+  describe('the messages about pull requests (UL-330)', () => {
+    const REPO = '00000000-0000-7000-8000-0000000000d1';
+    const message = { ...row, kind: 'GITHUB' as const, body: 'PR text' };
+    const tombstone = {
+      ...message,
+      id: '00000000-0000-7000-8000-00000000000a',
+      deletedAt: new Date('2026-11-16T11:00:00.000Z'),
+      deletedById: AUTHOR,
+    };
+    const record = {
+      projectRepoId: REPO,
+      number: 12,
+      title: 'Fix the login',
+      url: 'https://github.com/acme/web/pull/12',
+      authorLogin: 'octocat',
+      state: 'OPEN' as const,
+      draft: true,
+      ciState: 'SUCCESS' as const,
+      reviewState: null,
+      _count: { reviewRequests: 1 },
+    };
+
+    async function page(allowed: boolean, rows: MessageRow[] = [message]) {
+      const findPullRequests = vi.fn<MessagesRepository['findPullRequests']>((ids) =>
+        Promise.resolve(new Map(ids.map((id) => [id, record]))),
+      );
+      const canSeeRepo = vi.fn<AccessService['canSeeRepo']>().mockResolvedValue(allowed);
+      const service = await setup(
+        { findLatest: vi.fn().mockResolvedValue(rows), findPullRequests },
+        { canSeeRepo },
+      );
+      const list = () => service.list(CHANNEL, AUTHOR, { limit: 100 });
+      return { list, findPullRequests, canSeeRepo };
+    }
+
+    it('carry them for who sees the repository, asked once for a page; a tombstone does not', async () => {
+      const second = { ...message, id: '00000000-0000-7000-8000-00000000000b' };
+      const { list, findPullRequests, canSeeRepo } = await page(true, [message, tombstone, second]);
+      const { messages } = await list();
+      expect(messages[0]).toMatchObject({
+        body: 'PR text',
+        pullRequest: { number: 12, state: 'DRAFT', ciState: 'SUCCESS', reviewRequested: 1 },
+      });
+      expect(messages[1]).toMatchObject({ body: '' });
+      expect(messages[1]).not.toHaveProperty('pullRequest');
+      expect(messages[2]).toHaveProperty('pullRequest');
+      // Before and after the question, each time for the whole page.
+      const ids = [message.id, second.id];
+      expect(findPullRequests.mock.calls).toEqual([[ids], [ids]]);
+      expect(canSeeRepo).toHaveBeenCalledExactlyOnceWith({ id: AUTHOR }, REPO);
+    });
+
+    it('carry none when the notification channel changes while the access is checked', async () => {
+      const { list, findPullRequests, canSeeRepo } = await page(true);
+      canSeeRepo.mockImplementation(() => {
+        findPullRequests.mockResolvedValue(new Map());
+        return Promise.resolve(true);
+      });
+      const { messages } = await list();
+      expect(messages[0]).toMatchObject({ body: 'PR text' });
+      expect(messages[0]).not.toHaveProperty('pullRequest');
+    });
+
+    it('carry none for who does not', async () => {
+      const { list } = await page(false);
+      const { messages } = await list();
+      expect(messages[0]).toMatchObject({ body: 'PR text' });
+      expect(messages[0]).not.toHaveProperty('pullRequest');
+    });
+
+    it('are not looked for on a page without them', async () => {
+      const { list, findPullRequests, canSeeRepo } = await page(true, [row, tombstone]);
+      await list();
+      expect(findPullRequests).not.toHaveBeenCalled();
+      expect(canSeeRepo).not.toHaveBeenCalled();
+    });
+
+    it('hide their text from a support session, and no other text', async () => {
+      const { list } = await page(false, [message, tombstone, row]);
+      const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+      const { messages } = await ActorContext.run(list, support);
+      expect(messages.map(({ body }) => body)).toEqual([
+        'Not shown in a support session.',
+        '',
+        row.body,
+      ]);
+    });
   });
 
   it('newest page: one row past the limit means older ones exist and is not returned', async () => {
@@ -797,6 +981,31 @@ describe('MessagesService', () => {
       const message = await service.update(CHANNEL.toUpperCase(), row.id, AUTHOR, 'edited', 1);
 
       expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:updated', { message });
+    });
+  });
+
+  describe('the edit limit (UL-388)', () => {
+    it('counts an edit apart from the sends, and stores and publishes nothing over it', async () => {
+      const update = vi.fn();
+      const service = await setup({ update });
+      enforce.mockRejectedValue(rateLimitedException(1_000));
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 429,
+      });
+
+      expect(enforce).toHaveBeenCalledExactlyOnceWith('message.edit', AUTHOR);
+      expect(update).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing for somebody who may not edit there', async () => {
+      const service = await setup({}, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(enforce).not.toHaveBeenCalled();
     });
   });
 

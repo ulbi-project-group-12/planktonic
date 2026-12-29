@@ -68,11 +68,21 @@ export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
  * message it was created from (UL-283): the creator must be able to read that message's channel,
  * and the server — not the client — decides what the link means.
+ *
+ * `assigneeId` (UL-1022) follows the rule of the PATCH: an active member of the project, or a 400
+ * `task.assignee_not_member`.
+ *
+ * `clientRequestId` makes the call idempotent (UL-1022): a repeat with the same id and content
+ * returns the task made by the first call, as it is now, and the same id with other content is
+ * refused (`TaskKeyUsedResponseSchema`). Without it every call makes a new task. Both take `null`
+ * too, which generated clients may send for an unset field.
  */
 export const CreateTaskRequestSchema = z.object({
   title: TaskTitleSchema,
   description: TaskDescriptionSchema.default(''),
   sourceMessageId: z.uuidv7().optional(),
+  assigneeId: z.uuid().nullish(),
+  clientRequestId: z.uuid().nullish(),
 });
 
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
@@ -157,31 +167,46 @@ export const TASK_KEY_PATTERN = /^[A-Z][A-Z0-9]{1,9}-[1-9]\d*$/;
 
 /**
  * The source discussion of a task created from a message (UL-283), as the requesting user may
- * see it. `authorName` and `preview` are `null` when the message is soft-deleted or the user's
- * access to its channel ended after the task was created: the link target stays, the text does
- * not leak. `deleted` tells the card which of the two placeholders to show.
+ * see it. `authorName` and `preview` are `null` when the message is soft-deleted, which `deleted`
+ * says; the link then lands on a tombstone.
+ *
+ * To a reader who may not read the channel now the block says only that there is a source: both ids,
+ * the author and the text are `null` and `deleted` is `false`, whatever became of the message
+ * (UL-884), as for a decision (`DecisionSourceMessageSchema`).
  */
-export const TaskSourceMessageSchema = z.object({
-  messageId: z.uuidv7(),
-  channelId: z.uuidv7(),
-  authorName: z.string().nullable(),
-  preview: z.string().nullable(),
-  deleted: z.boolean(),
-  /**
-   * Whether the requesting user may read the source channel right now. The card offers the
-   * channel link only when this is true: a deleted message still sits in a readable channel,
-   * but without access the link would land on a dead end.
-   */
-  channelReadable: z.boolean(),
-});
+export const TaskSourceMessageSchema = z
+  .object({
+    /** `null` exactly when `channelReadable` is false. */
+    messageId: z.uuidv7().nullable(),
+    /** `null` exactly when `channelReadable` is false. */
+    channelId: z.uuidv7().nullable(),
+    authorName: z.string().nullable(),
+    preview: z.string().nullable(),
+    deleted: z.boolean(),
+    /**
+     * Whether the requesting user may read the source channel right now. The card offers the
+     * channel link only when this is true.
+     */
+    channelReadable: z.boolean(),
+  })
+  .refine(
+    ({ channelReadable, messageId, channelId, authorName, preview, deleted }) =>
+      channelReadable
+        ? messageId !== null && channelId !== null
+        : messageId === null &&
+          channelId === null &&
+          authorName === null &&
+          preview === null &&
+          !deleted,
+    { error: 'A source has its ids exactly when its channel is readable' },
+  );
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
 /**
  * The discussion thread of a task (UL-288), as the requesting user may see it. A thread lives in
  * a channel, so it follows the channel's read rule: without it the card gets only `readable: false`
- * and offers neither reading nor replying. The ids are not secrets (the source block names the
- * message and channel since UL-283); the thread api's own channel check is what keeps it closed.
+ * and offers neither reading nor replying.
  */
 export const TaskThreadSchema = z.discriminatedUnion('readable', [
   z.object({ readable: z.literal(true), rootId: z.uuidv7(), channelId: z.uuidv7() }),
@@ -344,6 +369,19 @@ export const TaskVersionConflictResponseSchema = HttpErrorResponse.extend({
 export type TaskVersionConflictResponse = z.infer<typeof TaskVersionConflictResponseSchema>;
 
 /**
+ * `409` of the task creation when its `clientRequestId` has already made a task that this request
+ * may not get back: it was made of other content, or its author cannot read it any more. `taskKey`
+ * is that task while the author can read it, so that a client can say which one exists.
+ */
+export const TaskKeyUsedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('task.client_request_id_reused'),
+  taskKey: z.string().regex(TASK_KEY_PATTERN).nullable(),
+});
+
+export type TaskKeyUsedResponse = z.infer<typeof TaskKeyUsedResponseSchema>;
+
+/**
  * Path params of `GET /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-276). The task key
  * carries its own copy of the project key (`WEB-12`): the service checks it matches the project
  * of the route, so `/projects/WEB/tasks/PL-12` is a 404, not another project's task.
@@ -360,6 +398,13 @@ export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
 export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.uuidv7() });
 
 export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
+
+/** Path params of one pull request of a task (UL-334), by the `id` of the list. */
+export const TaskPullRequestParamsSchema = TaskKeyParamsSchema.extend({
+  pullRequestId: z.uuid(),
+});
+
+export type TaskPullRequestParams = z.infer<typeof TaskPullRequestParamsSchema>;
 
 /**
  * Path params of the task file routes (UL-286):

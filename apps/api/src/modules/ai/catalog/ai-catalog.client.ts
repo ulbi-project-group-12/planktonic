@@ -9,6 +9,11 @@ export const CATALOG_LIMITS = { timeoutMs: 15_000, maxBytes: 5 * 1024 * 1024 } a
 /** `ai_models` holds one provider's catalog; the regional hosts serve the same one. */
 const OPENROUTER_HOST = /^([a-z0-9-]+\.)?openrouter\.ai$/;
 
+/** Whether the endpoint is the one whose models `ai_models` lists. */
+export function isOpenRouter(baseUrl: string): boolean {
+  return OPENROUTER_HOST.test(new URL(baseUrl).hostname);
+}
+
 /** Reads the model catalog of OpenRouter, when OPENAI_BASE_URL points at it. */
 @Injectable()
 export class AiCatalogClient {
@@ -26,7 +31,7 @@ export class AiCatalogClient {
     const baseUrl = this.config.get('OPENAI_BASE_URL', { infer: true });
     if (!baseUrl) return null;
     // Another provider's models must neither replace nor switch off the stored ones.
-    if (!OPENROUTER_HOST.test(new URL(baseUrl).hostname)) {
+    if (!isOpenRouter(baseUrl)) {
       this.logger.log('OPENAI_BASE_URL is not OpenRouter: the model catalog is not synced');
       return null;
     }

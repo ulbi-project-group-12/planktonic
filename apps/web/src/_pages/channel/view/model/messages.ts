@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import {
   focusManager,
   type InfiniteData,
@@ -52,20 +53,27 @@ import {
   type MessagesDeleteMutationVariables,
   useMessagesDelete,
 } from '@/shared/api';
+import { toast } from '@/shared/ui/toast';
 import { invalidateChannelDetail } from '@/entities/channel';
 import { markFileSettled } from '@/entities/message';
 import {
   addPendingChannelSend,
+  confirmFromFeed,
   confirmPendingChannelSend,
   failPendingChannelSend,
   getPendingChannelSend,
+  giveBackUnsent,
   hasPendingChannelSend,
+  noteSendAnswered,
   removePendingChannelSend,
 } from './composer-drafts';
 import {
+  noteMessageTask,
+  withTask,
   followMessageChanges,
   followRead,
   keepReadOnlyFields,
+  reactionMoment,
   READ_CHANGES_LIMIT,
   readUnderWay,
   withNewerCopies,
@@ -73,7 +81,7 @@ import {
 } from './message-copies';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { patchUnreadWindows } from './unread-window';
-import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
+import { classifySendError, isMessageOf, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
@@ -147,8 +155,12 @@ async function findStoredSend(
     ]);
     if (!page) return undefined;
     const key = keyOf(clientMsgId);
+    const row = getPendingChannelSend(channelId, clientMsgId);
     return page.messages.find(
-      (message) => keyOf(message.clientMsgId) === key && message.authorId === currentUserId,
+      (message) =>
+        keyOf(message.clientMsgId) === key &&
+        message.authorId === currentUserId &&
+        (row === undefined || isMessageOf(message, row)),
     );
   } catch {
     return undefined;
@@ -504,18 +516,27 @@ async function refreshHistoryWindow(
 
   let beforeSeq = (BigInt(newest) + 1n).toString();
   for (;;) {
-    const page = await messagesList(
-      channelId,
-      { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
-      { signal },
-    );
-    // The reader may have returned to the latest page meanwhile: its rows are read on their own.
-    if (signal?.aborted) return;
-    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
-      current && isViewingHistory(current)
-        ? applyMessageChanges(current, page.messages, true)
-        : current,
-    );
+    // The rows are loaded, so `version` guards their edits; their chips have no such guard.
+    const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
+    const since = reactionMoment();
+    let page: MessagesList200;
+    try {
+      page = await messagesList(
+        channelId,
+        { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
+        { signal },
+      );
+      // The reader may have returned to the latest page meanwhile: its rows are read on their own.
+      if (signal?.aborted) return;
+      const messages = followed.withHeard(page.messages, since);
+      queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+        current && isViewingHistory(current)
+          ? applyMessageChanges(current, messages, true)
+          : current,
+      );
+    } finally {
+      followed.stop();
+    }
     if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
     const first = page.messages[0];
     if (!page.hasMore || !first || BigInt(first.seq) <= oldest) return;
@@ -556,12 +577,16 @@ export async function catchUpChannelMessages(
   // A message it brings can be edited or deleted before the last page is there.
   const stamp = getSessionStamp();
   const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
-  const result = await catchUp(confirmed, (query) => messagesList(channelId, query))
-    .then(({ kind, messages }) => ({
-      kind,
-      messages: withNewerCopies([...messages], [], followed.changes()),
-    }))
-    .finally(followed.stop);
+  const since = reactionMoment();
+  let result: Awaited<ReturnType<typeof catchUp>>;
+  try {
+    const { kind, messages } = await catchUp(confirmed, (query) => messagesList(channelId, query));
+    // Nothing is waited for from here to the write below, so nothing can come between.
+    const rows = followed.withHeard([...messages], since);
+    result = { kind, messages: withNewerCopies(rows, [], followed.changes()) };
+  } finally {
+    followed.stop();
+  }
   // It was read as somebody else: the feed is the next person's by now.
   if (stamp !== getSessionStamp()) return;
   // The reader may have scrolled into history while the request ran.
@@ -704,7 +729,8 @@ function applyMessage(
       // fifty newer messages): the row leaves only once its canonical copy is reachable.
       pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
     };
-    if (!loadingHistory && message.authorId !== currentUserId) {
+    const foreign = message.authorId !== currentUserId || message.pullRequest !== undefined;
+    if (!loadingHistory && foreign) {
       const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
         queryClient,
         channelId,
@@ -728,7 +754,7 @@ function applyMessage(
     queryClient.setQueryData<ChannelMessagesData>(queryKey, updated);
     const committed = isExactMessageInCache(queryClient, queryKey, message);
     if (committed && message.authorId === currentUserId) {
-      confirmPendingChannelSend(channelId, message.clientMsgId);
+      confirmFromFeed(channelId, message);
     } else if (ownSend) {
       // The own confirmed message fell outside the loaded window: bring the reader back to the
       // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
@@ -770,7 +796,8 @@ export function applyMessageNewEvent(
     const store = getNewMessagesStore(queryClient, channelId);
     const { addHistoryMessages } = store.getState();
     if (isUnseenMessage(store.getState(), message)) {
-      if (message.authorId === currentUserId) {
+      // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
+      if (message.authorId === currentUserId && message.pullRequest === undefined) {
         store.getState().clear();
         returnToLatestMessages(queryClient, channelId);
         return;
@@ -888,12 +915,14 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         return replaceEqualDeep(previous, next);
       }
       const current = previous as ChannelMessagesData | undefined;
-      // A read has no regard to what was edited or deleted since it began: the message can be in the
-      // cache, or on a page that this read is the first to bring.
+      // A read has no regard to what was edited, deleted, reacted to or made a task since it began: the
+      // message can be in the cache, or on a page that this read is the first to bring.
+      const read = readUnderWay(queryClient, queryKey);
+      const result = next as ChannelMessagesData;
       const incoming = withNewerPages(
         current,
-        next as ChannelMessagesData,
-        readUnderWay(queryClient, queryKey)?.changes() ?? [],
+        read?.withHeard(result) ?? result,
+        read?.changes() ?? [],
       );
       const oldest = incoming.pages.at(-1);
       const cursor = incoming.pageParams.at(-1);
@@ -955,8 +984,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
           },
           { signal },
         );
-        const page = read.take(answer);
-        return { ...page, offset: pageParam.endOffset - page.messages.length };
+        return read.take({ ...answer, offset: pageParam.endOffset - answer.messages.length });
       }
 
       const page = read.take(await messagesList(channelId, historyParams, { signal }));
@@ -976,7 +1004,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         await catchUpHistoryCount(queryClient, channelId, signal);
         return currentPage;
       }
-      return merged;
+      return read.take(merged);
     },
   });
 
@@ -991,7 +1019,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     if (!messages || !currentUserId) return;
     for (const message of messages) {
       if (message.authorId === currentUserId) {
-        confirmPendingChannelSend(channelId, message.clientMsgId);
+        confirmFromFeed(channelId, message);
       }
     }
   }, [channelId, currentUserId, feed.data]);
@@ -1035,6 +1063,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
  * variables, so a send stays with the channel it was submitted to even after a channel switch.
  */
 export function useSendMessage() {
+  const t = useTranslations('chat.schedule');
   const queryClient = useQueryClient();
   const me = useAuthMe();
   return useMessagesCreate({
@@ -1123,6 +1152,7 @@ export function useSendMessage() {
         // bring it and the post-commit effect in useChannelMessages will confirm it (UL-193).
         // The key alone is not enough: another author could reuse the same clientMsgId.
         const hasCanonical = committed || isExactMessageInCache(queryClient, queryKey, message);
+        noteSendAnswered(variables.channelId, message.clientMsgId);
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
         }
@@ -1132,7 +1162,19 @@ export function useSendMessage() {
         // a failed send (`restorePendingSends`).
         if (stamp !== getSessionStamp()) return;
         const failure = classifySendError(error);
-        failPendingChannelSend(variables.channelId, variables.data.clientMsgId, failure);
+        const { clientMsgId } = variables.data;
+        const isBack =
+          failure.code === 'message.client_msg_id_reused'
+            ? giveBackUnsent(variables.channelId, clientMsgId, failure)
+            : null;
+        if (isBack === null) failPendingChannelSend(variables.channelId, clientMsgId, failure);
+        else {
+          toast({
+            palette: 'warning',
+            title: t('replacedTitle'),
+            description: t(isBack ? 'replacedText' : 'replacedKept'),
+          });
+        }
         // A 403 says the channel changed under the page — it was archived or the write right
         // went away (UL-465). Reread its detail so the composer and controls follow the fresh
         // state, even when the `channel:updated` event never arrived.
@@ -1333,12 +1375,13 @@ export function applyFileReadyEvent(
 /**
  * Attaches the plaque of a task just created from a message to the cached feed row, in place
  * (UL-284): the creator sees the plaque at once, without invalidating the feed and losing the
- * reading position. A row outside the loaded pages stays without the plaque until the next
- * read — exactly what the other participants see. A key already present (a double answer, a
- * repeated dialog submit) is not duplicated. A cached read still in flight started before the
- * task existed and would land without it, overwriting the plaque with an equal-version copy, so
- * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards
- * bring the plaque from the server itself.
+ * reading position. A row outside the loaded pages comes with the plaque: a page on its way takes
+ * it as it lands (`noteMessageTask`), and a later read brings it. A key already present (a double
+ * answer, a repeated dialog submit) is not duplicated. A cached read still in flight started before
+ * the task existed and would land without it, overwriting the plaque with an equal-version copy, so
+ * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards bring
+ * the plaque from the server itself. The thread under the message has its own copy of it: it is
+ * told in the same way.
  */
 export async function appendTaskToMessage(
   queryClient: QueryClient,
@@ -1346,6 +1389,7 @@ export async function appendTaskToMessage(
   messageId: string,
   task: MessageTask,
 ): Promise<void> {
+  noteMessageTask(queryClient, channelId, { messageId, task });
   const queryKey = messagesQueryKey(channelId);
   // The cancel guard applies only when the row is actually loaded: with the row absent nothing
   // is written anyway, and killing the inflight first read would leave the feed on a spinner
@@ -1363,12 +1407,9 @@ export async function appendTaskToMessage(
     if (!current) return current;
     const pages = current.pages.map((page) => {
       if (!page.messages.some((message) => message.id === messageId)) return page;
-      const messages = page.messages.map((message) => {
-        if (message.id !== messageId) return message;
-        const existing = message.tasks ?? [];
-        if (existing.some((plaque) => plaque.key === task.key)) return message;
-        return { ...message, tasks: [...existing, task] };
-      });
+      const messages = page.messages.map((message) =>
+        message.id === messageId ? withTask(message, task) : message,
+      );
       // A duplicate plaque (a double answer, a repeated dialog submit) keeps the row as it is.
       return messages.every((row, index) => row === page.messages[index])
         ? page
@@ -1531,6 +1572,8 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
+      // Offline it fails at once: a paused one would lock the editor and go out by itself later.
+      networkMode: 'always',
       onMutate: () => getSessionStamp(),
       onSuccess: async (message, variables, stamp) => {
         if (await replaceMessageInCache(queryClient, variables.channelId, message, stamp)) {
@@ -1580,6 +1623,16 @@ export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
       },
     },
   });
+}
+
+/** The cached copy of a message of the feed, live events included. */
+export function getCachedMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+): MessageResponse | null {
+  const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+  return data?.pages.flatMap((page) => page.messages).find(({ id }) => id === messageId) ?? null;
 }
 
 /**

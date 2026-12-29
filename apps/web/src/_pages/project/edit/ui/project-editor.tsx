@@ -30,7 +30,11 @@ export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps)
           <div role="status" aria-label={t('checkingAccess')}>
             <Spinner size="m" />
           </div>
-        ) : project.isError ? (
+        ) : project.isError &&
+          (project.data === undefined ||
+            hasApiStatus(project.error, 403) ||
+            hasApiStatus(project.error, 404)) ? (
+          // A failed read in the background keeps the form and the typed text.
           <>
             <Alert
               palette="danger"

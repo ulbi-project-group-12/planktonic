@@ -3,6 +3,8 @@
 enum MessageKind {
   USER
   STANDUP
+  /// The one message about a pull request (UL-330). `author_id` is a stand-in: nobody wrote it.
+  GITHUB
 
   @@map("message_kind")
 }
@@ -55,6 +57,8 @@ model Message {
   /// The standup run whose thread this message opens (UL-371).
   standupRun  StandupRun? @relation("StandupRunThread")
   standupAnswer StandupAnswer? @relation("StandupAnswerMessage")
+  /// The pull request a GITHUB message is about.
+  pullRequest PullRequestMessage?
 
   /// Forwarding (UL-200): the copy's own `body` is the forwarder's note (may be empty); these are an
   /// immutable snapshot of the original, taken once. Edits or deletion of the original never reach
@@ -86,10 +90,12 @@ model Message {
   /// Tasks this message is linked to (UL-287).
   taskLinks       TaskMessageLink[]
 
-  // The channel's `seq` uniqueness is the partial index messages_channel_id_seq_key
-  // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 R-3): replies have no `seq`.
-  // It is also the index for reading a channel in `seq` order. The CHECK messages_thread_shape
-  // keeps `seq` and `parent_id`/`thread_seq` mutually exclusive (UL-242).
+  // The channel's `seq` uniqueness, partial because replies have no `seq` (raw SQL in migration
+  // 20261210190000_thread_replies, ADR-0003 R-3; declared so `prisma migrate dev` keeps it). It is
+  // also the index for reading a channel in `seq` order. The `where` text is the predicate as
+  // Postgres stores it. The CHECK messages_thread_shape keeps `seq` and `parent_id`/`thread_seq`
+  // mutually exclusive (UL-242).
+  @@unique([channelId, seq], map: "messages_channel_id_seq_key", where: raw("(seq IS NOT NULL)"))
   // A thread in `threadSeq` order; unique, so a reply number is never issued twice.
   @@unique([parentId, threadSeq])
   // A retry with the same key hits this index and gets the stored message back (UL-126, ADR-0003).

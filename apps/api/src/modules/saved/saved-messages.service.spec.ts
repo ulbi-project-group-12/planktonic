@@ -28,6 +28,7 @@ function savedRow(messageId: string, savedAt: string, deleted = false): SavedMes
       threadSeq: null,
       replyCount: 0,
       lastReplyAt: null,
+      kind: 'USER',
       forwardedFromId: null,
       forwardedChannelId: null,
       forwardedBody: null,

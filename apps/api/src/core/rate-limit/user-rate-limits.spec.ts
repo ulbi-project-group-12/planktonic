@@ -3,6 +3,8 @@ import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RateLimitedAck, RateLimitedResponse } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { ActorContext } from '../access/actor-context.js';
+import type { ImpersonationRefusals } from '../access/impersonation-refusals.js';
 import { RateLimit, RateLimitGuard } from './rate-limit.guard.js';
 import { RATE_LIMIT_POLICIES } from './rate-limit.policies.js';
 import type { RateLimitBucket, RateLimitDecision } from './rate-limit.store.js';
@@ -36,6 +38,20 @@ describe('UserRateLimits', () => {
       { limit: 60, windowMs: 60_000 },
     ]);
     expect(RATE_LIMIT_POLICIES.typing).toEqual([{ limit: 1, windowMs: 2_000 }]);
+  });
+
+  it('limits edits to 30 per minute and 300 per hour (UL-388)', () => {
+    expect(RATE_LIMIT_POLICIES['message.edit']).toEqual([
+      { limit: 30, windowMs: 60_000 },
+      { limit: 300, windowMs: 3_600_000 },
+    ]);
+  });
+
+  it('limits upload links to 60 per minute and 300 per hour', () => {
+    expect(RATE_LIMIT_POLICIES.upload).toEqual([
+      { limit: 60, windowMs: 60_000 },
+      { limit: 300, windowMs: 3_600_000 },
+    ]);
   });
 
   it('enforce throws the contract 429 with retryAfterMs', async () => {
@@ -119,6 +135,75 @@ describe('RateLimitGuard', () => {
     await expect(new RateLimitGuard(new Reflector(), limits).canActivate(context)).rejects.toBe(
       unavailable,
     );
+  });
+});
+
+describe('RateLimitGuard for a support session (ADR-0007 §7)', () => {
+  const SUPPORT = { id: 'impersonation-1', adminUserId: 'admin-1', parentSessionId: 'session-1' };
+
+  function guarded(decision: RateLimitDecision | Error) {
+    const { limits, consume } = limitsAnswering(decision);
+    const refused = vi.fn<ImpersonationRefusals['refused']>().mockResolvedValue();
+    return {
+      guard: new RateLimitGuard(new Reflector(), limits, { refused }),
+      context: httpContext(Handlers.prototype.limited, { id: USER }).context,
+      consume,
+      refused,
+    };
+  }
+  const subjects = (consume: ReturnType<typeof guarded>['consume']) =>
+    consume.mock.calls.flatMap(([buckets]) => buckets.map(({ subject }) => subject));
+
+  it('counts the administrator, not the person they signed in as', async () => {
+    const { guard, context, consume, refused } = guarded({ allowed: true });
+    await ActorContext.run(() => guard.canActivate(context), SUPPORT);
+    // A second sign-in, from another session of the same administrator, is no fresh limit.
+    await ActorContext.run(() => guard.canActivate(context), {
+      ...SUPPORT,
+      id: 'impersonation-2',
+      parentSessionId: 'session-2',
+    });
+    expect(new Set(subjects(consume))).toEqual(new Set(['admin-1']));
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it('journals a refusal once, before the 429', async () => {
+    const { guard, context, refused } = guarded({ allowed: false, retryAfterMs: 1_000 });
+    await expect(ActorContext.run(() => guard.canActivate(context), SUPPORT)).rejects.toMatchObject(
+      { status: 429 },
+    );
+    expect(refused).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ user: { id: USER } }),
+      'request.rate_limited',
+    );
+  });
+
+  it('does not answer 429 when the refusal cannot be journaled', async () => {
+    const { guard, context, refused } = guarded({ allowed: false, retryAfterMs: 1_000 });
+    const lost = new Error('journal');
+    refused.mockRejectedValue(lost);
+    await expect(ActorContext.run(() => guard.canActivate(context), SUPPORT)).rejects.toBe(lost);
+  });
+
+  it('serves nobody without a journal', async () => {
+    const { limits, consume } = limitsAnswering({ allowed: true });
+    const { context } = httpContext(Handlers.prototype.limited, { id: USER });
+    await expect(
+      ActorContext.run(
+        () => new RateLimitGuard(new Reflector(), limits).canActivate(context),
+        SUPPORT,
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it('counts and journals nothing of the kind for the person themselves', async () => {
+    const { guard, context, consume, refused } = guarded({ allowed: false, retryAfterMs: 1_000 });
+    await expect(ActorContext.run(() => guard.canActivate(context))).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(new Set(subjects(consume))).toEqual(new Set([USER]));
+    expect(refused).not.toHaveBeenCalled();
   });
 });
 

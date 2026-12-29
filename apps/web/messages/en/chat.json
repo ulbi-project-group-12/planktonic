@@ -54,7 +54,7 @@
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",
       "notFound": "the channel was not found",
-      "keyReused": "this message key was already used in another channel",
+      "keyReused": "this message key was already used for another message",
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
@@ -136,15 +136,26 @@
     "uploadingPercent": "Uploading {percent}%",
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
-    "filesFailed": "Not uploaded ({failed} of {total}): {names}",
+    "filesFailed": "Send waits. Not uploaded ({failed} of {total}): {names}",
+    "filesNotUploaded": "Not uploaded ({failed} of {total}): {names}",
+    "retryOrRemove": "Retry or remove to send.",
     "removeFile": "Remove {name}",
     "dropFiles": "Drop files to attach them",
     "retry": "Retry",
     "retryUpload": "Retry uploading {name}",
+    "retryAll": "Retry all",
+    "retryAllInMinutes": "In {minutes} min",
+    "retryAllInSeconds": "In {seconds} s",
+    "sendWaitsForFiles": "To send, retry or remove the files that did not upload: {count}",
+    "sendWaitsForUploads": "The message can be sent once the files are uploaded",
+    "sendWaitsForSchedule": "The message is being scheduled",
+    "sendWaitsForCheck": "Checking whether the message is already scheduled",
+    "tooManyFiles": "A message holds up to {max} files. Not added: {count}.",
     "uploadErrors": {
       "network": "No connection. Check the network and retry.",
       "expired": "The upload link has expired. Retry to get a new one.",
-      "rateLimited": "Too many uploads. Retry in {seconds} s.",
+      "rateLimited": "Retry in {seconds} s: too many uploads.",
+      "rateLimitedMinutes": "Retry in {minutes} min: too many uploads.",
       "rateLimitedOver": "Too many uploads. You can retry now.",
       "failed": "The upload failed. Retry."
     },
@@ -171,6 +182,25 @@
     "scheduling": "Scheduling…",
     "scheduled": "The message will be sent {time}",
     "failed": "Could not schedule the message",
+    "alreadyScheduled": "Already scheduled for {time}",
+    "alreadySent": "This message has already been sent",
+    "notSentInTime": "The scheduled message was not sent",
+    "textStays": "What is in the field now is different, so it stays there.",
+    "sendAnywayTitle": "Send this one anyway?",
+    "sendAnywayText": "A message you tried to schedule may still go out {time}: “{text}”",
+    "sendAnywayTextNoTime": "A message you tried to schedule may still go out: “{text}”",
+    "sendAnywayOthers": "{count, plural, one {One other version may go out instead.} other {One of # other versions may go out instead.}}",
+    "sendAnyway": "Send anyway",
+    "isOut": "Already in the channel",
+    "changeHint": "You can change the scheduled message under “Scheduled”.",
+    "sendNowHint": "To send it right away, open “Scheduled” and choose “Send now”.",
+    "unconfirmed": "Could not confirm that the message is scheduled",
+    "unconfirmedHint": "The text is still in the field. Schedule or send it again: it will not go out twice.",
+    "notSent": "The message was not sent",
+    "notSentUnclear": "It may already be scheduled, and that could not be checked. The text is still in the field: try again.",
+    "notSentChanged": "The message or the channel changed while we checked whether it is already scheduled. Send it again.",
+    "notSentLeft": "You left the channel while we checked whether it is already scheduled. The text is still in its field there.",
+    "textInList": "The text is under “Scheduled”.",
     "listButton": "{count, plural, one {# scheduled} other {# scheduled}}",
     "failedCount": "{count, plural, one {# not sent} other {# not sent}}",
     "listTitle": "Scheduled",
@@ -184,7 +214,20 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "actionFailed": "That did not work",
-    "noFiles": "Files cannot be scheduled: send them now or remove them first."
+    "noFiles": "Files cannot be scheduled: send them now or remove them first.",
+    "sentKept": "Already sent. Your text is here.",
+    "goneKept": "No longer scheduled. Your text is here.",
+    "goneTitle": "Not saved: the message is no longer scheduled",
+    "goneText": "Your text is still under “Scheduled”: copy it there.",
+    "unknownKept": "The list is not loaded. Your text is here.",
+    "keptButton": "Unsaved text",
+    "copy": "Copy",
+    "discard": "Discard text",
+    "replacedTitle": "Not sent: a changed version is already in the channel",
+    "replacedText": "You scheduled this message, then changed it, and the changed version went out. Your text is back in the field.",
+    "replacedKept": "Your text is still in the feed as not sent: copy it there.",
+    "changedElsewhere": "The scheduled message was changed elsewhere",
+    "changedText": "Now it says: “{text}”. Save again to replace it."
   },
   "typing": {
     "one": "{name} is typing…",
@@ -204,7 +247,14 @@
       "overwrite": "Save my text over it",
       "latestFailed": "Couldn't load the latest saved version.",
       "retryLatest": "Load again"
-    }
+    },
+    "notSaved": "Your edit was not saved",
+    "unconfirmed": "Could not confirm that your edit was saved",
+    "textKept": "Your text is still there: go back to the channel to finish it.",
+    "closed": "The message is no longer there, so your edit was closed",
+    "copyText": "Copy my text",
+    "copied": "Text copied",
+    "copyFailed": "Could not copy the text. Select it and copy it by hand."
   },
   "connection": {
     "banner": {
@@ -250,7 +300,7 @@
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",
       "notFound": "the channel was not found",
-      "keyReused": "this message key was already used in another channel",
+      "keyReused": "this message key was already used for another message",
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
@@ -311,6 +361,10 @@
     "submit": "Forward",
     "failed": "Couldn’t forward the message",
     "done": "Message forwarded",
+    "unclearTitle": "The message may have been forwarded",
+    "unclear": "No clear answer. While this window stays open, trying again with the same channel and note makes no second copy. If you close it, check that channel before you forward again.",
+    "unclearClosed": "No clear answer. Check the channel before you forward it again.",
+    "unclearOther": "An earlier try may have gone through. Forwarding now may make a second copy.",
     "openCopy": "Open",
     "groupFallback": "Group conversation"
   },
@@ -322,5 +376,29 @@
     "pickerTitle": "Add reaction",
     "pick": "React with {emoji}",
     "failed": "The reaction was not saved. Try again."
+  },
+  "pullRequest": {
+    "sender": "GitHub",
+    "label": "Pull request",
+    "number": "#{number}",
+    "author": "by {login}",
+    "unknownAuthor": "Author unknown",
+    "state": {
+      "OPEN": "Open",
+      "DRAFT": "Draft",
+      "MERGED": "Merged",
+      "CLOSED": "Closed"
+    },
+    "ci": {
+      "SUCCESS": "Checks passed",
+      "FAILURE": "Checks failed",
+      "NEUTRAL": "Checks: no result"
+    },
+    "review": {
+      "APPROVED": "Approved",
+      "CHANGES_REQUESTED": "Changes requested",
+      "requested": "Review requested: {count}"
+    },
+    "cardName": "Pull request #{number}"
   }
 }

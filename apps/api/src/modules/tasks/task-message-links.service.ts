@@ -7,6 +7,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { visibleMessageText } from '../messages/support-view.js';
 import {
   TaskMessageLinksRepository,
   type TaskMessageLinkRow,
@@ -27,7 +28,11 @@ function toLinkedMessage({ createdAt, message }: TaskMessageLinkRow): TaskLinked
     channelId: message.channelId,
     authorName: deleted ? null : message.author.name,
     // Array.from counts code points, so the cut never splits a surrogate pair.
-    preview: deleted ? null : Array.from(message.bodyText).slice(0, LINKED_PREVIEW_LENGTH).join(''),
+    preview: deleted
+      ? null
+      : Array.from(visibleMessageText(message.kind, message.bodyText))
+          .slice(0, LINKED_PREVIEW_LENGTH)
+          .join(''),
     deleted,
     linkedAt: createdAt.toISOString(),
   };

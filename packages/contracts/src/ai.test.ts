@@ -171,6 +171,19 @@ describe('AiRequest', () => {
     expect(AiRequest.safeParse(error).success).toBe(true);
   });
 
+  it('accepts a request that ended because AI is switched off', () => {
+    const error = { code: 'ai.disabled', message: ERROR_MESSAGES['ai.disabled'] };
+    const request = {
+      ...queued,
+      status: 'ERROR',
+      position: null,
+      etaMs: undefined,
+      finishedAt: '2026-12-09T10:00:05.000Z',
+      error,
+    };
+    expect(AiRequest.parse(request)).toMatchObject({ status: 'ERROR', error });
+  });
+
   it('refuses a position below 1 and an error code that is not an AI error', () => {
     expect(AiRequest.safeParse({ ...queued, position: 0 }).success).toBe(false);
     const error = { code: 'workspace.not_found', message: 'x' };

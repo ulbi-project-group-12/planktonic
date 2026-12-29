@@ -1,10 +1,16 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { getChannelListGroupConversationsQueryKey } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
 import { useCreateGroupConversation, useGroupConversations } from './group-conversations';
 
 const SLUG = 'group-cache-test';
@@ -91,5 +97,55 @@ describe('useCreateGroupConversation', () => {
     expect(queryClient.getQueryData(getChannelListGroupConversationsQueryKey(SLUG))).toEqual([
       group,
     ]);
+  });
+
+  describe('after the session ended', () => {
+    function heldCreation() {
+      startTestSession();
+      const held = holdAnswer(() => HttpResponse.json({ channelId: GROUP_ID }, { status: 201 }));
+      let listRequests = 0;
+      server.use(
+        http.get(`*/api/workspaces/${SLUG}/group-conversations`, () => {
+          listRequests += 1;
+          return HttpResponse.json([]);
+        }),
+        http.post(`*/api/workspaces/${SLUG}/group-conversations`, held.handler),
+      );
+      return { held, countLists: () => listRequests };
+    }
+
+    it('a late answer does not touch the list of the next account', async () => {
+      const { held } = heldCreation();
+      const { queryClient } = renderWithApi(<Groups />);
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await held.asked;
+      await leaveFromAnotherTab({ nextUserSignsIn: true });
+      const cancel = vi.spyOn(queryClient, 'cancelQueries');
+      held.answer();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+      expect(cancel).not.toHaveBeenCalled();
+    });
+
+    it('nor does one that came just before', async () => {
+      const { held, countLists } = heldCreation();
+      const { queryClient } = renderWithApi(<Groups />);
+      await waitFor(() => {
+        expect(countLists()).toBe(1);
+      });
+      const { cancel, release } = holdCancelQueries(queryClient);
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      held.answer();
+      await waitFor(() => {
+        expect(cancel).toHaveBeenCalled();
+      });
+      await leaveFromAnotherTab({ nextUserSignsIn: true });
+      invalidate.mockClear();
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(invalidate).not.toHaveBeenCalled();
+    });
   });
 });

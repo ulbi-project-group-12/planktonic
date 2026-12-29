@@ -1,8 +1,12 @@
-import { NotFoundException } from '@nestjs/common';
+import { HttpException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { SearchCursor, SearchMessagesQuerySchema } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { SEARCH_LIMITS_TOKEN, type SearchLimits } from '../../core/prisma/search-limits.js';
+import { SearchBudget, SearchBusyError, SearchTimeoutError } from './search-budget.js';
 import {
   HIGHLIGHT_START,
   HIGHLIGHT_STOP,
@@ -42,7 +46,12 @@ const headlines = vi.fn<SearchRepository['headlines']>();
 const getWorkspaceRole = vi.fn<AccessService['getWorkspaceRole']>();
 const listReadableChannelIds = vi.fn<AccessService['listReadableChannelIds']>();
 
+/** Any budget; its sharing is tested on its own. */
+const BUDGET = expect.any(SearchBudget) as SearchBudget;
+const LIMITS: SearchLimits = { budgetMs: 3000, minStepMs: 500, poolSize: 3, poolWaitMs: 1000 };
+
 let service: SearchService;
+let metrics: MetricsService;
 
 beforeEach(async () => {
   findWorkspaceBySlug.mockReset().mockResolvedValue({ id: WORKSPACE });
@@ -66,9 +75,12 @@ beforeEach(async () => {
         },
       },
       { provide: AccessService, useValue: { getWorkspaceRole, listReadableChannelIds } },
+      MetricsService,
+      { provide: SEARCH_LIMITS_TOKEN, useValue: LIMITS },
     ],
   }).compile();
   service = moduleRef.get(SearchService);
+  metrics = moduleRef.get(MetricsService);
 });
 
 const query = (input: Record<string, string>) => SearchMessagesQuerySchema.parse(input);
@@ -77,12 +89,31 @@ describe('SearchService.searchMessages', () => {
   it('searches only the channels the caller may read in the workspace', async () => {
     await service.searchMessages('dev', USER, query({ q: 'deploy' }));
     expect(listReadableChannelIds).toHaveBeenCalledWith({ id: USER }, WORKSPACE, undefined);
-    expect(searchMessages).toHaveBeenCalledWith({
-      readableChannelIds: [CHANNEL],
-      text: 'deploy',
-      after: null,
-      take: 21,
-    });
+    expect(searchMessages).toHaveBeenCalledWith(
+      {
+        readableChannelIds: [CHANNEL],
+        text: 'deploy',
+        withoutPullRequests: false,
+        after: null,
+        take: 21,
+      },
+      BUDGET,
+    );
+  });
+
+  it('finds no pull request messages for a support session (UL-330)', async () => {
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    await ActorContext.run(
+      () => service.searchMessages('dev', USER, query({ q: 'deploy' })),
+      support,
+    );
+    // The full-text search and, as it found nothing, the search by similarity.
+    for (const search of [searchMessages, searchMessagesBySimilarity]) {
+      expect(search).toHaveBeenCalledWith(
+        expect.objectContaining({ withoutPullRequests: true }),
+        BUDGET,
+      );
+    }
   });
 
   it.each([
@@ -142,6 +173,7 @@ describe('SearchService.searchMessages', () => {
     await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
     expect(searchMessages).toHaveBeenCalledWith(
       expect.objectContaining({ after: { rank: 0.25, id: hitRow(2, 0.25).id } }),
+      BUDGET,
     );
   });
 
@@ -149,12 +181,16 @@ describe('SearchService.searchMessages', () => {
     it('runs when full-text search finds nothing, with the same readable channels', async () => {
       searchMessagesBySimilarity.mockResolvedValue([hitRow(1, 0.7)]);
       const page = await service.searchMessages('dev', USER, query({ q: 'деплй' }));
-      expect(searchMessagesBySimilarity).toHaveBeenCalledWith({
-        readableChannelIds: [CHANNEL],
-        text: 'деплй',
-        after: null,
-        take: 21,
-      });
+      expect(searchMessagesBySimilarity).toHaveBeenCalledWith(
+        {
+          readableChannelIds: [CHANNEL],
+          text: 'деплй',
+          withoutPullRequests: false,
+          after: null,
+          take: 21,
+        },
+        BUDGET,
+      );
       expect(page.approximate).toBe(true);
       expect(page.items.map((hit) => hit.id)).toEqual([hitRow(1, 0.7).id]);
     });
@@ -198,6 +234,7 @@ describe('SearchService.searchMessages', () => {
       expect(searchMessages).not.toHaveBeenCalled();
       expect(searchMessagesBySimilarity).toHaveBeenLastCalledWith(
         expect.objectContaining({ after: { rank: 0.8, id: hitRow(2, 0.8).id } }),
+        BUDGET,
       );
       expect(second).toMatchObject({ nextCursor: null, approximate: true });
     });
@@ -214,6 +251,58 @@ describe('SearchService.searchMessages', () => {
       const page = await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
       expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
       expect(page.approximate).toBe(false);
+    });
+  });
+
+  describe('limits (UL-907)', () => {
+    const refusal = async (promise: Promise<unknown>) => {
+      const error: unknown = await promise.catch((e: unknown) => e);
+      if (!(error instanceof HttpException))
+        throw new Error('expected a refusal', { cause: error });
+      return { status: error.getStatus(), body: error.getResponse() };
+    };
+    const timeouts = async () => (await metrics.searchTimeouts.get()).values[0]?.value;
+    const slow = () => service.searchMessages('dev', USER, query({ q: 'deploy' }));
+
+    it('answers 422 and counts it when the full-text search runs out of time', async () => {
+      searchMessages.mockRejectedValue(new SearchTimeoutError('late'));
+      expect(await refusal(slow())).toEqual({
+        status: 422,
+        body: expect.objectContaining({ code: 'search.timeout' }) as unknown,
+      });
+      expect(await timeouts()).toBe(1);
+      expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
+    });
+
+    it('answers 422, not an empty page, when no time is left for the fallback', async () => {
+      searchMessagesBySimilarity.mockRejectedValue(new SearchTimeoutError('late'));
+      expect((await refusal(slow())).status).toBe(422);
+    });
+
+    it('answers 429 with a wait when every search connection is busy', async () => {
+      searchMessages.mockRejectedValue(new SearchBusyError('full'));
+      expect(await refusal(slow())).toEqual({
+        status: 429,
+        body: expect.objectContaining({
+          code: 'request.rate_limited',
+          retryAfterMs: 2000,
+        }) as unknown,
+      });
+      expect(await timeouts()).toBe(0);
+    });
+
+    it('leaves any other failure as it is', async () => {
+      const failure = new Error('database down');
+      searchMessages.mockRejectedValue(failure);
+      await expect(slow()).rejects.toBe(failure);
+    });
+
+    it('gives all queries of one search the same budget, and the next search a new one', async () => {
+      await slow();
+      const shared = searchMessages.mock.calls[0]?.[1];
+      expect(searchMessagesBySimilarity.mock.calls[0]?.[1]).toBe(shared);
+      await slow();
+      expect(searchMessages.mock.calls[1]?.[1]).not.toBe(shared);
     });
   });
 
@@ -235,6 +324,7 @@ describe('SearchService.searchMessages', () => {
       });
       expect(searchMessages).toHaveBeenCalledWith(
         expect.objectContaining({ readableChannelIds: [CHANNEL] }),
+        BUDGET,
       );
     });
 
@@ -244,6 +334,7 @@ describe('SearchService.searchMessages', () => {
       ).resolves.toEqual({ items: [], nextCursor: null, approximate: false });
       expect(searchMessages).toHaveBeenCalledWith(
         expect.objectContaining({ readableChannelIds: [] }),
+        BUDGET,
       );
     });
 
@@ -263,8 +354,11 @@ describe('SearchService.searchMessages', () => {
         from: new Date('2026-02-28T21:00:00.000Z'),
         to: new Date('2026-03-05T21:00:00.000Z'),
       };
-      expect(searchMessages).toHaveBeenCalledWith(expect.objectContaining(filters));
-      expect(searchMessagesBySimilarity).toHaveBeenCalledWith(expect.objectContaining(filters));
+      expect(searchMessages).toHaveBeenCalledWith(expect.objectContaining(filters), BUDGET);
+      expect(searchMessagesBySimilarity).toHaveBeenCalledWith(
+        expect.objectContaining(filters),
+        BUDGET,
+      );
     });
   });
 
@@ -291,7 +385,10 @@ describe('SearchService.searchMessages', () => {
       expect(headlines).toHaveBeenCalledExactlyOnceWith(
         [{ id: first.id, text: 'deploy @Ann' }],
         'deploy',
+        BUDGET,
       );
+      // The very budget of the search before it, not a new 3 s (UL-907).
+      expect(headlines.mock.calls[0]?.[2]).toBe(searchMessages.mock.calls[0]?.[1]);
       expect(page.items.map((hit) => [hit.id, hit.text])).toEqual([
         [first.id, 'deploy @Ann'],
         [plain.id, 'deploy 2'],

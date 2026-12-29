@@ -1,13 +1,16 @@
 'use client';
 
+import { Users } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useProject } from '@/entities/project';
+import { useProject, useProjectMembers } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Button, Skeleton, Typography } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Badge, Button, Skeleton, Typography } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
+import { ProjectNotificationLevel } from './project-notification-level';
 
 interface ProjectOverviewProps {
   workspaceSlug: string;
@@ -17,9 +20,9 @@ interface ProjectOverviewProps {
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 
 /**
- * Project page (UL-219): name, key and description inside the workspace shell — the
- * "Members"/"Create channel" actions stay with their own tickets. A 404 gets a way
- * back to the workspace; other failures offer a retry.
+ * Project page (UL-219): name, key and description inside the workspace shell, plus the
+ * navigation links (Tasks gated by `canReadTasks`, Members with its member count from UL-573).
+ * A 404 gets a way back to the workspace; other failures offer a retry.
  */
 export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewProps) {
   const t = useTranslations('project.overview');
@@ -27,6 +30,7 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
   const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
   const workspace = useWorkspace(workspaceSlug);
+  const members = useProjectMembers(workspaceSlug, projectKey);
 
   if (project.isPending) {
     return (
@@ -38,7 +42,13 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
     );
   }
 
-  if (project.isError) {
+  // A failed read in the background keeps the page and its open menu; a refusal closes it.
+  if (
+    project.isError &&
+    (project.data === undefined ||
+      hasApiStatus(project.error, 403) ||
+      hasApiStatus(project.error, 404))
+  ) {
     const notFound = hasApiStatus(project.error, 404);
     return (
       <main className={columnClass}>
@@ -89,11 +99,27 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
         {project.data.description || t('noDescription')}
       </Typography>
       <div className="flex flex-wrap gap-3">
+        {project.data.canReadTasks && (
+          <Link
+            href={routes.projectTasks(workspaceSlug, projectKey)}
+            className={buttonClassName({ variant: 'solid', className: 'w-fit' })}
+          >
+            {t('tasks')}
+          </Link>
+        )}
+        {/* Badge stays mounted while loading or after a failed count so the next links never shift. */}
         <Link
-          href={routes.projectTasks(workspaceSlug, projectKey)}
-          className={buttonClassName({ variant: 'solid', className: 'w-fit' })}
+          href={routes.projectMembers(workspaceSlug, projectKey)}
+          className={buttonClassName({ variant: 'secondary', className: 'w-fit gap-2' })}
         >
-          {t('tasks')}
+          <Users className="size-4" aria-hidden />
+          {t('members')}
+          {/* Fixed width fits the 99+ cap so 0 -> 10 or 99 -> 99+ never shifts the links. */}
+          <Badge
+            count={members.data?.length ?? 0}
+            variant="muted"
+            className={cn('w-10 shrink-0', !members.isSuccess && 'invisible')}
+          />
         </Link>
         <Link
           href={routes.projectStandups(workspaceSlug, projectKey)}
@@ -116,6 +142,12 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
           </Link>
         )}
       </div>
+      <ProjectNotificationLevel
+        key={`${workspaceSlug}/${projectKey}`}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        projectName={project.data.name}
+      />
     </main>
   );
 }

@@ -324,7 +324,11 @@ export class TwoFactorController {
   @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
   @ApiZodResponse(400, 'Invalid ticket or code fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Invalid sign-in ticket or authentication code', unauthorizedResponse)
-  @ApiZodResponse(429, 'Too many login attempts', LoginRateLimitResponseSchema)
+  @ApiZodResponse(
+    429,
+    'Too many login attempts, or too many wrong authenticator codes today',
+    z.union([LoginRateLimitResponseSchema, TwoFactorRateLimitResponseSchema]),
+  )
   async completeLogin(
     @Body({ schema: TwoFactorLoginRequestSchema }) body: TwoFactorLoginRequest,
     @Ip() ip: string,

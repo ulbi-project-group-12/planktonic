@@ -29,6 +29,12 @@ model Channel {
   lastSeq     BigInt      @default(0) @map("last_seq")
   /// workspace_id + sorted member ids of a DM: one row per pair of people (ADR-0003).
   dmKey       String?     @unique @map("dm_key")
+  /// The client's key of the creation of a GROUP (UL-1038): a repeat with it finds this row. Null for
+  /// every other channel and when the client sent none; nulls do not conflict.
+  clientRequestId   String? @map("client_request_id") @db.Uuid
+  /// SHA-256 of what was asked for with that key (the workspace and the chosen people): members leave
+  /// later, so `members` does not tell. Null exactly when clientRequestId is.
+  clientRequestHash String? @map("client_request_hash")
   createdById String      @map("created_by_id") @db.Uuid
   archivedAt  DateTime?   @map("archived_at") @db.Timestamptz(3)
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -46,7 +52,10 @@ model Channel {
   standupConfigs    StandupConfig[]
   files             File[]
   aiChunks          AiChunk[]
+  voiceAccessStates VoiceAccessState[]
+  notifiedRepos     ProjectRepo[]
 
+  @@unique([createdById, clientRequestId])
   @@index([workspaceId])
   @@index([projectId])
   @@map("channels")

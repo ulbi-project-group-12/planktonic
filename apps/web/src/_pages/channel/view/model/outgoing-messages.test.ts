@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { ApiError } from '@/shared/api';
+import { ApiError, SessionRefreshError } from '@/shared/api';
 import {
   addPendingOutgoing,
   buildFeedRows,
@@ -223,6 +223,43 @@ describe('sendAnnouncement', () => {
   });
 });
 
+describe('a send that shares the key of a scheduled message (UL-1051)', () => {
+  const row: OutgoingMessage = {
+    ...pending(CLIENT_MSG_ID, 'mine'),
+    draft: { text: 'mine', mentions: [] },
+  };
+  const other = confirmed('m-1', CLIENT_MSG_ID_LOWER);
+  const same = { ...other, body: 'mine' };
+
+  it('is hidden only by a message with its text', () => {
+    expect(buildFeedRows([other], [row], 'author').map((item) => item.status)).toEqual([
+      'confirmed',
+      'pending',
+    ]);
+    expect(buildFeedRows([same], [row], 'author').map((item) => item.status)).toEqual([
+      'confirmed',
+    ]);
+  });
+
+  it('is announced as sent by its key once the server has answered it', () => {
+    const history: OutgoingHistory = { prev: [row], missing: new Set() };
+    const { next, announcement } = nextOutgoingHistory(
+      history,
+      [],
+      [other],
+      new Set([CLIENT_MSG_ID_LOWER]),
+    );
+    expect(announcement).toEqual({ kind: 'sent' });
+    expect(next).toEqual({ prev: [], missing: new Set() });
+  });
+
+  it('is not announced as sent when it left the feed for the field', () => {
+    const history: OutgoingHistory = { prev: [row], missing: new Set() };
+    expect(nextOutgoingHistory(history, [], [other]).announcement).toBeNull();
+    expect(nextOutgoingHistory(history, [], [same]).announcement).toEqual({ kind: 'sent' });
+  });
+});
+
 describe('nextOutgoingHistory', () => {
   function history(prev: OutgoingMessage[] = [], missing: string[] = []): OutgoingHistory {
     return { prev, missing: new Set(missing) };
@@ -256,6 +293,13 @@ describe('nextOutgoingHistory', () => {
 });
 
 describe('classifySendError', () => {
+  it('knows that a send stopped by a failed session refresh was not stored', () => {
+    expect(classifySendError(new SessionRefreshError())).toEqual({
+      retryable: true,
+      reason: 'unavailable',
+    });
+  });
+
   it('treats an OfflineError as retryable offline with a certain outcome', () => {
     const failure = classifySendError(new OfflineError());
     expect(failure).toEqual({ retryable: true, reason: 'offline' });

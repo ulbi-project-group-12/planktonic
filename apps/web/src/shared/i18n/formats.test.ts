@@ -1,6 +1,6 @@
 import { createFormatter } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import { fileSizeParts, formats } from './formats';
+import { adminSizeParts, fileSizeParts, formats } from './formats';
 
 const date = new Date('2026-11-30T14:05:00Z');
 
@@ -41,5 +41,27 @@ describe('formats', () => {
     expect(en.number(...fileSizeParts(1.5 * 1024 * 1024))).toBe('1.5 MB');
     expect(en.number(...fileSizeParts(340 * 1024))).toMatch(/^340\s?kB$/i);
     expect(fileSizeParts(10)).toEqual([0.1, 'kilobytes']);
+  });
+
+  it('picks the unit of a platform-wide size from a digit string', () => {
+    const GIB = 1024n ** 3n;
+    expect(adminSizeParts('0')).toEqual([0, 'kilobytes']);
+    expect(adminSizeParts('1')).toEqual([0.1, 'kilobytes']);
+    expect(adminSizeParts('1536')).toEqual([1.5, 'kilobytes']);
+    expect(adminSizeParts(String(GIB - 1024n * 1024n))).toEqual([1023, 'megabytes']);
+    expect(adminSizeParts(String(GIB - 1n))).toEqual([1, 'gigabytes']);
+    expect(adminSizeParts(String(GIB))).toEqual([1, 'gigabytes']);
+    expect(adminSizeParts(String(1024n * GIB - 100n * GIB))).toEqual([924, 'gigabytes']);
+    expect(adminSizeParts(String(1024n * GIB))).toEqual([1, 'terabytes']);
+    // Above 2^53, where a number would already have lost the last digits.
+    expect(adminSizeParts(String(2n ** 60n))).toEqual([1048576, 'terabytes']);
+  });
+
+  it('formats a platform-wide size by locale', () => {
+    const size = String((5n * 1024n ** 3n) / 2n);
+    expect(formatterFor('en').number(...adminSizeParts(size))).toBe('2.5 GB');
+    expect(formatterFor('ru').number(...adminSizeParts(size))).toMatch(/^2,5\s?ГБ$/);
+    expect(formatterFor('en').number(...adminSizeParts(String(1024n ** 4n)))).toBe('1 TB');
+    expect(formatterFor('ru').number(...adminSizeParts(String(1024n ** 4n)))).toMatch(/^1\s?ТБ$/);
   });
 });

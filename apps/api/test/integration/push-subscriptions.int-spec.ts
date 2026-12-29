@@ -153,3 +153,42 @@ it('keeps at most MAX_PUSH_SUBSCRIPTIONS_PER_USER browsers per user, dropping th
   expect(kept).not.toContain(endpoints[1]);
   expect(kept).toContain(endpoints.at(-1));
 });
+
+it('does not count a browser of an expired session it could not delete towards the limit', async () => {
+  const ada = await createUser('ada');
+  const adaSession = await signIn(ada.id);
+  const expiredSession = await signIn(ada.id);
+  const push = repository();
+  const save = async (name: string, sessionId = adaSession) => {
+    const endpoint = `https://push.example/${name}`;
+    expect(await push.upsert(ada.id, sessionId, subscription(endpoint), null)).toBe(true);
+    return endpoint;
+  };
+  const live: string[] = [];
+  for (let index = 1; index < MAX_PUSH_SUBSCRIPTIONS_PER_USER; index += 1)
+    live.push(await save(`live-${String(index)}`));
+  // The newest row, so by age alone it would stay and push a live one out.
+  const expired = await save('expired', expiredSession);
+  await stand.prisma.session.update({
+    where: { id: expiredSession },
+    data: { expiresAt: new Date(Date.now() - 1000) },
+  });
+
+  const kept = async () => (await push.listForUser(ada.id)).map(({ endpoint }) => endpoint).sort();
+  await stand.prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM push_subscriptions WHERE endpoint = ${expired} FOR UPDATE`;
+      // The twentieth live browser: nothing has to go.
+      live.push(await save('live-20'));
+      expect(await kept()).toEqual([...live].sort());
+      // The twenty-first: the oldest live one goes.
+      live.push(await save('live-21'));
+      expect(await kept()).toEqual(live.slice(1).sort());
+    },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
+  );
+  // Nobody holds the expired row any more, so the next save takes it.
+  await save('live-21');
+  expect(await stand.prisma.pushSubscription.count({ where: { endpoint: expired } })).toBe(0);
+  expect(await kept()).toEqual(live.slice(1).sort());
+});

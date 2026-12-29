@@ -2,6 +2,7 @@
 // Runs the Playwright harness against the local dev services or the CI service containers.
 // The harness uses its own database, Redis logical DB and ports, so a developer's `pnpm dev`
 // can keep running beside it. It never drops or truncates data: tests create unique rows.
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +104,18 @@ const childEnv = {
   // A download link lives 5 s here instead of 120 (UL-273): e2e/tests/file-access.spec.ts checks
   // that an expired link serves nothing without waiting two minutes. The test reads the same value.
   FILE_DOWNLOAD_URL_TTL_SECONDS: '5',
+  // A GitHub App that does not exist (UL-336): the webhook route then takes the deliveries the
+  // tests sign with this secret, visible here because it protects nothing but the throwaway
+  // stand. The key is new on every start and only has to parse. No client id and secret, so
+  // connecting stays unavailable and nothing on the stand calls GitHub.
+  GITHUB_APP_ID: '1',
+  GITHUB_APP_WEBHOOK_SECRET: 'e2e-only-github-webhook-secret-for-signed-fixtures',
+  GITHUB_APP_PRIVATE_KEY: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+    type: 'pkcs8',
+    format: 'pem',
+  }),
+  GITHUB_APP_CLIENT_ID: '',
+  GITHUB_APP_CLIENT_SECRET: '',
   // Prototype routes off, as in production: e2e/tests/prototypes-hidden.spec.ts checks the 404
   // (UL-471). `next dev` would otherwise serve them.
   ENABLE_PROTOTYPES: 'false',

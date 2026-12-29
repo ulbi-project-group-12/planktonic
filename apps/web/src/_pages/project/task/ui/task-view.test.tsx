@@ -156,6 +156,7 @@ describe('TaskView', () => {
     expect(screen.getByText('В работе')).toBeInTheDocument();
     // next-intl 'dateTime' format, Russian: 30 нояб. 2026 г., 14:05 (UTC-shifted per tz).
     expect(screen.getByText(/2026/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Пул-реквесты' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'К списку задач' })).toHaveAttribute(
       'href',
       `/workspaces/${SLUG}/projects/${KEY}/tasks`,
@@ -206,46 +207,32 @@ describe('TaskView', () => {
     expect(screen.getByRole('link', { name: 'Открыть в канале' })).toBeInTheDocument();
   });
 
-  it('hides the channel link when a deleted message sits in an unreadable channel', async () => {
-    useTaskApi({
-      ...taskBody,
-      sourceMessage: {
+  it.each([
+    [
+      'of this server',
+      { messageId: null, channelId: null, deleted: false },
+      'Вы не можете читать канал этого сообщения.',
+    ],
+    // During a deploy the page can be newer than the server, which still names the channel.
+    [
+      'of an older server',
+      {
         messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
         channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
-        authorName: null,
-        preview: null,
         deleted: true,
-        channelReadable: false,
       },
-    });
-
-    renderWithApi(view(), { locale: 'ru' });
-
-    // preview is null in both readable and unreadable tombstones, so only the server's
-    // channelReadable keeps the dead-end link off the card.
-    expect(await screen.findByText('Сообщение удалено.')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
-  });
-
-  it('shows «no access» without the text when the channel is not readable', async () => {
+      'Сообщение удалено.',
+    ],
+  ])('shows no link to an unreadable channel in an answer %s', async (_case, source, text) => {
     useTaskApi({
       ...taskBody,
-      sourceMessage: {
-        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
-        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
-        authorName: null,
-        preview: null,
-        deleted: false,
-        channelReadable: false,
-      },
+      sourceMessage: { ...source, authorName: null, preview: null, channelReadable: false },
     });
 
     renderWithApi(view(), { locale: 'ru' });
 
-    expect(
-      await screen.findByText('Вы не можете читать канал этого сообщения.'),
-    ).toBeInTheDocument();
-    // The link would land on a channel the reader cannot open, so it is not rendered.
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    // The link would land on a channel the reader cannot open.
     expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
   });
 

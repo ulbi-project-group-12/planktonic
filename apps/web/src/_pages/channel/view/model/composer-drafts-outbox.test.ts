@@ -206,6 +206,35 @@ describe('unsent messages across a reload (UL-194)', () => {
     },
   );
 
+  it('keeps what was in the field of a send that shares a scheduled key, also for Retry (UL-1051)', async () => {
+    const draft = { text: '@Ann hi', mentions: [{ label: 'Ann', userId: OTHER_CHANNEL }] };
+    const first = await openPage();
+    first.drafts.addPendingChannelSend(CHANNEL, { ...pending(ID_A, 'hi', 100), draft });
+    // As `onMutate` does: the same send again, without the draft.
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'hi', 100));
+    await closePage(first);
+
+    const { drafts } = await openPage();
+    expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({ status: 'failed', draft });
+    drafts.retryPendingChannelSend(CHANNEL, ID_A);
+    expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({ status: 'pending', draft });
+  });
+
+  it('does not take another text under a scheduled key for the send (UL-1051)', async () => {
+    const { drafts } = await openPage();
+    const draft = { text: 'hi', mentions: [] };
+    const seen = (body: string) => {
+      drafts.confirmFromFeed(CHANNEL, { clientMsgId: ID_A.toLowerCase(), body } as MessageResponse);
+      return drafts.getPendingChannelSend(CHANNEL, ID_A);
+    };
+    drafts.addPendingChannelSend(CHANNEL, { ...pending(ID_A, 'hi', 100), draft });
+    expect(seen('changed')).toMatchObject({ body: 'hi', status: 'pending' });
+    expect(seen('hi')).toBeUndefined();
+    // Any other send is known by its key alone: the message may have been edited since.
+    drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'hi', 100));
+    expect(seen('changed')).toBeUndefined();
+  });
+
   it('drops a send from storage once it is confirmed or removed by the user', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed', 100));

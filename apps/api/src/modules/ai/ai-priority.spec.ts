@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AiKind } from '@app/contracts';
 import { AI_KIND_PRIORITY, AI_PRIORITY, aiGenerateJobOptions } from './ai-priority.js';
+import { AI_REQUEST_SWEEP_MAX_ROWS } from './sweep/ai-request-sweep.processor.js';
 
 const SRC = join(import.meta.dirname, '..', '..');
 
@@ -29,6 +30,12 @@ describe('ai.generate priorities', () => {
       priority: 10,
       attempts: 2,
     });
+  });
+
+  it('keeps a failed job, which holds the count of its repairs, longer than one sweep can need', () => {
+    const { removeOnFail } = aiGenerateJobOptions('r-1', AI_PRIORITY.BACKGROUND);
+    expect(removeOnFail).toEqual({ age: 14 * 86_400, count: 10_000 });
+    expect(removeOnFail).toHaveProperty('count', AI_REQUEST_SWEEP_MAX_ROWS);
   });
 
   it('adds to ai.generate only through aiGenerateJobOptions', () => {

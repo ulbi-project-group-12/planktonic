@@ -24,6 +24,19 @@ export class AiIndexNothingStoredError extends Error {
 }
 
 /**
+ * A text changed under every try. The job that says so gets another attempt later: the events of
+ * those changes may have been dropped because it was waiting (UL-388).
+ */
+export class AiIndexUnsettledError extends Error {
+  constructor(channelId: string, seq: string, unsettled: number) {
+    super(
+      `AI index: channel ${channelId} seq ${seq} kept changing, chunks left out: ${String(unsettled)}`,
+    );
+    this.name = 'AiIndexUnsettledError';
+  }
+}
+
+/**
  * `PARTIAL`: every window was tried, and the index is not complete: `refused` and `unsettled` chunks
  * are not in it, or a row of another model is. `PAUSED`: there is more to do, the job goes to the
  * back of the queue. `DISABLED`: the admin's switch is off, or the server has no embedding provider;

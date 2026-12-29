@@ -1,6 +1,6 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, RequestTimeoutError } from './http-client';
+import { ApiError, apiFetch, RequestTimeoutError, SessionRefreshError } from './http-client';
 import { createQueryClient, shouldRetryQuery } from './query-client';
 
 afterEach(() => vi.restoreAllMocks());
@@ -26,6 +26,8 @@ it('retries server and network errors and a missing answer twice', () => {
 it('does not retry failures that cannot go away', async () => {
   expect(shouldRetryQuery(0, new DOMException('Aborted', 'AbortError'))).toBe(false);
   expect(shouldRetryQuery(0, new SyntaxError('Unexpected token'))).toBe(false);
+  // Waits for the new token instead of a timer (`refresh-outage.test.ts`).
+  expect(shouldRetryQuery(0, new SessionRefreshError())).toBe(false);
   // A URL the client refuses is a bug in the caller, not a network failure.
   const refused: unknown = await apiFetch('https://example.com/api/health').catch(
     (error: unknown) => error,

@@ -4,6 +4,7 @@ import {
   type ChannelRole,
   type ChannelType,
   type MentionKind,
+  type MessageKind,
   Prisma,
   type ProjectRole,
   type WsRole,
@@ -13,7 +14,12 @@ import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
+import {
+  PULL_REQUEST_SUMMARY,
+  type PullRequestSummaryRow,
+} from '../github/pull-requests/pull-request-message.js';
 import { messagePlainText } from './message-plain-text.js';
+import { SCHEDULE_ALREADY_SENT } from './scheduled-key.js';
 
 export interface MessageRow {
   id: string;
@@ -33,6 +39,7 @@ export interface MessageRow {
   threadSeq: number | null;
   replyCount: number;
   lastReplyAt: Date | null;
+  kind: MessageKind;
   forwardedFromId: string | null;
   forwardedChannelId: string | null;
   forwardedBody: string | null;
@@ -62,6 +69,8 @@ export interface CreateMessageRowResult {
   created: boolean;
   /** Who got a `mentions` row in this insert (UL-234); empty or absent for a retry. */
   mentions?: MentionTarget[];
+  /** This insert settled the author's scheduled message of the same key (UL-1051). */
+  settledSchedule?: boolean;
 }
 
 /** The message a set of mentions belongs to (UL-234, UL-341). */
@@ -176,7 +185,7 @@ type CreateTxResult =
   | { status: 'missing' }
   | { status: 'forbidden' }
   | { status: 'attachment_invalid' }
-  | { status: 'created'; row: MessageRow; mentions: MentionTarget[] };
+  | { status: 'created'; row: MessageRow; mentions: MentionTarget[]; settledSchedule: boolean };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -248,7 +257,8 @@ export class MessagesRepository {
    * `'forbidden'` when the locked facts deny the send.
    *
    * `mentions` (UL-234, UL-235): a `mentions` row for each person it resolves to, in the same
-   * transaction, so a message never commits without its mentions or the other way round.
+   * transaction, so a message never commits without its mentions or the other way round. The event
+   * that puts the message into the AI search index (UL-388) commits with it as well.
    */
   async create(
     channelId: string,
@@ -320,7 +330,10 @@ export class MessagesRepository {
           facts.channel.workspaceId,
           targets,
         );
-        return { status: 'created', row, mentions: targets };
+        await this.queueReindex(tx, facts, row);
+        // Last: the scheduled sender's own row is marked by its `mentions` callback above.
+        const settledSchedule = await this.settleSchedule(tx, row);
+        return { status: 'created', row, mentions: targets, settledSchedule };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
@@ -331,7 +344,12 @@ export class MessagesRepository {
         const stored = await this.findByKey(authorId, clientMsgId);
         return stored === null ? 'attachment_invalid' : { row: stored, created: false };
       }
-      return { row: outcome.row, created: true, mentions: outcome.mentions };
+      return {
+        row: outcome.row,
+        created: true,
+        mentions: outcome.mentions,
+        settledSchedule: outcome.settledSchedule,
+      };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -398,6 +416,34 @@ export class MessagesRepository {
     });
     return rows.flatMap(({ messageId, fileId, file }) =>
       messageId === null ? [] : [{ messageId, fileId, ...file }],
+    );
+  }
+
+  /**
+   * The pull requests the given messages are about (UL-330), by message id. Only where the message
+   * is still in the notification channel: the readers of a former one may not see the repository.
+   * Not an access check: whether this reader sees `projectRepoId` is for `canSeeRepo` to say.
+   */
+  async findPullRequests(
+    messageIds: readonly string[],
+  ): Promise<Map<string, PullRequestSummaryRow & { projectRepoId: string }>> {
+    const rows = await this.prisma.pullRequestMessage.findMany({
+      where: { messageId: { in: [...messageIds] } },
+      select: {
+        message: { select: { id: true, channelId: true } },
+        pullRequest: {
+          select: {
+            ...PULL_REQUEST_SUMMARY,
+            projectRepoId: true,
+            projectRepo: { select: { notifyChannelId: true } },
+          },
+        },
+      },
+    });
+    return new Map(
+      rows.flatMap(({ message, pullRequest: { projectRepo, ...row } }) =>
+        message.channelId === projectRepo.notifyChannelId ? [[message.id, row] as const] : [],
+      ),
     );
   }
 
@@ -528,7 +574,8 @@ export class MessagesRepository {
    * message; a readable channel that refuses writes gets `forbidden`.
    *
    * If the conditional update touches no rows, the current row is inspected only to choose the
-   * right error: missing message, another author, or an outdated version. A message that exists but
+   * right error: missing message, another author, or an outdated version. A pull request message
+   * (UL-330) is `forbidden` to everybody: its author is a stand-in. A message that exists but
    * belongs to a different channel is treated as `not_found`, so the endpoint never reveals a
    * foreign message by its UUID.
    *
@@ -574,6 +621,7 @@ export class MessagesRepository {
           authorId: authorId.toLowerCase(),
           version,
           deletedAt: null,
+          kind: { not: 'GITHUB' },
         },
         data: {
           body,
@@ -612,7 +660,9 @@ export class MessagesRepository {
         current.deletedAt !== null
       )
         return 'not_found';
-      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      if (current.authorId !== authorId.toLowerCase() || current.kind === 'GITHUB') {
+        return 'forbidden';
+      }
       return 'conflict';
     });
   }
@@ -692,8 +742,8 @@ export class MessagesRepository {
   }
 
   /**
-   * Has the worker build the AI search windows of a changed message again (UL-389). Only what the
-   * index holds: channel messages, not replies, and no direct or group conversation.
+   * Has the worker build the AI search windows of a new (UL-388) or changed (UL-389) message again.
+   * Only what the index holds: channel messages, not replies, and no direct or group conversation.
    */
   private async queueReindex(
     tx: Prisma.TransactionClient,
@@ -816,6 +866,45 @@ export class MessagesRepository {
       ) AS repliers
       WHERE rank <= ${limit}
       ORDER BY parent_id, rank`;
+  }
+
+  /**
+   * An ordinary message has just taken the key of the author's scheduled one (UL-1051): that one can
+   * never go out under it, so it is settled now, while the message still has the text it was sent
+   * with. The same text is sent; a text edited meanwhile fails with a reason, and stays with its
+   * author. An edit that races with this waits for the row, or this waits for it and compares the
+   * new text. Returns whether there was one, for the author's list to be read again.
+   */
+  private async settleSchedule(
+    tx: Prisma.TransactionClient,
+    message: MessageRow,
+  ): Promise<boolean> {
+    // A forward is another message, whatever its note says: no scheduled text equals null.
+    const sentText = message.forwardedFromId === null ? message.body : null;
+    const isSent = Prisma.sql`body = ${sentText}::text`;
+    const settled = await tx.$executeRaw`
+      UPDATE scheduled_messages
+      SET status = (CASE WHEN ${isSent} THEN 'SENT' ELSE 'FAILED' END)::scheduled_message_status,
+          message_id = CASE WHEN ${isSent} THEN ${message.id}::uuid END,
+          failure_code = CASE WHEN ${isSent} THEN NULL ELSE ${SCHEDULE_ALREADY_SENT}::text END,
+          updated_at = now()
+      WHERE author_id = ${message.authorId}::uuid
+        AND client_msg_id = ${message.clientMsgId}::uuid
+        AND channel_id = ${message.channelId}::uuid
+        AND status <> 'SENT'`;
+    return settled > 0;
+  }
+
+  /**
+   * The text this message went out with, if it was scheduled (UL-1051): a sent scheduled message
+   * never changes, so it tells also after the message was edited or deleted. Null for any other.
+   */
+  async findScheduledText({ authorId, clientMsgId, id }: MessageRow): Promise<string | null> {
+    const scheduled = await this.prisma.scheduledMessage.findUnique({
+      where: { authorId_clientMsgId: { authorId, clientMsgId }, status: 'SENT', messageId: id },
+      select: { body: true },
+    });
+    return scheduled?.body ?? null;
   }
 
   /** The author's message stored under this idempotency key, in any channel, or null. */

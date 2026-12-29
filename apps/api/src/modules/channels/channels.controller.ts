@@ -25,6 +25,7 @@ import {
   CreateGroupConversationRequestSchema,
   type CreateGroupConversationResponse,
   CreateGroupConversationResponseSchema,
+  GroupConversationKeyUsedResponseSchema,
   HttpErrorResponse,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
@@ -115,7 +116,11 @@ export class ChannelsController {
     summary: 'Create a group conversation',
     operationId: 'Channel_createGroupConversation',
   })
-  @ApiZodResponse(201, 'Group conversation created', CreateGroupConversationResponseSchema)
+  @ApiZodResponse(
+    201,
+    'Group conversation created, or the one already created for this clientRequestId',
+    CreateGroupConversationResponseSchema,
+  )
   @ApiZodResponse(
     400,
     'Invalid workspace slug or participant selection',
@@ -123,6 +128,11 @@ export class ChannelsController {
   )
   @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'clientRequestId was already used: for other people, or for a group its author has left',
+    GroupConversationKeyUsedResponseSchema,
+  )
   createGroupConversation(
     @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
     @Body({ schema: CreateGroupConversationRequestSchema }) input: CreateGroupConversationRequest,

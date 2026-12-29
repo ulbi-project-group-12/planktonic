@@ -3,12 +3,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
-import { useForm, type FieldError } from 'react-hook-form';
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useForm, useWatch, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
-import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
+import { type FormPress, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
+import { cn, ignoreHeldEnter } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { decisionDraftFromMessage } from '../model/draft';
@@ -17,6 +18,7 @@ import {
   type DecisionFormValues,
   type DecisionValidationKey,
 } from '../model/form-schema';
+import { isSameDecision, saveAttempts } from '../model/save-attempts';
 
 interface SaveDecisionDialogProps {
   workspaceSlug: string;
@@ -34,6 +36,9 @@ interface SaveDecisionDialogProps {
 /**
  * The «save as decision» window (UL-377). The reader stays in the channel: success is a toast
  * with a link to the project's decisions tab, not a navigation.
+ *
+ * Saving again after a lost answer makes no second decision (UL-1037): `saveAttempts` keeps the key
+ * of the save, and the text that went with it, until it is known what was stored.
  */
 export function SaveDecisionDialog({
   workspaceSlug,
@@ -47,52 +52,78 @@ export function SaveDecisionDialog({
   const errorText = useApiErrorText();
   const router = useRouter();
   const saveDecision = useSaveDecision(workspaceSlug);
-  const [submitError, setSubmitError] = useState<string>();
-  // A request belongs to the opening that sent it: once that opening is closed (or the window
-  // unmounted by a channel switch), its late answer must not close or annotate the next one.
-  const openingRef = useRef(0);
-  const [submitting, setSubmitting] = useState(false);
-  useEffect(
-    () => () => {
-      openingRef.current += 1;
-    },
-    [],
-  );
+  // The save outlives this window: closed, it goes on, and the next opening shows what came of it.
+  const attempt = saveAttempts.useAttempt(sourceMessage.id);
+  saveAttempts.useShownForm(sourceMessage.id, isShown);
+  const submitting = attempt?.sending ?? false;
+  const failure = attempt?.failure ?? null;
 
-  const draft = decisionDraftFromMessage(sourceMessage.body);
+  const initialValues = () =>
+    saveAttempts.get(sourceMessage.id)?.content ?? decisionDraftFromMessage(sourceMessage.body);
   const {
     register,
     handleSubmit,
     reset,
+    control,
     formState: { errors },
   } = useForm<DecisionFormValues>({
     resolver: zodResolver(decisionFormSchema),
-    defaultValues: draft,
+    defaultValues: initialValues(),
   });
+  const [title, body] = useWatch({ control, name: ['title', 'body'] });
+
+  const unanswered = attempt?.unanswered ?? [];
+  // Something other than these fields may be stored.
+  const isEdited = unanswered.some((sent) => !isSameDecision({ title, body }, sent));
 
   const close = () => {
-    openingRef.current += 1;
-    setSubmitting(false);
-    reset(decisionDraftFromMessage(sourceMessage.body));
-    setSubmitError(undefined);
+    saveAttempts.close(sourceMessage.id);
+    reset(initialValues());
     onClose();
   };
 
-  const onSubmit = handleSubmit(async (values) => {
-    const current = openingRef.current;
-    if (submitting) return;
-    setSubmitting(true);
-    setSubmitError(undefined);
-    const session = getSessionStamp();
-    try {
-      await saveDecision.mutateAsync({
+  // Saved: the window that shows this save closes, also one opened after the save had been sent.
+  const wasSubmittingRef = useRef(false);
+  useEffect(() => {
+    const isSaved = wasSubmittingRef.current && attempt === undefined;
+    wasSubmittingRef.current = submitting;
+    if (!isSaved) return;
+    reset(decisionDraftFromMessage(sourceMessage.body));
+    if (isShown) onClose();
+  }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body]);
+
+  // A message must not move the buttons (UL-836): from the first save on the form keeps its height,
+  // and the message takes its room from the fields, which then scroll.
+  const [formHeight, setFormHeight] = useState<number>();
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const setForm = useCallback(
+    (form: HTMLFormElement | null) => {
+      formRef.current = form;
+      // Opened while an earlier window's save is still under way.
+      if (form && saveAttempts.get(sourceMessage.id)?.sending) setFormHeight(form.offsetHeight);
+    },
+    [sourceMessage.id],
+  );
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Sent with Enter on a phone: the buttons and the message may be below the edge of the window.
+    if (failure) actionsRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [failure]);
+
+  const send = async (press: FormPress | null, values: DecisionFormValues) => {
+    // Not the rectangle: the opening animation scales it.
+    setFormHeight((height) => height ?? formRef.current?.offsetHeight);
+    const outcome = await saveAttempts.run(press, values, (clientRequestId) =>
+      saveDecision.mutateAsync({
         slug: workspaceSlug,
         key: projectKey,
-        data: { title: values.title, body: values.body, sourceMessageId: sourceMessage.id },
-      });
+        data: { ...values, sourceMessageId: sourceMessage.id, clientRequestId },
+      }),
+    );
+    if (outcome === null) return;
+    if (outcome.status === 'created') {
       // The decision exists whatever happened to the window: the toast is the sign of it even
-      // when the user closed the window while the request was in flight. Not after a sign-out.
-      if (session !== getSessionStamp()) return;
+      // when the user closed the window while the request was in flight.
       toast({
         title: t('save.saved'),
         action: {
@@ -102,14 +133,52 @@ export function SaveDecisionDialog({
           },
         },
       });
-      if (openingRef.current !== current) return;
-      close();
-    } catch (error) {
-      if (openingRef.current !== current) return;
-      setSubmitError(isApiError(error) ? errorText(error) : tCommon('errors.network'));
-      setSubmitting(false);
+      return;
     }
-  });
+    if (outcome.isShown) return;
+    switch (outcome.status) {
+      case 'lost':
+        toast({
+          palette: 'warning',
+          title: t('save.unclearTitle'),
+          description: t('save.unclearClosed'),
+        });
+        break;
+      case 'keyUsed':
+        toast({
+          palette: 'warning',
+          title: t('save.earlierSavedTitle'),
+          description: t('save.earlierSavedClosed'),
+        });
+        break;
+      case 'refused':
+        toast({
+          palette: 'danger',
+          title: t('save.failed'),
+          description: t('save.failedClosed', { reason: reasonText(outcome.error) }),
+        });
+    }
+  };
+
+  const onSubmit = (event: SyntheticEvent) => {
+    // Now: after the validation the window may be another one.
+    const press = saveAttempts.press(sourceMessage.id);
+    void handleSubmit((values) => send(press, values))(event);
+  };
+
+  const reasonText = (error: unknown) =>
+    isApiError(error) ? errorText(error) : tCommon('errors.network');
+
+  const refusal = failure?.status === 'refused' ? reasonText(failure.error) : undefined;
+
+  const messageTitle =
+    refusal !== undefined
+      ? t('save.failed')
+      : unanswered.length > 0
+        ? t('save.unclearTitle')
+        : failure?.status === 'keyUsed'
+          ? t('save.earlierSavedTitle')
+          : undefined;
 
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
@@ -129,26 +198,75 @@ export function SaveDecisionDialog({
 
   return (
     <Modal isShown={isShown} onClose={close} title={t('save.title')} size="m">
-      {submitError ? (
-        <Alert
-          palette="danger"
-          title={t('save.failed')}
-          description={submitError}
-          className="mb-4"
-        />
-      ) : null}
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        <Field label={t('form.title')} error={fieldError(errors.title)}>
-          <Input placeholder={t('form.titlePlaceholder')} autoFocus {...register('title')} />
-        </Field>
-        <Field label={t('form.body')} hint={t('form.bodyHint')} error={fieldError(errors.body)}>
-          <Textarea placeholder={t('form.bodyPlaceholder')} rows={6} {...register('body')} />
-        </Field>
-        <div className="flex justify-end gap-3 pt-1">
+      <form
+        ref={setForm}
+        onSubmit={onSubmit}
+        onKeyDown={ignoreHeldEnter}
+        noValidate
+        style={{ height: formHeight }}
+        className="flex flex-col gap-5"
+      >
+        {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
+        <div className="-m-1 flex min-h-28 flex-auto shrink-[9999] flex-col gap-5 overflow-y-auto p-1">
+          <Field label={t('form.title')} error={fieldError(errors.title)}>
+            <Input
+              placeholder={t('form.titlePlaceholder')}
+              autoFocus
+              readOnly={submitting}
+              {...register('title')}
+            />
+          </Field>
+          <Field label={t('form.body')} hint={t('form.bodyHint')} error={fieldError(errors.body)}>
+            <Textarea
+              placeholder={t('form.bodyPlaceholder')}
+              rows={6}
+              readOnly={submitting}
+              {...register('body')}
+            />
+          </Field>
+        </div>
+        {messageTitle === undefined ? null : (
+          // The fields give way first. A message too long for the rest scrolls by itself, so that it
+          // does not push the buttons out; hence the tab stop.
+          <div
+            role="group"
+            aria-label={messageTitle}
+            tabIndex={0}
+            className="min-h-0 shrink overflow-y-auto rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+          >
+            {unanswered.length > 0 ? (
+              // One place for both texts, as tall as the taller one: typing switches them. The key
+              // makes a new region for each lost answer: the same text again would not be read out.
+              <div key={unanswered.length} role="alert" className="grid grid-cols-1">
+                {[false, true].map((isForEdited) => (
+                  <Alert
+                    key={String(isForEdited)}
+                    palette={refusal === undefined ? 'warning' : 'danger'}
+                    role={null}
+                    title={messageTitle}
+                    description={[refusal, t(isForEdited ? 'save.unclearEdited' : 'save.unclear')]
+                      .filter(Boolean)
+                      .join(' ')}
+                    className={cn(
+                      'col-start-1 row-start-1',
+                      isForEdited !== isEdited && 'invisible',
+                    )}
+                  />
+                ))}
+              </div>
+            ) : refusal !== undefined ? (
+              <Alert palette="danger" title={messageTitle} description={refusal} />
+            ) : failure?.status === 'keyUsed' ? (
+              <Alert palette="warning" title={messageTitle} description={t('save.earlierSaved')} />
+            ) : null}
+          </div>
+        )}
+        <div ref={actionsRef} className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={submitting}>
+          {/* A closed window stays for its animation: a press in it must not save another decision. */}
+          <Button type="submit" loading={submitting} disabled={!isShown}>
             {t('save.submit')}
           </Button>
         </div>

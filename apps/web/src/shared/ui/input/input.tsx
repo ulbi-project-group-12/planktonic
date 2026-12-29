@@ -101,7 +101,10 @@ function Input({
           </span>
         ) : null}
         {prefix ? (
-          <span className="shrink-0 text-body-s leading-5 text-fg-muted select-none">{prefix}</span>
+          // No gap before the field: the prefix and the value read as one address.
+          <span className="-mr-2 shrink-0 text-body-s leading-5 text-fg-muted select-none">
+            {prefix}
+          </span>
         ) : null}
         <input
           id={inputId}

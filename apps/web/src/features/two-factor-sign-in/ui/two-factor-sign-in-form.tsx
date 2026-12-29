@@ -3,9 +3,10 @@
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { LoginRateLimitResponseSchema } from '@app/contracts';
+import { LoginRateLimitResponseSchema, TwoFactorRateLimitResponseSchema } from '@app/contracts';
 import { completeTwoFactorSignIn, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
+import { CodesLimitNotice } from './codes-limit-notice';
 import { TwoFactorRecoveryRequest } from './two-factor-recovery-request';
 
 const MIN_NOTICE_MS = 20_000;
@@ -35,6 +36,9 @@ export function TwoFactorSignInForm({
   const [busy, setBusy] = useState(false);
   const [retryNotice, setRetryNotice] = useState<{ seconds: number }>();
   const [isRateLimited, setIsRateLimited] = useState(false);
+  // When authenticator codes are accepted again (epoch ms): up to a day ahead. It does not lock the
+  // form, because a recovery code still signs in.
+  const [codesLimitedUntil, setCodesLimitedUntil] = useState<number>();
   const editsRef = useRef(0);
 
   useEffect(() => {
@@ -64,6 +68,7 @@ export function TwoFactorSignInForm({
     event.preventDefault();
     if (busy || isRateLimited || !code.trim()) return;
     setRetryNotice(undefined);
+    setCodesLimitedUntil(undefined);
     setSubmitError(undefined);
     setBusy(true);
     const editsAtSubmit = editsRef.current;
@@ -78,6 +83,11 @@ export function TwoFactorSignInForm({
         return;
       }
       if (isApiError(error) && error.status === 429) {
+        const daily = TwoFactorRateLimitResponseSchema.safeParse(error.body);
+        if (daily.success) {
+          setCodesLimitedUntil(Date.now() + daily.data.retryAfterSeconds * 1000);
+          return;
+        }
         const limit = LoginRateLimitResponseSchema.safeParse(error.body);
         setIsRateLimited(true);
         setRetryNotice({
@@ -101,6 +111,8 @@ export function TwoFactorSignInForm({
             isRateLimited ? t('login.form.retryIn', { seconds: retryNotice.seconds }) : undefined
           }
         />
+      ) : codesLimitedUntil !== undefined ? (
+        <CodesLimitNotice until={codesLimitedUntil} />
       ) : submitError ? (
         <Alert palette="danger" title={t('login.form.failed')} description={submitError} />
       ) : null}

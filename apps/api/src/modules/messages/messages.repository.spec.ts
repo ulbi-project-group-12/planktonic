@@ -26,6 +26,7 @@ const row: MessageRow = {
   threadSeq: null,
   replyCount: 0,
   lastReplyAt: null,
+  kind: 'USER',
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -114,6 +115,44 @@ describe('MessagesRepository.create', () => {
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
+
+  // The statement itself runs in `scheduled-messages.int-spec.ts`.
+  it.each([
+    ['the same key', 1, 'hello', null, true],
+    ['no scheduled message', 0, 'hello', null, false],
+    ['a forward, which has no text of its own', 1, null, CHANNEL, true],
+  ])(
+    'settles the scheduled message of its key last, after the mentions (UL-1051): %s',
+    async (_what, count, sentText, forwardedFromId, settledSchedule) => {
+      const steps: string[] = [];
+      let settled: unknown[] = [];
+      const queryRaw = mockQueryRaw([...publicChannelFacts, [{ last_seq: 1n }]]);
+      const $transaction = vi.fn((callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: queryRaw,
+          $executeRaw: (sql: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+            // Other statements come as one `Prisma.sql`.
+            if (!Array.isArray(sql) || !sql.join('').includes('UPDATE scheduled_messages'))
+              return Promise.resolve(0);
+            steps.push('settle');
+            settled = values;
+            return Promise.resolve(count);
+          },
+          message: { create: () => Promise.resolve({ ...row, body: 'hello', forwardedFromId }) },
+        }),
+      );
+      const repository = setup(vi.fn().mockResolvedValue(null), $transaction);
+
+      await expect(
+        repository.create(CHANNEL, AUTHOR, KEY, 'hello', canSend, () => {
+          steps.push('mentions');
+          return Promise.resolve([]);
+        }),
+      ).resolves.toMatchObject({ created: true, settledSchedule });
+      expect(steps).toEqual(['mentions', 'settle']);
+      expect((settled[0] as Prisma.Sql).values).toEqual([sentText]);
+    },
+  );
 
   describe('when a file is already attached (UL-881)', () => {
     const FILE = '00000000-0000-7000-8000-0000000000f1';
@@ -439,6 +478,8 @@ describe('MessagesRepository.update', () => {
         authorId: AUTHOR.toLowerCase(),
         version: 1,
         deletedAt: null,
+        // Nobody wrote a pull request message, so nobody edits it (UL-330).
+        kind: { not: 'GITHUB' },
       },
       data: {
         body: 'edited',
@@ -784,7 +825,7 @@ describe('MessagesRepository.delete', () => {
   });
 });
 
-describe('the AI search index (UL-389)', () => {
+describe('the AI search index (UL-388, UL-389)', () => {
   const access = {
     canRead: () => true,
     canSend: () => true,
@@ -808,7 +849,7 @@ describe('the AI search index (UL-389)', () => {
         { user_id: PROJECT, role: 'MEMBER' },
       ],
       [{ role: 'MEMBER' }],
-      [{ user_id: PROJECT }],
+      ...(type === 'DM' ? [[{ user_id: PROJECT }]] : []),
     ];
     const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
     const $executeRaw = vi.fn().mockResolvedValue(0);
@@ -816,10 +857,12 @@ describe('the AI search index (UL-389)', () => {
       $queryRaw: mockQueryRaw([
         [{ ...channels?.[0], type, project_id: type === 'PUBLIC' ? PROJECT : null }],
         ...(type === 'PUBLIC' ? rest : direct),
-        [{ body: before, body_text: before }],
+        // The next read of an edit, and of a send.
+        [{ body: before, body_text: before, last_seq: stored.seq ?? 1n }],
       ]),
       $executeRaw,
       message: {
+        create: vi.fn().mockResolvedValue({ ...row, ...stored }),
         updateMany: vi.fn().mockResolvedValue({ count }),
         findUnique: vi.fn().mockResolvedValue({ ...row, ...stored }),
       },
@@ -828,7 +871,7 @@ describe('the AI search index (UL-389)', () => {
       standupAnswer: { deleteMany },
     };
     const repository = setup(
-      vi.fn(),
+      vi.fn().mockResolvedValue(null),
       vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback(tx)),
     );
     return { tx, $executeRaw, repository };
@@ -836,6 +879,42 @@ describe('the AI search index (UL-389)', () => {
 
   beforeEach(() => {
     outbox.add.mockClear();
+  });
+
+  it.each(['PUBLIC', 'PRIVATE'])(
+    'queues the windows of a new message of a %s channel with it',
+    async (type) => {
+      const { tx, repository } = transaction(type, { seq: 9007199254740993n });
+
+      await expect(
+        repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(outbox.add.mock.calls).toEqual([
+        [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '9007199254740993' }],
+      ]);
+    },
+  );
+
+  it.each(['DM', 'GROUP'])('queues nothing for a new message of a %s', async (type) => {
+    await expect(
+      transaction(type).repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true),
+    ).resolves.toMatchObject({ created: true });
+    expect(outbox.add).not.toHaveBeenCalled();
+  });
+
+  it('queues nothing for a refused send and for a retry of a stored one', async () => {
+    await expect(
+      transaction('PUBLIC').repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => false),
+    ).resolves.toBe('forbidden');
+    const retry = setup(
+      vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row),
+      vi.fn().mockRejectedValue(uniqueViolation),
+    );
+    await expect(retry.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).resolves.toMatchObject({
+      created: false,
+    });
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
   it('removes the rows and queues the windows with the delete', async () => {
@@ -879,6 +958,20 @@ describe('the AI search index (UL-389)', () => {
     expect(outbox.add).not.toHaveBeenCalled();
   });
 
+  it('answers the author of a pull request message with forbidden, not a conflict (UL-330)', async () => {
+    const edit = (kind: MessageRow['kind']) =>
+      transaction('PUBLIC', { kind }, 0).repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        access,
+      );
+    await expect(edit('GITHUB')).resolves.toBe('forbidden');
+    await expect(edit('USER')).resolves.toBe('conflict');
+  });
+
   it('does nothing when the delete or the edit changed no row', async () => {
     const { $executeRaw, repository } = transaction('PUBLIC', { deletedAt: new Date() }, 0);
 
@@ -894,5 +987,21 @@ describe('the AI search index (UL-389)', () => {
 
     expect($executeRaw).not.toHaveBeenCalled();
     expect(outbox.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('findPullRequests (UL-330)', () => {
+  it('leaves out a message that is not in the notification channel any more', async () => {
+    const of = (id: string, notifyChannelId: string | null) => ({
+      message: { id, channelId: CHANNEL },
+      pullRequest: { number: 12, projectRepoId: 'repo', projectRepo: { notifyChannelId } },
+    });
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([of('current', CHANNEL), of('former', KEY), of('no channel', null)]);
+    const prisma = { pullRequestMessage: { findMany } } as unknown as PrismaService;
+    const repository = new MessagesRepository(prisma, outbox as unknown as OutboxService);
+    const found = await repository.findPullRequests(['current', 'former', 'no channel']);
+    expect([...found]).toEqual([['current', { number: 12, projectRepoId: 'repo' }]]);
   });
 });
