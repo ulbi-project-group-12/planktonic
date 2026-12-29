@@ -576,6 +576,7 @@ describe('TaskChecklist', () => {
       const reads = vi.fn();
       const sent: string[] = [];
       const readsAtRequest: number[] = [];
+      const allTyped = Promise.withResolvers<undefined>();
       server.use(
         http.get(TASK_PATH, () => {
           reads();
@@ -585,7 +586,8 @@ describe('TaskChecklist', () => {
           const { text } = (await request.json()) as { text: string };
           sent.push(text);
           readsAtRequest.push(reads.mock.calls.length);
-          await new Promise((resolve) => setTimeout(resolve, 30));
+          // Answered sooner, the first change could settle before the next one is typed.
+          await allTyped.promise;
           if (sent.length === 1) return HttpResponse.error();
           const number = String(sent.length);
           const id = `${NEW_ITEM_ID.slice(0, -1)}${number}`;
@@ -604,6 +606,10 @@ describe('TaskChecklist', () => {
         await user.paste(text);
         await user.keyboard('{Enter}');
       }
+      await waitFor(() => {
+        expect(shown().slice(2)).toEqual(['Раз', 'Два', 'Три']);
+      });
+      allTyped.resolve(undefined);
       await waitFor(() => {
         expect(reads).toHaveBeenCalledTimes(before + 1);
       });
