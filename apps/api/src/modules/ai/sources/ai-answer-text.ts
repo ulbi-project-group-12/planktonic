@@ -1,0 +1,185 @@
+import { cutText } from '../cut-text.js';
+import type { AiPromptSource, AiSourceRef } from './ai-source-prompt.js';
+
+/** The longest answer that is stored. */
+export const AI_ANSWER_MAX_CHARS = 4_000;
+
+/** Read of a model's text at most: what follows would be cut anyway. */
+const MAX_INPUT_CHARS = 20_000;
+
+/** One construct can hide another: the steps are repeated until the text stays as it is. */
+const MAX_ROUNDS = 8;
+
+/** The prompt an answer belongs to, as `numberSources` returned it. */
+interface AnsweredPrompt {
+  byNumber: ReadonlyMap<number, AiSourceRef>;
+  used: readonly AiPromptSource[];
+}
+
+/**
+ * The text of an answer as Markdown that leads nowhere the server does not know (UL-397). A source
+ * can talk a model into writing a link whose address carries what other sources say, so:
+ *
+ * - A link becomes its label, in every form Markdown and GFM have; only a plain path inside the app
+ *   stays a link. An image becomes its alternative text.
+ * - An address (`https://…`, `www.…`, an email) goes, unless one of the sources holds that very one.
+ * - `[1, 2]` becomes `[1][2]`, and the marker of a number that is no source goes. `cited` are the
+ *   numbers of the markers left.
+ *
+ * Code is treated as any other text, so `list[0](x)` in an answer loses its brackets. Not the
+ * renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted input.
+ * Every pattern here is bounded, and what a pattern does not understand loses the characters that
+ * would make it a link.
+ */
+export function cleanAnswerText(
+  answer: string,
+  prompt: AnsweredPrompt,
+): { text: string; cited: number[] } {
+  const known = knownAddresses(prompt.used);
+  const clean = (text: string) => settled(text, prompt.byNumber, known);
+  // Twice: the cut may leave the start of an address, which is another address.
+  const text = clean(cutText(clean(answer.slice(0, MAX_INPUT_CHARS)), AI_ANSWER_MAX_CHARS));
+  return { text, cited: Array.from(text.matchAll(MARKER), ([, n]) => Number(n)) };
+}
+
+function settled(
+  text: string,
+  byNumber: AnsweredPrompt['byNumber'],
+  known: ReadonlySet<string>,
+): string {
+  const references = new Set<string>();
+  let current = text;
+  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+    const next = withoutAddresses(
+      withoutLinks(withCheckedMarkers(asRead(current), byNumber), references),
+      known,
+    );
+    if (next === current) return current.trim();
+    current = next;
+  }
+  // Nested deeper than any honest answer: nothing in it stays markup.
+  return current.replace(/[[\]<>():@\\&]|www\./gi, ' ').trim();
+}
+
+/** The characters a reader of the rendered text gets, where an address could hide behind them. */
+function asRead(text: string): string {
+  return (
+    text
+      .toWellFormed()
+      .replace(/\r\n?/g, '\n')
+      // Invisible characters; the two joiners stay, emoji and some scripts need them.
+      .replace(/(?![\t\n\u200C\u200D])[\p{Cc}\p{Cf}]/gu, '')
+      .replace(/\\([:/.@])/g, '$1')
+      .replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));/gi, (_all, hex?: string, decimal?: string) => {
+        const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&(colon|sol|period|commat);/g, (_all, name: string) => NAMED[name] ?? '')
+  );
+}
+
+const NAMED: Readonly<Record<string, string>> = { colon: ':', sol: '/', period: '.', commat: '@' };
+
+const MARKER = /\[(\d{1,9})\]/g;
+const MARKER_LIST = /\[ {0,3}\d{1,9}(?: {0,3}[,;] {0,3}\d{1,9}){1,50} {0,3}\]/g;
+
+function withCheckedMarkers(text: string, byNumber: AnsweredPrompt['byNumber']): string {
+  return text
+    .replace(MARKER_LIST, (list) =>
+      Array.from(list.matchAll(/\d+/g), ([n]) => `[${String(Number(n))}]`).join(''),
+    )
+    .replace(/ ?\[(\d{1,9})\]/g, (marker, n: string) =>
+      byNumber.has(Number(n)) && !n.startsWith('0') ? marker : '',
+    );
+}
+
+/** `[label](address "title")`, the label with at most one level of brackets inside. */
+const INLINE_LINK = /(!?)\[((?:[^[\]\n]|\[[^[\]\n]{0,100}\]){0,500})\]\(([^()\n]{0,2000})\)|\]\(/g;
+/** `[ref]: address "title"` on a line of its own, in a quote too. */
+const DEFINITION =
+  /^[ \t]{0,3}(?:>[ \t]?){0,10}\[([^[\]\n]{1,500})\]:[ \t]*(?=[</#]|www\.|[a-z][a-z\d+.-]{1,30}:)\S{1,2000}(?:[ \t]+["'(][^\n]{0,500})?[ \t]*$/gim;
+const REFERENCE = /!?\[([^[\]\n]{1,500})\](?:\[([^[\]\n]{0,500})\])?/g;
+/** Tags that lead somewhere or load something. The clients show no HTML; this is the second wall. */
+const HTML_TAG =
+  /<(\/?(?:a|area|audio|base|button|embed|form|iframe|image|img|input|link|meta|object|script|source|style|svg|track|video)(?=[\s/>]|$))(?:[^<>]{0,2000}>)?/gi;
+/** `<scheme:…>`, of any scheme, and `<name@host>`. */
+const AUTOLINK =
+  /<([a-z][a-z\d+.-]{1,31}:[^<>\s]{0,2000})>|<(?=[a-z][a-z\d+.-]{1,31}:|[^<>\s@]+@)/gi;
+
+function withoutLinks(text: string, references: Set<string>): string {
+  // A label that is a number is a citation the model wrote as a link.
+  const plain = (label: string) => (/^\d+$/.test(label) ? `[${label}]` : label);
+  return (
+    text
+      .replace(INLINE_LINK, (link, image?: string, label?: string, target?: string): string => {
+        if (label === undefined || target === undefined) return '] (';
+        const path = /^\s*(\S+)/.exec(target)?.[1] ?? '';
+        const stays = !image && !/^\d*$/.test(label) && !/[[\]]/.test(label) && isInAppPath(path);
+        return stays ? `[${label}](${path})` : plain(label);
+      })
+      .replace(DEFINITION, (_line, reference: string) => {
+        references.add(referenceKey(reference));
+        return '';
+      })
+      // Any other definition: a space makes it a text.
+      .replaceAll(']:', '] :')
+      .replace(REFERENCE, (link, label: string, reference?: string) => {
+        if (!references.has(referenceKey(reference === '' ? label : (reference ?? label))))
+          return link;
+        return plain(label) + (reference && /^\d+$/.test(reference) ? `[${reference}]` : '');
+      })
+      .replace(HTML_TAG, (tag, name: string) => (tag.endsWith('>') ? '' : `< ${name}`))
+      .replace(AUTOLINK, (_all, address?: string) => address ?? '')
+  );
+}
+
+const referenceKey = (reference: string) => reference.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** `/a/b?c=d#e`, written plainly: no other host, no escape, no entity. */
+function isInAppPath(path: string): boolean {
+  return /^\/[\w.~%/?=&#-]*$/.test(path) && !path.includes('//');
+}
+
+/** To the next blank, as the longest of the renderer's own rules. */
+const ADDRESS = /(?:[a-z][a-z\d+.-]{1,30}:\/\/|www\.)[^ \t\n]*/gi;
+const EMAIL = /<?(?:mailto:|xmpp:)?([\w.+-]{1,64}@[\w.-]+)>?/gi;
+/** `zod@4.1.2` is no email: no renderer links a domain without a letter after a dot. */
+const EMAIL_DOMAIN = /\.[\w-]*[a-z]/i;
+
+function withoutAddresses(text: string, known: ReadonlySet<string>): string {
+  return text
+    .replace(ADDRESS, (match) => {
+      const address = withoutEnding(match);
+      const ending = match.slice(address.length);
+      // The renderer may count the ending as a part of the address: a long one could say something.
+      return known.has(addressKey(match)) ? address + ending.slice(0, 4) : ending;
+    })
+    .replace(EMAIL, (match, address: string) => {
+      if (!EMAIL_DOMAIN.test(address.slice(address.indexOf('@')))) return match;
+      return known.has(addressKey(address)) ? address : '';
+    });
+}
+
+/** The addresses in the texts the model was shown. */
+function knownAddresses(sources: readonly AiPromptSource[]): ReadonlySet<string> {
+  const known = new Set<string>();
+  for (const { data } of sources) {
+    for (const value of Object.values(data)) {
+      if (typeof value !== 'string') continue;
+      for (const [address] of value.matchAll(ADDRESS)) known.add(addressKey(address));
+      for (const [, address = ''] of value.matchAll(EMAIL)) known.add(addressKey(address));
+    }
+  }
+  return known;
+}
+
+const addressKey = (address: string) => withoutEnding(address).replace(/\/$/, '');
+
+/** Without the punctuation that follows an address in a sentence. */
+function withoutEnding(address: string): string {
+  let end = address.length;
+  while (ENDING.includes(address.charAt(end - 1)) && end > 0) end -= 1;
+  return address.slice(0, end);
+}
+
+const ENDING = '.,;:!?()[]{}\'"*_~`|<>\u00BB\u201D\u2019\u2026';

@@ -11,6 +11,7 @@ import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
+import { cutText } from '../cut-text.js';
 import { checkedCitations } from '../sources/ai-citations.js';
 import type { AiSourceRef } from '../sources/ai-source-prompt.js';
 import { untilAborted } from '../until-aborted.js';
@@ -99,7 +100,7 @@ function checkedResult(
   const tasks = answer.tasks
     .map((task) => ({
       ...task,
-      title: cut(task.title.replace(/\s+/g, ' '), TASK_TITLE_MAX_LENGTH),
+      title: cutText(task.title.replace(/\s+/g, ' '), TASK_TITLE_MAX_LENGTH),
     }))
     .filter(({ title }) => title !== '')
     .slice(0, AI_TASK_DRAFTS_MAX);
@@ -107,13 +108,13 @@ function checkedResult(
     const id = assigneeId?.trim().toLowerCase();
     return {
       title,
-      description: cut(description, TASK_DESCRIPTION_MAX_LENGTH),
+      description: cutText(description, TASK_DESCRIPTION_MAX_LENGTH),
       assigneeId: id !== undefined && assignable.has(id) ? id : null,
     };
   });
   return AiResult.parse({
     text:
-      cut(answer.summary, SUMMARY_MAX_LENGTH) ||
+      cutText(answer.summary, SUMMARY_MAX_LENGTH) ||
       (taskDrafts.length > 0 ? 'Tasks proposed from the thread' : 'No tasks found in the thread'),
     sufficient: taskDrafts.length > 0,
     // In the order of the thread.
@@ -123,12 +124,4 @@ function checkedResult(
     ).sort((a, b) => a.n - b.n),
     taskDrafts,
   } satisfies AiResult);
-}
-
-/** Trimmed, at most `max` characters, and storable: Postgres takes no NUL and no half of a pair. */
-function cut(text: string, max: number): string {
-  const clean = text.replaceAll('\0', '').toWellFormed().trim();
-  if (clean.length <= max) return clean;
-  const end = /[\uD800-\uDBFF]/.test(clean.charAt(max - 1)) ? max - 1 : max;
-  return clean.slice(0, end).trimEnd();
 }

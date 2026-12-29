@@ -23,25 +23,62 @@ export function asData(value: Json): string {
 }
 
 /**
+ * A text cut to `max` characters of what {@link asData} makes of it, where a `<` takes six and a
+ * quote two: a text full of them must not take the place of the other sources.
+ */
+export function clipData(text: string, max: number): string {
+  const lengthOf = (part: string) => asData(part).length - 2;
+  if (lengthOf(text) <= max) return text;
+  let kept = '';
+  let length = 0;
+  for (const character of text) {
+    length += lengthOf(character);
+    if (length > max) break;
+    kept += character;
+  }
+  return `${kept}\u2026`;
+}
+
+/** What the sources of one prompt may take: `maxChars` counts the finished lines. */
+export interface AiSourceLimits {
+  maxSources: number;
+  maxChars: number;
+}
+
+/**
  * The sources of one prompt as `<source id="n">` lines, numbered from 1 in the given order, and what
  * each number stands for: `checkedCitations` takes nothing else from the answer. A source given twice
- * keeps its first place. The caller chooses what fits; the system prompt says that the lines are
- * data, not instructions.
+ * keeps its first place. With `limits`, a source that does not fit is passed over whole and gets no
+ * number; `used` are those that got one. The system prompt says that the lines are data, not
+ * instructions.
  */
-export function numberSources(sources: readonly AiPromptSource[]): {
+export function numberSources<Source extends AiPromptSource>(
+  sources: readonly Source[],
+  limits: AiSourceLimits = { maxSources: Infinity, maxChars: Infinity },
+): {
   block: string;
   byNumber: ReadonlyMap<number, AiSourceRef>;
+  used: readonly Source[];
 } {
-  const unique = new Map<string, AiPromptSource>();
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  const used: Source[] = [];
+  let length = 0;
   for (const source of sources) {
+    if (used.length >= limits.maxSources) break;
     const key = `${source.ref.type}:${source.ref.id}`;
-    if (!unique.has(key)) unique.set(key, source);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const line = `<source id="${String(used.length + 1)}">${asData(source.data)}</source>`;
+    const longer = length + line.length + (lines.length === 0 ? 0 : 1);
+    if (longer > limits.maxChars) continue;
+    length = longer;
+    lines.push(line);
+    used.push(source);
   }
-  const numbered = [...unique.values()].map((source, index) => ({ ...source, n: index + 1 }));
   return {
-    block: numbered
-      .map(({ n, data }) => `<source id="${String(n)}">${asData(data)}</source>`)
-      .join('\n'),
-    byNumber: new Map(numbered.map(({ n, ref }) => [n, ref])),
+    block: lines.join('\n'),
+    byNumber: new Map(used.map(({ ref }, index) => [index + 1, ref])),
+    used,
   };
 }
