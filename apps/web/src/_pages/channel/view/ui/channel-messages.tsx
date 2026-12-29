@@ -337,10 +337,11 @@ export function ChannelMessages({
     refused: accessDenied,
   });
   // Until the api has said where the link leads, a channel that is only being opened shows neither
-  // its newest messages nor its unread window: they would flash by. One already open stays, and so
-  // does a window that was refused: Retry reads it again.
+  // its newest messages nor its unread window: they would flash by. One already open stays, a window
+  // that has just loaded too, and so does one that was refused: Retry reads it again.
   const feedShownRef = useRef<string | null>(null);
-  const holdsFeed = link.resolving && feedShownRef.current !== channelId && !accessDenied;
+  const holdsFeed =
+    link.resolving && !hasWindow && feedShownRef.current !== channelId && !accessDenied;
   const windowSeq = holdsFeed ? null : unreadTarget.aroundSeq;
   const unreadWindow = useUnreadWindow(channelId, windowSeq);
   const inUnreadWindow = windowSeq !== null;
@@ -977,6 +978,8 @@ export function ChannelMessages({
     };
   }, [channelId, messages.isFetchingNextPage]);
 
+  /** Ends the keeping of the position after a prepend. */
+  const stopRestoreRef = useRef<(() => void) | null>(null);
   const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
     undefined,
   );
@@ -1028,6 +1031,7 @@ export function ChannelMessages({
       }
     };
     frame = requestAnimationFrame(restore);
+    stopRestoreRef.current = stop;
     return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows, scrollListTo]);
 
@@ -1178,6 +1182,8 @@ export function ChannelMessages({
   const jumpInFeed = useCallback(
     (location: FlatIndexLocationWithAlign) => {
       pendingFollowRef.current?.();
+      // The reader is on the way to another place than the one they had before older rows came.
+      stopRestoreRef.current?.();
       openingOnTargetRef.current = false;
       scrollListTo(location);
       if (scrollerRef.current) atBottomRef.current = isAtBottom(scrollerRef.current);
@@ -1497,6 +1503,8 @@ export function ChannelMessages({
   // other (UL-859). One that is still opening somewhere else, with the cached rows of an earlier
   // visit, is mounted anew for it. A pin among the rows of the open window is shown there, unless
   // the window has reached the live feed's end and would hand over to it just then.
+  // Once the lookup has failed for good, only Retry goes to it: the reader may scroll there alone.
+  const lookupFailed = link.notice === 'failed' && !link.retrying && !link.offline;
   // Changes when the list has to open anew: on the target, or at its end without it.
   const [listRevision, setListRevision] = useState(0);
   if (shownTarget !== null && shownTarget.key !== targetKey) {
@@ -1506,7 +1514,7 @@ export function ChannelMessages({
   } else if (accessDenied) {
     // A refusal the unread window has received stays in force: leaving the window would forget it
     // and show the cached messages again.
-  } else if (shownTarget === null && targetKey !== null && !link.done) {
+  } else if (shownTarget === null && targetKey !== null && !link.done && !lookupFailed) {
     const isTarget = (message: MessageResponse) => message.id === targetId;
     const inFeed = confirmed.find(isTarget);
     const keepsWindow = isPin && showWindow && (unreadWindow.hasNextPage || !inFeed);
@@ -1617,27 +1625,30 @@ export function ChannelMessages({
     linkRetriedRef.current = null;
   }, [channelId, isPin, linkChanges, linkFound, markLinkOpened, targetKey, withLinkReactions]);
 
-  const jumpedToRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (shownTarget === null) {
-      jumpedToRef.current = null;
-      return;
-    }
-    if (shownTarget.place !== 'list' || jumpedToRef.current === shownTarget.key) return;
-    const index = rows.findIndex(
-      (row) => row.status === 'confirmed' && row.message.id === targetId,
-    );
-    if (index < 0) return;
-    jumpedToRef.current = shownTarget.key;
-    // At once: in a stream of messages a frame would be put off by every one of them.
-    jumpInFeed({ index, align: 'center' });
-  }, [jumpInFeed, rows, shownTarget, targetId]);
-
   // A message taller than the feed is shown from its start, once per link as well: a list mounted
   // later opens somewhere else.
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const shownKey = shownTarget?.key ?? null;
+  const jumpsInList = shownTarget?.place === 'list';
+  useEffect(() => {
+    if (shownKey === null || !jumpsInList) return undefined;
+    // Not at the end from now on: a message that comes in this frame is not followed. The scroll
+    // itself waits for the list, which first moves by the height of older rows that came with the
+    // target. Rows that come meanwhile do not put it off.
+    pendingFollowRef.current?.();
+    atBottomRef.current = false;
+    const frame = requestAnimationFrame(() => {
+      const index = rowsRef.current.findIndex(
+        (row) => row.status === 'confirmed' && row.message.id === targetId,
+      );
+      if (index >= 0) jumpInFeed({ index, align: 'center' });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [jumpInFeed, jumpsInList, shownKey, targetId]);
+
   const startShownRef = useRef<string | null>(null);
   // The window does the same for a pin of its own.
   const shownInWindow = shownTarget?.place === 'window';
@@ -1858,14 +1869,16 @@ export function ChannelMessages({
   // branch before the state changes: the visible loading and error screens replace each other, and a
   // live region that appears already filled is not reliably announced.
   let feedStatusText = '';
-  if (accessDenied || firstLoadFailed) {
+  // The reader has the rows of a window, whatever has become of the live feed.
+  const readsWindow = showWindow && unreadWindow.data !== undefined;
+  if (accessDenied || (firstLoadFailed && !readsWindow)) {
     feedStatusText =
       retryBusy && !messages.isPaused
         ? t('loading')
         : messages.isPaused
           ? `${t('loadFailed')} ${t('offlineHint')}`
           : t('loadFailed');
-  } else if (!messages.data) {
+  } else if (!messages.data && !readsWindow) {
     feedStatusText = t('loading');
   } else if (windowMissing) {
     feedStatusText = t(windowFailed && !unreadWindow.isFetching ? 'loadFailed' : 'loading');
