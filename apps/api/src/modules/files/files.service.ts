@@ -545,10 +545,7 @@ export class FilesService {
               ? (await readableChannels).has(file.message.channelId)
               : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
           if (!readable || isOver(term)) return { id, status: 'unavailable' };
-          const links = await this.signWithPreviews(file, term);
-          // Ran out while signing: the whole file is refused, never a part of its links.
-          if (isOver(term)) return { id, status: 'unavailable' };
-          return { id, status: 'signed', ...links };
+          return { id, status: 'signed', ...(await this.signWithPreviews(file, term)) };
         } catch (error) {
           this.logger.warn(
             `sign: file ${id} degraded to unavailable: ${error instanceof Error ? error.message : String(error)}`,
@@ -557,7 +554,12 @@ export class FilesService {
         }
       }),
     );
-    return { files: signed, expiresAt: term.expiresAt.toISOString() };
+    // The session ran out while some file was checked or signed: every link of the answer is dead,
+    // the ones signed in time too.
+    const answer = isOver(term)
+      ? unique.map((id): SignedFile => ({ id, status: 'unavailable' }))
+      : signed;
+    return { files: answer, expiresAt: term.expiresAt.toISOString() };
   }
 
   /**

@@ -142,7 +142,7 @@
 
 Вход от имени пользователя (ADR-0007 §7) ограничен в нескольких местах:
 
-- `AuthGuard` + `impersonation-policy.ts`: любой не-GET, кроме остановки входа и `POST /files/sign`, — `403 impersonation.read_only`, чувствительные GET — `403 impersonation.forbidden`, неклассифицированный GET тоже запрещён; полноту классификации проверяет `impersonation-policy.spec.ts`.
+- `AuthGuard` + `impersonation-policy.ts`: любой метод, кроме `GET`, `HEAD` и `OPTIONS`, — `403 impersonation.read_only`; исключения — остановка входа и `POST /files/sign`. Чувствительные GET — `403 impersonation.forbidden`, неклассифицированный GET тоже запрещён; `HEAD` проверяется как `GET` того же маршрута, `OPTIONS` разрешён; полноту классификации проверяет `impersonation-policy.spec.ts`.
 - `AccessService.can` (§7.7): при имперсонации разрешены только права чтения.
 - `AccessService.canReadChannelFacts`, `listReadableChannelIds`, `listAllReadableChannelIds` (§7.4): видны только `PUBLIC`-каналы.
 - `FilesService.sign` (§7.3, UL-894): из файлов только картинки сообщений `PUBLIC`-каналов; остальное `unavailable`, как несуществующий id. Ссылка (и ссылка `GET /files/:fileId/download`) живёт не дольше остатка сессии.

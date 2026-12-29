@@ -1,5 +1,6 @@
 // FilesService rules with the repository, access and storage mocked (UL-261). The real store and
 // database are exercised by test/integration/files.int-spec.ts.
+import { setImmediate as nextTick } from 'node:timers/promises';
 import { ForbiddenException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import {
   FILE_DOWNLOAD_URL_TTL_SECONDS,
@@ -870,12 +871,45 @@ describe('links of a support session (UL-894)', () => {
     expect(expiresAt).toBe(inSeconds(life).toISOString());
   });
 
+  /** The channel check answers only when the term of the links is already set. */
+  const slowCheck = (until: number) => {
+    access.listAllReadableChannelIds.mockImplementation(async () => {
+      await nextTick();
+      vi.setSystemTime(inSeconds(until));
+      return [CHANNEL];
+    });
+  };
+
+  it('signs nothing when the session runs out during the check', async () => {
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    slowCheck(6);
+    const { files } = await asSupport(() => service.sign(USER, [id(1)]), inSeconds(5));
+    expect(files).toEqual([{ id: id(1), status: 'unavailable' }]);
+    expect(storage.presignGet).not.toHaveBeenCalled();
+  });
+
+  it('takes back the links signed in time when the session runs out on another file', async () => {
+    const slow = image(2, { storageKey: 'slow/original' });
+    repository.findDownloadTargets.mockResolvedValue([image(1), slow]);
+    storage.presignGet.mockImplementation(async ({ key }) => {
+      if (key === slow.storageKey) {
+        await nextTick();
+        // The first file has all its links by now.
+        expect(storage.presignGet).toHaveBeenCalledTimes(4);
+        vi.setSystemTime(inSeconds(6));
+      }
+      return 'https://files.example.test/get';
+    });
+    const { files } = await asSupport(() => service.sign(USER, [id(1), id(2)]), inSeconds(5));
+    expect(files).toEqual([
+      { id: id(1), status: 'unavailable' },
+      { id: id(2), status: 'unavailable' },
+    ]);
+  });
+
   it('keeps every link within the session and the answer when the check and the signing are slow', async () => {
     repository.findDownloadTargets.mockResolvedValue([image(1), image(2)]);
-    access.listAllReadableChannelIds.mockImplementation(() => {
-      vi.setSystemTime(inSeconds(10.5));
-      return Promise.resolve([CHANNEL]);
-    });
+    slowCheck(10.5);
     storage.presignGet.mockImplementation(() => {
       vi.setSystemTime(Date.now() + 3000);
       return Promise.resolve('https://files.example.test/get');
