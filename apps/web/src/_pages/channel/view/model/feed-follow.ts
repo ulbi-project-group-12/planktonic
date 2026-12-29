@@ -355,6 +355,9 @@ export function createFeedFollow() {
       leaveEnd();
     },
     isBackAtEnd,
+    /** Whether messages stand below that the feed will not go to by itself: a button leads there. */
+    isAway: (list: HTMLElement) =>
+      (place === 'left' || hold !== null) && !openingOnTarget && !isAtBottom(list),
     /** Whether the reader took the feed away from its end, not a jump. */
     leftByReader: () => place === 'left' && leftGap !== null,
     /** The feed has been moved by a jump: where it stands now says whether it left the end. */

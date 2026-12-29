@@ -441,6 +441,14 @@ export function ChannelMessages({
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
   // The scroller as state too: the read marks watch its rows once Virtuoso has mounted it (UL-231).
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
+  /** The list that is away from its end and does not go there by itself: it offers the way back. */
+  const [awayList, setAwayList] = useState<HTMLElement | null>(null);
+  const noteAway = useCallback(
+    (list: HTMLElement) => {
+      setAwayList(follow.isAway(list) ? list : null);
+    },
+    [follow],
+  );
   /** Whether the scroll to the place the list was mounted for can still be to come. */
   const listOpeningRef = useRef(false);
   const scrollListTo = useCallback(
@@ -1078,6 +1086,7 @@ export function ChannelMessages({
     follow.endOpening();
     scrollListTo({ index: 'LAST', align: 'end' });
     follow.sentToEnd(scrollerRef.current);
+    setAwayList(null);
     unseenStore.setState({ isReadingHistory: false });
     unseenStore.getState().clear();
   }, [follow, scrollListTo, unseenStore]);
@@ -1143,12 +1152,13 @@ export function ChannelMessages({
     if (!scrollerElement) return undefined;
     const stop = follow.listen(scrollerElement, (behind) => {
       onFreeRef.current(behind);
+      noteAway(scrollerElement);
     });
     return () => {
       heldPageRef.current = false;
       stop();
     };
-  }, [follow, scrollerElement]);
+  }, [follow, noteAway, scrollerElement]);
 
   // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
   // then: a reader at the end must not lose the last message. Measured after the layout, which
@@ -1160,12 +1170,13 @@ export function ChannelMessages({
       if (scrollerElement.clientHeight === height) return;
       height = scrollerElement.clientHeight;
       follow.viewportResized(scrollerElement);
+      noteAway(scrollerElement);
     });
     observer.observe(scrollerElement);
     return () => {
       observer.disconnect();
     };
-  }, [follow, scrollerElement]);
+  }, [follow, noteAway, scrollerElement]);
 
   useEffect(
     () => () => {
@@ -1510,6 +1521,7 @@ export function ChannelMessages({
       } else if (scrollerElement.scrollTop <= LOAD_OLDER_THRESHOLD_PX) {
         loadOlderSoon();
       }
+      noteAway(scrollerElement);
     };
     frame = requestAnimationFrame(settle);
     return () => {
@@ -1520,6 +1532,7 @@ export function ChannelMessages({
     followNewest,
     loadOlderSoon,
     newestLiveSeq,
+    noteAway,
     noteEndReached,
     scrollerElement,
     unseenStore,
@@ -1958,13 +1971,19 @@ export function ChannelMessages({
           }
           // Rows shorter than estimated bring the end up to the reader, again with no scroll.
           // Looked at after the list has rendered the new height.
-          if (!follow.hasLeft() || unseenStore.getState().count === 0) return;
+          if (follow.isFollowing()) return;
           requestAnimationFrame(() => {
             // A list that is only being mounted, or is hidden, stands at 0.
             if (scrollerRef.current !== scroller || scroller.scrollTop === 0) return;
-            if (!follow.hasLeft() || !follow.isBackAtEnd(scroller)) return;
-            follow.follow();
-            if (follow.isFollowing()) noteEndReached();
+            if (
+              follow.hasLeft() &&
+              unseenStore.getState().count > 0 &&
+              follow.isBackAtEnd(scroller)
+            ) {
+              follow.follow();
+              if (follow.isFollowing()) noteEndReached();
+            }
+            noteAway(scroller);
           });
         }}
         onFocus={(event) => {
@@ -1986,6 +2005,7 @@ export function ChannelMessages({
             unseenStore.setState({ isReadingHistory });
           }
           if (follow.isFollowing()) noteEndReached();
+          noteAway(event.currentTarget);
           if (
             follow.hasLeft() &&
             event.currentTarget.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
@@ -2081,7 +2101,10 @@ export function ChannelMessages({
           )}
         </div>
       ) : null}
-      {unseenCount > 0 || viewingHistory ? (
+      {unseenCount > 0 ||
+      viewingHistory ||
+      // The notice of a failed window has the same button.
+      (awayList !== null && awayList === scrollerElement && !windowFailed) ? (
         <Button
           type="button"
           size="s"

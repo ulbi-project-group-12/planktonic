@@ -490,10 +490,14 @@ not poll; ADR-0006 amendment). The seq-based catch-up is UL-186; because edits a
 change `seq`, the reconnect invalidation of active pages is what picks them up (UL-460).
 
 The sender's own `POST` 201 goes into the same cache by the same rule, so it shows at once and
-reads nothing more unless its `seq` sits above a gap (then the page is refetched). The feed follows
-a new message to the newest end only while the reader is already there (within 48 px) or has just
-sent it; someone reading older messages keeps their place and gets a "New messages" button, which
-goes away when they reach the end.
+reads nothing more unless its `seq` sits above a gap (then the page is refetched).
+
+The feed is in one of three states (`_pages/channel/view/model/feed-follow.ts`, the only place that
+knows them). **Following**, it goes to its end with each new message. **Held** by a finger, its
+scrollbar or a text selection, it makes no scroll of its own and counts what comes. **Left** by any
+scroll up of the reader's, it keeps their place until they are back at the end, press the button or
+send a message; time never brings it back. While it is held or left and more than 48 px from its end,
+the "New messages" or "Back to latest messages" button is there.
 
 `channel:removed` (ADR-0006) is handled app-wide by `useChannelAccessEvents` (`entities/channel`,
 mounted in `ApiProviders` while somebody is signed in): channel lists and the lost channel refetch,

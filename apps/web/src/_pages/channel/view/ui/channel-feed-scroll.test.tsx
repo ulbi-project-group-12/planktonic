@@ -18,6 +18,9 @@ import { ChannelMessages } from './channel-messages';
 
 // In its mock context the list scrolls only in its own state: `scrollToIndex` moves the element as
 // well, at once and no further than its end, as it does in a browser.
+const measured = vi.hoisted(() => ({
+  tell: undefined as ((height: number) => void) | undefined,
+}));
 vi.mock('react-virtuoso', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-virtuoso')>();
   const { createElement, useImperativeHandle, useRef } = await import('react');
@@ -26,6 +29,7 @@ vi.mock('react-virtuoso', async (importOriginal) => {
     ...props
   }: VirtuosoProps<unknown, unknown> & { ref?: Ref<VirtuosoHandle> }) => {
     const innerRef = useRef<VirtuosoHandle>(null);
+    measured.tell = props.totalListHeightChanged;
     useImperativeHandle(ref, () => {
       const handle = innerRef.current;
       if (!handle) throw new Error('the list has no handle');
@@ -1070,6 +1074,350 @@ describe('ChannelMessages scroll (UL-830)', () => {
       }
     });
   });
+
+  it('offers the way back whenever it does not follow and is away from its end', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    const back = () => screen.queryByRole('button', { name: 'Back to latest messages' });
+    try {
+      expect(back()).not.toBeInTheDocument();
+      fireEvent.wheel(view.feed, { deltaY: -40 });
+      view.scrollTo(660);
+      // Left, but as good as at the end: nothing of note is below.
+      expect(back()).not.toBeInTheDocument();
+      fireEvent.wheel(view.feed, { deltaY: -500 });
+      view.scrollTo(150);
+      expect(back()).toBeVisible();
+      fireEvent.wheel(view.feed, { deltaY: 600 });
+      view.scrollTo(700);
+      expect(back()).not.toBeInTheDocument();
+
+      view.scrollTo(150);
+      fireEvent.click(back()!);
+      expect(view.feed.scrollTop).toBe(700);
+      expect(back()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('offers the way back once a message below a reader who left has grown', async () => {
+    const { channel, rows } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -20 });
+      view.scrollTo(680);
+      // An image has loaded: nothing scrolls and nothing new is counted.
+      view.growTo(1200);
+      act(() => {
+        applyMessageUpdatedEvent(view.queryClient, channel.id, {
+          message: { ...rows[19]!, version: 2, body: 'taller' },
+        });
+        measured.tell?.(1200);
+      });
+      expect(await screen.findByRole('button', { name: 'Back to latest messages' })).toBeVisible();
+      expect(view.feed.scrollTop).toBe(680);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('marks nothing read that comes while a finger holds the feed', async () => {
+    // Every row the list renders counts as on screen; it renders the newest ones only at its end.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly callback: (entries: unknown[]) => void;
+        constructor(callback: (entries: unknown[]) => void) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          const seen = { isIntersecting: true, intersectionRatio: 1 };
+          const sizes = { intersectionRect: { height: 60 }, rootBounds: { height: 300 } };
+          this.callback([{ target, ...seen, ...sizes }]);
+        }
+        unobserve() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const marked: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        marked.push(((await request.json()) as { seq: string }).seq);
+        return HttpResponse.json({ lastReadSeq: '21', unreadCount: 0, mentionCount: 0 });
+      }),
+    );
+    const view = await openAtEnd(channel.id);
+    const readingTime = () => act(() => new Promise((resolve) => setTimeout(resolve, 1_300)));
+    try {
+      fireEvent.touchStart(view.feed, { touches: [{ clientY: 100 }] });
+      view.growTo(1060);
+      view.arrive(21);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      await readingTime();
+      expect(marked).toEqual([]);
+
+      fireEvent.touchEnd(view.feed);
+      await screen.findByText('foreign 21');
+      await waitFor(
+        () => {
+          expect(marked).toEqual(['21']);
+        },
+        { timeout: 3_000 },
+      );
+    } finally {
+      focus.mockRestore();
+      view.restore();
+      vi.unstubAllGlobals();
+    }
+  }, 15_000);
+
+  it.each(Array.from({ length: 5 }, (_, seed) => seed + 1))(
+    'never moves under the reader and never parks without a way back, in any order (%d)',
+    async (seed) => {
+      let state = seed * 7_919;
+      const random = (below: number) => {
+        state = (state * 48_271) % 2_147_483_647;
+        return state % below;
+      };
+      const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+      const view = await openAtEnd(channel.id);
+      const { feed } = view;
+      const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
+        id: string;
+      };
+      let content = 1000;
+      let viewport = 300;
+      let newest = 20;
+      /** What the reader does with the feed; the model of the test. */
+      let away = false as boolean;
+      let wentFar = false;
+      const hand = { holds: null as 'finger' | 'scrollbar' | null };
+      let fingerY = 500;
+      const log: string[] = [];
+      const end = () => content - viewport;
+      const gap = () => end() - feed.scrollTop;
+      const way = () =>
+        screen.queryByRole('button', { name: /new message|Back to latest messages/ });
+      const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      /** Moves of the feed itself. */
+      let moves = 0;
+      for (const method of ['scrollTo', 'scrollBy'] as const) {
+        const scroll = feed[method].bind(feed) as (...args: unknown[]) => void;
+        feed[method] = (...args: unknown[]) => {
+          const before = feed.scrollTop;
+          scroll(...args);
+          feed.scrollTop = Math.max(0, Math.min(end(), feed.scrollTop));
+          if (feed.scrollTop !== before) moves += 1;
+        };
+      }
+      /** A scroll by the reader's hand, with the event a browser sends. */
+      const scrollBy = (delta: number) => {
+        const before = feed.scrollTop;
+        feed.scrollTop = Math.max(0, Math.min(end(), before + delta));
+        if (feed.scrollTop === before) return;
+        if (feed.scrollTop < before) {
+          away = true;
+          wentFar = gap() > 48;
+        } else if (away && (gap() < 1 || (wentFar && gap() <= 48))) away = false;
+        if (away && gap() > 48) wentFar = true;
+        fireEvent.scroll(feed);
+      };
+      const resize = () => {
+        view.growTo(content);
+        view.resizeTo(viewport);
+        // The browser cuts an offset that lies beyond the end.
+        if (gap() < 0) feed.scrollTop = end();
+        if (away && gap() > 48) wentFar = true;
+        // The end can come to the reader.
+        if (gap() < 1 || (wentFar && gap() <= 48)) away = false;
+        fireEvent.scroll(feed);
+      };
+      const finger = () => ({ touches: [{ clientY: fingerY }] });
+      const letGo = () => {
+        if (hand.holds === 'finger') {
+          if (random(4) === 0) fireEvent.blur(window);
+          else fireEvent.touchEnd(feed);
+        }
+        if (hand.holds === 'scrollbar') {
+          if (random(3) === 0) fireEvent.pointerMove(document.body);
+          else fireEvent.pointerUp(document.body);
+        }
+        hand.holds = null;
+      };
+      const events: [string, () => void][] = [
+        [
+          'an arrival',
+          () => {
+            newest += 1;
+            content += 20 + random(80);
+            resize();
+            view.arrive(newest);
+          },
+        ],
+        [
+          'an own message',
+          () => {
+            newest += 1;
+            content += 60;
+            resize();
+            away = false;
+            act(() => {
+              const own = { ...message(newest, channel.id), authorId: me.id };
+              applyMessageNewEvent(view.queryClient, channel.id, { message: own }, me.id);
+            });
+          },
+        ],
+        [
+          'a row grows',
+          () => {
+            content += random(60);
+            resize();
+          },
+        ],
+        [
+          'the window or the composer changes',
+          () => {
+            viewport = [300, 246, 280][random(3)] ?? 300;
+            resize();
+          },
+        ],
+        [
+          'a wheel step up',
+          () => {
+            if (hand.holds) return;
+            const delta = 1 + random(random(2) === 0 ? 30 : 300);
+            fireEvent.wheel(feed, { deltaY: -delta });
+            scrollBy(-delta);
+          },
+        ],
+        [
+          'a wheel step down',
+          () => {
+            if (hand.holds) return;
+            const delta = 1 + random(500);
+            fireEvent.wheel(feed, { deltaY: delta });
+            scrollBy(delta);
+          },
+        ],
+        [
+          'a press of a key',
+          () => {
+            if (hand.holds) return;
+            const key = ['ArrowUp', 'ArrowDown', 'End', 'Tab', 'a'][random(5)] ?? 'a';
+            fireEvent.keyDown(feed, { key });
+            if (key === 'ArrowUp') scrollBy(-40);
+            if (key === 'ArrowDown') scrollBy(40);
+            if (key === 'End') scrollBy(5_000);
+          },
+        ],
+        [
+          'a click',
+          () => {
+            if (hand.holds) return;
+            fireEvent.pointerDown(feed.firstElementChild!, { buttons: 1 });
+            fireEvent.pointerUp(document.body);
+          },
+        ],
+        [
+          'a finger or the scrollbar',
+          () => {
+            if (hand.holds) return;
+            hand.holds = random(2) === 0 ? 'finger' : 'scrollbar';
+            if (hand.holds === 'finger') fireEvent.touchStart(feed, finger());
+            else fireEvent.pointerDown(feed, { buttons: 1 });
+          },
+        ],
+        [
+          'a drag',
+          () => {
+            if (!hand.holds) return;
+            const delta = random(200) - 120;
+            if (delta === 0) return;
+            if (hand.holds === 'finger') {
+              fingerY -= delta;
+              fireEvent.touchMove(feed, finger());
+            }
+            scrollBy(delta);
+          },
+        ],
+        ['a release', letGo],
+        [
+          'the button',
+          () => {
+            const button = way();
+            if (!button) return;
+            letGo();
+            fireEvent.click(button);
+            away = false;
+          },
+        ],
+        [
+          'a change of the tab',
+          () => {
+            const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+            fireEvent(document, new Event('visibilitychange'));
+            hidden.mockRestore();
+            hand.holds = null;
+          },
+        ],
+        ['time', () => undefined],
+      ];
+      try {
+        for (let step = 0; step < 40; step += 1) {
+          const [name, run] = events[random(events.length)]!;
+          const free = hand.holds === null && !away;
+          const before = moves;
+          run();
+          await flush();
+          log.push(`${name}: ${String(feed.scrollTop)}/${String(end())} ${hand.holds ?? ''}`);
+          const story = `seed ${String(seed)}\n${log.join('\n')}`;
+          // Neither a held feed nor one that the reader has left moves by itself.
+          if (!free && (hand.holds !== null || away)) expect(moves, story).toBe(before);
+          if (away && gap() > 48) expect(way(), story).toBeInTheDocument();
+
+          // Once the input is over the feed is at its end, or the reader has a way there.
+          if (random(3) === 0) {
+            view.wait(1_100);
+            fireEvent.scroll(feed);
+            await flush();
+          }
+          if (gap() > 48 && random(4) === 0) {
+            view.wait(1_100);
+            // Longer than the feed waits for the scroll of an input.
+            await act(() => new Promise((resolve) => setTimeout(resolve, 1_100)));
+            if (!away && !hand.holds) expect(gap(), story).toBeLessThanOrEqual(48);
+            else expect(way(), story).toBeInTheDocument();
+          }
+        }
+        // Nothing holds it for good: from its end it follows again.
+        letGo();
+        const button = way();
+        if (button) fireEvent.click(button);
+        view.wait(2_000);
+        fireEvent.wheel(feed, { deltaY: 5_000 });
+        away = false;
+        feed.scrollTop = end();
+        fireEvent.scroll(feed);
+        content += 60;
+        view.growTo(content);
+        newest += 1;
+        view.arrive(newest);
+        await screen.findByText(`foreign ${String(newest)}`);
+        expect(gap(), log.join('\n')).toBeLessThanOrEqual(1);
+        expect(way(), log.join('\n')).not.toBeInTheDocument();
+      } finally {
+        view.restore();
+      }
+    },
+    60_000,
+  );
 
   it('does not take a small step up back when the reader trembles', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
