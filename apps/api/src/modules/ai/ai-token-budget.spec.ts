@@ -22,13 +22,16 @@ describe('AiTokenBudget without Redis', () => {
       budget.reserve(
         { id: 'r', userId: 'u', workspaceId: 'w', tokens: 1 },
         { perUserPerDay: null, perWorkspacePerDay: null },
+        { perUserPerDay: 50, perWorkspacePerDay: 500 },
       ),
     ).rejects.toBeInstanceOf(AiTokenBudgetUnavailableError);
 
     vi.mocked(Logger.prototype.warn).mockClear();
     expect(await budget.keep('r')).toBe(false);
     await budget.settle('r', 5);
+    await budget.release('s');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('the reservation r'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the reservation s'));
     budget.onApplicationShutdown();
   });
 });

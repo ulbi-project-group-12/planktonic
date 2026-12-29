@@ -1,14 +1,20 @@
-// The daily token budgets of a user and a workspace (UL-386) on real Redis and Postgres.
+// The daily token budgets (UL-386) and numbers of requests (UL-1074) of a user and a workspace on real Redis and Postgres.
 //
 // The scripts first, on two instances of AiTokenBudget as two replicas have them; then the whole
 // path: POST on two api instances, the worker's processor with stub handlers, cancel and the sweep's
 // share of it. Counters are read straight from Redis.
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
 import { APIConnectionTimeoutError, APIError } from 'openai';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AiRequest, AiTokenBudgetExhaustedResponse, RateLimitedResponse } from '@app/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AiDailyRequestsExhaustedResponse,
+  AiRequest,
+  AiTokenBudgetExhaustedResponse,
+  RateLimitedResponse,
+} from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
@@ -30,6 +36,8 @@ const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: fals
 
 const DAY_MS = 24 * 60 * 60_000;
 const NO_LIMITS = { perUserPerDay: null, perWorkspacePerDay: null };
+/** A number of requests no test here reaches. */
+const MANY = { perUserPerDay: 1_000, perWorkspacePerDay: 1_000 };
 
 const reloadSettings = () =>
   Promise.all(stand.apps.map((app) => app.get(SettingsService).reload()));
@@ -50,6 +58,12 @@ async function today(): Promise<number> {
 
 async function counted(kind: 'u' | 'w', id: string): Promise<number | null> {
   const value = await stand.redis.get(`ai:budget:${kind}:${id}:${String(await today())}`);
+  return value === null ? null : Number(value);
+}
+
+/** The day's number of requests (UL-1074). */
+async function asked(kind: 'u' | 'w', id: string): Promise<number | null> {
+  const value = await stand.redis.get(`ai:requests:${kind}:${id}:${String(await today())}`);
   return value === null ? null : Number(value);
 }
 
@@ -78,7 +92,7 @@ describe('the scripts of AiTokenBudget', () => {
       const userId = `u-${String(round)}`;
       const limits = { perUserPerDay: 199, perWorkspacePerDay: null };
       const decisions = await Promise.all(
-        replicas.map((replica) => replica.reserve(reservation({ userId }), limits)),
+        replicas.map((replica) => replica.reserve(reservation({ userId }), limits, MANY)),
       );
       expect(decisions.filter(({ allowed }) => allowed)).toHaveLength(1);
       expect(await counted('u', userId)).toBe(100);
@@ -88,12 +102,12 @@ describe('the scripts of AiTokenBudget', () => {
   it('allows exactly the limit, and a refusal moves neither counter', async () => {
     const one = budget();
     const limits = { perUserPerDay: 200, perWorkspacePerDay: 250 };
-    await one.reserve(reservation(), limits);
-    expect(await one.reserve(reservation(), limits)).toEqual({ allowed: true });
+    await one.reserve(reservation(), limits, MANY);
+    expect(await one.reserve(reservation(), limits, MANY)).toEqual({ allowed: true });
 
-    const own = await one.reserve(reservation({ tokens: 1 }), limits);
+    const own = await one.reserve(reservation({ tokens: 1 }), limits, MANY);
     expect(own).toMatchObject({ allowed: false, spent: 'USER' });
-    const shared = await one.reserve(reservation({ userId: 'other' }), limits);
+    const shared = await one.reserve(reservation({ userId: 'other' }), limits, MANY);
     expect(shared).toMatchObject({ allowed: false, spent: 'WORKSPACE' });
 
     expect(await counted('u', 'u')).toBe(200);
@@ -102,7 +116,11 @@ describe('the scripts of AiTokenBudget', () => {
   });
 
   it('says when the day ends: the next midnight UTC', async () => {
-    const decision = await budget().reserve(reservation(), { ...NO_LIMITS, perUserPerDay: 0 });
+    const decision = await budget().reserve(
+      reservation(),
+      { ...NO_LIMITS, perUserPerDay: 0 },
+      MANY,
+    );
     if (decision.allowed) throw new Error('a budget of 0 let a request through');
     expect(decision.resetAt).toBe(((await today()) + 1) * DAY_MS);
     expect(decision.retryAfterMs).toBeGreaterThan(0);
@@ -111,9 +129,11 @@ describe('the scripts of AiTokenBudget', () => {
 
   it('counts without a ceiling, so that one set later sees the day', async () => {
     const one = budget();
-    await one.reserve(reservation({ tokens: 5_000 }), NO_LIMITS);
+    await one.reserve(reservation({ tokens: 5_000 }), NO_LIMITS, MANY);
     expect(await counted('u', 'u')).toBe(5_000);
-    expect(await one.reserve(reservation(), { ...NO_LIMITS, perUserPerDay: 5_000 })).toMatchObject({
+    expect(
+      await one.reserve(reservation(), { ...NO_LIMITS, perUserPerDay: 5_000 }, MANY),
+    ).toMatchObject({
       allowed: false,
     });
   });
@@ -121,16 +141,16 @@ describe('the scripts of AiTokenBudget', () => {
   it('reserves once for one id', async () => {
     const one = budget();
     const same = reservation();
-    await one.reserve(same, NO_LIMITS);
-    await one.reserve(same, NO_LIMITS);
+    await one.reserve(same, NO_LIMITS, MANY);
+    await one.reserve(same, NO_LIMITS, MANY);
     expect(await counted('u', 'u')).toBe(100);
   });
 
   it('settles once, up or down, in both counters', async () => {
     const one = budget();
     const [less, more] = [reservation(), reservation()];
-    await one.reserve(less, NO_LIMITS);
-    await one.reserve(more, NO_LIMITS);
+    await one.reserve(less, NO_LIMITS, MANY);
+    await one.reserve(more, NO_LIMITS, MANY);
 
     await Promise.all([one.settle(less.id, 30), budget().settle(less.id, 30)]);
     expect(await counted('u', 'u')).toBe(130);
@@ -143,7 +163,7 @@ describe('the scripts of AiTokenBudget', () => {
     const one = budget();
     const [unknown, more] = [reservation(), reservation()];
     for (const { id, ...rest } of [unknown, more]) {
-      await one.reserve({ id, ...rest }, NO_LIMITS);
+      await one.reserve({ id, ...rest }, NO_LIMITS, MANY);
       await one.keep(id);
     }
     await one.settle(unknown.id, 0);
@@ -172,7 +192,7 @@ describe('the scripts of AiTokenBudget', () => {
   it('makes no key again after its day, and lets every key end', async () => {
     const one = budget();
     const held = reservation();
-    await one.reserve(held, NO_LIMITS);
+    await one.reserve(held, NO_LIMITS, MANY);
     const names = [
       `ai:budget:r:${held.id}`,
       `ai:budget:u:u:${String(await today())}`,
@@ -193,6 +213,254 @@ describe('the scripts of AiTokenBudget', () => {
     await one.settle('never-reserved', 500);
     expect(await stand.redis.exists('ai:budget:r:never-reserved')).toBe(0);
     expect(await counted('w', 'w')).toBe(500);
+  });
+});
+
+describe('the number of requests in the scripts of AiTokenBudget (UL-1074)', () => {
+  const reservation = (id: string = randomUUID(), userId = 'u') => ({
+    id,
+    userId,
+    workspaceId: 'w',
+    tokens: 100,
+  });
+
+  it('lets one of two replicas take the last place, however often they race', async () => {
+    const replicas = [budget(), budget()] as const;
+    for (let round = 0; round < 20; round += 1) {
+      const userId = `u-${String(round)}`;
+      const decisions = await Promise.all(
+        replicas.map((replica) =>
+          replica.reserve(reservation(randomUUID(), userId), NO_LIMITS, {
+            ...MANY,
+            perUserPerDay: 1,
+          }),
+        ),
+      );
+      expect(decisions.filter(({ allowed }) => allowed)).toHaveLength(1);
+      expect(await asked('u', userId)).toBe(1);
+      expect(await counted('u', userId)).toBe(100);
+    }
+  });
+
+  it.each([
+    ['their number', MANY, { ...MANY, perUserPerDay: 1 }, 'USER', 'REQUESTS'],
+    [
+      'the number of the workspace',
+      MANY,
+      { ...MANY, perWorkspacePerDay: 1 },
+      'WORKSPACE',
+      'REQUESTS',
+    ],
+    ['their tokens', { ...NO_LIMITS, perUserPerDay: 100 }, MANY, 'USER', 'TOKENS'],
+    [
+      'tokens of the workspace',
+      { ...NO_LIMITS, perWorkspacePerDay: 100 },
+      MANY,
+      'WORKSPACE',
+      'TOKENS',
+    ],
+    [
+      'everything at once',
+      { perUserPerDay: 100, perWorkspacePerDay: 100 },
+      { perUserPerDay: 1, perWorkspacePerDay: 1 },
+      'USER',
+      'REQUESTS',
+    ],
+  ])('refuses by %s and moves no counter', async (_name, tokens, requests, spent, limit) => {
+    const one = budget();
+    // Room for exactly this one: a limit is reached, not crossed.
+    const roomy = { perUserPerDay: 100_000, perWorkspacePerDay: 100_000 };
+    expect(await one.reserve(reservation(), tokens === MANY ? roomy : tokens, requests)).toEqual({
+      allowed: true,
+    });
+
+    const refused = reservation();
+    const decision = await one.reserve(refused, tokens === MANY ? roomy : tokens, requests);
+
+    expect(decision).toMatchObject({ allowed: false, spent, limit });
+    if (!decision.allowed) expect(decision.resetAt).toBe(((await today()) + 1) * DAY_MS);
+    expect(await Promise.all([asked('u', 'u'), asked('w', 'w')])).toEqual([1, 1]);
+    expect(await Promise.all([counted('u', 'u'), counted('w', 'w')])).toEqual([100, 100]);
+    expect(await stand.redis.exists(`ai:budget:r:${refused.id}`)).toBe(0);
+  });
+
+  it('lets nobody ask at 0, and sees a limit lowered or raised', async () => {
+    const one = budget();
+    const ask = (perUserPerDay: number) =>
+      one.reserve(reservation(), NO_LIMITS, { ...MANY, perUserPerDay });
+    expect(await ask(0)).toMatchObject({ allowed: false, spent: 'USER', limit: 'REQUESTS' });
+    expect(await ask(2)).toEqual({ allowed: true });
+    expect(await ask(2)).toEqual({ allowed: true });
+    expect(await ask(1)).toMatchObject({ allowed: false });
+    expect(await ask(3)).toEqual({ allowed: true });
+    expect(await asked('u', 'u')).toBe(3);
+  });
+
+  it('counts one id once, and keeps it counted when it is settled', async () => {
+    const one = budget();
+    const { id } = reservation();
+    await Promise.all([one, budget()].map((it) => it.reserve(reservation(id), NO_LIMITS, MANY)));
+    await one.settle(id, 0);
+    await one.release(id);
+    expect(await counted('u', 'u')).toBe(0);
+    expect(await asked('u', 'u')).toBe(1);
+    expect(await asked('w', 'w')).toBe(1);
+  });
+
+  it('frees the place of a released one, once', async () => {
+    const one = budget();
+    const { id } = reservation();
+    await one.reserve(reservation(), NO_LIMITS, MANY);
+    await one.reserve(reservation(id), NO_LIMITS, MANY);
+    await Promise.all([one.release(id), budget().release(id)]);
+    await one.settle(id, 500);
+    expect(await Promise.all([asked('u', 'u'), asked('w', 'w')])).toEqual([1, 1]);
+    expect(await Promise.all([counted('u', 'u'), counted('w', 'w')])).toEqual([100, 100]);
+  });
+
+  it('belongs to the day it was asked in, also after midnight', async () => {
+    const one = budget();
+    const yesterday = String((await today()) - 1);
+    const expiration = { type: 'PX', value: 60_000 } as const;
+    const names = {
+      user: `ai:budget:u:u:${yesterday}`,
+      workspace: `ai:budget:w:w:${yesterday}`,
+      userRequests: `ai:requests:u:u:${yesterday}`,
+      workspaceRequests: `ai:requests:w:w:${yesterday}`,
+    };
+    await stand.redis.set(names.user, '200', { expiration });
+    await stand.redis.set(names.workspace, '200', { expiration });
+    await stand.redis.set(names.userRequests, '2', { expiration });
+    await stand.redis.set(names.workspaceRequests, '7', { expiration });
+    for (const id of ['ended', 'never-stored']) {
+      await stand.redis.hSet(`ai:budget:r:${id}`, { tokens: '100', ...names });
+    }
+
+    await one.settle('ended', 10);
+    expect(await stand.redis.get(names.userRequests)).toBe('2');
+    await one.release('never-stored');
+
+    expect(await stand.redis.get(names.userRequests)).toBe('1');
+    expect(await stand.redis.get(names.workspaceRequests)).toBe('6');
+    expect(await stand.redis.pTTL(names.userRequests)).toBeGreaterThan(0);
+    // The new day starts at nothing.
+    expect(await asked('u', 'u')).toBeNull();
+    expect(await one.reserve(reservation(), NO_LIMITS, { ...MANY, perUserPerDay: 1 })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('lets its counters end, and does not make one again', async () => {
+    const one = budget();
+    const { id } = reservation();
+    await one.reserve(reservation(id), NO_LIMITS, MANY);
+    const names = ['u:u', 'w:w'].map((name) => `ai:requests:${name}`);
+    const day = String(await today());
+    for (const name of names) {
+      const ttl = await stand.redis.pTTL(`${name}:${day}`);
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(DAY_MS + 60 * 60_000);
+    }
+    await stand.redis.del(`${names[0]!}:${day}`);
+    await one.release(id);
+    expect(await asked('u', 'u')).toBeNull();
+    expect(await asked('w', 'w')).toBe(0);
+  });
+
+  it('settles and releases a reservation of an api that counted no requests', async () => {
+    const one = budget();
+    await one.reserve(reservation(), NO_LIMITS, MANY);
+    const day = String(await today());
+    for (const id of ['old-1', 'old-2']) {
+      await stand.redis.hSet(`ai:budget:r:${id}`, {
+        tokens: '40',
+        user: `ai:budget:u:u:${day}`,
+        workspace: `ai:budget:w:w:${day}`,
+      });
+    }
+    // An error of the script would only be a warning here.
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    cleanups.push(() => {
+      warn.mockRestore();
+    });
+    await one.settle('old-1', 0);
+    await one.release('old-2');
+    expect(warn).not.toHaveBeenCalled();
+    expect(await counted('u', 'u')).toBe(20);
+    expect(await asked('u', 'u')).toBe(1);
+  });
+
+  it('equals a simple model in any order of calls on two replicas', async () => {
+    const replicas = [budget(), budget()] as const;
+    // A repeatable generator: the seed is in the message of a failure.
+    const seed = 1074;
+    let state = seed;
+    const random = (below: number) => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+      return (state >>> 8) % below;
+    };
+    const tokenLimits = { perUserPerDay: 700, perWorkspacePerDay: 1_100 };
+    const requestLimits = { perUserPerDay: 9, perWorkspacePerDay: 14 };
+    const users = ['a', 'b'];
+    const ids = Array.from({ length: 30 }, () => randomUUID());
+    const tokens = { a: 0, b: 0, w: 0 } as Record<string, number>;
+    const requests = { a: 0, b: 0, w: 0 } as Record<string, number>;
+    const held = new Map<string, { userId: string; tokens: number; keep: boolean }>();
+
+    for (let step = 0; step < 400; step += 1) {
+      const note = `seed ${String(seed)}, step ${String(step)}`;
+      const replica = replicas[random(2)]!;
+      const id = ids[random(ids.length)]!;
+      const mine = held.get(id);
+      const action = random(5);
+      if (action <= 1) {
+        const userId = users[random(2)]!;
+        const cost = 50 + random(3) * 50;
+        const decision = await replica.reserve(
+          { id, userId, workspaceId: 'w', tokens: cost },
+          tokenLimits,
+          requestLimits,
+        );
+        let expected = 'ok';
+        if (!mine) {
+          if (requests[userId]! + 1 > requestLimits.perUserPerDay) expected = 'USER REQUESTS';
+          else if (tokens[userId]! + cost > tokenLimits.perUserPerDay) expected = 'USER TOKENS';
+          else if (requests.w! + 1 > requestLimits.perWorkspacePerDay)
+            expected = 'WORKSPACE REQUESTS';
+          else if (tokens.w! + cost > tokenLimits.perWorkspacePerDay) expected = 'WORKSPACE TOKENS';
+        }
+        expect(decision.allowed ? 'ok' : `${decision.spent} ${decision.limit}`, note).toBe(
+          expected,
+        );
+        if (!mine && decision.allowed) {
+          held.set(id, { userId, tokens: cost, keep: false });
+          for (const key of [userId, 'w']) {
+            tokens[key]! += cost;
+            requests[key]! += 1;
+          }
+        }
+      } else if (action === 2) {
+        await replica.keep(id);
+        if (mine) mine.keep = true;
+      } else {
+        const spent = action === 3 ? random(200) : 0;
+        await (action === 3 ? replica.settle(id, spent) : replica.release(id));
+        if (mine) {
+          held.delete(id);
+          const charged = mine.keep ? Math.max(spent, mine.tokens) : spent;
+          for (const key of [mine.userId, 'w']) {
+            tokens[key]! += charged - mine.tokens;
+            if (action === 4) requests[key]! -= 1;
+          }
+        }
+      }
+      for (const user of users) {
+        expect((await asked('u', user)) ?? 0, note).toBe(requests[user]);
+        expect((await counted('u', user)) ?? 0, note).toBe(tokens[user]);
+      }
+      expect((await asked('w', 'w')) ?? 0, note).toBe(requests.w);
+      expect((await counted('w', 'w')) ?? 0, note).toBe(tokens.w);
+    }
   });
 });
 
@@ -244,6 +512,13 @@ const RESERVE = reserveTokensOf('CATCHUP');
 async function limit(perUserPerDay: number | null, perWorkspacePerDay: number | null) {
   await stand.prisma.systemSetting.create({
     data: { key: 'ai.token_budgets', value: { perUserPerDay, perWorkspacePerDay } },
+  });
+  await reloadSettings();
+}
+
+async function limitRequests(perUserPerDay: number, perWorkspacePerDay: number) {
+  await stand.prisma.systemSetting.create({
+    data: { key: 'ai.user_limits', value: { perUserPerDay, perWorkspacePerDay } },
   });
   await reloadSettings();
 }
@@ -333,6 +608,93 @@ describe('POST /api/ai/requests over a budget', () => {
     RateLimitedResponse.parse((await post('', body())).body);
 
     expect(await counted('u', DEFAULT_AUTHOR_ID)).toBe(RESERVE);
+  });
+});
+
+describe('POST /api/ai/requests over the daily number of requests (UL-1074)', () => {
+  it('refuses at the number of the user, stores nothing and names the reset', async () => {
+    const { body, colleague, workspaceId } = await team();
+    await limitRequests(1, 100);
+    const first = body();
+    const id = await create(first);
+
+    const refused = await post('', body(), DEFAULT_AUTHOR_ID, stand.apps[1]);
+    expect(refused.status).toBe(429);
+    const parsed = AiDailyRequestsExhaustedResponse.parse(refused.body);
+    expect(parsed.code).toBe('ai.daily_requests_exhausted');
+    expect(Date.parse(parsed.resetAt)).toBe(((await today()) + 1) * DAY_MS);
+    expect(refused.headers.get('retry-after')).toBe(String(Math.ceil(parsed.retryAfterMs / 1000)));
+    expect(await stand.prisma.aiRequest.count()).toBe(1);
+
+    // The stored request is still answered, for free, and a colleague has a number of their own.
+    expect(await create(first)).toBe(id);
+    await create(body(), colleague);
+    expect(await asked('u', DEFAULT_AUTHOR_ID)).toBe(1);
+    expect(await asked('w', workspaceId)).toBe(2);
+    expect(await counted('u', DEFAULT_AUTHOR_ID)).toBe(RESERVE);
+  });
+
+  it('refuses a colleague at the number of the workspace without counting them', async () => {
+    const { body, colleague } = await team();
+    await limitRequests(100, 1);
+    await create(body());
+
+    const refused = await post('', body(), colleague);
+    expect(AiDailyRequestsExhaustedResponse.parse(refused.body).code).toBe(
+      'ai.workspace_daily_requests_exhausted',
+    );
+    expect(await asked('u', colleague)).toBeNull();
+    expect(await counted('u', colleague)).toBeNull();
+  });
+
+  it('lets one of two requests at the edge through on two replicas', async () => {
+    const { body } = await team();
+    await limitRequests(2, 100);
+    await create(body());
+
+    const answers = await Promise.all(
+      stand.apps.map((app) => post('', body(), DEFAULT_AUTHOR_ID, app)),
+    );
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 429]);
+    expect(await stand.prisma.aiRequest.count()).toBe(2);
+    expect(await asked('u', DEFAULT_AUTHOR_ID)).toBe(2);
+  });
+
+  it('counts once one request sent twice at the same time', async () => {
+    const { body } = await team();
+    const same = body();
+    const [a, b] = await Promise.all(
+      stand.apps.map((app) => post('', same, DEFAULT_AUTHOR_ID, app)),
+    );
+    expect(AiRequest.parse(a!.body).id).toBe(AiRequest.parse(b!.body).id);
+    expect(await asked('u', DEFAULT_AUTHOR_ID)).toBe(1);
+  });
+
+  it('does not count a request over the limit of ten minutes', async () => {
+    const { body } = await team();
+    await stand.prisma.systemSetting.create({
+      data: { key: 'rate_limits.ai_request', value: [{ limit: 1, windowMs: 60_000 }] },
+    });
+    await reloadSettings();
+    await create(body());
+
+    RateLimitedResponse.parse((await post('', body())).body);
+
+    expect(await asked('u', DEFAULT_AUTHOR_ID)).toBe(1);
+  });
+
+  it('keeps a cancelled request counted, though its tokens go back', async () => {
+    const { body } = await team();
+    await limitRequests(1, 100);
+    const id = await create(body());
+    expect((await post(`/${id}/cancel`)).status).toBe(200);
+
+    expect(await counted('u', DEFAULT_AUTHOR_ID)).toBe(0);
+    expect(await asked('u', DEFAULT_AUTHOR_ID)).toBe(1);
+    expect(AiDailyRequestsExhaustedResponse.parse((await post('', body())).body).code).toBe(
+      'ai.daily_requests_exhausted',
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import {
   AI_REQUEST_ERROR_CODES,
   AI_TASK_DRAFTS_MAX,
   AiCitation,
+  AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiResult,
@@ -246,6 +247,16 @@ describe('AiTokenBudgetExhaustedResponse', () => {
     }
     const quota = { ...body, code: 'ai.quota_exhausted' };
     expect(AiTokenBudgetExhaustedResponse.safeParse(quota).success).toBe(false);
+  });
+
+  it('tells the number of requests from the tokens (UL-1074)', () => {
+    for (const code of ['ai.daily_requests_exhausted', 'ai.workspace_daily_requests_exhausted']) {
+      expect(AiDailyRequestsExhaustedResponse.parse({ ...body, code })).toEqual({ ...body, code });
+      expect(AiTokenBudgetExhaustedResponse.safeParse({ ...body, code }).success).toBe(false);
+      expect(ERROR_MESSAGES).toHaveProperty([code]);
+    }
+    const tokens = { ...body, code: 'ai.token_budget_exhausted' };
+    expect(AiDailyRequestsExhaustedResponse.safeParse(tokens).success).toBe(false);
   });
 });
 

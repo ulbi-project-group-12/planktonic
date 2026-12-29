@@ -317,3 +317,20 @@ export const AiTokenBudgetExhaustedResponse = AiQuotaExhaustedResponse.extend({
 });
 
 export type AiTokenBudgetExhaustedResponse = z.infer<typeof AiTokenBudgetExhaustedResponse>;
+
+/**
+ * `429` on `POST /ai/requests` when the day's number of requests is used up (UL-1074): the caller's
+ * own, or the one of the workspace. It comes back at `resetAt`, together with the token budgets.
+ */
+export const AI_DAILY_REQUESTS_EXHAUSTED_CODE = 'ai.daily_requests_exhausted';
+export const AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE = 'ai.workspace_daily_requests_exhausted';
+
+export const AiDailyRequestsExhaustedResponse = AiQuotaExhaustedResponse.extend({
+  code: z.enum([AI_DAILY_REQUESTS_EXHAUSTED_CODE, AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE]),
+}).meta({
+  id: 'AiDailyRequestsExhaustedResponse',
+  description:
+    'The caller or the workspace has asked as many AI requests as a day allows, until `resetAt`.',
+});
+
+export type AiDailyRequestsExhaustedResponse = z.infer<typeof AiDailyRequestsExhaustedResponse>;

@@ -321,6 +321,10 @@ export const ERROR_MESSAGES = {
   // one everybody in the workspace shares.
   'ai.token_budget_exhausted': 'Your AI budget for today is spent',
   'ai.workspace_token_budget_exhausted': 'The AI budget of the workspace for today is spent',
+  // The daily number of requests (body: `AiDailyRequestsExhaustedResponse`, UL-1074), whose twice again.
+  'ai.daily_requests_exhausted': 'You have reached your AI request limit for today',
+  'ai.workspace_daily_requests_exhausted':
+    'The workspace has reached its AI request limit for today',
   'ai.disabled': 'The AI assistant is switched off',
   'ai.queue_timeout': 'The AI request waited too long in the queue',
   'ai.generation_failed': 'The AI could not prepare an answer',

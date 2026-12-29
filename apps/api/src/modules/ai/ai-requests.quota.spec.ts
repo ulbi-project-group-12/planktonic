@@ -2,6 +2,7 @@
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
   AiTokenBudgetExhaustedResponse,
   CreateAiRequestSchema,
@@ -197,7 +198,13 @@ describe('AiRequestsService.createRequest: the spent day and the per-user limit 
 
 describe('AiRequestsService.createRequest and the token budget (UL-386)', () => {
   const spent = (whose: 'USER' | 'WORKSPACE') =>
-    ({ allowed: false, spent: whose, retryAfterMs: 3_600_000, resetAt: RESET_AT }) as const;
+    ({
+      allowed: false,
+      spent: whose,
+      limit: 'TOKENS',
+      retryAfterMs: 3_600_000,
+      resetAt: RESET_AT,
+    }) as const;
   /** The id the request reserved under. */
   const reservedId = () => budget.reserved[0]!.id;
 
@@ -282,7 +289,7 @@ describe('AiRequestsService.createRequest and the token budget (UL-386)', () => 
       response: { code: 'service.unavailable' },
     });
     expect(repository.insertOrFind).not.toHaveBeenCalled();
-    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+    expect(budget.calls).toEqual([`release ${reservedId()}`]);
   });
 
   it.each([
@@ -299,7 +306,7 @@ describe('AiRequestsService.createRequest and the token budget (UL-386)', () => 
 
     await expect(service.createRequest(body(), 'user-1')).rejects.toBeDefined();
 
-    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+    expect(budget.calls).toEqual([`release ${reservedId()}`]);
   });
 
   it.each([
@@ -327,7 +334,7 @@ describe('AiRequestsService.createRequest and the token budget (UL-386)', () => 
 
     await service.createRequest(body(), 'user-1');
 
-    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+    expect(budget.calls).toEqual([`release ${reservedId()}`]);
   });
 
   it('keeps the reservation of a stored request that could not be queued', async () => {
@@ -340,6 +347,72 @@ describe('AiRequestsService.createRequest and the token budget (UL-386)', () => 
     await expect(service.createRequest(body(), 'user-1')).rejects.toBeDefined();
 
     expect(budget.calls).toEqual([]);
+  });
+});
+
+describe('AiRequestsService.createRequest and the daily number of requests (UL-1074)', () => {
+  const reached = (whose: 'USER' | 'WORKSPACE') =>
+    ({
+      allowed: false,
+      spent: whose,
+      limit: 'REQUESTS',
+      retryAfterMs: 3_600_000,
+      resetAt: RESET_AT,
+    }) as const;
+
+  it('counts a request against the numbers of the system setting', async () => {
+    await service.createRequest(body(), 'user-1');
+
+    expect(budget.requestLimits).toEqual([{ perUserPerDay: 50, perWorkspacePerDay: 500 }]);
+    expect(budget.calls).toEqual([]);
+  });
+
+  it.each([
+    ['USER', 'ai.daily_requests_exhausted'],
+    ['WORKSPACE', 'ai.workspace_daily_requests_exhausted'],
+  ] as const)('refuses when the number of the %s is reached', async (whose, code) => {
+    budget.decision = reached(whose);
+
+    const error = (await service.createRequest(body(), 'user-1').catch((e: unknown) => e)) as {
+      getStatus: () => number;
+      getResponse: () => unknown;
+    };
+
+    expect(error.getStatus()).toBe(429);
+    expect(AiDailyRequestsExhaustedResponse.parse(error.getResponse())).toMatchObject({
+      code,
+      retryAfterMs: 3_600_000,
+      resetAt: new Date(RESET_AT).toISOString(),
+    });
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('names the shared day first, and counts nothing then', async () => {
+    gate.peek.mockResolvedValue(closed('day', 3_600_000));
+    budget.decision = reached('USER');
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({
+      response: { code: 'ai.quota_exhausted' },
+    });
+    expect(budget.reserved).toEqual([]);
+  });
+
+  it.each([
+    ['stored before', () => repository.findByClientRequestId.mockResolvedValue(stored)],
+    [
+      'stored by its twin meanwhile',
+      () => repository.findByClientRequestId.mockResolvedValueOnce(null).mockResolvedValue(stored),
+    ],
+  ])('answers a request %s, also at the limit', async (_name, arrange) => {
+    budget.decision = reached('USER');
+    arrange();
+
+    await expect(service.createRequest(body(), 'user-1')).resolves.toMatchObject({
+      id: 'request-1',
+    });
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
   });
 });
 

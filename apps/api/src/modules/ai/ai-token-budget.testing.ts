@@ -2,6 +2,7 @@ import {
   type AiBudgetDecision,
   type AiBudgetLimits,
   type AiBudgetReservation,
+  type AiRequestLimits,
   AiTokenBudget,
 } from './ai-token-budget.js';
 
@@ -14,7 +15,9 @@ export class AiTokenBudgetStub extends AiTokenBudget {
   /** false: Redis does not confirm a `keep`. */
   keeps = true;
   readonly reserved: (AiBudgetReservation & AiBudgetLimits)[] = [];
-  /** Every `keep` and `settle` in order: `keep <id>`, `settle <id> <tokens>`. */
+  /** The limits of the number of requests, one entry a `reserve`. */
+  readonly requestLimits: AiRequestLimits[] = [];
+  /** Every other call in order: `keep <id>`, `settle <id> <tokens>`, `release <id>`. */
   readonly calls: string[] = [];
 
   constructor() {
@@ -24,8 +27,10 @@ export class AiTokenBudgetStub extends AiTokenBudget {
   override reserve(
     reservation: AiBudgetReservation,
     limits: AiBudgetLimits,
+    requests: AiRequestLimits,
   ): Promise<AiBudgetDecision> {
     this.reserved.push({ ...reservation, ...limits });
+    this.requestLimits.push(requests);
     return this.decision instanceof Error
       ? Promise.reject(this.decision)
       : Promise.resolve(this.decision);
@@ -38,6 +43,11 @@ export class AiTokenBudgetStub extends AiTokenBudget {
 
   override settle(id: string, spent: number): Promise<void> {
     this.calls.push(`settle ${id} ${String(spent)}`);
+    return Promise.resolve();
+  }
+
+  override release(id: string): Promise<void> {
+    this.calls.push(`release ${id}`);
     return Promise.resolve();
   }
 }

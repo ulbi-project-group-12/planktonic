@@ -96,6 +96,7 @@ import type {
   AdminWorkspaces403,
   AdminWorkspaces404,
   AdminWorkspacesParams,
+  AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel400,
@@ -22032,6 +22033,7 @@ export const getAiRequestCreateMutationOptions = <
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
     | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
     | AiRequestCreate503
   >,
   TContext = unknown,
@@ -22080,6 +22082,7 @@ export type AiRequestCreateMutationError = ErrorType<
   | RateLimitedResponse
   | AiQuotaExhaustedResponse
   | AiTokenBudgetExhaustedResponse
+  | AiDailyRequestsExhaustedResponse
   | AiRequestCreate503
 >;
 export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
@@ -22094,6 +22097,7 @@ export const useAiRequestCreate = <
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
     | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
     | AiRequestCreate503
   >,
   TContext = unknown,

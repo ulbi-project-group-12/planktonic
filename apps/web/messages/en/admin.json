@@ -149,7 +149,7 @@
         "enabled": "Global switch of the AI assistant.",
         "byok_enabled": "Workspaces may bring their own AI keys.",
         "shared_limits": "Shared provider limits: requests per minute and per day, background share.",
-        "user_limits": "AI requests per user per day and per workspace per day.",
+        "user_limits": "AI requests per user per day and per workspace per day (UTC); 0 means nobody may ask.",
         "token_budgets": "AI tokens per user per day and per workspace per day (UTC); null means no limit. A request needs up to 13,000 free.",
         "breaker": "Circuit breaker of the AI provider: failures to open it, seconds to retry."
       },
