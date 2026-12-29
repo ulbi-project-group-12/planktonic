@@ -6,5 +6,5 @@ interface WorkspaceDashboardPageProps {
 
 export async function WorkspaceDashboardPage({ params }: WorkspaceDashboardPageProps) {
   const { workspaceSlug } = await params;
-  return <WorkspaceOverview workspaceSlug={workspaceSlug} />;
+  return <WorkspaceOverview key={workspaceSlug} workspaceSlug={workspaceSlug} />;
 }

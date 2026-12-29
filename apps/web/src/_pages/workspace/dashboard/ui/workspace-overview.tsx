@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useProjects } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import {
@@ -46,36 +46,50 @@ export function WorkspaceOverview({ workspaceSlug }: { workspaceSlug: string }) 
     keepRefusedDataOut(queryClient, listRefusals);
   }, [queryClient]);
 
-  // A refused list may mean the whole workspace is gone: asked again, `WorkspaceAccess` answers
-  // with its own "not found".
-  const refused = isRefusal(projects.error);
+  // A refused list may mean the whole workspace is gone: asked again, once for every refusal,
+  // `WorkspaceAccess` answers with its own "not found".
+  const listError = projects.error;
   useEffect(() => {
-    if (!refused) return;
+    if (!isRefusal(listError)) return;
     void queryClient.invalidateQueries({
       queryKey: getWorkspaceGetBySlugQueryKey(workspaceSlug),
     });
-  }, [queryClient, refused, workspaceSlug]);
+  }, [queryClient, listError, workspaceSlug]);
 
   // A failed refresh keeps the loaded list; a refusal takes it out of the cache (above).
   const items = projects.data;
   const canCreate = workspace.data?.canCreateProject;
+  // A retry of a first load has no error and no data, so the failure is remembered: the alert,
+  // and the focus on its button, stay until the list is in.
+  const [failure, setFailure] = useState<typeof projects.error>(null);
+  if (items !== undefined) {
+    if (failure) setFailure(null);
+  } else if (projects.error && projects.error !== failure) {
+    setFailure(projects.error);
+  }
+  const hasFailed = items === undefined && (projects.isError || failure !== null);
   // Which of the two empty states it is comes with the workspace: neither is shown before.
-  const isLoading = projects.isPending || (items?.length === 0 && canCreate === undefined);
+  const isLoading =
+    !hasFailed && (projects.isPending || (items?.length === 0 && canCreate === undefined));
   const createHref = routes.projectCreate(workspaceSlug);
 
   return (
     <main className="mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-6 p-6 desktop-s:p-8">
-      <header className="flex flex-col gap-1">
-        {workspace.data ? (
-          <Typography as="h1" size="h3" className="wrap-anywhere">
-            {workspace.data.name}
+      {/* The role comes with the name, so the header has its height at once (UL-836). */}
+      <header className="flex flex-col gap-3 mobile-xl:flex-row mobile-xl:items-start mobile-xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          {workspace.data ? (
+            <Typography as="h1" size="h3" className="wrap-anywhere">
+              {workspace.data.name}
+            </Typography>
+          ) : (
+            <Skeleton className="h-8 w-56" />
+          )}
+          <Typography as="p" color="text-secondary" className="wrap-anywhere">
+            {t('address', { slug: workspaceSlug })}
           </Typography>
-        ) : (
-          <Skeleton className="h-8 w-56" />
-        )}
-        <Typography as="p" color="text-secondary" className="wrap-anywhere">
-          {t('address', { slug: workspaceSlug })}
-        </Typography>
+        </div>
+        <WorkspaceInviteAction workspaceSlug={workspaceSlug} />
       </header>
 
       <section aria-labelledby="workspace-projects" className="flex flex-col gap-3">
@@ -101,14 +115,18 @@ export function WorkspaceOverview({ workspaceSlug }: { workspaceSlug: string }) 
           <Alert
             palette="danger"
             title={t('loadFailed')}
-            description={
-              isApiError(projects.error) ? errorText(projects.error) : tCommon('errors.connection')
-            }
-            action={{ label: tCommon('actions.retry'), onClick: () => void projects.refetch() }}
+            description={isApiError(failure) ? errorText(failure) : tCommon('errors.connection')}
+            action={{
+              label: tCommon('actions.retry'),
+              busy: projects.isFetching,
+              onClick: () => void projects.refetch(),
+            }}
           />
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-button border border-line bg-surface p-6 text-center">
-            <Typography as="p">{t(canCreate ? 'emptyTitle' : 'notAddedTitle')}</Typography>
+            <Typography as="p" size="body" weight="700">
+              {t(canCreate ? 'emptyTitle' : 'notAddedTitle')}
+            </Typography>
             <Typography as="p" size="body-s" color="text-secondary">
               {t(canCreate ? 'emptyHint' : 'notAddedHint')}
             </Typography>
@@ -136,9 +154,6 @@ export function WorkspaceOverview({ workspaceSlug }: { workspaceSlug: string }) 
           </ul>
         )}
       </section>
-
-      {/* Below the list, so it comes only once the list has its height (UL-836). */}
-      {isLoading ? null : <WorkspaceInviteAction workspaceSlug={workspaceSlug} />}
     </main>
   );
 }

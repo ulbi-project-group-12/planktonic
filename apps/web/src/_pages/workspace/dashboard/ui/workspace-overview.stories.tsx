@@ -26,11 +26,11 @@ const withApiMocks = (...handlers: RequestHandler[]): NonNullable<Story['loaders
   },
 ];
 
-const workspace = (role: 'OWNER' | 'MEMBER') =>
+const workspace = (role: 'OWNER' | 'MEMBER', name = 'Alpha Team') =>
   http.get(`*/api/workspaces/${SLUG}`, () =>
     HttpResponse.json({
       id: '019a8f00-0000-7000-8000-000000000010',
-      name: 'Alpha Team',
+      name,
       slug: SLUG,
       role,
       canCreateProject: role === 'OWNER',
@@ -58,6 +58,13 @@ export const Projects: Story = {
       ['APP', 'Mobile app'],
       ['LONG', 'Averyveryveryverylongprojectnamewithoutasinglespaceatalltocheckhowitiscut'],
     ),
+  ),
+};
+
+export const LongWorkspaceName: Story = {
+  loaders: withApiMocks(
+    workspace('OWNER', 'Averyveryveryverylongworkspacenamewithoutasinglespaceatall of the team'),
+    projects(['WEB', 'Website']),
   ),
 };
 

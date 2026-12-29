@@ -45,7 +45,6 @@ const failure = (status: number) =>
 
 const render = () => renderWithApi(<WorkspaceOverview workspaceSlug={SLUG} />);
 const createLink = () => screen.queryByRole('link', { name: 'Create project' });
-const inviteButton = () => screen.queryByRole('button', { name: 'Invite' });
 
 describe('WorkspaceOverview', () => {
   it('shows the name, the address and a link to each project', async () => {
@@ -76,7 +75,7 @@ describe('WorkspaceOverview', () => {
       'href',
       '/workspaces/my-team/projects/create',
     );
-    expect(screen.getByText('No projects yet')).toBeVisible();
+    expect(screen.getByText('No projects yet')).toHaveClass('text-body', 'font-bold');
   });
 
   it('tells a member without that right they are in no project, with no button', async () => {
@@ -84,12 +83,15 @@ describe('WorkspaceOverview', () => {
     mockProjects();
     render();
 
-    expect(await screen.findByText('You’re not in any project yet')).toBeVisible();
+    expect(await screen.findByText('You’re not in any project yet')).toHaveClass(
+      'text-body',
+      'font-bold',
+    );
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('decides no empty state and shows no invite before the rights are known', async () => {
+  it('decides no empty state before the rights are known', async () => {
     server.use(
       http.get('*/api/workspaces/:slug', async () => {
         await delay('infinite');
@@ -130,7 +132,7 @@ describe('WorkspaceOverview', () => {
     expect(screen.getByRole('link', { name: 'Create project' }).parentElement).toBe(row);
   });
 
-  it('shows the invite actions only under a list that has its height', async () => {
+  it('keeps the invite actions in the header, whatever the list does', async () => {
     mockWorkspace('OWNER');
     server.use(
       http.get(LIST_URL, async () => {
@@ -140,8 +142,11 @@ describe('WorkspaceOverview', () => {
     );
     render();
 
-    await screen.findByRole('heading', { level: 1, name: 'My team' });
-    expect(inviteButton()).not.toBeInTheDocument();
+    const invite = await screen.findByRole('button', { name: 'Invite' });
+    expect(invite).toHaveAttribute('data-variant', 'subtle');
+    const header = screen.getByRole('heading', { level: 1 }).closest('header');
+    expect(header).toContainElement(invite);
+    expect(header).toContainElement(screen.getByRole('link', { name: 'Active invitations' }));
   });
 
   it('retries the projects alone, under the header', async () => {
@@ -152,12 +157,50 @@ describe('WorkspaceOverview', () => {
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('Couldn’t load projects')).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'My team' })).toBeVisible();
-    expect(await screen.findByRole('button', { name: 'Invite' })).toBeVisible();
     mockProjects(web);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('link', { name: /Website/ })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the alert and the focus while a retry is read and when it fails again', async () => {
+    mockWorkspace('OWNER');
+    server.use(http.get(LIST_URL, () => failure(500)));
+    const { queryClient } = render();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const text = screen.getByRole('alert').textContent;
+
+    let reads = 0;
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(LIST_URL, async () => {
+        reads += 1;
+        await released;
+        return failure(500);
+      }),
+    );
+    await userEvent.click(retry);
+
+    await vi.waitFor(() => {
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+    });
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(retry).toHaveFocus();
+    expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(screen.queryByRole('status', { name: 'Loading projects' })).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    release();
+
+    await vi.waitFor(() => {
+      expect(retry).not.toHaveAttribute('aria-disabled');
+    });
+    expect(queryClient.getQueryState(getProjectListQueryKey(SLUG))?.status).toBe('error');
+    expect(retry).toHaveFocus();
+    expect(reads).toBe(1);
   });
 
   it('keeps the loaded list when a refresh fails', async () => {
@@ -199,6 +242,34 @@ describe('WorkspaceOverview', () => {
       });
     },
   );
+
+  it('asks for the workspace once for every refused read of the list', async () => {
+    let workspaceReads = 0;
+    let listReads = 0;
+    server.use(
+      http.get('*/api/workspaces/:slug', () => {
+        workspaceReads += 1;
+        return HttpResponse.json({ name: 'My team', role: 'MEMBER', canCreateProject: false });
+      }),
+      http.get(LIST_URL, async () => {
+        listReads += 1;
+        // After the workspace of the mount is in.
+        await delay(30);
+        return failure(403);
+      }),
+    );
+    render();
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+    for (const reads of [1, 2, 3]) {
+      if (reads > 1) await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await vi.waitFor(() => {
+        expect(workspaceReads).toBe(reads + 1);
+      });
+      await settled();
+      expect([listReads, workspaceReads]).toEqual([reads, reads + 1]);
+    }
+  });
 
   it('keeps a refused list away through a later failure', async () => {
     mockWorkspace('OWNER');

@@ -21,7 +21,8 @@ describe('Input', () => {
     expect(screen.getByLabelText('Адрес')).toHaveValue('hq');
   });
 
-  it('sets the prefix against the field, with no gap between them', () => {
+  // jsdom has no layout: the classes are checked here, the look in Storybook.
+  it('gives the prefix the class that takes back the row gap beside the field', () => {
     render(<Input prefix="example.app/" icon={<svg />} aria-label="Address" />);
     // The negative margin takes back the gap of the row, on the side of the field only.
     expect(screen.getByText('example.app/')).toHaveClass('-mr-2');
