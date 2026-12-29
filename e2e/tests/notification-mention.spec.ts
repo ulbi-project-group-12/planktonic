@@ -1,4 +1,4 @@
-import type { BrowserContext } from '@playwright/test';
+import { type BrowserContext, expect, test } from '@playwright/test';
 import {
   feed,
   messageRow,
@@ -13,7 +13,6 @@ import { resetMessageSendQuota } from '../support/rate-limits.js';
 import { seedUsers } from '../support/seed-users.js';
 import { socketConnected, watchReconnects } from '../support/socket.js';
 import { createStandupProject } from '../support/standup-scenario.js';
-import { expect, test } from '../support/test.js';
 
 /**
  * UL-739: a mention goes all the way to the other person. Their badge grows without a reload while
@@ -67,6 +66,9 @@ test('a mention raises the badge live and its row opens the message', async ({
             : t('layout.notifications.triggerUnread', { count: String(count) }),
         exact: true,
       });
+    // Away from the page after the sign-in first: its own count and socket, still on their way,
+    // would pass for those of the channel page below.
+    await reader.goto('about:blank');
     // The bell has this name before its count arrives too, so the answer is waited for.
     const counted = reader.waitForResponse(
       (answer) =>
