@@ -53,6 +53,7 @@ export { Link, linkVariants, type LinkProps, type LinkVariant } from './link';
 export {
   Markdown,
   MentionsProvider,
+  type MarkdownCitations,
   type MarkdownProps,
   type MentionDirectory,
   type TaskMention,
