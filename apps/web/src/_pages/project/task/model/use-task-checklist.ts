@@ -121,10 +121,12 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   /**
    * Stops the read under way. It may have left before the change reached the server, and would land
    * after it: a stored item would vanish from the card, a mark or a deleted row come back.
+   *
+   * A task marked stale is owed a read too: writing the change to the card clears that mark.
    */
   const stopRead = async () => {
     const reads = queryClient.getQueryCache().findAll({ queryKey: detailKey });
-    if (reads.some(({ state }) => state.fetchStatus !== 'idle')) oweRead();
+    if (reads.some(({ state }) => state.fetchStatus !== 'idle' || state.isInvalidated)) oweRead();
     await queryClient.cancelQueries({ queryKey: detailKey });
   };
 

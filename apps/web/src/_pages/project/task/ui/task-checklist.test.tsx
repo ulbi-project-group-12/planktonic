@@ -527,6 +527,50 @@ describe('TaskChecklist', () => {
       expect(held.reads.count).toBe(2);
     });
 
+    const FOREIGN = {
+      id: `${NEW_ITEM_ID.slice(0, -1)}9`,
+      text: 'Чужой',
+      done: false,
+      position: 'a9',
+    };
+
+    it('is made again after the next change when it failed', async () => {
+      const { api } = useWritableChecklistApi();
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(), { locale: 'ru' });
+      const checklist = await findChecklist();
+      api.items = [...api.items, FOREIGN];
+      server.use(http.get(TASK_PATH, () => HttpResponse.error(), { once: true }));
+      await readAgain(queryClient);
+      expect(checklist.queryByText('Чужой')).not.toBeInTheDocument();
+
+      await user.click(checklist.getAllByRole('checkbox')[1]!);
+      expect(await checklist.findByText('Чужой')).toBeInTheDocument();
+      expect(shown()).toEqual(['Написать миграцию +', 'Добавить эндпоинты +', 'Чужой']);
+    });
+
+    it('is not forgotten when the task went stale on a closed page, with an add still waiting', async () => {
+      const { api, add } = useWritableChecklistApi();
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(<LeavablePage />, { locale: 'ru' });
+      const checklist = await findChecklist();
+      const network = goOffline(server);
+      await user.click(checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' }));
+      await user.paste('Тесты');
+      await user.keyboard('{Enter}');
+      await user.click(screen.getByRole('button', { name: 'Toggle' }));
+      api.items = [...api.items, { ...FOREIGN, position: 'a1V' }];
+      await readAgain(queryClient);
+      await network.comeBack();
+      await waitFor(() => {
+        expect(add).toHaveBeenCalledOnce();
+      });
+      await user.click(screen.getByRole('button', { name: 'Toggle' }));
+      await findChecklist();
+      expect(await screen.findByText('Чужой')).toBeInTheDocument();
+      expect(shown()).toEqual(['Написать миграцию +', 'Добавить эндпоинты', 'Чужой', 'Тесты']);
+    });
+
     it('is one read after several changes, of which the first failed', async () => {
       const api = useChecklistApi();
       const reads = vi.fn();
