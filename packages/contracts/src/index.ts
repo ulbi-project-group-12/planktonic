@@ -581,11 +581,13 @@ export {
 } from './rate-limit.js';
 export {
   AI_QUESTION_MAX_LENGTH,
+  AI_DAILY_REQUESTS_EXHAUSTED_CODE,
   AI_QUOTA_EXHAUSTED_CODE,
   AI_REQUEST_ERROR_CODES,
   AI_TASK_DRAFTS_MAX,
   AI_TERMINAL_STATUSES,
   AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+  AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
   AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
   AiCitation,
   type AiCitationState,
@@ -593,6 +595,7 @@ export {
   AiKind,
   AiQueuePosition,
   AiQuestionSchema,
+  AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestError,

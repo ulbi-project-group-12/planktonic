@@ -368,8 +368,10 @@ export const SETTINGS = {
   'ai.user_limits': db({
     category: 'D',
     storage: 'DB+ENV',
-    description: 'AI requests per user per day and per workspace per day.',
-    readers: BOTH,
+    description:
+      'AI requests per user per day and per workspace per day (UTC); 0 means nobody may ask.',
+    // Checked when a request is asked for (UL-1074).
+    readers: API,
     schema: z
       .object({
         perUserPerDay: z.number().int().min(0),

@@ -3,9 +3,12 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import {
+  AI_DAILY_REQUESTS_EXHAUSTED_CODE,
   AI_QUOTA_EXHAUSTED_CODE,
   AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+  AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
   AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+  type AiDailyRequestsExhaustedResponse,
   type AiQuotaExhaustedResponse,
   type AiRequest,
   type AiTokenBudgetExhaustedResponse,
@@ -85,8 +88,10 @@ export class AiRequestsService {
       // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
       if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
       assertKindAcceptsScope(body.kind, scope);
-      // The spent days first: a request they refuse must not count against the user's own limit.
-      const refusal = (await this.spentDayRefusal(priority)) ?? (await this.budgetRefusal(input));
+      // The spent days first: a request they refuse must not count against the limit of ten minutes,
+      // and their wait is the longer one. The shared day before the caller's own (UL-1074): it holds
+      // for everybody and counts nothing.
+      const refusal = (await this.spentDayRefusal(priority)) ?? (await this.dailyRefusal(input));
       if (refusal) {
         // The same request sent twice at once: the other one may have been stored meanwhile.
         earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
@@ -179,12 +184,12 @@ export class AiRequestsService {
   }
 
   /**
-   * Reserves the tokens of a new request in the day's budget of its author and of the workspace
-   * (UL-386), or says which of the two is spent. Every priority: the budget bounds what one person
-   * takes from the others, and waiting does not bring it back. Without Redis nobody knows what is
-   * left, and the request could not be queued either: 503.
+   * Counts a new request in the day of its author and of the workspace, both its tokens (UL-386) and
+   * itself (UL-1074), or says which limit is reached; then nothing is counted. Every
+   * priority: these limits bound what one person takes from the others, and waiting does not bring it
+   * back. Without Redis nobody knows what is left, and the request could not be queued either: 503.
    */
-  private async budgetRefusal({
+  private async dailyRefusal({
     id,
     userId,
     workspaceId,
@@ -195,26 +200,25 @@ export class AiRequestsService {
       decision = await this.budget.reserve(
         { id, userId, workspaceId, tokens: reserveTokensOf(kind) },
         this.settings.get('ai.token_budgets'),
+        this.settings.get('ai.user_limits'),
       );
     } catch (error) {
       this.logger.warn(`AI token budget was not read: ${String(error)}`);
-      // Only the answer may be lost: then the tokens are reserved for a request that never was.
-      await this.budget.settle(id, 0);
+      // Only the answer may be lost: then a request that never was is counted.
+      await this.budget.release(id);
       throw apiError(503, 'service.unavailable');
     }
     if (decision.allowed) return null;
     return spentDay(
-      decision.spent === 'USER'
-        ? AI_TOKEN_BUDGET_EXHAUSTED_CODE
-        : AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+      DAILY_LIMIT_CODES[decision.limit][decision.spent],
       decision.retryAfterMs,
       decision.resetAt,
     );
   }
 
   /**
-   * Stores a request whose tokens are reserved. They go back at once when it has no row of its own,
-   * and only then: a row that was stored before the error is found by the next send, and runs.
+   * Stores a request that is counted in the day. It is uncounted at once when it has no row of its
+   * own, and only then: a row that was stored before the error is found by the next send, and runs.
    */
   private async storeReserved(
     input: NewAiRequest & { id: string },
@@ -230,7 +234,7 @@ export class AiRequestsService {
       if (mayBeStored) mayBeStored = await this.isStored(input.id);
       throw error;
     } finally {
-      if (!mayBeStored) await this.budget.settle(input.id, 0);
+      if (!mayBeStored) await this.budget.release(input.id);
     }
   }
 
@@ -287,9 +291,22 @@ export class AiRequestsService {
   }
 }
 
+const DAILY_LIMIT_CODES = {
+  TOKENS: {
+    USER: AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+    WORKSPACE: AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+  },
+  REQUESTS: {
+    USER: AI_DAILY_REQUESTS_EXHAUSTED_CODE,
+    WORKSPACE: AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
+  },
+} as const;
+
 /** The 429 of a limit that comes back at `resetAt`, whichever it is. */
 function spentDay(
-  code: (AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse)['code'],
+  code: (
+    AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse | AiDailyRequestsExhaustedResponse
+  )['code'],
   retryAfterMs: number,
   resetAt: number,
 ): HttpException {

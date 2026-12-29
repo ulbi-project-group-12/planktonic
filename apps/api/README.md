@@ -1009,6 +1009,15 @@ ceilings of one call: `AiProvider` sends no prompt over 7,000 tokens (three char
 counted) and asks for at most 6,000 of output. A handler chooses with `fitRendered` what fits, by the
 size of the text as it is sent.
 
+**The daily number of requests (UL-1074).** `ai.user_limits` limits how many requests one user (50) and
+one workspace (500) may ask per UTC day; 0 lets nobody ask, and `SETTING_AI__USER_LIMITS` (JSON) locks
+both. The Redis step that reserves the tokens counts the request too, in `ai:requests:*`, so a refusal
+by one limit leaves nothing counted in the other. Over it `POST /ai/requests` answers 429
+`ai.daily_requests_exhausted` or `ai.workspace_daily_requests_exhausted` with the same `resetAt`. Every
+request that was stored counts, in the day it was asked, also one that was cancelled or failed. A
+repeat of a `clientRequestId`, and a request that was refused or could not be stored, do not. It counts
+requests, not calls: a second attempt or another model of the chain is one more call to the provider.
+
 **The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the
 `ai_models` that are switched on, free and able to return structured output, by `priority`, at most
 3 in one run: a job that runs again counts anew, and may reach models the first run did not.

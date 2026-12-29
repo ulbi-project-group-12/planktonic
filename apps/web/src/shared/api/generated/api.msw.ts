@@ -83,6 +83,7 @@ import type {
   AdminWorkspaces401,
   AdminWorkspaces403,
   AdminWorkspaces404,
+  AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel400,
@@ -21198,7 +21199,10 @@ export const getAiRequestCreateResponseMock404 = (
 });
 
 export const getAiRequestCreateResponseMock429 = ():
-  RateLimitedResponse | AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse =>
+  | RateLimitedResponse
+  | AiQuotaExhaustedResponse
+  | AiTokenBudgetExhaustedResponse
+  | AiDailyRequestsExhaustedResponse =>
   faker.helpers.arrayElement([
     {
       statusCode: faker.helpers.arrayElement([429] as const),
@@ -21220,6 +21224,17 @@ export const getAiRequestCreateResponseMock429 = ():
       code: faker.helpers.arrayElement([
         'ai.token_budget_exhausted',
         'ai.workspace_token_budget_exhausted',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+      resetAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement([
+        'ai.daily_requests_exhausted',
+        'ai.workspace_daily_requests_exhausted',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
       error: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -48946,13 +48961,20 @@ export const getAiRequestCreateMockHandler429 = (
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
     | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
       ) =>
-        | Promise<RateLimitedResponse | AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse>
+        | Promise<
+            | RateLimitedResponse
+            | AiQuotaExhaustedResponse
+            | AiTokenBudgetExhaustedResponse
+            | AiDailyRequestsExhaustedResponse
+          >
         | RateLimitedResponse
         | AiQuotaExhaustedResponse
-        | AiTokenBudgetExhaustedResponse),
+        | AiTokenBudgetExhaustedResponse
+        | AiDailyRequestsExhaustedResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AiRequestCreateBody>(

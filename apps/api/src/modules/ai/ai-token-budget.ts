@@ -9,6 +9,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const KEEP_AFTER_DAY_MS = 60 * 60_000;
 const REDIS_TIMEOUT_MS = 2_000;
 const PREFIX = 'ai:budget';
+const REQUESTS_PREFIX = 'ai:requests';
 
 /**
  * What a request of a kind reserves when it is asked for: one full prompt and one full answer. A
@@ -24,6 +25,12 @@ export interface AiBudgetLimits {
   perWorkspacePerDay: number | null;
 }
 
+/** Requests per UTC day (UL-1074); 0: nobody may ask. */
+export interface AiRequestLimits {
+  perUserPerDay: number;
+  perWorkspacePerDay: number;
+}
+
 export interface AiBudgetReservation {
   /** Who reserves: the id of the request. The same id reserves once. */
   id: string;
@@ -36,8 +43,10 @@ export type AiBudgetDecision =
   | { allowed: true }
   | {
       allowed: false;
-      /** Whose budget has no room; the user's own when neither has. */
+      /** Whose day has no room; the user's own when neither has. */
       spent: 'USER' | 'WORKSPACE';
+      /** Of what; the number of requests when neither has room: a smaller request does not help. */
+      limit: 'REQUESTS' | 'TOKENS';
       retryAfterMs: number;
       /** The next midnight UTC by Redis' clock, epoch ms. */
       resetAt: number;
@@ -52,35 +61,47 @@ export class AiTokenBudgetUnavailableError extends Error {
 }
 
 /*
- * One step for both counters, so that two requests at the edge cannot both pass and a refused one
- * moves neither. The day is the UTC day by Redis' clock, as in the provider gate. The reservation
- * names its counters: it is settled in the day it was made in.
+ * One step for all four counters (tokens and requests, of the user and of the workspace), so that two
+ * requests at the edge cannot both pass and a refused one moves none. The day is the UTC
+ * day by Redis' clock, as in the provider gate. The reservation names its counters: it is settled in
+ * the day it was made in.
  *
  * KEYS[1] reservation. ARGV: prefix, user, workspace, tokens, user limit, workspace limit ('' for
- * none). The counter keys are built from Redis' clock (no Redis Cluster here).
+ * none), prefix of the request counters, their user limit, their workspace limit. The counter
+ * keys are built from Redis' clock (no Redis Cluster here).
  */
 const RESERVE_SCRIPT = `
-  if redis.call('EXISTS', KEYS[1]) == 1 then return { 'ok', 0, 0 } end
+  if redis.call('EXISTS', KEYS[1]) == 1 then return { 'ok', 0, 0, '' } end
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
   local day = math.floor(now / ${String(DAY_MS)})
   local reset = (day + 1) * ${String(DAY_MS)}
   local user = ARGV[1] .. ':u:' .. ARGV[2] .. ':' .. day
   local workspace = ARGV[1] .. ':w:' .. ARGV[3] .. ':' .. day
+  local userRequests = ARGV[7] .. ':u:' .. ARGV[2] .. ':' .. day
+  local workspaceRequests = ARGV[7] .. ':w:' .. ARGV[3] .. ':' .. day
   local tokens = tonumber(ARGV[4])
-  local function full(key, limit)
-    return limit ~= '' and tonumber(redis.call('GET', key) or '0') + tokens > tonumber(limit)
+  local function full(key, more, limit)
+    return limit ~= '' and tonumber(redis.call('GET', key) or '0') + more > tonumber(limit)
   end
-  if full(user, ARGV[5]) then return { 'USER', reset - now, reset } end
-  if full(workspace, ARGV[6]) then return { 'WORKSPACE', reset - now, reset } end
+  local function refuse(whose, what) return { whose, reset - now, reset, what } end
+  if full(userRequests, 1, ARGV[8]) then return refuse('USER', 'REQUESTS') end
+  if full(user, tokens, ARGV[5]) then return refuse('USER', 'TOKENS') end
+  if full(workspaceRequests, 1, ARGV[9]) then return refuse('WORKSPACE', 'REQUESTS') end
+  if full(workspace, tokens, ARGV[6]) then return refuse('WORKSPACE', 'TOKENS') end
   local ends = reset + ${String(KEEP_AFTER_DAY_MS)}
   for _, key in ipairs({ user, workspace }) do
     redis.call('INCRBY', key, tokens)
     redis.call('PEXPIREAT', key, ends)
   end
-  redis.call('HSET', KEYS[1], 'tokens', tokens, 'user', user, 'workspace', workspace)
+  for _, key in ipairs({ userRequests, workspaceRequests }) do
+    redis.call('INCR', key)
+    redis.call('PEXPIREAT', key, ends)
+  end
+  redis.call('HSET', KEYS[1], 'tokens', tokens, 'user', user, 'workspace', workspace,
+    'userRequests', userRequests, 'workspaceRequests', workspaceRequests)
   redis.call('PEXPIREAT', KEYS[1], ends)
-  return { 'ok', 0, 0 }
+  return { 'ok', 0, 0, '' }
 `;
 
 // KEYS[1] reservation. Only one that is there: a new key would have no end.
@@ -89,9 +110,12 @@ const KEEP_SCRIPT = `
   return 0
 `;
 
-// KEYS[1] reservation; ARGV: tokens spent. A counter that has ended is not made again.
+// KEYS[1] reservation; ARGV: tokens spent, '1' when there never was a request: only then its place in
+// the number of requests is free again. A counter that has ended is not made again. An api without
+// UL-1074 counts no request, so its reservations name no such counters.
 const SETTLE_SCRIPT = `
-  local held = redis.call('HMGET', KEYS[1], 'tokens', 'user', 'workspace', 'keep')
+  local held = redis.call('HMGET', KEYS[1], 'tokens', 'user', 'workspace', 'keep',
+    'userRequests', 'workspaceRequests')
   if not held[1] then return 0 end
   redis.call('DEL', KEYS[1])
   local reserved = tonumber(held[1])
@@ -103,6 +127,11 @@ const SETTLE_SCRIPT = `
       redis.call('SET', key, math.max(0, tonumber(counted) + spent - reserved), 'KEEPTTL')
     end
   end
+  if ARGV[2] == '1' and held[5] and held[6] then
+    for _, key in ipairs({ held[5], held[6] }) do
+      if tonumber(redis.call('GET', key) or '0') > 0 then redis.call('DECR', key) end
+    end
+  end
   return 1
 `;
 
@@ -110,6 +139,9 @@ const SETTLE_SCRIPT = `
  * The daily token budgets of a user and of a workspace (UL-386), in Redis for all replicas. What a
  * request will spend is not known when it is asked for, so it reserves a fixed amount and gives the
  * rest back when it ends: the second of two requests at the edge sees the first one's reservation.
+ *
+ * The same reservation counts the request itself against the day's number of requests (UL-1074). That
+ * one stays counted however the request ends, a cancel included, unless it was never stored.
  *
  * A reservation that nobody settles (a crash, a lost command) stays charged until its day ends.
  */
@@ -123,6 +155,7 @@ export class AiTokenBudget implements OnApplicationShutdown {
   async reserve(
     { id, userId, workspaceId, tokens }: AiBudgetReservation,
     { perUserPerDay, perWorkspacePerDay }: AiBudgetLimits,
+    requests: AiRequestLimits,
   ): Promise<AiBudgetDecision> {
     const reply = await this.run((client) =>
       client.eval(RESERVE_SCRIPT, {
@@ -134,13 +167,21 @@ export class AiTokenBudget implements OnApplicationShutdown {
           String(tokens),
           perUserPerDay === null ? '' : String(perUserPerDay),
           perWorkspacePerDay === null ? '' : String(perWorkspacePerDay),
+          REQUESTS_PREFIX,
+          String(requests.perUserPerDay),
+          String(requests.perWorkspacePerDay),
         ],
       }),
     );
-    const [verdict, retryAfterMs, resetAt] = reply as ['ok' | 'USER' | 'WORKSPACE', number, number];
+    const [verdict, retryAfterMs, resetAt, limit] = reply as [
+      'ok' | 'USER' | 'WORKSPACE',
+      number,
+      number,
+      'REQUESTS' | 'TOKENS',
+    ];
     return verdict === 'ok'
       ? { allowed: true }
-      : { allowed: false, spent: verdict, retryAfterMs, resetAt };
+      : { allowed: false, spent: verdict, limit, retryAfterMs, resetAt };
   }
 
   /**
@@ -158,7 +199,17 @@ export class AiTokenBudget implements OnApplicationShutdown {
    */
   async settle(id: string, spent: number): Promise<void> {
     await this.quietly(id, (client) =>
-      client.eval(SETTLE_SCRIPT, { keys: [reservationKey(id)], arguments: [String(spent)] }),
+      client.eval(SETTLE_SCRIPT, { keys: [reservationKey(id)], arguments: [String(spent), '0'] }),
+    );
+  }
+
+  /**
+   * Takes back a reservation whose request was never stored: its tokens and its place in the day's
+   * number of requests. Only when no row can have its id. Never throws, as {@link settle}.
+   */
+  async release(id: string): Promise<void> {
+    await this.quietly(id, (client) =>
+      client.eval(SETTLE_SCRIPT, { keys: [reservationKey(id)], arguments: ['0', '1'] }),
     );
   }
 

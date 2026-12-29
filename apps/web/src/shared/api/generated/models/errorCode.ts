@@ -264,6 +264,8 @@ export const ErrorCode = {
   aiquota_exhausted: 'ai.quota_exhausted',
   aitoken_budget_exhausted: 'ai.token_budget_exhausted',
   aiworkspace_token_budget_exhausted: 'ai.workspace_token_budget_exhausted',
+  aidaily_requests_exhausted: 'ai.daily_requests_exhausted',
+  aiworkspace_daily_requests_exhausted: 'ai.workspace_daily_requests_exhausted',
   aidisabled: 'ai.disabled',
   aiqueue_timeout: 'ai.queue_timeout',
   aigeneration_failed: 'ai.generation_failed',

@@ -108,12 +108,15 @@ it('codes an unknown route and a malformed JSON body', async () => {
   expect(await response.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
 });
 
-it.each(['ai.quota_exhausted', 'ai.token_budget_exhausted', 'ai.workspace_token_budget_exhausted'])(
-  'names the wait of %s in Retry-After, in whole seconds',
-  async (code) => {
-    const response = await fetch(`${base}/quota/${code}`);
+it.each([
+  'ai.quota_exhausted',
+  'ai.token_budget_exhausted',
+  'ai.workspace_token_budget_exhausted',
+  'ai.daily_requests_exhausted',
+  'ai.workspace_daily_requests_exhausted',
+])('names the wait of %s in Retry-After, in whole seconds', async (code) => {
+  const response = await fetch(`${base}/quota/${code}`);
 
-    expect(response.status).toBe(429);
-    expect(response.headers.get('retry-after')).toBe('91');
-  },
-);
+  expect(response.status).toBe(429);
+  expect(response.headers.get('retry-after')).toBe('91');
+});
