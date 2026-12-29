@@ -28,6 +28,7 @@ describe('AccessService', () => {
     findPlatformAccount: vi.fn<AccessRepository['findPlatformAccount']>(),
     findRepoFacts: vi.fn<AccessRepository['findRepoFacts']>(),
     listRepoViewerIds: vi.fn<AccessRepository['listRepoViewerIds']>(),
+    listProjectRoles: vi.fn<AccessRepository['listProjectRoles']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -42,6 +43,7 @@ describe('AccessService', () => {
     repository.findPlatformAccount.mockReset().mockResolvedValue(null);
     repository.findRepoFacts.mockReset().mockResolvedValue(null);
     repository.listRepoViewerIds.mockReset().mockResolvedValue([]);
+    repository.listProjectRoles.mockReset().mockResolvedValue([]);
   });
 
   describe('platformAccess (ADR-0007 §2)', () => {
@@ -337,6 +339,28 @@ describe('AccessService', () => {
       }
     },
   );
+
+  it('lists the readable projects by the rule of project.read, in one read (UL-1068)', async () => {
+    const facts = (
+      [
+        ['owner', OWNER, null],
+        ['admin', ADMIN, null],
+        ['member-in', MEMBER, 'MEMBER'],
+        ['member-out', MEMBER, null],
+        // A project_members row left behind does not outlive the workspace membership.
+        ['left', null, 'ADMIN'],
+      ] as const
+    ).map(([projectId, workspaceRole, projectRole]) => ({ projectId, workspaceRole, projectRole }));
+    const ids = facts.map(({ projectId }) => projectId);
+    repository.listProjectRoles.mockResolvedValue(facts);
+
+    await expect(service.listReadableProjectIds(user, ids)).resolves.toEqual([
+      'owner',
+      'admin',
+      'member-in',
+    ]);
+    expect(repository.listProjectRoles).toHaveBeenCalledExactlyOnceWith(user.id, ids);
+  });
 
   it.each([
     [OWNER, null, true],

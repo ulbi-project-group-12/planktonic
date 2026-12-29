@@ -42,6 +42,8 @@ const GONE = '0193b3a0-7c1e-7000-8000-000000000033';
 const WORKSPACE = '0193b3a0-7c1e-7000-8000-000000000041';
 const OPEN_PROJECT = '0193b3a0-7c1e-7000-8000-000000000051';
 const LEFT_PROJECT = '0193b3a0-7c1e-7000-8000-000000000052';
+const RUN1 = '0193b3a0-7c1e-7000-8000-000000000061';
+const RUN2 = '0193b3a0-7c1e-7000-8000-000000000062';
 
 function task(id: string, projectId: string, number: number) {
   const project = { key: 'WEB', workspaceId: WORKSPACE, workspace: { slug: 'team' } };
@@ -58,11 +60,22 @@ function taskRow(id: string, entityId: string): NotificationRow {
   };
 }
 
+function reminderRow(id: string, runId: string): NotificationRow {
+  return {
+    ...row(id, runId),
+    type: 'standup_reminder',
+    entityType: 'STANDUP_RUN',
+    payload: { runId, projectId: OPEN_PROJECT, projectKey: 'WEB', workspaceSlug: 'team' },
+    readAt: new Date('2026-12-13T11:00:00.000Z'),
+  };
+}
+
 function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
     findTasks: vi.fn().mockResolvedValue([]),
+    findStandupRuns: vi.fn().mockResolvedValue([]),
     countUnread: vi.fn(),
     markRead: vi.fn(),
     markAllRead: vi.fn(),
@@ -74,6 +87,9 @@ function setup(rows: NotificationRow[]) {
     ),
   };
   const realtime = { publish: vi.fn() };
+  Object.assign(access, {
+    listReadableProjectIds: vi.fn().mockResolvedValue([OPEN_PROJECT]),
+  });
   const service = new NotificationCenterService(
     repository as unknown as NotificationsRepository,
     access as unknown as AccessService,
@@ -184,6 +200,47 @@ describe('NotificationCenterService.list (UL-341)', () => {
     const messages = setup([row(M1, M1)]);
     await messages.service.list(BOB, { limit: 5 });
     expect(messages.repository.findTasks).not.toHaveBeenCalled();
+  });
+
+  it('names nothing of a standup reminder of a project the caller cannot read (UL-1068)', async () => {
+    const { service, repository, access } = setup([
+      reminderRow(M1, RUN1),
+      reminderRow(M2, RUN2),
+      reminderRow(T1, GONE),
+    ]);
+    repository.findStandupRuns.mockResolvedValue([
+      { id: RUN1, config: { projectId: OPEN_PROJECT } },
+      { id: RUN2, config: { projectId: LEFT_PROJECT } },
+    ]);
+
+    const { items } = await service.list(BOB, { limit: 5 });
+
+    expect(items[0]).toMatchObject({ entityId: RUN1, payload: { projectKey: 'WEB' } });
+    for (const [index, id] of [M2, T1].entries()) {
+      expect(items[index + 1]).toEqual({
+        id,
+        type: 'standup_reminder',
+        entityType: 'STANDUP_RUN',
+        entityId: '',
+        payload: {},
+        groupKey: null,
+        createdAt: '2026-12-13T10:00:00.000Z',
+        readAt: '2026-12-13T11:00:00.000Z',
+        actor: null,
+        message: null,
+        task: null,
+      });
+    }
+    expect(repository.findStandupRuns).toHaveBeenCalledExactlyOnceWith([RUN1, RUN2, GONE]);
+    expect(
+      (access as unknown as { listReadableProjectIds: unknown }).listReadableProjectIds,
+    ).toHaveBeenCalledExactlyOnceWith({ id: BOB }, [OPEN_PROJECT, LEFT_PROJECT]);
+  });
+
+  it('reads no standup run for a page without reminders (UL-1068)', async () => {
+    const { service, repository } = setup([row(M1, M1)]);
+    await service.list(BOB, { limit: 5 });
+    expect(repository.findStandupRuns).not.toHaveBeenCalled();
   });
 
   it('answers the last page without a cursor', async () => {

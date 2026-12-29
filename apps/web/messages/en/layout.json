@@ -59,7 +59,8 @@
       "hidden": "A task you can no longer see"
     },
     "standupReminder": {
-      "text": "Time to fill in the standup: {project}, {date}"
+      "text": "Time to fill in the standup: {project}, {date}",
+      "hidden": "A standup of a project you can no longer see"
     },
     "triggerUnread": "Notifications, {count, plural, one {# unread notification} other {# unread notifications}}"
   },

@@ -252,6 +252,25 @@ describe('NotificationCenter (UL-341)', () => {
     expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/standups/2026-12-10');
   });
 
+  it.each([
+    ['en', 'A standup of a project you can no longer see'],
+    ['ru', 'Стендап проекта, который вам больше не виден'],
+  ] as const)(
+    'says (%s) that a hidden reminder is of a closed project, with no link (UL-1068)',
+    async (locale, text) => {
+      serve({
+        items: [{ ...reminder('00000000-0000-7000-8000-00000000000d', {}), entityId: '' }],
+        nextCursor: null,
+      });
+      const user = userEvent.setup();
+      renderWithApi(<NotificationCenter />, { locale });
+      await user.click(screen.getByRole('button', { name: /^(Notifications|Уведомления)/ }));
+
+      const row = await screen.findByRole('menuitem', { name: new RegExp(`^${text}`) });
+      expect(row).not.toHaveAttribute('href');
+    },
+  );
+
   it('shows a reminder with an unreadable payload as a plain row with no link', async () => {
     serve({
       items: [reminder('00000000-0000-7000-8000-00000000000e', { localDate: 'tomorrow' })],

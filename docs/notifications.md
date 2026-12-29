@@ -291,6 +291,11 @@ and in the unread count, but names neither the channel, the message nor the peop
 stored row does not change, so all of it is back when the person gets the channel back. The live
 `notification:new` is built by the same code.
 
+A `standup_reminder` of a project the person cannot read now (`project.read`, the rule of the
+standup page: a member, or a workspace owner or admin) is emptied the same way: `payload` is empty,
+`entityId` is an empty string, `groupKey` and `actor` are `null` (UL-1068). It keeps its id, type
+and read mark, and is full again with the access.
+
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both
 is their delivery settings, not a duplicate.

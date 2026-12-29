@@ -69,6 +69,7 @@ export type MentionNotificationPayload = z.infer<typeof MentionNotificationPaylo
 
 /**
  * `payload` of a `standup_reminder` (docs/notifications.md, "standup_reminder"): the day to open.
+ * Empty, and `entityId` an empty string, while the reader cannot see the project (UL-1068).
  * No channel or message id: the thread's channel may become private later, and the day's own
  * endpoint decides who sees them. The slug and key are as they were when the row was written.
  */
@@ -192,7 +193,10 @@ export const NotificationItem = z.object({
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
   type: z.string(),
   entityType: z.string(),
-  /** Empty for a `MESSAGE` row whose `message` is `null`. */
+  /**
+   * Empty for a `MESSAGE` row whose `message` is `null`, and for a `STANDUP_RUN` row of a project
+   * the caller cannot read now.
+   */
   entityId: z.string(),
   /** The type's own fields (for `mention`, `MentionNotificationPayload`). */
   payload: z.record(z.string(), z.unknown()),

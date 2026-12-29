@@ -10,6 +10,7 @@ import {
   NotificationReadEvent,
   type NotificationReadEvent as NotificationReadEventPayload,
   type NotificationReadResponse,
+  StandupReminderNotificationPayload,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -241,8 +242,25 @@ interface LostProject {
   projectKey: string;
 }
 
-/** The row as the server lists it once its message is closed to the reader. */
-function withoutMessage(item: NotificationItem): NotificationItem {
+/** Whether the row is a standup reminder of this project: its payload is what names it. */
+function remindsOf(item: NotificationItem, { workspaceSlug, projectKey }: LostProject): boolean {
+  if (item.type !== 'standup_reminder') return false;
+  const named = StandupReminderNotificationPayload.pick({
+    workspaceSlug: true,
+    projectKey: true,
+  }).safeParse(item.payload);
+  return (
+    named.success &&
+    named.data.workspaceSlug === workspaceSlug &&
+    named.data.projectKey === projectKey
+  );
+}
+
+/**
+ * The row as the server lists it once its source is closed to the reader: a message, or the
+ * project of a standup reminder.
+ */
+function withoutSource(item: NotificationItem): NotificationItem {
   return { ...item, entityId: '', payload: {}, groupKey: null, actor: null, message: null };
 }
 
@@ -257,21 +275,26 @@ export function dropNotificationsOfChannels(
 ): Promise<void> {
   return hideRows(queryClient, (item) =>
     item.message && channelIds.includes(item.message.channelId.toLowerCase())
-      ? withoutMessage(item)
+      ? withoutSource(item)
       : item,
   );
 }
 
-/** The same for the task rows of a project; its channels come with `channel:removed`. */
+/**
+ * The same for the task rows and standup reminders of a project; its channels come with
+ * `channel:removed`. A workspace admin keeps reading the reminders: the reread brings them back.
+ */
 export function dropNotificationsOfProject(
   queryClient: QueryClient,
-  { workspaceSlug, projectKey }: LostProject,
+  project: LostProject,
 ): Promise<void> {
-  return hideRows(queryClient, (item) =>
-    item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey
-      ? { ...item, payload: {}, actor: null, task: null }
-      : item,
-  );
+  const { workspaceSlug, projectKey } = project;
+  return hideRows(queryClient, (item) => {
+    if (item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey) {
+      return { ...item, payload: {}, actor: null, task: null };
+    }
+    return remindsOf(item, project) ? withoutSource(item) : item;
+  });
 }
 
 function hideRows(

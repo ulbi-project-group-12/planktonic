@@ -63,7 +63,9 @@ function entityIds(rows: readonly NotificationRow[], entityType: string): string
  * newest first. Access is checked when the list is read (ADR-0002 §4): a `MESSAGE` row from a
  * channel the caller can no longer read keeps its place, but its `message` is `null`, and it names
  * neither the channel, the message nor its people (UL-884). A `TASK` row works the same with `task`
- * (UL-345), except that it keeps the id of the task.
+ * (UL-345), except that it keeps the id of the task. A `STANDUP_RUN` row of a project the caller
+ * can no longer read, by the rule of the standup page (`project.read`), is emptied like a message
+ * row (UL-1068): its `entityId` is the standup day, its `payload` names the project.
  */
 @Injectable()
 export class NotificationCenterService {
@@ -90,31 +92,36 @@ export class NotificationCenterService {
     userId: string,
     rows: readonly NotificationRow[],
   ): Promise<NotificationItem[]> {
-    const [messages, tasks] = await Promise.all([
+    const [messages, tasks, runs] = await Promise.all([
       this.readableMessages(userId, rows),
       this.readableTasks(userId, rows),
+      this.readableStandupRuns(userId, rows),
     ]);
-    return rows.map((row): NotificationItem => this.toItem(row, messages, tasks));
+    return rows.map((row): NotificationItem => this.toItem(row, messages, tasks, runs));
   }
 
   private toItem(
     row: NotificationRow,
     messages: Map<string, NotificationMessage>,
     tasks: Map<string, NotificationTask>,
+    runs: ReadonlySet<string>,
   ): NotificationItem {
     const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
     const task = row.entityType === 'TASK' ? (tasks.get(row.entityId) ?? null) : null;
     // Who wrote or gave a task, how many replies there are, a deadline: all of it is activity of the
     // channel or the project. The group key of a digest names its thread.
-    const hiddenMessage = row.entityType === 'MESSAGE' && message === null;
-    const isHidden = hiddenMessage || (row.entityType === 'TASK' && task === null);
+    // Nothing is left that would name the source: not even its id, which a task row keeps.
+    const unnamed =
+      (row.entityType === 'MESSAGE' && message === null) ||
+      (row.entityType === 'STANDUP_RUN' && !runs.has(row.entityId));
+    const isHidden = unnamed || (row.entityType === 'TASK' && task === null);
     return {
       id: row.id,
       type: row.type,
       entityType: row.entityType,
-      entityId: hiddenMessage ? '' : row.entityId,
+      entityId: unnamed ? '' : row.entityId,
       payload: isHidden ? {} : asObject(row.payload),
-      groupKey: hiddenMessage ? null : row.groupKey,
+      groupKey: unnamed ? null : row.groupKey,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
       actor: isHidden ? null : row.actor,
@@ -161,6 +168,19 @@ export class NotificationCenterService {
     return new Map(
       found.filter((row) => readable.has(row.projectId)).map((row) => [row.id, toTask(row)]),
     );
+  }
+
+  /** The page's standup days whose project the caller may read now. */
+  private async readableStandupRuns(
+    userId: string,
+    rows: readonly NotificationRow[],
+  ): Promise<Set<string>> {
+    const ids = entityIds(rows, 'STANDUP_RUN');
+    if (ids.length === 0) return new Set();
+    const found = await this.repository.findStandupRuns(ids);
+    const projects = [...new Set(found.map((run) => run.config.projectId))];
+    const readable = new Set(await this.access.listReadableProjectIds({ id: userId }, projects));
+    return new Set(found.filter((run) => readable.has(run.config.projectId)).map((run) => run.id));
   }
 
   async unreadCount(userId: string): Promise<NotificationUnreadCountResponse> {

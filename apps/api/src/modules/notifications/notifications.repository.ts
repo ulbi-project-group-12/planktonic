@@ -121,6 +121,14 @@ export class NotificationsRepository {
     });
   }
 
+  /** The project of each standup day a `STANDUP_RUN` row points at. */
+  findStandupRuns(ids: readonly string[]) {
+    return this.prisma.standupRun.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, config: { select: { projectId: true } } },
+    });
+  }
+
   findTasks(ids: readonly string[]): Promise<NotificationTaskRow[]> {
     if (ids.length === 0) return Promise.resolve([]);
     return this.prisma.task.findMany({

@@ -660,6 +660,34 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
     ]);
   });
 
+  it('blanks the standup reminders of the lost project only, at once (UL-1068)', async () => {
+    const reminder = (id: string, workspaceSlug: string, projectKey: string) =>
+      mention(id, {
+        type: 'standup_reminder',
+        entityType: 'STANDUP_RUN',
+        entityId: ANN,
+        payload: { runId: ANN, workspaceSlug, projectKey },
+        message: null,
+      });
+    const lost = reminder('019a8f00-0000-7000-8000-000000000045', 'team', 'WEB');
+    const kept = [
+      reminder('019a8f00-0000-7000-8000-000000000046', 'other-team', 'WEB'),
+      reminder('019a8f00-0000-7000-8000-000000000047', 'team', 'API'),
+    ];
+    const queryClient = cached([lost, ...kept]);
+
+    const reread = dropNotificationsOfProject(queryClient, {
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    });
+
+    expect(listedItems(queryClient)).toStrictEqual([
+      { ...lost, entityId: '', payload: {}, groupKey: null, actor: null },
+      ...kept,
+    ]);
+    await reread;
+  });
+
   it('leaves the task of a project with the same key in another workspace', async () => {
     const task = (id: string, workspaceSlug: string) =>
       mention(id, {
