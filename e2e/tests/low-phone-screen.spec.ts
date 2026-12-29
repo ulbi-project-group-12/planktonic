@@ -13,6 +13,7 @@ import {
   createChannel,
   disposeUnreadChannels,
   markAllReadWithOnePress,
+  settledGap,
 } from '../support/unread-channel.js';
 
 /** UL-853: on a low phone screen the channel feed had no height and Send was cut off. */
@@ -77,5 +78,33 @@ test.describe('390×844, turned there and back', () => {
     const channel = await createChannel(baseURL!);
     await channel.fillTo(MESSAGES);
     await expectEndKeptWhenTurned(page, channel, t);
+  });
+
+  /** UL-852: the list removes the row under the finger, whose events then miss the feed. */
+  test('a finger holds the feed while messages come', async ({ page, baseURL }) => {
+    const channel = await createChannel(baseURL!);
+    await channel.fillTo(MESSAGES);
+    await page.goto(channel.path);
+    const feed = page.getByRole('log', { name: t('chat.feed.label') });
+    const last = feed.getByText(bodyOf(MESSAGES), { exact: true });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await settledGap(feed)).toBeLessThanOrEqual(1);
+    const topOf = (list: { scrollTop: number }) => list.scrollTop;
+    const before = await feed.evaluate(topOf);
+
+    const box = await last.boundingBox();
+    if (!box) throw new Error('the last message is not shown');
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await channel.fillTo(MESSAGES + 10);
+    await expect(page.getByRole('button', { name: /^10 new messages$/ })).toBeVisible();
+    expect(await feed.evaluate(topOf)).toBe(before);
+
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(feed.getByText(bodyOf(MESSAGES + 10), { exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await settledGap(feed)).toBeLessThanOrEqual(1);
   });
 });
