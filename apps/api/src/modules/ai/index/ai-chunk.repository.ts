@@ -240,7 +240,7 @@ async function readWindowMessages(
   });
   const open = await indexedSources(
     db,
-    channelId,
+    { channels: { some: { id: channelId } } },
     rows.flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
   );
   return rows.flatMap(({ author, seq, forwardedBody, forwardedChannelId, ...row }) =>
@@ -258,10 +258,13 @@ async function readWindowMessages(
   );
 }
 
-/** Which of the channels that text was forwarded from are indexed themselves: one query for all. */
-async function indexedSources(
-  db: Reader,
-  channelId: string,
+/**
+ * Which of the channels that text was forwarded from may go to the provider themselves: public and
+ * private ones of this workspace. One query for all.
+ */
+export async function indexedSources(
+  db: Pick<Reader, 'channel'>,
+  workspace: Prisma.WorkspaceWhereInput,
   sources: readonly string[],
 ): Promise<ReadonlySet<string>> {
   if (sources.length === 0) return new Set();
@@ -269,7 +272,7 @@ async function indexedSources(
     where: {
       id: { in: [...new Set(sources)] },
       type: { in: ['PUBLIC', 'PRIVATE'] },
-      workspace: { channels: { some: { id: channelId } } },
+      workspace,
     },
     select: { id: true },
   });

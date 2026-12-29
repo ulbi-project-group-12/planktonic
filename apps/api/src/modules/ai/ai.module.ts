@@ -30,6 +30,7 @@ import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
 import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
+import { AiMessageSources } from './sources/ai-message-sources.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -132,6 +133,8 @@ export class AiModule {}
     // The search over ai_chunks (UL-393), for the handlers of this module only.
     AiRetrievalRepository,
     AiRetrievalService,
+    // Messages as sources of a prompt (UL-946), for the handlers of this module only.
+    AiMessageSources,
   ],
   exports: [AiProvider, AiEmbedder],
 })
