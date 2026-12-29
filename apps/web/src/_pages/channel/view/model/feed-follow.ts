@@ -4,6 +4,8 @@ const AT_BOTTOM_SLACK_PX = 48;
 const SETTLE_MS = 300;
 /** How long after the reader's input a scroll is still theirs: a smooth one takes many frames. */
 const READER_SCROLL_MS = 1_000;
+/** How far (px) a pressed mouse moves before it selects text, which scrolls the feed at its edges. */
+const SELECT_AFTER_PX = 4;
 const SCROLL_DOWN_KEYS = new Set(['ArrowDown', 'End', 'PageDown']);
 const SCROLL_UP_KEYS = new Set(['ArrowUp', 'Home', 'PageUp']);
 
@@ -85,11 +87,23 @@ export type FeedFollow = ReturnType<typeof createFeedFollow>;
 
 /**
  * Whether the feed goes along with new messages, and whose a scroll of it was: the reader's, the
- * list's own, or only a change of its size.
+ * list's own, or only a change of its size. The feed is in one of three states:
+ * - `following`: it stands at its end, and new messages take it along;
+ * - `held`: a finger is on it, its scrollbar is pressed or text is being selected. It makes no scroll
+ *   of its own then. Let go, it is where the reader has brought it: `following` or `left`;
+ * - `left`: the reader or a jump took it away from its end. It follows again once it is back there,
+ *   the reader asks for the newest messages or sends one. Time alone never brings it back.
  */
 export function createFeedFollow() {
   /** The place the reader chose, not the one a new message pushed the content to. */
   let place: 'following' | 'left' = 'following';
+  /**
+   * What holds the feed, over its place: fingers, by the elements they touched, and the mouse. `gap`
+   * is how far from its end the feed was then, `cutShort` that it was on its way there.
+   */
+  let hold: { gap: number; cutShort: boolean } | null = null;
+  const touched = new Set<EventTarget>();
+  let mouseHolds = false;
   /** How far from its end the reader left the feed; `null` when a jump took it away. */
   let leftGap: number | null = null;
   /** Whether the feed has been further from its end than the slack since it was left. */
@@ -149,7 +163,7 @@ export function createFeedFollow() {
   const lookLater = (list: HTMLElement) => {
     clearTimeout(lookTimer);
     lookTimer = setTimeout(() => {
-      if (place === 'following' && !isLeaving()) catchUp?.(!isAtBottom(list));
+      if (place === 'following' && !hold && !isLeaving()) catchUp?.(!isAtBottom(list));
     }, READER_SCROLL_MS + 50);
   };
 
@@ -178,7 +192,7 @@ export function createFeedFollow() {
   const onlyLostHeight = (list: HTMLElement): boolean => {
     if (knownSize?.list !== list || knownSize.viewport <= list.clientHeight || isLeaving())
       return false;
-    const byReader = performance.now() - inputAt < READER_SCROLL_MS;
+    const byReader = mouseHolds || performance.now() - inputAt < READER_SCROLL_MS;
     const gapBefore = list.scrollHeight - list.scrollTop - knownSize.viewport;
     return byReader ? gapBefore < 1 : gapBefore <= AT_BOTTOM_SLACK_PX;
   };
@@ -220,7 +234,8 @@ export function createFeedFollow() {
     const up = known - list.scrollTop;
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
-    const byInput = isLeaving() || performance.now() - inputAt < READER_SCROLL_MS;
+    // The scrollbar and a selection send no input of their own. A finger does.
+    const byInput = isLeaving() || mouseHolds || performance.now() - inputAt < READER_SCROLL_MS;
     const goesUp = byInput ? up >= 1 && gap >= 1 : up > 0 && !cutOff && !isAtBottom(list);
     if (goesUp && !lostHeight) {
       leftByScroll(list);
@@ -268,6 +283,7 @@ export function createFeedFollow() {
       if (now - followedAt >= SETTLE_MS) forgetInput();
       return;
     }
+    if (hold) return;
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
       now - resizedAt < SETTLE_MS &&
@@ -295,15 +311,49 @@ export function createFeedFollow() {
     }
   };
 
+  const letGo = () => {
+    hold = null;
+    touched.clear();
+    mouseHolds = false;
+  };
+
+  /** Told that a finger or the mouse has let go: the feed goes on once nothing holds it. */
+  const release = (list: HTMLElement) => {
+    if (!hold || touched.size > 0 || mouseHolds) return;
+    const { gap, cutShort } = hold;
+    hold = null;
+    if (place === 'left') {
+      catchUp?.(false);
+      return;
+    }
+    // A fling: the scroll of a finger that has left the feed is still to come.
+    if (isLeaving()) {
+      lookLater(list);
+      return;
+    }
+    // A step up without input before the hold stays where it is.
+    const now = gapOf(list);
+    catchUp?.(now > AT_BOTTOM_SLACK_PX || now > gap + 1 || (cutShort && now > 1));
+  };
+
   return {
-    isFollowing: () => place === 'following',
+    state: (): 'following' | 'held' | 'left' => (hold ? 'held' : place),
+    isFollowing: () => place === 'following' && !hold,
+    /** Whether the feed is away from its end by the reader's choice or a jump, held or not. */
+    hasLeft: () => place === 'left',
+    isHeld: () => hold !== null,
+    /** Ends a hold whose end has got lost: the reader asks for another place. */
+    letGo,
     isLeaving,
     /** The feed stands at its newest end, or is on its way there: new messages are followed. */
     follow: () => {
       place = 'following';
     },
     /** The feed goes to another place than its end: its scroll would look like the list settling. */
-    leave: leaveEnd,
+    leave: () => {
+      letGo();
+      leaveEnd();
+    },
     isBackAtEnd,
     /** Whether the reader took the feed away from its end, not a jump. */
     leftByReader: () => place === 'left' && leftGap !== null,
@@ -339,6 +389,7 @@ export function createFeedFollow() {
       askedScroll = 'none';
       followedAt = Number.NEGATIVE_INFINITY;
       forgetInput();
+      letGo();
       watchListScrolls(
         list,
         () => askedScroll !== 'overtaken',
@@ -372,6 +423,10 @@ export function createFeedFollow() {
       pendingFollow?.();
     },
     scrolled,
+    /** The page itself has moved the feed, to keep its rows where they are on the screen. */
+    keptInPlace: (list: HTMLElement) => {
+      knownTop = list.scrollTop;
+    },
     /** The rows have another height. */
     rowsResized: (list: HTMLElement | null) => {
       resizedAt = performance.now();
@@ -382,7 +437,7 @@ export function createFeedFollow() {
      * lose the last message.
      */
     viewportResized: (list: HTMLElement) => {
-      if (place === 'left' || isLeaving()) {
+      if (place === 'left' || hold || isLeaving()) {
         // This height explains no later scroll (`onlyLostHeight`).
         noteSize(list);
         return;
@@ -396,7 +451,7 @@ export function createFeedFollow() {
       leavingAt = performance.now();
       lookLater(list);
     },
-    /** Calls `listener` at input that scrolls the feed; returns the way to stop. */
+    /** Calls `listener` at input that scrolls or holds the feed; returns the way to stop. */
     onInput: (listener: (down: boolean) => void) => {
       inputListeners.add(listener);
       return () => {
@@ -428,6 +483,19 @@ export function createFeedFollow() {
         }
         for (const listener of inputListeners) listener(direction === 'down');
       };
+      const startHold = () => {
+        if (hold) return;
+        openingOnTarget = false;
+        const onItsWay = askedScroll === 'repeats' && performance.now() - followedAt < SETTLE_MS;
+        hold = { gap: gapOf(list), cutShort: onItsWay };
+        // Neither the list's repeat nor the second step of a follow runs under the reader's hand.
+        overtakeListScroll();
+        for (const listener of inputListeners) listener(false);
+      };
+      /** The last scroll of a hold can still have its event to come. */
+      const noteLastScroll = () => {
+        if (hold) noteReaderScroll(list);
+      };
       list.addEventListener(
         'wheel',
         (event) => {
@@ -444,27 +512,138 @@ export function createFeedFollow() {
         },
         options,
       );
+      /** Where the main button went down on a message. */
+      let press: { x: number; y: number } | null = null;
+      const endMouse = () => {
+        press = null;
+        if (!mouseHolds) return;
+        noteLastScroll();
+        mouseHolds = false;
+        release(list);
+      };
       list.addEventListener(
         'pointerdown',
         (event) => {
-          // The middle button starts a scroll of the browser's that sends no other input. The rows
-          // cover the list: only its scrollbar is the list itself.
-          if (event.button === 1 || event.target === list) noteInput('any');
+          // A finger has events of its own.
+          if (event.pointerType === 'touch') return;
+          // The middle button starts a scroll of the browser's that sends no other input.
+          if (event.button === 1) noteInput('any');
+          if (event.button !== 0) return;
+          press = { x: event.clientX, y: event.clientY };
+          // The rows cover the list: only its scrollbar is the list itself.
+          if (event.target !== list) return;
+          mouseHolds = true;
+          startHold();
         },
         options,
       );
-      const onTouch = (event: TouchEvent) => {
-        const y = event.touches[0]?.clientY;
-        const moved = event.type === 'touchmove' ? Number(y) - Number(touchY) : 0;
-        touchY = y;
-        if (moved < 0) noteInput('down');
-        else noteInput(moved > 0 ? 'up' : 'any');
+      // The end of a press can be anywhere on the page, or not be told at all: some browsers send
+      // none for a scrollbar. Any later sign that no button is down will do.
+      const outside = { ...options, capture: true };
+      window.addEventListener('pointerdown', endMouse, outside);
+      window.addEventListener('pointerup', endMouse, outside);
+      window.addEventListener('pointercancel', endMouse, outside);
+      window.addEventListener('keydown', endMouse, outside);
+      window.addEventListener(
+        'wheel',
+        (event) => {
+          if (event.buttons === 0) endMouse();
+        },
+        outside,
+      );
+      window.addEventListener(
+        'pointermove',
+        (event) => {
+          if (event.pointerType === 'touch') return;
+          if (event.buttons === 0) {
+            endMouse();
+          } else if (
+            press &&
+            !mouseHolds &&
+            Math.hypot(event.clientX - press.x, event.clientY - press.y) > SELECT_AFTER_PX
+          ) {
+            mouseHolds = true;
+            startHold();
+          }
+        },
+        outside,
+      );
+
+      // The list removes rows while messages come. An element that is gone still gets the events of
+      // the finger on it, but the feed around it does not: they are listened to on the element.
+      let touches = new AbortController();
+      const endTouches = () => {
+        touches.abort();
+        if (touched.size === 0) return;
+        noteLastScroll();
+        touched.clear();
+        release(list);
       };
-      // A finger that moves slowly is still the reader's long after it touched the feed.
-      list.addEventListener('touchstart', onTouch, options);
-      list.addEventListener('touchmove', onTouch, options);
+      const holdTouch = (target: EventTarget) => {
+        if (touches.signal.aborted) touches = new AbortController();
+        if (!touched.has(target)) {
+          touched.add(target);
+          const onTarget = { passive: true, signal: touches.signal };
+          target.addEventListener('touchmove', onTouchMove, onTarget);
+          target.addEventListener('touchend', onTouchEnd, onTarget);
+          target.addEventListener('touchcancel', onTouchEnd, onTarget);
+        }
+        startHold();
+      };
+      const heightOf = (event: TouchEvent) => (event.targetTouches[0] ?? event.touches[0])?.clientY;
+      let lastMove: Event | null = null;
+      const onTouchMove = (event: Event) => {
+        // The element and the feed around it tell of the same move.
+        if (event === lastMove) return;
+        lastMove = event;
+        const y = heightOf(event as TouchEvent);
+        const moved = Number(y) - Number(touchY);
+        touchY = y;
+        // The hold can have been taken for over: the page lost the focus meanwhile.
+        if (event.target) holdTouch(event.target);
+        // A finger that moves slowly is still the reader's long after it touched the feed.
+        if (moved < 0) noteInput('down');
+        else if (moved > 0) noteInput('up');
+      };
+      const onTouchEnd = (event: Event) => {
+        // Another finger can still be on the same element.
+        if ((event as TouchEvent).targetTouches.length > 0 || !event.target) return;
+        if (touched.size > 1) touched.delete(event.target);
+        else endTouches();
+      };
+      list.addEventListener(
+        'touchstart',
+        (event) => {
+          touchY = heightOf(event);
+          if (event.target) holdTouch(event.target);
+        },
+        options,
+      );
+      list.addEventListener('touchmove', onTouchMove, options);
+      // An end that got lost: the first finger of a new touch, or the last one leaves the screen.
+      const noTouchBefore = (count: number) => (event: TouchEvent) => {
+        if (event.touches.length === count && touched.size > 0) endTouches();
+      };
+      window.addEventListener('touchstart', noTouchBefore(1), outside);
+      window.addEventListener('touchend', noTouchBefore(0), outside);
+      window.addEventListener('touchcancel', noTouchBefore(0), outside);
+
+      const endAll = () => {
+        endMouse();
+        endTouches();
+      };
+      window.addEventListener('blur', endAll, options);
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.visibilityState === 'hidden') endAll();
+        },
+        options,
+      );
       return () => {
         listeners.abort();
+        touches.abort();
+        letGo();
         clearTimeout(lookTimer);
         catchUp = null;
       };

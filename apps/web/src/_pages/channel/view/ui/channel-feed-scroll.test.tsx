@@ -459,6 +459,9 @@ describe('ChannelMessages scroll (UL-830)', () => {
       fireEvent.pointerDown(view.feed);
       view.resizeTo(246);
       view.scrollTo(top);
+      // Under the reader's hand the feed makes no scroll of its own.
+      expect(view.feed.scrollTop).toBe(top);
+      fireEvent.pointerUp(document.body);
       expect(view.feed.scrollTop).toBe(expected);
     } finally {
       view.restore();
@@ -656,6 +659,416 @@ describe('ChannelMessages scroll (UL-830)', () => {
     } finally {
       view.restore();
     }
+  });
+
+  describe('while the reader holds it (UL-852)', () => {
+    const touch = (clientY: number) => ({ touches: [{ clientY }], targetTouches: [{ clientY }] });
+    const NO_TOUCH = { touches: [], targetTouches: [] };
+
+    /** Every call the feed makes to move itself. */
+    function watchScrolls(feed: HTMLElement) {
+      const scrolls = { count: 0 };
+      for (const method of ['scrollTo', 'scrollBy'] as const) {
+        const scroll = feed[method].bind(feed) as (...args: unknown[]) => void;
+        feed[method] = (...args: unknown[]) => {
+          scrolls.count += 1;
+          scroll(...args);
+        };
+      }
+      return scrolls;
+    }
+
+    async function openHeld() {
+      const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+      const view = await openAtEnd(channel.id);
+      const row = screen.getByText('foreign 20').closest('article')!;
+      return { view, row, channel };
+    }
+    type View = Awaited<ReturnType<typeof openHeld>>['view'];
+
+    async function arriveTaller(view: View, seqs: number[]) {
+      for (const seq of seqs) {
+        view.growTo(1000 + (seq - 20) * 60);
+        view.arrive(seq);
+        await screen.findByRole('button', { name: new RegExp(`^${String(seq - 20)} new message`) });
+        fireEvent.scroll(view.feed);
+        view.wait(700);
+      }
+    }
+
+    it('does not move under a finger on a row that the list has removed', async () => {
+      const { view, row } = await openHeld();
+      try {
+        const scrolls = watchScrolls(view.feed);
+        fireEvent.touchStart(row, touch(100));
+        // The list drops the row: its events do not reach the feed any more.
+        row.remove();
+        view.wait(1_500);
+        await arriveTaller(view, [21, 22, 23]);
+        expect(view.feed.scrollTop).toBe(700);
+        expect(scrolls.count).toBe(0);
+
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(880);
+        await waitFor(() => {
+          expect(view.pill()).not.toBeInTheDocument();
+        });
+        view.growTo(1240);
+        view.arrive(24);
+        await screen.findByText('foreign 24');
+        expect(view.feed.scrollTop).toBe(940);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('stays where a finger has dragged it', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        row.remove();
+        view.wait(1_500);
+        await arriveTaller(view, [21]);
+        fireEvent.touchMove(row, touch(130));
+        view.scrollTo(670);
+        view.wait(2_000);
+        fireEvent.touchEnd(row, NO_TOUCH);
+        view.wait(2_000);
+        view.growTo(1120);
+        view.arrive(22);
+        expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(670);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('lets a fling that began as the finger left it go on', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        await arriveTaller(view, [21]);
+        fireEvent.touchMove(row, touch(130));
+        fireEvent.touchEnd(row, NO_TOUCH);
+        // The first scroll comes only now.
+        expect(view.feed.scrollTop).toBe(700);
+        view.scrollTo(690);
+        view.wait(3_000);
+        view.scrollTo(300);
+        view.arrive(22);
+        expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(300);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it.each<[string, (row: HTMLElement) => void]>([
+      [
+        'a tap',
+        (row) => {
+          fireEvent.touchStart(row, touch(100));
+          fireEvent.touchEnd(row, NO_TOUCH);
+        },
+      ],
+      [
+        'a click',
+        (row) => {
+          fireEvent.pointerDown(row);
+          fireEvent.pointerUp(row);
+        },
+      ],
+      [
+        'a selection',
+        (row) => {
+          fireEvent.pointerDown(row, { buttons: 1, clientY: 100 });
+          fireEvent.pointerMove(row, { buttons: 1, clientY: 200 });
+          fireEvent.pointerUp(row);
+        },
+      ],
+    ])('stays in old history after %s', async (_, press) => {
+      const { view, row } = await openHeld();
+      try {
+        view.scrollTo(100);
+        view.wait(5_000);
+        press(row);
+        view.growTo(1060);
+        view.arrive(21);
+        expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(100);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('does not take a small step up without input back at a tap', async () => {
+      const { view, row } = await openHeld();
+      try {
+        view.scrollTo(670);
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(670);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('finishes a follow that a tap has cut short', async () => {
+      const { view, row } = await openHeld();
+      const frames = holdFrames();
+      try {
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        fireEvent.touchStart(row, touch(100));
+        view.growTo(1030);
+        frames.run();
+        expect(view.feed.scrollTop).toBe(700);
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(730);
+      } finally {
+        frames.restore();
+        view.restore();
+      }
+    });
+
+    it('waits for the last finger', async () => {
+      const { view, row } = await openHeld();
+      try {
+        const other = screen.getByText('foreign 19').closest('article')!;
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.touchStart(other, {
+          touches: [{ clientY: 100 }, { clientY: 200 }],
+          targetTouches: [{ clientY: 200 }],
+        });
+        await arriveTaller(view, [21]);
+        fireEvent.touchEnd(row, { touches: [{ clientY: 200 }], targetTouches: [] });
+        expect(view.feed.scrollTop).toBe(700);
+        fireEvent.touchEnd(other, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(760);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it.each<[string, () => void]>([
+      [
+        'the tab is hidden',
+        () => {
+          const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          fireEvent(document, new Event('visibilitychange'));
+          state.mockRestore();
+        },
+      ],
+      ['the page loses the focus', () => fireEvent.blur(window)],
+      ['a new touch begins', () => fireEvent.touchStart(document.body, touch(10))],
+      ['the last finger leaves the screen', () => fireEvent.touchEnd(document.body, NO_TOUCH)],
+    ])('does not stay held by a finger whose end was lost once %s', async (_, sign) => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        await arriveTaller(view, [21]);
+        sign();
+        expect(view.feed.scrollTop).toBe(760);
+        view.growTo(1120);
+        view.arrive(22);
+        await screen.findByText('foreign 22');
+        expect(view.feed.scrollTop).toBe(820);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('is held again by a finger that moves on after the page lost the focus', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.blur(window);
+        fireEvent.touchMove(row, touch(100));
+        await arriveTaller(view, [21]);
+        expect(view.feed.scrollTop).toBe(700);
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(760);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('keeps a slow drag of the scrollbar up while messages arrive', async () => {
+      const { view } = await openHeld();
+      try {
+        fireEvent.pointerDown(view.feed, { buttons: 1, pointerType: 'mouse' });
+        view.wait(1_500);
+        for (let step = 1; step <= 8; step += 1) {
+          view.scrollTo(700 - step * 10);
+          view.wait(250);
+          if (step % 2 === 0) {
+            const seq = 20 + step / 2;
+            view.growTo(1000 + (step / 2) * 60);
+            view.arrive(seq);
+            await screen.findByRole('button', {
+              name: new RegExp(`^${String(step / 2)} new message`),
+            });
+          }
+          expect(view.feed.scrollTop).toBe(700 - step * 10);
+        }
+        fireEvent.pointerUp(document.body);
+        view.wait(2_000);
+        view.arrive(25);
+        expect(await screen.findByRole('button', { name: '5 new messages' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(620);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it.each<[string, () => void]>([
+      ['its end is told', () => fireEvent.pointerUp(document.body)],
+      ['the pointer moves with no button', () => fireEvent.pointerMove(document.body)],
+      ['the wheel turns', () => fireEvent.wheel(document.body, { deltaY: 1 })],
+      ['a key is pressed', () => fireEvent.keyDown(document.body, { key: 'a' })],
+      ['the browser takes the pointer', () => fireEvent.pointerCancel(document.body)],
+      ['the page loses the focus', () => fireEvent.blur(window)],
+    ])('follows on after a press on the scrollbar once %s', async (_, end) => {
+      const { view } = await openHeld();
+      try {
+        fireEvent.pointerDown(view.feed, { buttons: 1, pointerType: 'mouse' });
+        await arriveTaller(view, [21]);
+        expect(view.feed.scrollTop).toBe(700);
+        end();
+        expect(view.feed.scrollTop).toBe(760);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('keeps the last step of a drag whose scroll event comes after its end', async () => {
+      const { view } = await openHeld();
+      try {
+        fireEvent.pointerDown(view.feed, { buttons: 1, pointerType: 'mouse' });
+        view.feed.scrollTop = 690;
+        fireEvent.pointerUp(document.body);
+        fireEvent.scroll(view.feed);
+        view.growTo(1060);
+        view.arrive(21);
+        expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(690);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('keeps a selection that scrolls it up past its edge', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.pointerDown(row, { buttons: 1, clientY: 100, pointerType: 'mouse' });
+        fireEvent.pointerMove(row, { buttons: 1, clientY: 40, pointerType: 'mouse' });
+        view.wait(1_500);
+        await arriveTaller(view, [21]);
+        view.scrollTo(695);
+        view.wait(1_500);
+        fireEvent.pointerUp(document.body);
+        view.growTo(1120);
+        view.arrive(22);
+        expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+        expect(view.feed.scrollTop).toBe(695);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('goes to an own message once the finger lets go, not under it', async () => {
+      const { view, channel } = await openHeld();
+      // The rows change with the scroll; the feed itself stays.
+      const row = view.feed;
+      try {
+        const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
+          id: string;
+        };
+        view.scrollTo(300);
+        fireEvent.touchStart(row, touch(100));
+        view.growTo(1060);
+        act(() => {
+          const own = { ...message(21, channel.id), authorId: me.id };
+          applyMessageNewEvent(view.queryClient, channel.id, { message: own }, me.id);
+        });
+        await waitFor(() => {
+          expect(getNewMessagesStore(view.queryClient, channel.id).getState().seenThrough).toBe(
+            21n,
+          );
+        });
+        expect(view.feed.scrollTop).toBe(300);
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(760);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('goes to the latest messages on demand although a finger was never lifted', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        await arriveTaller(view, [21]);
+        fireEvent.click(view.pill()!);
+        expect(view.feed.scrollTop).toBe(760);
+        view.growTo(1120);
+        view.arrive(22);
+        await screen.findByText('foreign 22');
+        expect(view.feed.scrollTop).toBe(820);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('keeps its rows in a long hold of a full page, and has the newest ones after it', async () => {
+      const { channel, rows } = await serveChannel({ count: 50, lastReadSeq: 50 });
+      let now = 1_000_000;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+      const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+      const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(3000);
+      try {
+        const { queryClient } = renderWithApi(subject(channel.id), {
+          queryClient: createQueryClient({ retry: false }),
+        });
+        const feed = await screen.findByRole('log', { name: 'Channel messages' });
+        await screen.findByText('foreign 50');
+        feed.scrollTop = 2700;
+        fireEvent.scroll(feed);
+        now += 1_000;
+        fireEvent.touchStart(feed, touch(100));
+        const loaded = () =>
+          queryClient
+            .getQueryData<{ pages: { messages: { seq: string }[] }[] }>(
+              messagesQueryKey(channel.id),
+            )!
+            .pages.flatMap((page) => page.messages.map(({ seq }) => Number(seq)));
+        for (let seq = 51; seq <= 60; seq += 1) {
+          height.mockReturnValue(3000 + (seq - 50) * 60);
+          const arrived = message(seq, channel.id);
+          rows.push(arrived);
+          act(() => {
+            applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+          });
+          fireEvent.scroll(feed);
+          now += 200;
+          const count = new RegExp(`^${String(seq - 50)} new message`);
+          await screen.findByRole('button', { name: count });
+        }
+        // Rows go while the end is near; from a screen on the page stays as it is.
+        expect(loaded()[0]).toBe(7);
+        expect(feed.scrollTop).toBe(2700);
+
+        fireEvent.touchEnd(feed, NO_TOUCH);
+        await waitFor(() => {
+          expect(loaded().at(-1)).toBe(60);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+        });
+      } finally {
+        for (const spy of [clock, viewport, height]) spy.mockRestore();
+      }
+    });
   });
 
   it('does not take a small step up back when the reader trembles', async () => {

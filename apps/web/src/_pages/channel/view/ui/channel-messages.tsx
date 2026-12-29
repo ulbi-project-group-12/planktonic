@@ -1036,7 +1036,10 @@ export function ChannelMessages({
       // A list that is only opening keeps its rows hidden, and those take no focus yet.
       if (row && document.activeElement === row) {
         // One that opens on a link or a pin finds out by itself where it stands.
-        if (!inUnreadWindow && !follow.isOpeningOnTarget()) follow.standAt(scroller);
+        // One that is held finds out as it is let go.
+        if (!inUnreadWindow && !follow.isOpeningOnTarget() && !follow.isHeld()) {
+          follow.standAt(scroller);
+        }
         setFocusUnreadRequest(null);
         return;
       }
@@ -1088,6 +1091,7 @@ export function ChannelMessages({
     if (viewingHistory) {
       returnToLatestMessages(queryClient, channelId);
     } else {
+      follow.letGo();
       follow.forgetInput();
       scrollToNewest();
     }
@@ -1120,18 +1124,30 @@ export function ChannelMessages({
     return cancel;
   }, [follow, scrollToNewest]);
 
+  /** A long hold keeps the page of messages as it is, as history. */
+  const heldPageRef = useRef(false);
   const onFree = (behind: boolean) => {
-    // What is counted there is not in the feed.
-    if (viewingHistory) return;
-    if (behind || unseenStore.getState().count > 0) followNewest();
+    const wasHeldPage = heldPageRef.current;
+    heldPageRef.current = false;
+    if (follow.hasLeft()) return;
+    if (!viewingHistory) {
+      if (behind || unseenStore.getState().count > 0) followNewest();
+    } else if (wasHeldPage) {
+      // A page of history does not have the messages that came meanwhile.
+      returnToLatestMessages(queryClient, channelId);
+    }
   };
   const onFreeRef = useRef(onFree);
   onFreeRef.current = onFree;
   useEffect(() => {
     if (!scrollerElement) return undefined;
-    return follow.listen(scrollerElement, (behind) => {
+    const stop = follow.listen(scrollerElement, (behind) => {
       onFreeRef.current(behind);
     });
+    return () => {
+      heldPageRef.current = false;
+      stop();
+    };
   }, [follow, scrollerElement]);
 
   // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
@@ -1174,8 +1190,14 @@ export function ChannelMessages({
   useEffect(() => {
     const justSent = seenSendCountRef.current !== sendCount;
     seenSendCountRef.current = sendCount;
-    if (justSent) follow.forgetInput();
-    const cancelOwnFollow = justSent ? followNewest() : undefined;
+    const followOwn = () => {
+      follow.forgetInput();
+      if (!follow.isHeld()) return followNewest();
+      // The feed goes there once the reader lets go of it.
+      follow.follow();
+      return undefined;
+    };
+    const cancelOwnFollow = justSent ? followOwn() : undefined;
     if (viewingHistory || !messages.data) return cancelOwnFollow;
 
     const newest = confirmed.at(-1);
@@ -1214,15 +1236,26 @@ export function ChannelMessages({
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
     // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
-    const ownArrived = arrivals.some(
+    const own = arrivals.filter(
       (message) => message.authorId === currentUserId && message.pullRequest === undefined,
     );
-    if (ownArrived) follow.forgetInput();
-    // The reader's input is known before its scroll: a follow in between would undo a big step up.
-    if ((follow.isFollowing() || ownArrived) && !follow.isLeaving()) {
-      return followNewest();
+    if (own.length > 0) {
+      const cancelFollow = followOwn();
+      if (!follow.isHeld()) return cancelFollow;
     }
-    unseenStore.setState(({ count }) => ({ count: count + arrivals.length }));
+    // The reader's input is known before its scroll: a follow in between would undo a big step up.
+    if (follow.isFollowing() && !follow.isLeaving()) return followNewest();
+    unseenStore.setState(({ count }) => ({ count: count + arrivals.length - own.length }));
+    // A full page drops its oldest rows for new ones: a long hold would lose the rows it is on.
+    const scroller = scrollerRef.current;
+    if (
+      follow.isHeld() &&
+      scroller &&
+      scroller.scrollHeight - scroller.scrollTop > 2 * scroller.clientHeight
+    ) {
+      heldPageRef.current = true;
+      unseenStore.setState({ isReadingHistory: true });
+    }
   }, [
     confirmed,
     currentUserId,
@@ -1453,6 +1486,10 @@ export function ChannelMessages({
     const settle = () => {
       frames += 1;
       if (frames < OPENING_FRAMES || performance.now() < follow.settledAt()) {
+        frame = requestAnimationFrame(settle);
+        return;
+      }
+      if (follow.isHeld()) {
         frame = requestAnimationFrame(settle);
         return;
       }
@@ -1795,6 +1832,7 @@ export function ChannelMessages({
           const list = showWindow ? windowScroller : scrollerElement;
           if (!list || (!showWindow && follow.isFollowing())) return;
           list.scrollTop += delta;
+          if (!showWindow) follow.keptInPlace(list);
         }}
       />
       <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
@@ -1920,13 +1958,13 @@ export function ChannelMessages({
           }
           // Rows shorter than estimated bring the end up to the reader, again with no scroll.
           // Looked at after the list has rendered the new height.
-          if (follow.isFollowing() || unseenStore.getState().count === 0) return;
+          if (!follow.hasLeft() || unseenStore.getState().count === 0) return;
           requestAnimationFrame(() => {
             // A list that is only being mounted, or is hidden, stands at 0.
             if (scrollerRef.current !== scroller || scroller.scrollTop === 0) return;
-            if (follow.isFollowing() || !follow.isBackAtEnd(scroller)) return;
+            if (!follow.hasLeft() || !follow.isBackAtEnd(scroller)) return;
             follow.follow();
-            noteEndReached();
+            if (follow.isFollowing()) noteEndReached();
           });
         }}
         onFocus={(event) => {
@@ -1943,13 +1981,13 @@ export function ChannelMessages({
           follow.scrolled(event.currentTarget, () => {
             scrollListTo({ index: 'LAST', align: 'end' });
           });
-          const isReadingHistory = !follow.isFollowing();
+          const isReadingHistory = follow.hasLeft() || heldPageRef.current;
           if (unseenStore.getState().isReadingHistory !== isReadingHistory) {
             unseenStore.setState({ isReadingHistory });
           }
           if (follow.isFollowing()) noteEndReached();
           if (
-            !follow.isFollowing() &&
+            follow.hasLeft() &&
             event.currentTarget.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
             !isFetchNextPageError
           ) {

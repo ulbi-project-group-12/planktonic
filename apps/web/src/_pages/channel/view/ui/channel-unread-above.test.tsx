@@ -798,6 +798,8 @@ describe('ChannelMessages unread-above bar', () => {
         view.scrollTo(300);
         goDown(view.feed);
         view.scrollTo(700);
+        fireEvent.pointerUp(view.feed);
+        fireEvent.touchEnd(view.feed);
         view.arrive(22);
         await screen.findByText('foreign 22');
         view.growTo(1062);
@@ -833,7 +835,9 @@ describe('ChannelMessages unread-above bar', () => {
         fireEvent.touchStart(view.feed);
         view.wait(2_000);
         view.arrive(21);
-        await screen.findByText('foreign 21');
+        await waitFor(() => {
+          expect(view.pill()).toBeInTheDocument();
+        });
         fireEvent.touchMove(view.feed);
         view.scrollTo(500);
         expect(view.feed.scrollTop).toBe(500);
