@@ -4,12 +4,18 @@ import type { AiRequestRow } from './ai-requests.repository.js';
 /** What a handler gets for one run of one request. */
 export interface AiHandlerContext {
   request: AiRequestRow;
-  /** Aborted on timeout or cancel: pass it to `AiProvider.chat`. */
+  /** Aborted on timeout or cancel: pass it to `AiModelChain.chat`. */
   signal: AbortSignal;
   /**
-   * Asks again whether the author may read the request's scope and whether the request is still
-   * this run's, and throws when not: pass it to `AiProvider.chat` as `beforeSend`, so that nothing
-   * reaches the model after access is lost or the request has ended. Let its error through.
+   * When the run is aborted, on the clock of `performance.now()`: pass it to `AiModelChain.chat`, so
+   * that a call's own limit leaves room for what the handler did before it.
+   */
+  deadlineAt: number;
+  /**
+   * Asks again whether the author may read the request's scope, whether the request is still this
+   * run's and, last, whether the switch `ai.enabled` is on; throws when not. Pass it to
+   * `AiModelChain.chat` as `beforeSend`, so that nothing reaches the model after access is lost, the
+   * request has ended or AI was switched off. Let its error through.
    */
   confirmAccess: () => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */

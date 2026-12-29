@@ -137,6 +137,19 @@ const taskInclude = {
   sourceMessage: { select: { id: true, parentId: true, channelId: true } },
 } as const;
 
+/** A task found by the client's key of its creation (UL-1022), with the scope its read rule needs. */
+export interface KeyedTaskRow extends TaskRow {
+  projectId: string;
+  project: { key: string; workspaceId: string };
+  clientRequestHash: string | null;
+}
+
+export type CreateTaskRepositoryResult =
+  | { status: 'created'; task: TaskRow }
+  | { status: 'project_not_found' }
+  | { status: 'forbidden' }
+  | { status: 'assignee_not_member' };
+
 export type UpdateTaskRepositoryResult =
   /**
    * `announced`: a field other people see outside the open card really changed (UL-817): the
@@ -326,6 +339,7 @@ export class TasksRepository {
         // A reply's thread is its root's: the task joins that thread, not a nested one (UL-288).
         parentId: true,
         deletedAt: true,
+        kind: true,
         bodyText: true,
         author: { select: { id: true, name: true } },
         channel: { select: { workspaceId: true } },
@@ -433,6 +447,17 @@ export class TasksRepository {
   }
 
   /**
+   * The task this author made under the client's key (UL-1022), in whichever project. Never call it
+   * inside the transaction that failed on the key: Postgres has aborted that one.
+   */
+  findByClientRequestId(authorId: string, clientRequestId: string): Promise<KeyedTaskRow | null> {
+    return this.prisma.task.findUnique({
+      where: { authorId_clientRequestId: { authorId, clientRequestId } },
+      include: { ...taskInclude, project: { select: { key: true, workspaceId: true } } },
+    });
+  }
+
+  /**
    * Creates a task at the end of the TODO column (UL-293). The membership facts are re-read under
    * row locks, then the project row itself hands out the number (`UPDATE ... RETURNING task_seq`)
    * in the same transaction — concurrent creators serialize on that one row and can neither reuse
@@ -440,22 +465,39 @@ export class TasksRepository {
    * The TODO column row is then locked like a status change locks its target column, so a create
    * and a move into TODO cannot hand out the same end-of-column key.
    *
-   * Returns `undefined` when the workspace membership is gone (404), `'forbidden'` when the
-   * project membership or task write rule no longer holds (403), and the created row otherwise.
+   * Locks go in the order of every task write: memberships (the actor's, then the assignee's), the
+   * project, the column.
+   *
+   * Of two simultaneous requests with one `clientRequestId` the second waits for the first, then
+   * rejects with the violation of the unique index. The rollback gives its number back. The service
+   * then reads the task of the first (`findByClientRequestId`).
+   *
+   * An assignee (UL-1022) is checked, recorded and announced as by the PATCH.
    */
   createTask(
     workspaceId: string,
     projectId: string,
-    { title, description, sourceMessageId }: CreateTaskRequest,
+    { title, description, sourceMessageId, assigneeId }: CreateTaskRequest,
     userId: string,
     canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
-    /** The discussion thread the task joins (UL-288): the source message's thread root. */
-    threadRootId?: string,
-  ): Promise<TaskRow | undefined | 'forbidden'> {
+    {
+      threadRootId,
+      key,
+    }: {
+      /** The discussion thread the task joins (UL-288): the source message's thread root. */
+      threadRootId?: string;
+      key?: { clientRequestId: string; clientRequestHash: string };
+    } = {},
+  ): Promise<CreateTaskRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
-      if (facts === null) return undefined;
-      if (!canWrite(facts.workspaceRole, facts.projectRole)) return 'forbidden';
+      if (facts === null) return { status: 'project_not_found' };
+      if (!canWrite(facts.workspaceRole, facts.projectRole)) return { status: 'forbidden' };
+      const assignee =
+        assigneeId == null
+          ? null
+          : await this.findAssignableMember(tx, workspaceId, projectId, assigneeId);
+      if (assigneeId != null && assignee === null) return { status: 'assignee_not_member' };
 
       const [project] = await tx.$queryRaw<{ key: string; task_seq: number }[]>`
         UPDATE projects
@@ -463,7 +505,7 @@ export class TasksRepository {
         WHERE id = ${projectId}::uuid
         RETURNING key, task_seq
       `;
-      if (!project) return undefined;
+      if (!project) return { status: 'project_not_found' };
 
       // Categories are not unique once custom columns arrive (UL-306): take the oldest TODO
       // column (uuidv7 ids grow with creation time) so every create picks the same one.
@@ -507,7 +549,7 @@ export class TasksRepository {
       }
       if (!todo) throw new Error(`Project ${projectId} has no TODO board column`);
 
-      return tx.task.create({
+      const task = await tx.task.create({
         data: {
           projectId,
           number: project.task_seq,
@@ -518,10 +560,62 @@ export class TasksRepository {
           position: await endOfColumnTaskPosition(tx, todo.id),
           ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
           ...(threadRootId === undefined ? {} : { threadRootId }),
+          ...(assignee === null ? {} : { assigneeId: assignee.id }),
+          ...key,
         },
         include: taskInclude,
       });
+      if (assignee !== null) {
+        await tx.taskEvent.create({
+          data: {
+            taskId: task.id,
+            actorType: 'USER',
+            actorId: userId,
+            kind: 'ASSIGNEE',
+            before: Prisma.JsonNull,
+            after: assigneeEventValue(assignee),
+            deliveryId: null,
+          },
+        });
+        const { subject, actor, at } = await this.notificationFacts(tx, task, {
+          workspaceId,
+          projectId,
+          userId,
+        });
+        await this.outbox.add(tx, 'task.assigned', {
+          ...subject,
+          dedupeKey: `task.assigned:${task.id}:${String(task.version)}`,
+          assignee,
+          previousAssignee: null,
+          assignedBy: actor,
+          assignedAt: at,
+        });
+      }
+      return { status: 'created', task };
     });
+  }
+
+  /** What every outbox event of a task carries (UL-345): the task as committed, who and when. */
+  private async notificationFacts(
+    tx: Prisma.TransactionClient,
+    task: TaskRow,
+    { workspaceId, projectId, userId }: { workspaceId: string; projectId: string; userId: string },
+  ) {
+    const actor = await tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, name: true },
+    });
+    const subject = {
+      task: {
+        id: task.id,
+        key: `${task.project.key}-${String(task.number)}`,
+        title: task.title,
+        version: task.version,
+      },
+      project: { id: projectId, key: task.project.key },
+      workspaceId,
+    };
+    return { subject, actor, at: new Date().toISOString() };
   }
 
   /**
@@ -679,30 +773,43 @@ export class TasksRepository {
         where: { id: task.id },
         include: taskInclude,
       });
-      // UL-292: a new assignee is notified (UL-345) through an outbox event written in this very
-      // transaction — it commits with the change or not at all. A repeated PATCH and the same
-      // person again are no-ops above, so they never reach here; clearing the assignee notifies
-      // nobody and writes no event.
-      if (assignee?.next) {
-        const actor = await tx.user.findUniqueOrThrow({
-          where: { id: userId },
-          select: { id: true, name: true },
-        });
-        await this.outbox.add(tx, 'task.assigned', {
-          dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
-          task: {
-            id: updated.id,
-            key: `${updated.project.key}-${String(updated.number)}`,
-            title: updated.title,
-            version: updated.version,
-          },
-          project: { id: projectId, key: updated.project.key },
+      // The assignee is notified (UL-345) through outbox events written in this very transaction —
+      // they commit with the change or not at all. A repeated PATCH and an equal value are no-ops
+      // above, so they never reach here.
+      // UL-292: a new assignee; clearing the assignee notifies nobody and writes no event.
+      const newAssignee = assignee?.next ?? null;
+      // UL-305: only "not blocked → blocked" (a new reason on a blocked task and unblocking write
+      // nothing), for whoever is assigned after this PATCH, unless they blocked it themselves.
+      const becameBlocked = changes.some(
+        ({ field, before }) => field.key === 'blockedReason' && before === null,
+      );
+      const blockedAssignee =
+        becameBlocked && updated.assignee?.id !== userId.toLowerCase() ? updated.assignee : null;
+      if (newAssignee !== null || blockedAssignee !== null) {
+        const { subject, actor, at } = await this.notificationFacts(tx, updated, {
           workspaceId,
-          assignee: assignee.next,
-          previousAssignee: task.assignee,
-          assignedBy: actor,
-          assignedAt: new Date().toISOString(),
+          projectId,
+          userId,
         });
+        if (newAssignee !== null) {
+          await this.outbox.add(tx, 'task.assigned', {
+            ...subject,
+            dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
+            assignee: newAssignee,
+            previousAssignee: task.assignee,
+            assignedBy: actor,
+            assignedAt: at,
+          });
+        }
+        if (blockedAssignee !== null) {
+          await this.outbox.add(tx, 'task.blocked', {
+            ...subject,
+            dedupeKey: `task.blocked:${updated.id}:${String(updated.version)}`,
+            assignee: blockedAssignee,
+            blockedBy: actor,
+            blockedAt: at,
+          });
+        }
       }
       const announced =
         statusChange !== null ||

@@ -11,9 +11,13 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { deleteMessage } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from './support/search.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({
+  instances: ['test-api-1'],
+  realtime: false,
+  rateLimits: NO_RATE_LIMITS,
+});
 
 const { fixture, member, privateChannel, conversation, send, searchRaw, search } =
   searchHelpers(stand);

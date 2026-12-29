@@ -6,6 +6,7 @@
  */
 import type { SavedMessageList200ItemsItemMessageAttachmentsItem } from './savedMessageList200ItemsItemMessageAttachmentsItem';
 import type { SavedMessageList200ItemsItemMessageForwarded } from './savedMessageList200ItemsItemMessageForwarded';
+import type { SavedMessageList200ItemsItemMessagePullRequest } from './savedMessageList200ItemsItemMessagePullRequest';
 import type { SavedMessageList200ItemsItemMessageReactionsItem } from './savedMessageList200ItemsItemMessageReactionsItem';
 import type { SavedMessageList200ItemsItemMessageTasksItem } from './savedMessageList200ItemsItemMessageTasksItem';
 import type { SavedMessageList200ItemsItemMessageThread } from './savedMessageList200ItemsItemMessageThread';
@@ -45,4 +46,5 @@ export type SavedMessageList200ItemsItemMessage = {
   attachments?: SavedMessageList200ItemsItemMessageAttachmentsItem[];
   forwarded?: SavedMessageList200ItemsItemMessageForwarded;
   reactions?: SavedMessageList200ItemsItemMessageReactionsItem[];
+  pullRequest?: SavedMessageList200ItemsItemMessagePullRequest;
 };

@@ -5,9 +5,14 @@ import { act, renderHook } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { createQueryClient, readStoredSends, sessionStore, signOut } from '@/shared/api';
+import { createQueryClient, readStoredSends, sessionStore, signOut, useAuthMe } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { holdAnswer, holdCancelQueries, startTestSession } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  IntlTestProvider,
+  startTestSession,
+} from '@/shared/lib/testing';
 import {
   addPendingChannelSend,
   getPendingChannelSend,
@@ -18,6 +23,7 @@ import {
   appendTaskToMessage,
   catchUpChannelMessages,
   messagesQueryKey,
+  useChannelMessages,
   useDeleteMessage,
   useEditMessage,
   useSendMessage,
@@ -59,6 +65,7 @@ const refused = vi.fn();
 
 function useAnswers() {
   return {
+    me: useAuthMe(),
     send: useSendMessage(),
     edit: useEditMessage({ onSaved: saved, onError: refused }),
     remove: useDeleteMessage({ onDeleted: removed, onError: refused }),
@@ -71,7 +78,11 @@ function setup() {
   queryClient.setQueryData(KEY, feed(msg(1)));
   const { result } = renderHook(useAnswers, {
     wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client: queryClient }, children),
+      createElement(
+        IntlTestProvider,
+        null,
+        createElement(QueryClientProvider, { client: queryClient }, children),
+      ),
   });
   return { queryClient, result };
 }
@@ -306,3 +317,100 @@ it('a new task does not go on a message that is read after a sign-out (UL-897)',
 
   expectUntouched();
 });
+
+it.each([
+  ['its own text', 'sent', undefined],
+  ['another text', 'changed', { status: 'failed', body: 'sent', draft: { text: 'sent' } }],
+])(
+  'a lost answer is settled by the message of a scheduled key only with %s (UL-1051)',
+  async (_what, body, left) => {
+    const { result } = setup();
+    server.use(
+      http.post(MESSAGES, () => HttpResponse.error()),
+      http.get(MESSAGES, () =>
+        HttpResponse.json({
+          messages: [msg(1), { ...sent, body, authorId: result.current.me.data?.id }],
+          hasMore: false,
+        }),
+      ),
+    );
+    addPendingChannelSend(CHANNEL, {
+      clientMsgId: sent.clientMsgId,
+      body: 'sent',
+      draft: { text: 'sent', mentions: [] },
+      createdAt: 0,
+      status: 'pending',
+    });
+    await vi.waitFor(() => {
+      expect(result.current.me.data).toBeDefined();
+    });
+
+    await act(() => sendIt(result.current).catch(() => undefined));
+    const row = getPendingChannelSend(CHANNEL, sent.clientMsgId);
+    if (left === undefined) expect(row).toBeUndefined();
+    else expect(row).toMatchObject(left);
+  },
+);
+
+// The server has said that this message is the send, so its text no longer matters.
+it.each([['edited since'], ['deleted since']])(
+  'an answered send leaves when the feed is read again with its message %s (UL-1051)',
+  async (state) => {
+    startTestSession();
+    const queryClient = createQueryClient({ retry: false });
+    const { result } = renderHook(
+      () => {
+        const me = useAuthMe();
+        return { me, send: useSendMessage(), feed: useChannelMessages(CHANNEL, me.data?.id) };
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            IntlTestProvider,
+            null,
+            createElement(QueryClientProvider, { client: queryClient }, children),
+          ),
+      },
+    );
+    const change =
+      state === 'edited since' ? { body: 'edited', editedAt: AT } : { body: '', deletedAt: AT };
+    const stored = () => ({
+      ...sent,
+      version: 2,
+      ...change,
+      authorId: result.current.me.data?.id ?? '',
+    });
+    const page = holdAnswer(() =>
+      HttpResponse.json({ messages: [msg(1), stored()], hasMore: false }),
+    );
+    server.use(
+      http.get(MESSAGES, page.handler),
+      http.post(MESSAGES, () => HttpResponse.json(stored(), { status: 201 })),
+    );
+    await vi.waitFor(() => {
+      expect(result.current.me.data).toBeDefined();
+    });
+    await page.asked;
+    addPendingChannelSend(CHANNEL, {
+      clientMsgId: sent.clientMsgId,
+      body: 'sent',
+      draft: { text: 'sent', mentions: [] },
+      createdAt: 0,
+      status: 'pending',
+    });
+    await act(() =>
+      result.current.send.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: sent.clientMsgId, body: 'sent' },
+      }),
+    );
+    // Nothing shows it yet: the row stays until the page is there.
+    expect(getPendingChannelSend(CHANNEL, sent.clientMsgId)).toBeDefined();
+
+    page.answer();
+    await vi.waitFor(() => {
+      expect(result.current.feed.data?.messages).toHaveLength(2);
+    });
+    expect(getPendingChannelSend(CHANNEL, sent.clientMsgId)).toBeUndefined();
+  },
+);

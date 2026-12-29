@@ -185,6 +185,8 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
         ]}
       />
       <CreateTaskDialog
+        // The text typed for one project is not for another.
+        key={`${workspaceSlug}/${projectKey}`}
         workspaceSlug={workspaceSlug}
         projectKey={projectKey}
         isShown={createOpen}

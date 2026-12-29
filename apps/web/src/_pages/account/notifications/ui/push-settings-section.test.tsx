@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearSignedOutFlag } from '@/shared/api';
+import { clearSignedOutFlag, ensurePushBinding, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
@@ -319,5 +319,107 @@ describe('the subscription of an action that outlived its session', () => {
     expect(browser.subscribed).toBe(kept);
     expect(calls.filter(({ path }) => path === '/api/push/unsubscribe')).toEqual([]);
     expect(countOf('Push notifications are off for this device')).toBe(successes);
+  });
+});
+
+describe('one queue with the saves of a session start (UL-818)', () => {
+  const token = (sid: string) => `header.${btoa(JSON.stringify({ sub: 'user-a', sid }))}.signature`;
+
+  /** Signed in with a granted permission, and every save is held until its `answer()`. */
+  function holdSaves() {
+    startTestSession();
+    sessionStore.setState({ accessToken: token('session-1') });
+    browser.subscribed = true;
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted', requestPermission },
+      configurable: true,
+    });
+    const subscription = {
+      toJSON: () => ({ endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } }),
+    };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: () =>
+          Promise.resolve({
+            pushManager: { getSubscription: () => Promise.resolve(subscription) },
+          }),
+      },
+    });
+    const sent: (string | null)[] = [];
+    const answers: (() => void)[] = [];
+    server.use(
+      http.put('/api/push/subscriptions', async ({ request }) => {
+        sent.push(request.headers.get('authorization'));
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    return { sent, answer: () => answers.shift()?.() };
+  }
+
+  const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it('sends the save of a new session again after a slow one of this page', async () => {
+    const saves = holdSaves();
+    renderSection();
+    await waitFor(() => {
+      expect(saves.sent).toEqual([`Bearer ${token('session-1')}`]);
+    });
+
+    // A neighbour tab signed in, and this tab's refresh got the token of that session. The app
+    // watches the token from its start; here from now on, so that only this page's save is held.
+    sessionStore.setState({ accessToken: undefined });
+    ensurePushBinding();
+    sessionStore.setState({ accessToken: token('session-2') });
+    const [page, next] = [`Bearer ${token('session-1')}`, `Bearer ${token('session-2')}`];
+    await waitFor(() => {
+      expect(saves.sent).toEqual([page, next]);
+    });
+
+    saves.answer();
+    saves.answer();
+    await waitFor(() => {
+      expect(saves.sent).toEqual([page, next, next]);
+    });
+    saves.answer();
+    await pause();
+  });
+
+  it('does not send the save of this page for the account that signed in during its wait', async () => {
+    const saves = holdSaves();
+    // The watcher of the test before is still on: the start of this session is saved first.
+    ensurePushBinding();
+    sessionStore.setState({ accessToken: token('session-3') });
+    await waitFor(() => {
+      expect(saves.sent).toHaveLength(1);
+    });
+    vi.mocked(subscribeBrowser).mockClear();
+    renderSection();
+    await waitFor(() => {
+      expect(subscribeBrowser).toHaveBeenCalledOnce();
+    });
+    await pause();
+    expect(saves.sent).toHaveLength(1);
+
+    await leaveFromAnotherTab({ nextUserSignsIn: true });
+    const next = `Bearer ${sessionStore.getState().accessToken!}`;
+    await waitFor(() => {
+      expect(saves.sent).toHaveLength(2);
+    });
+    saves.answer();
+    saves.answer();
+    await waitFor(() => {
+      expect(saves.sent).toHaveLength(3);
+    });
+    saves.answer();
+    await pause();
+    // The next account's own save, at once and again; the page's would be one more.
+    expect(saves.sent.slice(1)).toEqual([next, next]);
+    saves.answer();
   });
 });

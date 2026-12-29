@@ -12,6 +12,7 @@ import {
   mentionedUserIds,
   mentionsHere,
   type MessageTask,
+  SCHEDULED_MESSAGES_CHANGED_EVENT,
   THREAD_RECENT_REPLIERS_LIMIT,
   type ThreadReplyResponse,
   type ThreadSummary,
@@ -22,9 +23,11 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PushProducer } from '../push/push.producer.js';
 import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
+import { pullRequestSummary } from '../github/pull-requests/pull-request-message.js';
 import {
   type ForwardSnapshot,
   type MentionTarget,
@@ -32,6 +35,7 @@ import {
   type MessageRow,
   MessagesRepository,
 } from './messages.repository.js';
+import { visibleMessageText } from './support-view.js';
 
 /** The fields a channel message and a thread reply share (UL-242). */
 function toFields(row: MessageRow) {
@@ -41,7 +45,7 @@ function toFields(row: MessageRow) {
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
     // The delete empties the stored body too; this keeps a tombstone textless whatever the row says.
-    body: row.deletedAt === null ? row.body : '',
+    body: row.deletedAt === null ? visibleMessageText(row.kind, row.body) : '',
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     // A tombstone has no edited text to mark: the edit history went with the body.
@@ -116,10 +120,12 @@ export class MessagesService {
 
   /**
    * Saves a message, idempotently on `(authorId, clientMsgId)`. A retry returns the stored message
-   * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`.
+   * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`. One
+   * exception (UL-1051): when the key went out as a scheduled message with another text, this one was
+   * never sent, and the answer is 409, so that the client gives the text back to its author.
    * Throws 404 for a missing channel or one the author cannot read, 403 when a new message may not
    * be sent there (including an archived channel; a retry of a stored message still gets it back),
-   * and 409 when the key was already used in another channel.
+   * and 409 when the key was already used for another message.
    *
    * Then announces a fresh message to the channel's readers (UL-127, ADR-0006): read after the
    * commit, so a user whose access ended before it gets nothing. The repository's transaction has
@@ -134,6 +140,11 @@ export class MessagesService {
    * someone who cannot see the channel is not an error: they are skipped, so the send neither
    * fails nor tells the author whether that person can see the channel. `<!here>` mentions every
    * other reader of the channel (UL-235, `mentionsOf`).
+   *
+   * `inTransaction` (UL-590) runs in the insert's transaction, after the insert, for a caller whose
+   * own row must change together with the message. If it throws, the message and its `seq` roll back
+   * and the caller gets that error. It does not run for a retry, and it never replaces the access
+   * checks.
    */
   async create(
     channelId: string,
@@ -142,6 +153,7 @@ export class MessagesService {
     body: string,
     forward?: ForwardSnapshot,
     attachmentIds: readonly string[] = [],
+    inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<CreateMessageResult> {
     const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
@@ -150,7 +162,7 @@ export class MessagesService {
     // insert needs the send permission (and the re-check under row locks in the repository).
     const earlier = await this.repository.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
-      return this.retried(earlier, channelId);
+      return this.retriedSend(earlier, channelId, body);
     }
     // The per-user send limit (UL-417) counts new messages only: a retry of a stored one is
     // answered above, so a lost response stays recoverable however fast the user was sending.
@@ -159,13 +171,19 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
+    const mentions = this.mentionsOf(channelId, authorId, body);
     const result = await this.repository.create(
       channelId,
       authorId,
       clientMsgId,
       body,
       (facts) => this.access.canSendMessageFacts(facts),
-      this.mentionsOf(channelId, authorId, body),
+      inTransaction === undefined
+        ? mentions
+        : async (tx) => {
+            await inTransaction(tx);
+            return mentions(tx);
+          },
       forward,
       attachmentIds,
     );
@@ -180,9 +198,14 @@ export class MessagesService {
     }
     if (!result.created) {
       // A concurrent copy of the same send won the insert.
-      return this.retried(result.row, channelId);
+      return this.retriedSend(result.row, channelId, body);
     }
     const message = await this.attachmentsOf(toResponse(result.row));
+    if (result.settledSchedule) {
+      this.realtime.publish(userRoom(authorId), SCHEDULED_MESSAGES_CHANGED_EVENT, {
+        channelId: message.channelId,
+      });
+    }
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     await this.announceMentions(message, result.mentions ?? []);
     // Push to phones (UL-497): queued for the worker without holding the response or the latency
@@ -331,6 +354,27 @@ export class MessagesService {
     return { message, created: false };
   }
 
+  /**
+   * `retried` for a send of `body`. Only a message that was scheduled is compared, by the text it went
+   * out with: that stays known after an edit or a delete in the channel, so a true retry still gets
+   * its message. So does a message that says `body` by now: the text is in the channel, and "not sent"
+   * would make its author send it twice. For any other message a different `body` is answered as it
+   * always was (ADR-0012).
+   */
+  private async retriedSend(
+    row: MessageRow,
+    channelId: string,
+    body: string,
+  ): Promise<CreateMessageResult> {
+    if (row.body !== body) {
+      const scheduledText = await this.repository.findScheduledText(row);
+      if (scheduledText !== null && scheduledText !== body) {
+        throw apiError(409, 'message.client_msg_id_reused');
+      }
+    }
+    return this.retried(row, channelId);
+  }
+
   /** One message with its files. */
   private async attachmentsOf(message: MessageResponse): Promise<MessageResponse> {
     return (await this.withAttachments([message]))[0] ?? message;
@@ -405,13 +449,17 @@ export class MessagesService {
 
   /**
    * Channel messages as the reader sees them: with their files (UL-263), their task plaques
-   * (UL-284), their reaction chips (UL-246) and, on roots with replies, the thread summary
-   * (UL-242). Also the root of the thread `GET`.
+   * (UL-284), their reaction chips (UL-246), the pull request they are about (UL-330) and, on roots
+   * with replies, the thread summary (UL-242). Also the root of the thread `GET`.
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = await this.withReactions(
-      await this.withAttachments(await this.withTasks(rows, user, toResponse)),
-      user.id,
+    const messages = await this.withPullRequests(
+      rows,
+      await this.withReactions(
+        await this.withAttachments(await this.withTasks(rows, user, toResponse)),
+        user.id,
+      ),
+      user,
     );
     const summaries = await this.threadSummaries(rows);
     if (summaries.size === 0) return messages;
@@ -468,6 +516,38 @@ export class MessagesService {
     return messages.map((message) => {
       const reactions = message.deletedAt === null ? byMessage.get(message.id) : undefined;
       return reactions === undefined ? message : { ...message, reactions };
+    });
+  }
+
+  /**
+   * The page with the pull requests of its GITHUB messages (UL-330), read for the whole page at once
+   * and only when it has any; none on a tombstone. Repository data, so the one rule decides
+   * (ADR-0011): a support session gets nothing. What is shown is read again after it has decided, as
+   * the notification channel may have changed in between and this one may be a former one by now.
+   */
+  private async withPullRequests(
+    rows: readonly MessageRow[],
+    messages: MessageResponse[],
+    user: { id: string },
+  ): Promise<MessageResponse[]> {
+    const ids = rows
+      .filter((row) => row.kind === 'GITHUB' && row.deletedAt === null)
+      .map(({ id }) => id);
+    if (ids.length === 0) return messages;
+    const found = await this.repository.findPullRequests(ids);
+    const visible = new Map<string, boolean>();
+    for (const { projectRepoId } of found.values()) {
+      if (!visible.has(projectRepoId)) {
+        visible.set(projectRepoId, await this.access.canSeeRepo(user, projectRepoId));
+      }
+    }
+    if (![...visible.values()].includes(true)) return messages;
+    const current = await this.repository.findPullRequests(ids);
+    return messages.map((message) => {
+      const row = current.get(message.id);
+      return row === undefined || !visible.get(row.projectRepoId)
+        ? message
+        : { ...message, pullRequest: pullRequestSummary(row) };
     });
   }
 
@@ -555,6 +635,8 @@ export class MessagesService {
    *
    * The edit re-syncs the message's mentions to the new text in its transaction (UL-235) and, after
    * the commit, sends `mention:new` only to the people it newly mentions.
+   *
+   * Over the per-user edit limit (UL-388) the answer is `429`, and nothing is stored.
    */
   async update(
     channelId: string,
@@ -573,6 +655,7 @@ export class MessagesService {
       }
       throw apiError(403, 'message.edit_forbidden');
     }
+    await this.limits.enforce('message.edit', userId);
     const result = await this.repository.update(
       channelId,
       messageId,

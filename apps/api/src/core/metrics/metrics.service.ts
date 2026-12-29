@@ -58,6 +58,25 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /**
+   * Rounds of the check of ended sessions (RealtimeService.disconnectEndedSessions, one every 15 s
+   * on each replica) that got no answer from the database: the query failed or was cut short, or
+   * the round was skipped because earlier ones still wait. A socket whose disconnect signal was
+   * lost stays open while this keeps growing; a single failed round is made up by the next one.
+   */
+  readonly sessionCheckFailures = new Counter({
+    name: 'realtime_session_check_failures_total',
+    help: 'Checks of the open sockets for ended sessions that got no answer',
+    registers: [this.registry],
+  });
+
+  /** Message searches ended by their time limit and answered `422 search.timeout` (UL-907). */
+  readonly searchTimeouts = new Counter({
+    name: 'search_timeouts_total',
+    help: 'Message searches that did not finish within their time limit',
+    registers: [this.registry],
+  });
+
   /** AI jobs put back to wait by the provider gate (UL-539), by gate key and reason. */
   readonly aiGateDelayed = new Counter<'key' | 'reason'>({
     name: 'ai_gate_delayed_total',

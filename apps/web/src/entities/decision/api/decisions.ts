@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  decisionCreate,
   getDecisionGetByIdQueryKey,
   getDecisionListQueryKey,
   getSessionStamp,
   useDecisionCreate,
   useDecisionList,
   useDecisionSupersede,
+  withinTime,
 } from '@/shared/api';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
@@ -22,16 +24,28 @@ export function useDecisions(slug: string, key: string) {
   return useDecisionList(slug, key, { query: { refetchOnMount: 'always' } });
 }
 
+const SAVE_TIMEOUT_MS = 30_000;
+
 /**
  * Save a decision in a project chosen at submit time: the mutation variables carry the project,
  * and exactly that project's list is invalidated, so the tab shows the decision on its next visit.
+ * After a failure too: the decision may be stored all the same. Not awaited, and `always`, as in
+ * `useSupersedeDecision`.
  */
 export function useSaveDecision(slug: string) {
   const queryClient = useQueryClient();
   return useDecisionCreate({
     mutation: {
-      onSuccess: (_decision, variables) =>
-        queryClient.invalidateQueries({ queryKey: getDecisionListQueryKey(slug, variables.key) }),
+      networkMode: 'always',
+      mutationFn: ({ slug: workspace, key, data }) =>
+        withinTime(SAVE_TIMEOUT_MS, (signal) => decisionCreate(workspace, key, data, { signal })),
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSettled: (_decision, _error, variables, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        void queryClient.invalidateQueries({
+          queryKey: getDecisionListQueryKey(slug, variables.key),
+        });
+      },
     },
   });
 }

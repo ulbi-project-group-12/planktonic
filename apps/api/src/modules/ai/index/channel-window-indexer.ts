@@ -116,6 +116,13 @@ export class WindowProgress {
     this.tries.clear();
   }
 
+  /** The job gets another attempt: what kept changing is tried anew. */
+  forgetTries(): void {
+    this.tries.clear();
+    this.counts.unsettled = 0;
+    this.lastUnsettled = 0;
+  }
+
   /** The last window is read again: what kept changing in it gets its tries, and is counted, anew. */
   readAgain(): void {
     this.counts.unsettled -= this.lastUnsettled;

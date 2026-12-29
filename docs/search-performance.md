@@ -42,6 +42,17 @@ pnpm --filter @app/api search:measure
   - The 100 queries are distinct, and the warm-up uses other queries.
   - It times the repository SQL only, not the HTTP request with its workspace and access lookups: those add two small indexed queries.
 
+## Limits in the api
+
+The search queries of one request share 3 s, after which the api stops them. One person may start 10
+searches in 5 s and 30 in a minute, and all searches of a process run on 3 connections of their own
+(UL-907; the values, the answers and what the 3 s leave out are in the
+[api README](../apps/api/README.md)). The measurement runs without the time limit,
+so a slow query shows its real time.
+
+Whether 3 s is right for a corpus of millions of messages is not measured. A growing
+`search_timeouts_total` says that people meet the limit.
+
 ## Reading the plan
 
 - **The index is used** when the plan has a `Bitmap Index Scan on messages_search_tsv_idx` (full text) or `… on messages_body_text_trgm_idx` (fallback) under a `Bitmap Heap Scan on messages`.

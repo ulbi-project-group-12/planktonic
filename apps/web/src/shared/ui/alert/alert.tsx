@@ -47,6 +47,8 @@ interface AlertAction {
   /** Action link label. */
   label: string;
   onClick?: () => void;
+  /** The action is under way: clicks do nothing, and the button keeps the focus. */
+  busy?: boolean;
 }
 
 interface AlertProps {
@@ -105,10 +107,14 @@ function Alert({
           <button
             type="button"
             data-slot="alert-action"
-            onClick={action.onClick}
+            onClick={action.busy ? undefined : action.onClick}
+            // Not `disabled`: the browser would drop the focus to the body.
+            aria-disabled={action.busy ? true : undefined}
+            aria-busy={action.busy ? true : undefined}
             className={cn(
               'w-fit cursor-pointer rounded-sm text-left text-body-s leading-5 font-bold outline-none hover:underline',
               'focus-visible:ring-3 focus-visible:ring-current',
+              'aria-disabled:cursor-default aria-disabled:opacity-45 aria-disabled:hover:no-underline',
               titleColor,
             )}
           >

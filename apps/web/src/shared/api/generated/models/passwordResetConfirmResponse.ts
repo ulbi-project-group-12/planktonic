@@ -4,8 +4,11 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { PasswordResetConfirmResponseRemaining } from './passwordResetConfirmResponseRemaining';
 import type { PasswordResetConfirmResponseStatus } from './passwordResetConfirmResponseStatus';
 
 export interface PasswordResetConfirmResponse {
   status: PasswordResetConfirmResponseStatus;
+  /** Other ways into the account that the reset did not change: the number of passkeys and the providers of the linked accounts. */
+  remaining?: PasswordResetConfirmResponseRemaining;
 }

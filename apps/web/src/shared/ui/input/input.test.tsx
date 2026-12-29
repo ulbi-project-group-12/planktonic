@@ -21,6 +21,14 @@ describe('Input', () => {
     expect(screen.getByLabelText('Адрес')).toHaveValue('hq');
   });
 
+  // jsdom has no layout: the classes are checked here, the look in Storybook.
+  it('gives the prefix the class that takes back the row gap beside the field', () => {
+    render(<Input prefix="example.app/" icon={<svg />} aria-label="Address" />);
+    // The negative margin takes back the gap of the row, on the side of the field only.
+    expect(screen.getByText('example.app/')).toHaveClass('-mr-2');
+    expect(screen.getByLabelText('Address').parentElement).toHaveClass('gap-2');
+  });
+
   it('focuses the field on a prefix click and still hands the element to the caller ref', async () => {
     // react-hook-form's register() passes a ref: it must not switch the click-to-focus off.
     const ref = createRef<HTMLInputElement>();

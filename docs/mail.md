@@ -114,13 +114,13 @@ user and link ids, never the token, the code or the address.
   address gets no letter. `next` is an optional in-app path (`/invite/abc`). The api checks it
   with the same rule as the web's `routes.afterLogin`, keeps it in `sign_in_links.next_path` and
   returns it from verify (by link or by code); it is never put into the emailed URL, because an
-  invite path carries the invite token and link paths and queries reach access logs. The web
-  checks it once more before following it.
+  invite path carries the invite token and link paths reach access logs (queries reach the api's
+  own log and the proxy in front of the server). The web checks it once more before following it.
 - The letter has a link `APP_PUBLIC_URL/login/link#<token>` and a 6-digit code. The token sits in
   the URL **fragment**, which browsers never send to a server, so it reaches no access log
-  (Traefik logs paths and queries), no `Referer` and no analytics. The page reads it, removes it
-  from the address bar and spends it only when the user presses **Sign in** (`POST
-/api/auth/email-link/verify {token}`), so a mail scanner that opens links cannot use it.
+  ([Traefik's log](prod-compose.md#traefiks-access-log) keeps the path only once recreated), no `Referer` and no
+  analytics. The page reads it, removes it from the address bar and spends it only when the user
+  presses **Sign in** (`POST /api/auth/email-link/verify {token}`), so a mail scanner that opens links cannot use it.
 - The code goes to the same route as `{email, code}`.
 - Both start an ordinary session (access token + refresh cookie, the same `SessionIssuer` as the
   password login) and mark the address verified.
@@ -236,7 +236,7 @@ user and link ids, never the token, the code or the address.
   passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
   email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
-  commit the api disconnects the account's sockets and mails the `password-changed` notice, which
+  commit the api disconnects the account's sockets and mails the `password-changed` notice (it names the passkeys and linked accounts that remain), which
   carries no secret and no token; it says so when the reset cancelled a two-factor recovery
   and two-factor authentication is still on.
 - Any refusal (unknown, expired, used, superseded token) is the same uniform

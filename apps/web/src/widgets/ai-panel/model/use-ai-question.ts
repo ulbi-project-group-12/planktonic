@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
 import {
   aiRequestGet,
@@ -13,9 +13,12 @@ import {
   useAiRequestCancel,
   useAiRequestCreate,
   useAiRequestGet,
+  useConnectionStore,
   type AiRequest,
 } from '@/shared/api';
+import { keepAnswerPreview, restartAnswerPreview, useAnswerPreview } from './answer-preview';
 import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import { useAiLiveRequest } from './live-request';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import {
   clearStoredRequestId,
@@ -27,11 +30,22 @@ import {
   subscribeStoredRequestId,
 } from './stored-request';
 
+/**
+ * While the socket is connected its events drive the panel, and this read is only for one that got
+ * lost: delivery is at most once.
+ */
+export const AI_WATCHDOG_INTERVAL_MS = 30_000;
+/** Without the socket the panel polls: often at first, slower once the wait turns out long. */
 export const AI_POLL_INTERVAL_MS = 1500;
+export const AI_POLL_SLOW_INTERVAL_MS = 5000;
+/** Reads in a row with the same status after which the wait is long: about a minute. */
+const AI_POLL_SLOW_AFTER = 40;
+/** A finished question changes only with its author's access: the answer or its sources may be hidden. */
+const AI_FINISHED_STALE_MS = 30_000;
 const AI_POLL_MAX_INTERVAL_MS = 15_000;
 /** The longest wait of a `429` a poll follows: a timer over 2^31-1 ms would fire at once. */
 const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
-/** Failed reads in a row after which the panel says so. */
+/** Failed reads in a row, with no event between them, after which the panel says so. */
 const AI_POLL_FAILURES_SHOWN = 3;
 
 /** The id is gone, or was never ours: another account, or a value the api cannot read. */
@@ -53,9 +67,36 @@ function rateLimitWait(error: unknown): RateLimitWait | null {
   return startRateLimitWait(wait);
 }
 
+/** The reads of one question so far, for the pause before the next one. */
+interface Reads {
+  requestId: string | null;
+  /** Failed ones in a row. The query does not count them across polls itself. */
+  failures: number;
+  /** What the last failure asked to wait. Not from the query: an event clears its error. */
+  wait: RateLimitWait | null;
+  status: AiRequest['status'] | null;
+  /** Ones in a row that found the same status. */
+  unchanged: number;
+}
+
+const NO_READS: Reads = { requestId: null, failures: 0, wait: null, status: null, unchanged: 0 };
+
+/** `0` when nothing was asked, or the wait is over. */
+const askedWaitMs = ({ wait }: Reads) => (wait === null ? 0 : remainingWaitMs(wait));
+
+function nextReadMs(reads: Reads, connected: boolean): number {
+  const { failures, unchanged } = reads;
+  // After a failed read the state is not known, connected or not.
+  if (failures === 0 && connected) return AI_WATCHDOG_INTERVAL_MS;
+  const usual = unchanged >= AI_POLL_SLOW_AFTER ? AI_POLL_SLOW_INTERVAL_MS : AI_POLL_INTERVAL_MS;
+  const backoff = Math.min(usual * 2 ** failures, AI_POLL_MAX_INTERVAL_MS);
+  return Math.max(backoff, askedWaitMs(reads));
+}
+
 /**
  * One question of the panel: sending it, following its status and cancelling it. The status
  * lives in the query cache under the key of `GET /ai/requests/:id`; only the id is kept outside.
+ * The socket moves it (`./live-request`); the reads here start it and make up for lost events.
  */
 export function useAiQuestion(workspaceSlug: string) {
   const queryClient = useQueryClient();
@@ -70,6 +111,23 @@ export function useAiQuestion(workspaceSlug: string) {
     () => 0,
   );
   const draft = useAskDraft(workspaceSlug);
+  const connected = useConnectionStore(({ state }) => state === 'connected');
+  // Apart from the count that slows the reads down: an event takes the message away, not the pause.
+  const [silent, setSilent] = useState<{ requestId: string | null; failures: number }>({
+    requestId: null,
+    failures: 0,
+  });
+  const onHeard = useCallback((heardId: string) => {
+    setSilent((last) =>
+      last.requestId === heardId && last.failures > 0 ? { requestId: heardId, failures: 0 } : last,
+    );
+  }, []);
+  const readsRef = useRef<Reads>(NO_READS);
+  const mayRead = useCallback(
+    (id: string) => readsRef.current.requestId !== id || askedWaitMs(readsRef.current) === 0,
+    [],
+  );
+  useAiLiveRequest(workspaceSlug, onHeard, mayRead);
 
   const put = (request: AiRequest) => {
     queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
@@ -101,15 +159,21 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
-  // Failed reads in a row. The query does not count them across polls itself.
-  const failuresRef = useRef({ requestId, count: 0 });
-  const [failures, setFailures] = useState({ requestId, count: 0 });
-  const countRead = (count: number) => {
-    failuresRef.current = { requestId, count };
-    setFailures(failuresRef.current);
+  // The question on screen now, for a read that answers late.
+  const shownRef = useRef(requestId);
+  useEffect(() => {
+    shownRef.current = requestId;
+  }, [requestId]);
+  const readsSoFar = (): Reads =>
+    readsRef.current.requestId === requestId ? readsRef.current : { ...NO_READS, requestId };
+  const noteReads = (reads: Reads) => {
+    readsRef.current = reads;
+    setSilent((last) => ({
+      requestId: reads.requestId,
+      failures:
+        reads.failures === 0 ? 0 : (last.requestId === reads.requestId ? last.failures : 0) + 1,
+    }));
   };
-  const failedInARow = () =>
-    failuresRef.current.requestId === requestId ? failuresRef.current.count : 0;
 
   const request = useAiRequestGet(requestId ?? '', {
     query: {
@@ -117,26 +181,44 @@ export function useAiQuestion(workspaceSlug: string) {
       // The next poll is the retry, so the pauses below are the only ones.
       retry: false,
       queryFn: async ({ signal }) => {
+        // A read that was replaced, or whose question has left the screen, says nothing here.
+        const counts = () => !signal.aborted && shownRef.current === requestId;
         try {
           const read = await aiRequestGet(requestId ?? '', { signal });
-          countRead(0);
+          if (counts()) {
+            const { status, unchanged } = readsSoFar();
+            noteReads({
+              requestId,
+              failures: 0,
+              wait: null,
+              status: read.status,
+              unchanged: read.status === status ? unchanged + 1 : 0,
+            });
+            // As the event does, which may have got lost.
+            if (read.status === 'QUEUED') restartAnswerPreview(read.id);
+          }
           return read;
         } catch (error) {
-          if (!signal.aborted) countRead(failedInARow() + 1);
+          if (counts()) {
+            const reads = readsSoFar();
+            const asked = Math.min(retryAfterMs(error), AI_POLL_MAX_WAIT_MS);
+            const wait = asked > 0 ? startRateLimitWait(asked) : null;
+            noteReads({ ...reads, failures: reads.failures + 1, wait });
+          }
           throw error;
         }
       },
+      // What the cache says of a question under way may be old: nobody listened while the panel
+      // was closed, and an event may have come before the answer to the `POST`. So it is read when
+      // it comes on screen.
+      staleTime: ({ state }) =>
+        state.data && isAiTerminalStatus(state.data.status) ? AI_FINISHED_STALE_MS : 0,
       // A failed read keeps the last state and goes on, ever more slowly; a finished request
       // stops, and a lost one is forgotten below.
       refetchInterval: (query) => {
         const status = query.state.data?.status;
         if (status && isAiTerminalStatus(status)) return false;
-        const backoff = Math.min(
-          AI_POLL_INTERVAL_MS * 2 ** failedInARow(),
-          AI_POLL_MAX_INTERVAL_MS,
-        );
-        const asked = Math.min(retryAfterMs(query.state.error), AI_POLL_MAX_WAIT_MS);
-        return Math.max(backoff, asked);
+        return nextReadMs(readsSoFar(), connected);
       },
     },
   });
@@ -145,6 +227,15 @@ export function useAiQuestion(workspaceSlug: string) {
   useEffect(() => {
     if (lost) clearStoredRequestId(workspaceSlug);
   }, [lost, workspaceSlug]);
+
+  // The preview lasts as long as its question is on screen and under way. While one is being sent
+  // the pieces of a request nobody knows yet stay: the answer to the `POST` tells whose they are.
+  const status = requestId === null ? undefined : request.data?.status;
+  const previewId = status && isAiTerminalStatus(status) ? null : requestId;
+  useEffect(() => {
+    if (!draft.sending) keepAnswerPreview(previewId);
+  }, [draft.sending, previewId]);
+  const preview = useAnswerPreview(status === 'RUNNING' ? requestId : null);
 
   const cancel = useAiRequestCancel({
     mutation: {
@@ -158,9 +249,8 @@ export function useAiQuestion(workspaceSlug: string) {
         if (sent.session !== getSessionStamp()) return;
         put(cancelled);
         // The api has just answered for this question; no further read will say so.
-        if (failuresRef.current.requestId === cancelled.id) {
-          failuresRef.current = { requestId: cancelled.id, count: 0 };
-          setFailures(failuresRef.current);
+        if (readsRef.current.requestId === cancelled.id) {
+          noteReads({ ...NO_READS, requestId: cancelled.id });
         }
       },
       // Most often `409`: it finished first. The next read tells how.
@@ -174,7 +264,9 @@ export function useAiQuestion(workspaceSlug: string) {
   return {
     requestId,
     request: requestId === null ? undefined : request.data,
-    unreachable: failures.requestId === requestId && failures.count >= AI_POLL_FAILURES_SHOWN,
+    /** The answer so far, while it is being written. */
+    preview,
+    unreachable: silent.requestId === requestId && silent.failures >= AI_POLL_FAILURES_SHOWN,
     draft: draft.text,
     setDraft: (text: string) => {
       updateAskDraft(workspaceSlug, { text });
@@ -223,8 +315,7 @@ export function useAiQuestion(workspaceSlug: string) {
     earlierCount,
     returnToEarlier: () => {
       // Its reads that failed before it was left say nothing about the read that starts now.
-      failuresRef.current = { requestId: null, count: 0 };
-      setFailures(failuresRef.current);
+      noteReads(NO_READS);
       returnToEarlierRequest(workspaceSlug);
     },
   };

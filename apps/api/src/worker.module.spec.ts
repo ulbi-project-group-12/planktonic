@@ -27,8 +27,10 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
+import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js';
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
+import { VoiceRevocationProcessor } from './modules/voice/voice-revocation.processor.js';
 import { WorkerModule } from './worker.module.js';
 
 const opened: TestingModule[] = [];
@@ -61,6 +63,7 @@ describe('processor registration', () => {
     expect(await processorsOf(WorkerModule)).toEqual([
       QueueDebugProcessor,
       TaskAssignedProcessor,
+      TaskBlockedProcessor,
       TaskDeadlineProcessor,
       TaskDueSoonProcessor,
       OutboxRelayProcessor,
@@ -78,6 +81,7 @@ describe('processor registration', () => {
       AiGenerateProcessor,
       AiIndexProcessor,
       AiRequestSweepProcessor,
+      VoiceRevocationProcessor,
     ]);
   });
 });

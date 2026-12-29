@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { KeyRound, Link2Off, CircleCheck } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import type { PasswordResetConfirmResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { BrandMark, Link, Spinner, Typography } from '@/shared/ui';
 import { takeResetToken } from '../model/reset-token';
+import { RemainingAccess } from './remaining-access';
 import { ResetPasswordForm } from './reset-password-form';
 
 type ResetLinkState =
@@ -14,7 +16,7 @@ type ResetLinkState =
   | { status: 'missing' }
   | { status: 'invalid' }
   | { status: 'ready'; token: string }
-  | { status: 'done' };
+  | { status: 'done'; remaining: PasswordResetConfirmResponse['remaining'] };
 
 /**
  * Password reset with the emailed token. The token lives in the URL fragment (`#…`), which never
@@ -97,6 +99,7 @@ export function ResetPasswordPage() {
           className="mx-auto size-10 text-brand-primary dark:text-brand-text"
           aria-hidden
         />
+        {state.remaining ? <RemainingAccess remaining={state.remaining} /> : null}
         <p className="text-center">
           <Link href={routes.login()} className="font-bold leading-6">
             {t('success.signIn')}
@@ -107,9 +110,9 @@ export function ResetPasswordPage() {
   }
 
   // A late answer about the previous link says nothing about a newer one opened since.
-  const finish = (status: 'done' | 'invalid') => {
+  const finish = (next: Extract<ResetLinkState, { status: 'done' | 'invalid' }>) => {
     setState((current) =>
-      current.status === 'ready' && current.token === state.token ? { status } : current,
+      current.status === 'ready' && current.token === state.token ? next : current,
     );
   };
 
@@ -119,11 +122,11 @@ export function ResetPasswordPage() {
       <ResetPasswordForm
         key={state.token}
         token={state.token}
-        onSuccess={() => {
-          finish('done');
+        onSuccess={(remaining) => {
+          finish({ status: 'done', remaining });
         }}
         onInvalidLink={() => {
-          finish('invalid');
+          finish({ status: 'invalid' });
         }}
       />
     </ResetPasswordCard>

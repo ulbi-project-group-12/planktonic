@@ -249,6 +249,73 @@ describe('ResetPasswordPage', () => {
     expect(sessionStore.getState().accessToken).toBeUndefined();
   });
 
+  async function resetAnswering(body: object, locale: 'ru' | 'en' = 'ru') {
+    server.use(
+      http.post('*/api/auth/password-reset/confirm', () =>
+        HttpResponse.json(body, { status: 200 }),
+      ),
+    );
+    arriveWithFragment(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<ResetPasswordPage />, { locale });
+    const [password, confirm, button] =
+      locale === 'ru'
+        ? (['Новый пароль', 'Повторите новый пароль', 'Сбросить пароль'] as const)
+        : (['New password', 'Repeat the new password', 'Reset password'] as const);
+    await user.type(await screen.findByLabelText(password), PASSWORD);
+    await user.type(screen.getByLabelText(confirm), PASSWORD);
+    await user.click(screen.getByRole('button', { name: button }));
+    await screen.findByRole('heading', {
+      name: locale === 'ru' ? 'Пароль изменён' : 'Password changed',
+    });
+  }
+
+  it.each([
+    [
+      'ru',
+      'Эти способы входа в аккаунт не изменились: 2 ключа доступа; GitHub. Удалите в настройках аккаунта те, которые не узнаёте.',
+    ],
+    [
+      'en',
+      'These ways into the account were not changed: 2 passkeys; GitHub. Remove any you do not recognise in the account settings.',
+    ],
+  ] as const)('names what still opens the account in %s', async (locale, words) => {
+    const remaining = { passkeys: 2, linked: ['github'] };
+    await resetAnswering({ status: 'password_reset', remaining }, locale);
+    expect(screen.getByText(words)).toBeVisible();
+    // The title keeps the focus: the sentence is what comes next in reading order.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('promises no removal of Google and shows an unknown provider by its id', async () => {
+    const remaining = { passkeys: 0, linked: ['google', 'some-new-provider'] };
+    await resetAnswering({ status: 'password_reset', remaining }, 'en');
+    expect(screen.getByText(/not changed: Google; some-new-provider\./)).toHaveTextContent(
+      'Google, some-new-provider sign-in cannot be removed in the settings yet: check the security of those accounts.',
+    );
+    expect(screen.queryByText(/Remove any you do not recognise/)).toBeNull();
+  });
+
+  it.each([
+    ['en', ['google'], 'check the security of that account.'],
+    ['en', ['apple', 'google'], 'check the security of those accounts.'],
+    ['ru', ['google'], 'проверьте безопасность этого аккаунта.'],
+    ['ru', ['apple', 'google'], 'проверьте безопасность этих аккаунтов.'],
+  ] as const)('speaks of the accounts in %s: %j', async (locale, linked, words) => {
+    const remaining = { passkeys: 0, linked };
+    await resetAnswering({ status: 'password_reset', remaining }, locale);
+    expect(screen.getByText((text) => text.endsWith(words))).toBeVisible();
+  });
+
+  it.each([
+    ['an account with nothing else', { passkeys: 0, linked: [] }],
+    ['an api of before UL-918', undefined],
+  ])('says nothing more for %s', async (_, remaining) => {
+    await resetAnswering({ status: 'password_reset', remaining });
+    expect(screen.queryByText(/способы входа/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Войти' })).toBeVisible();
+  });
+
   it('has labeled new-password fields with independent visibility buttons', async () => {
     arriveWithFragment(`#${TOKEN}`);
     const user = userEvent.setup();

@@ -36,7 +36,11 @@ export class DecisionsController {
     summary: 'Save a message as a decision of the project',
     operationId: 'Decision_create',
   })
-  @ApiZodResponse(201, 'Decision saved', DecisionResponseSchema)
+  @ApiZodResponse(
+    201,
+    'Decision saved, or the one already stored for this clientRequestId',
+    DecisionResponseSchema,
+  )
   @ApiZodResponse(
     400,
     'Invalid decision fields, workspace slug or project key',
@@ -45,6 +49,11 @@ export class DecisionsController {
   @ApiZodResponse(401, 'Authentication required', Unauthorized)
   @ApiZodResponse(403, 'Saving decisions or this source message is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'clientRequestId was already used to save a decision with other content',
+    HttpErrorResponse,
+  )
   createDecision(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: CreateDecisionRequestSchema }) body: CreateDecisionRequest,

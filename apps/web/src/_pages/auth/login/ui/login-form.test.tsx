@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWorkspaceListQueryKey, sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -25,6 +25,9 @@ async function fill(user: UserEvent, overrides: Partial<Record<string, string>> 
   if (values.email) await user.type(screen.getByLabelText(/Email/), values.email);
   if (values.password) await user.type(screen.getByLabelText(/Пароль/), values.password);
 }
+
+/** Skips the hidden copy that holds the room of the daily-limit notice. */
+const SHOWN = { ignore: '[aria-hidden="true"] *' };
 
 const submit = () => screen.getByRole('button', { name: 'Войти' });
 
@@ -672,4 +675,179 @@ describe('in English', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The authentication code is wrong');
     expect(screen.getByRole('button', { name: 'Back to password' })).toBeEnabled();
   });
+
+  it.each([
+    { seconds: 3_540, enWait: '59 minutes', ruWait: '59 минут' },
+    { seconds: 3_600, enWait: '60 minutes', ruWait: '60 минут' },
+    { seconds: 3_660, enWait: '61 minutes', ruWait: '61 минуту' },
+    { seconds: 7_140, enWait: '119 minutes', ruWait: '119 минут' },
+    { seconds: 7_141, enWait: '120 minutes', ruWait: '120 минут' },
+    { seconds: 7_199, enWait: '120 minutes', ruWait: '120 минут' },
+    { seconds: 7_200, enWait: '2 hours', ruWait: '2 часа' },
+    { seconds: 86_400, enWait: '24 hours', ruWait: '24 часа' },
+  ])(
+    'words a $seconds s limit of authenticator codes in both languages',
+    async ({ seconds, enWait, ruWait }) => {
+      const en = `Authenticator codes will work again in ${enWait}. You can sign in with a recovery code now.`;
+      const ru = `Коды из приложения снова заработают через ${ruWait}. Сейчас можно войти с резервным кодом.`;
+      server.use(twoFactorRequired(), dailyLimit(seconds));
+      for (const [locale, text] of [
+        ['en', en],
+        ['ru', ru],
+      ] as const) {
+        const user = userEvent.setup();
+        const { unmount } = renderWithApi(<LoginForm />, { locale });
+        await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+        await user.type(screen.getByLabelText(locale === 'en' ? 'Password' : 'Пароль'), PASSWORD);
+        await user.click(
+          screen.getByRole('button', { name: locale === 'en' ? 'Sign in' : 'Войти' }),
+        );
+        await user.type(
+          await screen.findByLabelText(
+            locale === 'en' ? 'Authentication code' : 'Код подтверждения',
+          ),
+          '123456{Enter}',
+        );
+        expect(await screen.findByText(text, SHOWN)).toBeVisible();
+        unmount();
+      }
+    },
+  );
+
+  describe('while the daily limit runs out', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Second by second: React renders between two ticks, as in a browser. */
+    async function wait(seconds: number) {
+      for (let second = 0; second < seconds; second += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+      }
+    }
+
+    async function reachLimit(seconds: number) {
+      server.use(twoFactorRequired(), dailyLimit(seconds));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithApi(<LoginForm />, { locale: 'en' });
+      await user.type(await reachSecondStep(user), '123456{Enter}');
+      return screen.findByText('Too many wrong authentication codes', SHOWN);
+    }
+
+    it('counts the wait down and takes the notice away at its end, keeping its room', async () => {
+      const title = await reachLimit(150);
+      expect(screen.getByText(/in 3 minutes/, SHOWN)).toBeVisible();
+      await wait(60);
+      expect(screen.getByText(/in 2 minutes/, SHOWN)).toBeVisible();
+      await wait(60);
+      expect(screen.getByText(/in 1 minute\./, SHOWN)).toBeVisible();
+      const notice = title.closest('[data-slot="alert"]')!;
+      expect(notice).not.toHaveClass('invisible');
+
+      await wait(35);
+      // Invisible, not removed: the buttons under it stay where they are (UL-836).
+      expect(notice).toBeInTheDocument();
+      expect(notice).toHaveClass('invisible');
+      expect(screen.getByRole('button', { name: 'Verify and sign in' })).toBeEnabled();
+    });
+
+    it('goes by the clock, so a tab that slept through the wait shows no notice', async () => {
+      const title = await reachLimit(3_600);
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await wait(3);
+      expect(title.closest('[data-slot="alert"]')).toHaveClass('invisible');
+    });
+
+    it('is announced once: it is no live region by the time its text changes', async () => {
+      await reachLimit(150);
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('in 3 minutes');
+      const texts = new Set<string | null>();
+      for (let second = 0; second < 155; second += 1) {
+        await wait(1);
+        const live = screen.queryByRole('alert');
+        if (live) texts.add(live.textContent);
+      }
+      expect([...texts].filter((text) => !text?.includes('in 3 minutes'))).toEqual([]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(alert).not.toHaveAttribute('role');
+    });
+
+    it('holds the room of its longest wording, so a shorter one moves no button', async () => {
+      const title = await reachLimit(150);
+      const room = title.closest('[data-slot="alert"]')!.parentElement!;
+      const sizer = room.querySelector('[aria-hidden="true"]');
+      expect(sizer).toHaveClass('invisible');
+      expect(sizer).toHaveTextContent('in 104 minutes');
+    });
+  });
+
+  it('accepts a recovery code while authenticator codes are limited for the day', async () => {
+    server.use(
+      twoFactorRequired(),
+      dailyLimit(80_000),
+      http.get('*/api/workspaces', () =>
+        HttpResponse.json([{ id: 'ws-1', name: 'My team', slug: 'my-team' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    const code = await reachSecondStep(user);
+    await user.type(code, '123456{Enter}');
+    expect(await screen.findByText('Too many wrong authentication codes', SHOWN)).toBeVisible();
+
+    await user.clear(code);
+    await user.type(code, 'ABCD-EFGH');
+    // The way out stays readable while the recovery code is typed.
+    expect(screen.getByText('Too many wrong authentication codes', SHOWN)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces');
+    });
+  });
+
+  it('still locks the second step for the short sign-in limit', async () => {
+    server.use(
+      twoFactorRequired(),
+      http.post('*/api/auth/login/two-factor', () =>
+        HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'auth.too_many_login_attempts',
+            message: 'Too many login attempts',
+            retryAfterSeconds: 30,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(await reachSecondStep(user), '123456{Enter}');
+    expect(await screen.findByText('Try again in 30 seconds.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Verify and sign in' })).toBeDisabled();
+  });
+
+  /** The daily limit of the second step: authenticator codes are refused, a recovery code works. */
+  function dailyLimit(retryAfterSeconds: number) {
+    return http.post('*/api/auth/login/two-factor', async ({ request }) => {
+      const { code } = (await request.json()) as { code: string };
+      if (code === 'ABCD-EFGH') return HttpResponse.json({ accessToken: 'test-access-token' });
+      return HttpResponse.json(
+        {
+          statusCode: 429,
+          code: 'auth.too_many_two_factor_attempts',
+          message: 'Too many authentication code attempts',
+          error: 'Too Many Requests',
+          retryAfterSeconds,
+        },
+        { status: 429 },
+      );
+    });
+  }
 });

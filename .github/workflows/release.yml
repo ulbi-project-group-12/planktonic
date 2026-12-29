@@ -75,6 +75,11 @@ jobs:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # For SENTRY_AUTH_TOKEN only. A release runs on refs/tags/v*, which the environment allows.
+    # `deployment: false`: building images is not a deploy, so none is recorded here.
+    environment:
+      name: production
+      deployment: false
     # The only place in any workflow that can write packages.
     permissions:
       contents: read
@@ -153,7 +158,7 @@ jobs:
             SENTRY_ORG=${{ matrix.app == 'web' && vars.SENTRY_ORG || '' }}
             SENTRY_PROJECT=${{ matrix.app == 'web' && vars.SENTRY_WEB_PROJECT || '' }}
             SENTRY_BUILD_ATTEMPT=${{ matrix.app == 'web' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
-          # UL-177: browser source maps go to GlitchTip only when the SENTRY_AUTH_TOKEN secret exists;
+          # UL-177: browser source maps go to GlitchTip only when the environment has SENTRY_AUTH_TOKEN;
           # empty otherwise, and the web build then skips the upload. SENTRY_BUILD_ATTEMPT changes on
           # every run, so the build step reruns instead of a cached build that skipped the upload.
           secrets: |

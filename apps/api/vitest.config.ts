@@ -25,6 +25,10 @@ export default defineConfig({
       TWO_FACTOR_ENCRYPTION_KEYS: `v1:${Buffer.from('test-only-two-factor-key-32bytes').toString('base64')}`,
       // Pin the legacy spelling unset too: an exported developer key must not make tests ambiguous.
       TWO_FACTOR_ENCRYPTION_KEY: '',
+      // Pin Telegram bot env unset as well: an exported bot token without its webhook secret would
+      // otherwise fail TELEGRAM_WEBHOOK_SECRET pairing validation in AppModule/WorkerModule specs.
+      TELEGRAM_BOT_TOKEN: '',
+      TELEGRAM_WEBHOOK_SECRET: '',
       // No store listens on 127.0.0.1:1 either; the S3 clients connect only on a request.
       S3_ENDPOINT: 'http://127.0.0.1:1',
       S3_PUBLIC_ENDPOINT: 'http://files.test.invalid',

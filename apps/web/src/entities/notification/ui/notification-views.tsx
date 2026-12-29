@@ -1,21 +1,27 @@
 import type { LucideIcon } from 'lucide-react';
-import { AtSign, Bell, ClipboardList, MessagesSquare } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import {
+  AtSign,
+  Bell,
+  CalendarClock,
+  ClipboardList,
+  MessagesSquare,
+  OctagonAlert,
+  UserCheck,
+} from 'lucide-react';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   StandupReminderNotificationPayload,
+  TaskDueSoonNotificationPayload,
   ThreadRepliesNotificationPayload,
   type NotificationItem,
   type NotificationType,
 } from '@app/contracts';
 import { formatStandupDate } from '@/entities/standup/@x/notification';
-import { routes } from '@/shared/config';
 
-/** How one notification type looks in the center: its icon, its text and where it leads. */
+/** How one notification type looks in the center: its icon and its text. */
 export interface NotificationView {
   icon: LucideIcon;
   Text: (props: { item: NotificationItem }) => string;
-  /** Where clicking the row goes; `undefined` when there is nothing to open. */
-  href: (item: NotificationItem) => string | undefined;
 }
 
 function MentionText({ item }: { item: NotificationItem }): string {
@@ -46,11 +52,41 @@ function ThreadRepliesText({ item }: { item: NotificationItem }): string {
 function StandupReminderText({ item }: { item: NotificationItem }): string {
   const t = useTranslations('layout.notifications');
   const locale = useLocale();
+  // The server empties the id of a reminder whose project the reader cannot see (UL-1068).
+  if (item.entityId === '') return t('standupReminder.hidden');
   const payload = StandupReminderNotificationPayload.safeParse(item.payload);
   if (!payload.success) return t('fallback');
   return t('standupReminder.text', {
     project: payload.data.projectKey,
     date: formatStandupDate(payload.data.localDate, locale),
+  });
+}
+
+function TaskAssignedText({ item: { actor, task } }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  if (!task) return t('task.hidden');
+  const name = actor?.name ?? t('mention.someone');
+  return t('task.assigned', { name, key: task.key, title: task.title });
+}
+
+function TaskBlockedText({ item: { actor, task } }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  if (!task) return t('task.hidden');
+  const name = actor?.name ?? t('mention.someone');
+  return t('task.blocked', { name, key: task.key, title: task.title });
+}
+
+function TaskDueSoonText({ item }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  const format = useFormatter();
+  const { task } = item;
+  if (!task) return t('task.hidden');
+  const payload = TaskDueSoonNotificationPayload.safeParse(item.payload);
+  if (!payload.success) return t('fallback');
+  return t('task.dueSoon', {
+    key: task.key,
+    title: task.title,
+    date: format.dateTime(new Date(payload.data.dueAt), 'dateTime'),
   });
 }
 
@@ -63,49 +99,17 @@ function FallbackText(): string {
  * not change. A type this build does not know (a newer server) gets `fallbackNotificationView`.
  */
 export const notificationViews: Partial<Record<NotificationType, NotificationView>> = {
-  mention: {
-    icon: AtSign,
-    Text: MentionText,
-    href: ({ message }) =>
-      message === null || message.deleted
-        ? undefined
-        : routes.channel(
-            message.channel.workspaceSlug,
-            message.channelId,
-            message.parentId === null
-              ? { message: message.id }
-              : { thread: message.parentId, message: message.id },
-          ),
-  },
-  thread_replies: {
-    icon: MessagesSquare,
-    Text: ThreadRepliesText,
-    // A deleted root keeps its thread, so the link stays.
-    href: ({ message, payload }) => {
-      const digest = ThreadRepliesNotificationPayload.safeParse(payload);
-      if (message === null || !digest.success) return undefined;
-      return routes.channel(message.channel.workspaceSlug, message.channelId, {
-        thread: message.id,
-        message: digest.data.firstReplyId,
-      });
-    },
-  },
-  standup_reminder: {
-    icon: ClipboardList,
-    Text: StandupReminderText,
-    href: (item) => {
-      const payload = StandupReminderNotificationPayload.safeParse(item.payload);
-      if (!payload.success) return undefined;
-      const { workspaceSlug, projectKey, localDate } = payload.data;
-      return routes.projectStandupDay(workspaceSlug, projectKey, localDate);
-    },
-  },
+  mention: { icon: AtSign, Text: MentionText },
+  task_assigned: { icon: UserCheck, Text: TaskAssignedText },
+  task_blocked: { icon: OctagonAlert, Text: TaskBlockedText },
+  task_due_soon: { icon: CalendarClock, Text: TaskDueSoonText },
+  thread_replies: { icon: MessagesSquare, Text: ThreadRepliesText },
+  standup_reminder: { icon: ClipboardList, Text: StandupReminderText },
 };
 
 export const fallbackNotificationView: NotificationView = {
   icon: Bell,
   Text: FallbackText,
-  href: () => undefined,
 };
 
 export function notificationView(type: string): NotificationView {

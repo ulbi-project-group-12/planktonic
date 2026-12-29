@@ -1,10 +1,11 @@
 import { act, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { resetComposerDrafts } from './composer-drafts';
 import { type MessageEditing, useMessageEditing } from './message-editing';
 import { fetchLatestMessage, messagesQueryKey } from './messages';
 
@@ -64,6 +65,10 @@ function Probe({ channelId }: { channelId: string }) {
 }
 
 describe('useMessageEditing', () => {
+  beforeEach(() => {
+    resetComposerDrafts();
+  });
+
   it('shows mentions as names, in a newer version too, and saves them as mentions (UL-841)', async () => {
     const token = `<@${ANN}>`;
     const bodies: unknown[] = [];
@@ -94,6 +99,59 @@ describe('useMessageEditing', () => {
       expect(editing?.draft?.latest).toEqual({ body: '@Ann newer', version: 2 });
     });
     expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
+  });
+
+  it('sends one save for two clicks in one frame', async () => {
+    let saves = 0;
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, () => {
+        saves += 1;
+        return HttpResponse.json({ ...MESSAGE, version: 2 });
+      }),
+    );
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.save();
+      editing?.save();
+    });
+
+    await waitFor(() => {
+      expect(editing?.draft).toBeNull();
+    });
+    expect(saves).toBe(1);
+  });
+
+  it('never replaces an open edit with another one', () => {
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.setText('typed');
+    });
+    act(() => {
+      editing?.start(message(CHANNEL, 2));
+    });
+
+    expect(editing?.draft).toMatchObject({ messageId: MESSAGE.id, text: 'typed' });
+  });
+
+  it('is not closed by the late deletion of another message', () => {
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.closeDeleted(message(CHANNEL, 2).id);
+    });
+    expect(editing?.draft?.messageId).toBe(MESSAGE.id);
+    act(() => {
+      editing?.closeDeleted(MESSAGE.id);
+    });
+    expect(editing?.draft).toBeNull();
   });
 
   it('keeps a name typed by hand as text once its mention was deleted', () => {
@@ -213,6 +271,77 @@ describe('useMessageEditing', () => {
         });
       });
       expect(editing?.draft).toBeNull();
+    },
+  );
+
+  it('is not closed by an older answer with its text once a newer version is known', async () => {
+    const first = deferred<MessageResponse | null>();
+    vi.mocked(fetchLatestMessage)
+      .mockReset()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ...MESSAGE, body: 'third', version: 3 });
+    server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.setText('mine');
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(fetchLatestMessage).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(editing?.draft?.latest?.version).toBe(3);
+    });
+    await act(async () => {
+      first.resolve({ ...MESSAGE, body: 'mine', version: 2 });
+      await first.promise;
+    });
+
+    expect(editing?.draft).toMatchObject({ text: 'mine', latest: { body: 'third', version: 3 } });
+  });
+
+  it.each(['another text', 'a deletion'])(
+    'goes by a newer version that an event brought during the read: %s',
+    async (event) => {
+      const read = deferred<MessageResponse | null>();
+      vi.mocked(fetchLatestMessage).mockReset().mockReturnValueOnce(read.promise);
+      server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+      const { queryClient } = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+      act(() => {
+        editing?.start(MESSAGE);
+      });
+      act(() => {
+        editing?.setText('mine');
+      });
+      act(() => {
+        editing?.save();
+      });
+      await waitFor(() => {
+        expect(fetchLatestMessage).toHaveBeenCalledTimes(1);
+      });
+      const newest =
+        event === 'a deletion'
+          ? { ...MESSAGE, body: '', version: 3, deletedAt: MESSAGE.createdAt }
+          : { ...MESSAGE, body: 'third', version: 3 };
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [newest], hasMore: false }],
+        pageParams: [null],
+      });
+      await act(async () => {
+        read.resolve({ ...MESSAGE, body: 'mine', version: 2 });
+        await read.promise;
+      });
+
+      if (event === 'a deletion') expect(editing?.draft).toBeNull();
+      else expect(editing?.draft?.latest).toEqual({ body: 'third', version: 3 });
     },
   );
 

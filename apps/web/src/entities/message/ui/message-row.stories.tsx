@@ -176,6 +176,24 @@ export const TombstoneWithTask: Story = {
   },
 };
 
+export const PullRequest: Story = {
+  args: {
+    message: {
+      ...message,
+      pullRequest: {
+        number: 12,
+        title: 'Add the launch checklist to the onboarding page',
+        url: 'https://github.com/acme/web/pull/12',
+        authorLogin: 'octocat',
+        state: 'OPEN',
+        ciState: 'SUCCESS',
+        reviewState: null,
+        reviewRequested: 1,
+      },
+    },
+  },
+};
+
 export const EmptyMenu: Story = {
   args: {
     actions: [],

@@ -5,11 +5,14 @@ import {
   boardGet,
   getBoardColumnListQueryKey,
   getBoardGetQueryKey,
+  getSessionStamp,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
   getTaskListMineQueryKey,
   getTaskListQueryKey,
+  getTaskPullRequestsListQueryKey,
   hasApiStatus,
+  taskCreate,
   taskGetByKey,
   useBoardColumnList,
   useBoardGet,
@@ -17,6 +20,7 @@ import {
   useTaskGetByKey,
   useTaskList,
   useTaskListMine,
+  withinTime,
 } from '@/shared/api';
 import { keepNewerMoves } from '../model/apply-board-event';
 import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
@@ -36,6 +40,8 @@ export const taskKeys = {
   /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
   events: (slug: string, key: string, taskKey: string) =>
     getTaskListEventsQueryKey(slug, key, taskKey),
+  /** The pull requests linked to a task (UL-333). */
+  pullRequests: getTaskPullRequestsListQueryKey,
 };
 
 export function useTasks(slug: string, key: string) {
@@ -148,42 +154,31 @@ export function useTask(slug: string, key: string, taskKey: string) {
   return task;
 }
 
-/**
- * A created task joins the project list through invalidation (the create-channel convention):
- * the next fetch returns it in its server position.
- */
-/**
- * Create a task in a project chosen at submit time (UL-283): unlike `useCreateTask`, the project
- * is not fixed when the hook is created — the mutation variables carry it, and exactly that
- * project's list is invalidated.
- */
-export function useCreateTaskInProject(slug: string) {
-  const queryClient = useQueryClient();
-  return useTaskCreate({
-    mutation: {
-      onSuccess: async (_task, variables) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
-          queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, variables.key) }),
-          // A key mentioned before the task existed is cached as "no task" (UL-291).
-          queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
-        ]);
-      },
-    },
-  });
-}
+const CREATE_TIMEOUT_MS = 30_000;
 
-export function useCreateTask(slug: string, key: string) {
+/**
+ * Creates a task in the project the mutation variables name. Its list and board are read again after
+ * a failure too: the task may exist all the same. Not awaited: the caller need not wait for them. An
+ * answer of an ended session touches nothing.
+ *
+ * `always`: by default React Query holds a mutation back while the browser is offline and sends it
+ * after the reconnect. This way the request fails at once and says so.
+ */
+export function useCreateTask(slug: string) {
   const queryClient = useQueryClient();
   return useTaskCreate({
     mutation: {
-      onSuccess: async () => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
-          queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, key) }),
-          // A key mentioned before the task existed is cached as "no task" (UL-291).
-          queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
-        ]);
+      networkMode: 'always',
+      mutationFn: ({ slug: workspace, key, data }) =>
+        withinTime(CREATE_TIMEOUT_MS, (signal) => taskCreate(workspace, key, data, { signal })),
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSettled: (_task, _error, { key }, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        // Shared with the event of the new task, which comes at about the same time.
+        void refreshTaskQuery(queryClient, taskKeys.list(slug, key));
+        void refreshTaskQuery(queryClient, taskKeys.board(slug, key));
+        // A key mentioned before the task existed is cached as "no task" (UL-291).
+        void queryClient.invalidateQueries({ queryKey: taskMentionKeys.all });
       },
     },
   });

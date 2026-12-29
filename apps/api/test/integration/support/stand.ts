@@ -25,11 +25,22 @@ import { AppModule } from '../../../src/app.module.js';
 import { configureApp } from '../../../src/app.setup.js';
 import { INSTANCE_ID } from '../../../src/core/instance/instance-id.provider.js';
 import {
+  SEARCH_LIMITS,
+  SEARCH_LIMITS_TOKEN,
+  type SearchLimits,
+} from '../../../src/core/prisma/search-limits.js';
+import {
   RATE_LIMIT_POLICIES,
   RATE_LIMIT_POLICIES_TOKEN,
   type RateLimitPolicies,
 } from '../../../src/core/rate-limit/rate-limit.policies.js';
+import {
+  PRESENCE_SERVICE_TIMINGS,
+  PRESENCE_TIMINGS_TOKEN,
+  type PresenceServiceTimings,
+} from '../../../src/core/realtime/presence/presence.timings.js';
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
+import { STREAM_NAME } from '../../../src/core/realtime/redis-streams.adapter.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
 import { accessToken } from './http.js';
@@ -60,13 +71,25 @@ export interface StandOptions {
    * faster than a user may on purpose (bulk history, parallel races) passes {@link NO_RATE_LIMITS}.
    */
   rateLimits?: RateLimitPolicies;
+  /**
+   * The presence clocks of every app (UL-237). Default: the production ones. A spec whose point
+   * is the grace passes one no test outlives and moves the deadline in Redis itself.
+   */
+  presenceTimings?: PresenceServiceTimings;
+  /** What a message search may take from the database (UL-907). Default: the production limits. */
+  searchLimits?: SearchLimits;
 }
 
 /** Limits no test reaches: for specs whose point is not the limit. */
 const UNREACHABLE = [{ limit: 1_000_000, windowMs: 60_000 }] as const;
 export const NO_RATE_LIMITS: RateLimitPolicies = {
   'message.send': UNREACHABLE,
+  'message.edit': UNREACHABLE,
   typing: UNREACHABLE,
+  upload: UNREACHABLE,
+  search: UNREACHABLE,
+  'github.connect': UNREACHABLE,
+  'github.pr_link': UNREACHABLE,
 };
 
 export interface StartOptions {
@@ -190,7 +213,6 @@ async function closeLinksAndApps(scope: Scope): Promise<void> {
   if (errors.length > 0) throw new AggregateError(errors, 'Failed to close test links and apps');
 }
 
-const STREAM_NAME = 'socket.io'; // the adapter's default; realtime.setup.ts does not change it
 const READER_TIMEOUT_MS = 5_000;
 
 const sleep = (ms: number): Promise<void> =>
@@ -302,6 +324,10 @@ export function useStand(options: StandOptions): Stand {
         .useValue(instanceId)
         .overrideProvider(RATE_LIMIT_POLICIES_TOKEN)
         .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
+        .overrideProvider(PRESENCE_TIMINGS_TOKEN)
+        .useValue(options.presenceTimings ?? PRESENCE_SERVICE_TIMINGS)
+        .overrideProvider(SEARCH_LIMITS_TOKEN)
+        .useValue(options.searchLimits ?? SEARCH_LIMITS)
         .compile();
       // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
       const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));

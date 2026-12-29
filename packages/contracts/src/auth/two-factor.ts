@@ -65,7 +65,11 @@ export const TwoFactorLoginRequestSchema = z.object({
 
 export type TwoFactorLoginRequest = z.infer<typeof TwoFactorLoginRequestSchema>;
 
-/** 429 of the authenticated setup/management routes after repeated wrong factor or password attempts. */
+/**
+ * 429 of the authenticated setup/management routes after repeated wrong factor or password attempts,
+ * and of the second sign-in step after too many wrong authenticator codes in a day. There the wait
+ * can last a day, and recovery codes are still accepted.
+ */
 export const TwoFactorRateLimitResponseSchema = z.object({
   statusCode: z.literal(429),
   code: z.literal('auth.too_many_two_factor_attempts'),

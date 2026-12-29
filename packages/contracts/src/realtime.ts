@@ -132,6 +132,7 @@ export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
 export const TASK_MOVED_EVENT = 'task:moved';
+export const TASK_PULL_REQUESTS_CHANGED_EVENT = 'task:pull-requests:changed';
 export const BOARD_COLUMNS_CHANGED_EVENT = 'board:columns:changed';
 /** Both directions: the client says it is typing, the server relays it to the other readers. */
 export const TYPING_EVENT = 'typing';
@@ -156,6 +157,7 @@ export const PROJECT_CHANGED_EVENT = 'project:changed';
 export const WORKSPACE_CHANGED_EVENT = 'workspace:changed';
 
 export const NOTIFICATION_NEW_EVENT = 'notification:new';
+export const NOTIFICATION_READ_EVENT = 'notification:read';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -481,6 +483,27 @@ export const NotificationNewEvent = z.object({
 export type NotificationNewEvent = z.infer<typeof NotificationNewEvent>;
 
 /**
+ * `notification:read`: one unread notification of this user was marked read, or every unread one
+ * created at or before `upTo` was (UL-343). Sent to `user:{id}` after the commit, only when the
+ * request changed at least one row: a repeated `PATCH` sends nothing. The single-row form carries
+ * the stored `readAt`; in the read-all form `upTo` is both the cutoff and the read mark the rows
+ * received, so a notification created after the click stays unread. At most once: a reconnect
+ * invalidates the notification queries.
+ */
+export const NotificationReadEvent = z.union([
+  z.object({
+    id: z.uuid(),
+    readAt: z.iso.datetime(),
+  }),
+  z.object({
+    all: z.literal(true),
+    upTo: z.iso.datetime(),
+  }),
+]);
+
+export type NotificationReadEvent = z.infer<typeof NotificationReadEvent>;
+
+/**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
  * after the commit to the live sessions of the users who may read BOTH the message's channel and
  * the tasks of the task's project (ADR-0006: recipients read at emit time, no project rooms): a
@@ -502,7 +525,8 @@ export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
 
 /**
  * `task:updated`: the title, status, assignee, priority or deadline of a task changed and
- * committed (UL-285, UL-817); an edit of the description alone sends nothing. The payload carries
+ * committed (UL-285, UL-817); an edit of the description alone sends nothing. A new task sends it
+ * too (UL-1022), so that open lists and boards show it. The payload carries
  * only what a plaque shows, so `task` may equal the one already shown: a client that shows more
  * (a list, a board, the card) reads the task again. Sent after the commit to the live
  * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
@@ -541,6 +565,28 @@ export const TaskMovedEvent = z.object({
 });
 
 export type TaskMovedEvent = z.infer<typeof TaskMovedEvent>;
+
+/**
+ * `task:pull-requests:changed`: the pull requests of these tasks changed: their state, review or
+ * checks, or which of them are linked (UL-333). It says nothing about them: the client reads
+ * `GET …/tasks/:taskKey/pull-requests` again. Sent after the commit to `user:{id}` of those who may
+ * open the tasks and see the connected repository at that moment, so never to a support session.
+ *
+ * `taskKeys` is null when the connection itself changed: the repository was disconnected, or its
+ * visibility or notification channel is another one. Then it goes once to each of those who could
+ * see the repository before or can now. The receiver may have lost it, so the client drops what it
+ * shows for every task of the project before it reads again. It is null too when the server does not
+ * know any more which tasks an event touched (a retry), to those who see the repository.
+ *
+ * At most once: a reconnect reads the open list again.
+ */
+export const TaskPullRequestsChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+  taskKeys: z.array(TaskKeySchema).min(1).nullable(),
+});
+
+export type TaskPullRequestsChangedEvent = z.infer<typeof TaskPullRequestsChangedEvent>;
 
 /**
  * `board:columns:changed`: the columns of a project board changed: one was added, renamed, moved or
@@ -582,18 +628,21 @@ export const ProjectAddedEvent = z.object({
 export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
 
 /**
- * `project:removed`: this user's membership in a project ended (UL-571). Sent to `user:{id}` after
- * the commit. The client refetches the project list and any cached project detail, so the sidebar
- * and an open project overview follow the new state. The project may still be visible to a workspace
+ * `project:removed`: this user's membership in a project, or in its workspace, ended (UL-571). Sent
+ * to `user:{id}` after the commit. The client refetches the project list and any cached project
+ * detail, so the sidebar and an open project overview follow the new state. The project may still be visible to a workspace
  * owner or admin without a project membership, so the event means the user's own membership ended,
  * not necessarily that the project disappears entirely. At most once: the list is also read on
  * connect.
  *
- * `removedAt` is when that membership ended, by the database clock (UL-772). The event may arrive
- * after the `project:added` of a newer membership: one with `removedAt` earlier than the last
- * `addedAt` is about an ended membership. A client then asks the server what the user may read
+ * A removal from the workspace sends one per project the user could read there (UL-300), also for
+ * an admin who read it by their workspace role, without a project membership.
+ *
+ * `removedAt` is when that project or workspace membership ended, by the database clock (UL-772).
+ * The event may arrive after the `project:added` of a newer membership: one with `removedAt` earlier
+ * than the last `addedAt` is about an ended membership. A client then asks the server what the user may read
  * instead of clearing the project at once. Without the field (an older server) or without a known
- * `addedAt`, the event is about the current membership.
+ * `addedAt` the order is not known: the client asks as well, and keeps an open page only on a success.
  */
 export const ProjectRemovedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
@@ -714,6 +763,7 @@ export interface ServerToClientEvents {
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
   [TASK_MOVED_EVENT]: (event: TaskMovedEvent) => void;
+  [TASK_PULL_REQUESTS_CHANGED_EVENT]: (event: TaskPullRequestsChangedEvent) => void;
   [BOARD_COLUMNS_CHANGED_EVENT]: (event: BoardColumnsChangedEvent) => void;
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
@@ -724,6 +774,7 @@ export interface ServerToClientEvents {
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
   [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
+  [NOTIFICATION_READ_EVENT]: (event: NotificationReadEvent) => void;
 }
 
 /**
@@ -752,6 +803,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
   [TASK_MOVED_EVENT]: TaskMovedEvent,
+  [TASK_PULL_REQUESTS_CHANGED_EVENT]: TaskPullRequestsChangedEvent,
   [BOARD_COLUMNS_CHANGED_EVENT]: BoardColumnsChangedEvent,
   [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
   [TYPING_EVENT]: TypingEvent,
@@ -765,6 +817,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
   [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
+  [NOTIFICATION_READ_EVENT]: NotificationReadEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
@@ -84,4 +85,20 @@ const twMerge = extendTailwindMerge({
 /** Joins class names and resolves Tailwind conflicts (the last utility wins). */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+/**
+ * How long a pointer press on a control is ignored after the layout under the pointer changed: a
+ * tap meant for what was there must not hit what came in its place (UL-855, UL-863). A keyboard
+ * press (`event.detail` 0) goes to the focused control and is never ignored.
+ */
+export const MOVED_PRESS_GUARD_MS = 500;
+
+/**
+ * For the `onKeyDown` of a form that creates something: Enter held down would send again and again,
+ * and make a separate thing once the meaning of the button has changed. A text area keeps its lines.
+ */
+export function ignoreHeldEnter(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || !event.repeat) return;
+  if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
 }

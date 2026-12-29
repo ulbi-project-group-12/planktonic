@@ -10,6 +10,7 @@ import {
 
 export interface DecisionRow {
   id: string;
+  projectId: string;
   title: string;
   body: string;
   status: DecisionStatus;
@@ -131,6 +132,21 @@ export class DecisionsRepository {
     );
   }
 
+  /**
+   * The decision this author saved under the client's key (UL-1037), whichever project it is in.
+   * Never call it inside the transaction that failed on the key: Postgres has aborted that one.
+   */
+  findByClientRequestId(authorId: string, clientRequestId: string): Promise<DecisionRow | null> {
+    return this.prisma.$transaction(
+      (tx) =>
+        tx.decision.findUnique({
+          where: { authorId_clientRequestId: { authorId, clientRequestId } },
+          include: decisionInclude,
+        }),
+      ONE_SNAPSHOT,
+    );
+  }
+
   /** The candidate source message with the facts the create gate needs. */
   findMessageForSource(messageId: string) {
     return this.prisma.message.findUnique({
@@ -157,11 +173,15 @@ export class DecisionsRepository {
    * Saves a decision. The membership facts are re-read under row locks inside the transaction
    * (`refuseWrite`); the source message row is locked too, so a concurrent delete either happens
    * before (the save is refused) or after (the link survives as a tombstone, like any later delete).
+   *
+   * Of two simultaneous requests with one `clientRequestId` the second waits at the unique index and,
+   * once the first commits, rejects with its violation and stores nothing. The service then reads the
+   * decision of the first (`findByClientRequestId`).
    */
   createDecision(
     workspaceId: string,
     projectId: string,
-    { title, body, sourceMessageId }: CreateDecisionRequest,
+    { title, body, sourceMessageId, clientRequestId }: CreateDecisionRequest,
     userId: string,
     canWrite: CanWrite,
   ): Promise<CreateDecisionResult> {
@@ -177,7 +197,7 @@ export class DecisionsRepository {
       if (sources.length === 0) return 'source_gone';
 
       return tx.decision.create({
-        data: { projectId, title, body, authorId: userId, sourceMessageId },
+        data: { projectId, title, body, authorId: userId, sourceMessageId, clientRequestId },
         include: decisionInclude,
       });
     });

@@ -9,8 +9,11 @@ export {
   aiQuotaExhaustedMock,
   aiRequestHandlers,
   aiRequestMock,
+  aiTaskDraftsHandlers,
+  aiTaskDraftsMock,
   type AiRequestMockScenario,
 } from './ai-requests';
+export { mockMoveTask, mockPositionBetween } from './board';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
 export {
   createApiHandlers,
@@ -24,3 +27,9 @@ export {
   MOCK_ADMIN_RATE_LIMITED_CODE,
   type MockAdminOptions,
 } from './admin';
+export {
+  mockAdminUser,
+  mockAdminWorkspace,
+  type MockAdminUser,
+  type MockAdminWorkspace,
+} from './admin-directory';

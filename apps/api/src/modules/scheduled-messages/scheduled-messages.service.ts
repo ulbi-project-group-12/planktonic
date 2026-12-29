@@ -64,7 +64,8 @@ export class ScheduledMessagesService {
   /**
    * Schedules a message. The send permission is checked now too, so the author learns at once
    * that the channel is archived or closed to them, but it is checked again when it is sent.
-   * Idempotent on `clientMsgId`: a retry returns the stored one.
+   * Idempotent on `clientMsgId`: a retry returns the stored one. When the key is a message of the
+   * channel already, it comes back sent or failed, and waits for nothing (UL-1051).
    */
   async create(
     channelId: string,
@@ -90,7 +91,7 @@ export class ScheduledMessagesService {
       sendAt,
     });
     if (!created) return this.retried(row, channelId);
-    await this.queue.enqueueOrLeaveToSweep(row);
+    if (row.status === 'PENDING') await this.queue.enqueueOrLeaveToSweep(row);
     this.sender.notify(row);
     return toScheduledResponse(row);
   }
@@ -140,15 +141,18 @@ export class ScheduledMessagesService {
    * Sends it at once, through the same path as the worker, and answers with the message. A refusal
    * (no access any more, archived channel) leaves it failed with that error and answers with it.
    * Over the send limit (429) it is left as it was, its job included, and the 429 says when to
-   * try again.
+   * try again. If the send lost its claim meanwhile (UL-590), the answer is that of a claim refused
+   * at the start: 409 while the message is still there, 404 once it is sent or deleted.
    */
   async sendNow(id: string, authorId: string, now = new Date()): Promise<MessageResponse> {
     const claimed = await this.repository.claimForSendNow(id, authorId, now);
     if (typeof claimed === 'string') refused(claimed);
     const { row, previous } = claimed;
+    // The claim itself raised the version: the one before it tells whether the text was changed.
+    const isUnchanged = previous.version === 1;
     let outcome;
     try {
-      outcome = await this.sender.send(row, { enforceLateness: false });
+      outcome = await this.sender.send(row, { enforceLateness: false, isUnchanged });
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         // Other tabs may have read it as "sending" meanwhile: tell them it is back.
@@ -156,12 +160,13 @@ export class ScheduledMessagesService {
         throw error;
       }
       // Not a refusal: leave it failed rather than SENDING forever, so the author can retry.
-      await this.sender.giveUp(row);
+      await this.sender.giveUp(row, isUnchanged);
       await this.queue.discard(row.id, previous.version);
       throw error;
     }
     // Sent or failed for good: the job of the old version has nothing left to do.
     await this.queue.discard(row.id, previous.version);
+    if (outcome.outcome === 'stale') refused(await this.repository.refusal(id, authorId));
     if (outcome.outcome === 'failed') {
       throw apiError(outcome.status, outcome.code as ErrorCode);
     }

@@ -161,13 +161,72 @@ export class DecisionsService {
   }
 
   /**
+   * Saves a message as a decision, idempotently on `(author, clientRequestId)` when the client sends
+   * the key (UL-1037): a repeat gets the stored decision back, whatever became of its source or of
+   * the author's right to save meanwhile.
+   *
+   * The lookup before the save is the usual path of a repeat. After a failed save it is asked once
+   * more: another copy of the request may have committed since, and then this one failed on the
+   * unique index, or on a source deleted right after that commit.
+   */
+  async createDecision(
+    slug: string,
+    key: string,
+    input: CreateDecisionRequest,
+    userId: string,
+  ): Promise<DecisionResponse> {
+    const repeated = await this.findRepeated(slug, key, input, userId);
+    if (repeated !== null) return repeated;
+    try {
+      return await this.saveNew(slug, key, input, userId);
+    } catch (error) {
+      const stored = await this.findRepeated(slug, key, input, userId);
+      if (stored !== null) return stored;
+      throw error;
+    }
+  }
+
+  /**
+   * What the author has stored under the key of this request, with the access of a read; `null`
+   * without a key or a decision. The same key with other content is a 409, not the stored decision:
+   * a decision can be neither edited nor deleted, so its author has to learn that this text was not
+   * saved.
+   */
+  private async findRepeated(
+    slug: string,
+    key: string,
+    input: CreateDecisionRequest,
+    userId: string,
+  ): Promise<DecisionResponse | null> {
+    if (input.clientRequestId == null) return null;
+    const stored = await this.repository.findByClientRequestId(userId, input.clientRequestId);
+    if (stored === null) return null;
+    const { user, workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.read',
+    );
+    const isSame =
+      stored.projectId === project.id &&
+      stored.title === input.title &&
+      stored.body === input.body &&
+      // Postgres returns ids in lower case, the client may not.
+      stored.sourceMessageId === input.sourceMessageId.toLowerCase();
+    if (!isSame) throw apiError(409, 'decision.client_request_id_reused');
+    const scope = { id: project.id, workspaceId: workspace.id };
+    const [response] = await this.toResponses([stored], user, scope);
+    return DecisionResponseSchema.parse(response);
+  }
+
+  /**
    * Saves a message as a decision of the project. The source must be a live message in a
    * channel of this very project that the author can read: a DM or a group belongs to no project
    * (its participants are not the project's team), and another project's channel would link the
    * log to a discussion its readers cannot follow. An unknown id, a deleted message and any of
    * those are the same 403, so the existence of a message is never leaked.
    */
-  async createDecision(
+  private async saveNew(
     slug: string,
     key: string,
     input: CreateDecisionRequest,

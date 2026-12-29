@@ -204,8 +204,8 @@ export function removeMessageFromIndex(
 type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
 
 /**
- * Live messages people wrote in the channel feed. Thread replies have no `seq`, a standup's own
- * posts are of another kind.
+ * Live messages people wrote in the channel feed. Thread replies have no `seq`; a standup's own
+ * posts and the messages about pull requests (UL-330) are of another kind.
  *
  * Text forwarded from a direct or group conversation is left out, as the conversation itself is: the
  * forwarder's note stays. So is text whose source channel is gone, since nothing tells what it was.

@@ -39,10 +39,13 @@ const SETTINGS_WAIT_MS = 5_000;
  * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
  *   the next one would be billed for the same result.
  *
+ * A job is run again after up to 3 stalls: BullMQ's own limit of 1 would fail it unrun after a second
+ * crash, and changes that count on it (UL-388) with it. The handlers can repeat their work.
+ *
  * A job's data, result and failure reason stay in Redis for days: ids, numbers and the model's
  * name only.
  */
-@Processor(QUEUES.aiIndex, { concurrency: 2 })
+@Processor(QUEUES.aiIndex, { concurrency: 2, maxStalledCount: 3 })
 export class AiIndexProcessor extends QueueProcessor {
   private readonly handlers: ReadonlyMap<string, AiIndexJobHandler>;
 

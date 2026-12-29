@@ -44,6 +44,7 @@ import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
+import { cn } from '@/shared/lib';
 import {
   Button,
   MentionsProvider,
@@ -55,6 +56,7 @@ import {
 import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
+import { useCopyTypedText } from '../model/edit-notices';
 import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
@@ -76,6 +78,7 @@ import {
 import {
   retryPendingChannelSend,
   useOutbox,
+  useAnsweredSends,
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
@@ -258,6 +261,7 @@ export function ChannelMessages({
   jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
+  const tPullRequest = useTranslations('chat.pullRequest');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
   const tDecision = useTranslations('project.decisions');
@@ -371,7 +375,10 @@ export function ChannelMessages({
     [channelId, giveUpLink, leaveUnreadWindow, newestLiveSeq],
   );
   const send = useSendMessage();
+  const copyTyped = useCopyTypedText();
+  const tEditor = useTranslations('chat.editor');
   const pendingSends = usePendingChannelSends(channelId);
+  const answeredSends = useAnsweredSends();
   const members = useWorkspaceMembers(workspaceSlug);
   // Pins are shared by the channel (UL-248): anyone who can read an active channel pins and unpins.
   const pinnedIds = usePinnedMessageIds(channelId);
@@ -394,12 +401,12 @@ export function ChannelMessages({
     );
     return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
   }, [members.data, currentUserId]);
-  // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
-  // view and the feed may pass through its error state, and neither may lose the draft or the
-  // outcome of a save. Switching channels leaves the draft behind.
+  // The inline edit is kept beside the drafts, not in the editor: the virtual list unmounts rows
+  // scrolled out of view, the feed may pass through its error state, and another channel is another
+  // page. None of that may lose the text or the outcome of a save.
   const editing = useMessageEditing(channelId, mentionDirectory.nameOf);
   const editingId = editing.draft?.messageId;
-  const { close: closeEditor } = editing;
+  const { closeDeleted: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
@@ -427,9 +434,9 @@ export function ChannelMessages({
   const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
   const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
-  // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
-  // channel must not stay open here (the DELETE or the POST would go with the other channel's
-  // message id).
+  // The page is remounted on a channel switch. Should this feed ever get another `channelId` all the
+  // same, a delete or a task draft chosen in the previous channel must not stay open here (the DELETE
+  // or the POST would go with the other channel's message id).
   const [deletingIn, setDeletingIn] = useState(channelId);
   if (deletingIn !== channelId) {
     setDeletingIn(channelId);
@@ -650,7 +657,10 @@ export function ChannelMessages({
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
         visible: ({ isOwnMessage, message }) =>
-          isOwnMessage && message.deletedAt == null && !isArchived,
+          isOwnMessage &&
+          message.pullRequest === undefined &&
+          message.deletedAt == null &&
+          !isArchived,
         // One draft at a time: another message's unsaved text is never replaced.
         disabled: editingId !== undefined,
         onSelect: ({ message }) => {
@@ -877,12 +887,13 @@ export function ChannelMessages({
       outgoingHistoryRef.current,
       pendingSends,
       confirmed,
+      answeredSends,
     );
     if (nextAnnouncement) {
       setAnnouncement((current) => ({ value: nextAnnouncement, id: current.id + 1, channelId }));
     }
     outgoingHistoryRef.current = next;
-  }, [pendingSends, confirmed, channelId]);
+  }, [pendingSends, confirmed, answeredSends, channelId]);
 
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
@@ -1022,8 +1033,8 @@ export function ChannelMessages({
     editingId !== undefined &&
     confirmed.some((message) => message.id === editingId && message.deletedAt !== null);
   useEffect(() => {
-    if (editedDeleted) closeEditor();
-  }, [editedDeleted, closeEditor]);
+    if (editedDeleted) closeEditor(editingId);
+  }, [editedDeleted, editingId, closeEditor]);
 
   // The reader asked for the end (an own message, the "new messages" button): what they did in the
   // feed before that no longer explains its scrolls.
@@ -1397,7 +1408,10 @@ export function ChannelMessages({
     unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
-    const ownArrived = arrivals.some((message) => message.authorId === currentUserId);
+    // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
+    const ownArrived = arrivals.some(
+      (message) => message.authorId === currentUserId && message.pullRequest === undefined,
+    );
     if (ownArrived) forgetReaderInput();
     // The reader's input is known before its scroll: a follow in between would undo a big step up.
     if ((atBottomRef.current || ownArrived) && !readerIsLeaving()) {
@@ -1520,7 +1534,12 @@ export function ChannelMessages({
 
   // A message that is not in the live feed: the window opens around it with the page the api has
   // answered with. Before the paint, so the rows on screen are replaced in one step.
-  const { found: linkFound, changes: linkChanges, markOpened: markLinkOpened } = link;
+  const {
+    found: linkFound,
+    changes: linkChanges,
+    withReactions: withLinkReactions,
+    markOpened: markLinkOpened,
+  } = link;
   const confirmedNowRef = useRef(confirmed);
   confirmedNowRef.current = confirmed;
   const openWindowRef = useRef(unreadTarget.open);
@@ -1532,15 +1551,19 @@ export function ChannelMessages({
     if (linkFound?.sessionStamp !== getSessionStamp()) return;
     markLinkOpened(linkFound.seq);
     const { page } = linkFound;
-    // The api may have read the page before an edit or a delete that has already been told of.
-    const messages = withNewerCopies(page.messages, confirmedNowRef.current, linkChanges());
+    // The api may have read the page before an edit, a delete or a reaction already told of.
+    const messages = withNewerCopies(
+      withLinkReactions(linkFound),
+      confirmedNowRef.current,
+      linkChanges(),
+    );
     openWindowRef.current(linkFound.seq, { ...page, messages });
     // The pressed Retry goes away: the row it was pressed for takes the focus.
     if (linkRetriedRef.current === targetKey) {
       setFocusUnreadRequest({ channelId, seq: linkFound.seq });
     }
     linkRetriedRef.current = null;
-  }, [channelId, linkChanges, linkFound, markLinkOpened, targetKey]);
+  }, [channelId, linkChanges, linkFound, markLinkOpened, targetKey, withLinkReactions]);
 
   const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1676,7 +1699,7 @@ export function ChannelMessages({
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
-      return editingId === message.id ? (
+      return editingId === message.id && !editing.isLeft ? (
         <div className="px-3 py-2">
           <MessageEditor editing={editing} />
         </div>
@@ -1768,6 +1791,18 @@ export function ChannelMessages({
             >
               {tCommon('retry')}
             </Button>
+          ) : row.draft ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              aria-describedby={captionId}
+              onClick={() => {
+                void copyTyped(row.draft?.text ?? row.body);
+              }}
+            >
+              {tEditor('copyText')}
+            </Button>
           ) : (
             <Typography as="span" size="caption" color="text-muted">
               {t('retryWontHelp')}
@@ -1830,6 +1865,7 @@ export function ChannelMessages({
   } else if (link.notice === 'failed') {
     feedStatusText = t(link.offline ? 'offlineHint' : 'loadFailed');
   }
+  const hasLeftEdit = editing.isLeft && !accessDenied;
   const feedStatusRegion = (
     <p role="status" aria-label={t('feedStatus')} className="sr-only">
       {feedStatusText}
@@ -1847,7 +1883,9 @@ export function ChannelMessages({
         message={deletingMessage}
         foreignAuthorName={
           deletingMessage && deletingMessage.authorId !== currentUserId
-            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            ? deletingMessage.pullRequest !== undefined
+              ? tPullRequest('sender')
+              : (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
             : undefined
         }
         onClose={() => {
@@ -1855,9 +1893,7 @@ export function ChannelMessages({
         }}
         onDeleted={(deleted) => {
           forgetPinnedMessage(queryClient, channelId, deleted.id);
-          if (editingId === deleted.id) {
-            editing.close();
-          }
+          closeEditor(deleted.id);
         }}
       />
       <ReactionPicker
@@ -1967,7 +2003,15 @@ export function ChannelMessages({
           list.scrollTop += delta;
         }}
       />
-      {feed}
+      <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
+      {hasLeftEdit ? (
+        // Left here before going to another channel. Under the feed from the first render on, in
+        // whatever state the feed is: its row may be far from the place the channel opens at.
+        // Where the column is short (a phone with its keyboard), it gives way and the feed keeps a row.
+        <div className="flex min-h-0 flex-col border-t border-line px-3 py-2">
+          <MessageEditor editing={editing} />
+        </div>
+      ) : null}
       {dialogs}
     </MentionsProvider>
   );
@@ -2135,7 +2179,9 @@ export function ChannelMessages({
           </div>
         )}
       />
-      {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
+      {editingId !== undefined &&
+      !editing.isLeft &&
+      !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
         <div className="border-t border-line px-3 py-2">
           <MessageEditor editing={editing} />

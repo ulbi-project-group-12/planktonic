@@ -13,8 +13,10 @@ import {
   TASK_TITLE_MAX_LENGTH,
   TASK_MENTIONS_MAX_KEYS,
   TaskKeyParamsSchema,
+  TaskKeyUsedResponseSchema,
   TaskMentionsQuerySchema,
   TaskResponseSchema,
+  TaskSourceMessageSchema,
   TaskVersionConflictResponseSchema,
   UpdateTaskRequestSchema,
 } from './task.js';
@@ -92,6 +94,33 @@ describe('task contracts', () => {
     expect(TaskResponseSchema.safeParse({ ...task, number: 0 }).success).toBe(false);
   });
 
+  it('takes an assignee and a request key, or neither from older clients (UL-1022)', () => {
+    const id = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const sent = { title: 'Task', description: '', assigneeId: id, clientRequestId: id };
+    expect(CreateTaskRequestSchema.parse(sent)).toEqual(sent);
+    for (const field of ['assigneeId', 'clientRequestId']) {
+      expect(CreateTaskRequestSchema.safeParse({ title: 'Task', [field]: null }).success).toBe(
+        true,
+      );
+      expect(CreateTaskRequestSchema.safeParse({ title: 'Task', [field]: 'me' }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('names the earlier task in the refusal of a used key, or none (UL-1022)', () => {
+    const refusal = {
+      statusCode: 409,
+      code: 'task.client_request_id_reused',
+      message: 'Used',
+      error: 'Conflict',
+    };
+    for (const taskKey of ['WEB-12', null]) {
+      expect(TaskKeyUsedResponseSchema.safeParse({ ...refusal, taskKey }).success).toBe(true);
+    }
+    expect(TaskKeyUsedResponseSchema.safeParse(refusal).success).toBe(false);
+  });
+
   it('accepts a create request with a source message id (UL-283)', () => {
     expect(
       CreateTaskRequestSchema.parse({
@@ -124,14 +153,35 @@ describe('task contracts', () => {
     expect(TaskResponseSchema.parse({ ...task, sourceMessage }).sourceMessage).toEqual(
       sourceMessage,
     );
-    // The tombstone shapes: deleted or no access — the text and the author are then null.
-    for (const hidden of [
-      { ...sourceMessage, authorName: null, preview: null, deleted: true },
-      { ...sourceMessage, authorName: null, preview: null, deleted: false, channelReadable: false },
-    ]) {
-      expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: hidden }).success).toBe(true);
-    }
+    // The tombstone of a deleted message the reader could see.
+    const deleted = { ...sourceMessage, authorName: null, preview: null, deleted: true };
+    expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: deleted }).success).toBe(true);
     expect(TaskResponseSchema.parse({ ...task, sourceMessage: null }).sourceMessage).toBeNull();
+  });
+
+  it('takes nothing but an empty block for a source the reader may not read (UL-884)', () => {
+    const hidden = {
+      messageId: null,
+      channelId: null,
+      authorName: null,
+      preview: null,
+      deleted: false,
+      channelReadable: false,
+    };
+    const accepts = (change: object) =>
+      TaskSourceMessageSchema.safeParse({ ...hidden, ...change }).success;
+    expect(accepts({})).toBe(true);
+    for (const leak of [
+      { messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1' },
+      { channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2' },
+      { authorName: 'Ann' },
+      { preview: 'the report text' },
+      { deleted: true },
+    ]) {
+      expect(accepts(leak)).toBe(false);
+    }
+    // A readable source is always named: the card links to it.
+    expect(accepts({ channelReadable: true })).toBe(false);
   });
 
   it('parses the task key path params and rejects malformed keys', () => {

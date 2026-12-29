@@ -12,6 +12,8 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.transport.respondingtimeouts.idletimeout=60s
       - --accesslog=true
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      - --accesslog.fields.headers.defaultmode=drop
   # The stand makes no outside calls: the registration's breached-password lookup (a k-anonymity
   # range request) gets a closed local port, and the service then falls back to its built-in
   # list, as it does on any network error. No application code changes for this.

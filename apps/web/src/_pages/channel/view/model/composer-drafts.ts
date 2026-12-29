@@ -15,22 +15,78 @@ import {
   sessionStore,
   type StoredSend,
 } from '@/shared/api';
-import type { MentionPick } from './mention-input';
-import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
+import type { CallSummaries, MessageEdit, ReplyEdit, ScheduledEdits } from './kept-texts';
+import { encodeMentions, type MentionPick } from './mention-input';
+import {
+  isMessageOf,
+  keyOf,
+  type OutgoingMessage,
+  type OutgoingMessageFailure,
+} from './outgoing-messages';
+
+/** One request that schedules a draft. */
+export interface ScheduleRequest {
+  /** As sent, with the mentions encoded. */
+  readonly body: string;
+  /** The same as the author saw it in the field. */
+  readonly text: string;
+  readonly sendAt: string;
+}
+
+/**
+ * A scheduling of a draft that is not settled (UL-1039): its request is running, or its answer was
+ * lost and the server may store the message at any later moment. "Not there now" does not settle it:
+ * only the stored message does, or a refusal that leaves no room for a late store.
+ */
+export interface ScheduleAttempt {
+  readonly clientMsgId: string;
+  /**
+   * Every request under the key, the first one first: any of them may be the one that is stored. An
+   * ordinary send may use the key only for exactly their text (`isSameMessage`).
+   */
+  readonly requests: readonly ScheduleRequest[];
+  /** The request that runs under the key: it schedules, or it only asks what the server has. */
+  readonly busy: 'scheduling' | 'asking' | false;
+  /** The author knows that the earlier text may still go out and chose to send another one. */
+  readonly told?: boolean;
+}
 
 interface ComposerDraftsState {
   drafts: Record<string, string>;
   /** Mentions picked from the suggestions in each channel's draft (UL-253), kept with the text. */
   mentions: Record<string, MentionPick[]>;
+  /** The unsettled scheduling of each draft, kept with the text: it survives a channel change. */
+  scheduleAttempts: Record<string, ScheduleAttempt | undefined>;
+  /** The open edit of a message, by channel: one at a time in each (`kept-texts.ts`). */
+  messageEdits: Record<string, MessageEdit | undefined>;
+  /** The open edit of a reply, by the root of its thread: one at a time in each. */
+  replyEdits: Record<string, ReplyEdit | undefined>;
+  /** The open edits of scheduled messages, by channel and then by scheduled message. */
+  scheduledEdits: Record<string, ScheduledEdits | undefined>;
+  /** The call summary being written, by channel. */
+  callSummaries: CallSummaries;
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
+  /** Keys of sends under a scheduled key that the server has answered with their message. */
+  answeredSends: ReadonlySet<string>;
+  /** Keys of the user's own messages seen in the feeds (`<channelId>:<key>`), the oldest first. */
+  publishedKeys: ReadonlySet<string>;
 }
 
-const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
+/** Everything typed and not sent yet. Its parts are read and written by the functions below and
+ * those of `kept-texts.ts` only. */
+export const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   drafts: {},
   mentions: {},
+  scheduleAttempts: {},
+  messageEdits: {},
+  replyEdits: {},
+  scheduledEdits: {},
+  callSummaries: {},
   pendingSends: {},
+  answeredSends: new Set(),
+  publishedKeys: new Set(),
 }));
 
 /**
@@ -85,7 +141,7 @@ sessionStore.subscribe((state, prevState) => {
     restoreDone = false;
     const { pendingSends } = composerDraftsStore.getState();
     withoutMirror(() => {
-      composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
+      composerDraftsStore.setState(composerDraftsStore.getInitialState(), true);
     });
     for (const { clientMsgId } of Object.values(pendingSends).flat()) {
       void releaseStoredSend(keyOf(clientMsgId));
@@ -182,6 +238,7 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
     status: 'failed',
     failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
     uncertain: true,
+    ...(row.draft === undefined ? {} : { draft: row.draft }),
   };
 }
 
@@ -298,13 +355,10 @@ export function useOutbox(
   }, [currentUserId]);
   useEffect(() => {
     if (currentUserId === undefined || pendingSends.length === 0) return;
-    const own = new Set(
-      confirmed
-        .filter((message) => message.authorId === currentUserId)
-        .map((message) => keyOf(message.clientMsgId)),
-    );
-    for (const row of pendingSends) {
-      if (own.has(keyOf(row.clientMsgId))) confirmPendingChannelSend(channelId, row.clientMsgId);
+    const own = confirmed.filter((message) => message.authorId === currentUserId);
+    const keys = new Set(pendingSends.map((row) => keyOf(row.clientMsgId)));
+    for (const message of own) {
+      if (keys.has(keyOf(message.clientMsgId))) confirmFromFeed(channelId, message);
     }
   }, [channelId, confirmed, currentUserId, pendingSends]);
 }
@@ -322,17 +376,114 @@ export function setChannelDraft(channelId: string, value: string): void {
 }
 
 /**
- * Clears one channel's draft and its mentions, but only while the draft is still `sent`: text typed
- * while the request was in flight is not in what the server stored, so it stays (UL-201).
+ * Clears one channel's draft and its mentions, but only while the draft, as it would be sent now
+ * (mentions encoded), is still `body`: text typed while the request was in flight is not in what the
+ * server stored, so it stays (UL-201). Returns whether it was cleared.
  */
-export function clearChannelDraftIf(channelId: string, sent: string): void {
-  composerDraftsStore.setState((state) =>
-    (state.drafts[channelId] ?? '') === sent
-      ? {
-          drafts: { ...state.drafts, [channelId]: '' },
-          mentions: { ...state.mentions, [channelId]: [] },
-        }
-      : state,
+export function clearChannelDraftIf(channelId: string, body: string): boolean {
+  const { drafts, mentions } = composerDraftsStore.getState();
+  if (encodeMentions(drafts[channelId] ?? '', mentions[channelId] ?? NO_MENTIONS) !== body) {
+    return false;
+  }
+  composerDraftsStore.setState((state) => ({
+    drafts: { ...state.drafts, [channelId]: '' },
+    mentions: { ...state.mentions, [channelId]: [] },
+  }));
+  return true;
+}
+
+/**
+ * Whether a send of `body` with `fileIds` is the very message requested under the key. Only then may
+ * it use the key: whichever of the two the server takes first, the same message goes out, once.
+ */
+export function isSameMessage(
+  { requests }: ScheduleAttempt,
+  body: string,
+  fileIds: readonly string[],
+): boolean {
+  // A scheduled message has no files.
+  return fileIds.length === 0 && requests.every((request) => request.body === body);
+}
+
+/**
+ * The request to name when the author sends `body` although an earlier one may still be stored:
+ * rather another text than this one, and rather one whose time has not passed, since a request that
+ * comes after its time is refused. `others` counts the other versions that may be stored instead:
+ * another text or another time, to the minute, as the author sees it.
+ */
+export function requestToName(
+  { requests }: ScheduleAttempt,
+  body: string,
+): { readonly named: ScheduleRequest | undefined; readonly others: number } {
+  const ahead = requests.filter((request) => Date.parse(request.sendAt) > Date.now());
+  const possible = ahead.length > 0 ? ahead : requests;
+  const versions = new Set(
+    possible.map(
+      (request) => `${request.sendAt.slice(0, 'YYYY-MM-DDTHH:mm'.length)} ${request.body}`,
+    ),
+  );
+  return {
+    named: possible.findLast((request) => request.body !== body) ?? possible.at(-1),
+    others: Math.max(0, versions.size - 1),
+  };
+}
+
+/** The drafts that have files beside the text in an open composer. The files themselves live there. */
+const draftsWithFiles = new Set<string>();
+
+/** Notes whether the open composer of this draft holds files, whatever their state. */
+export function noteDraftFiles(draftKey: string, hasFiles: boolean): void {
+  if (hasFiles) draftsWithFiles.add(draftKey);
+  else draftsWithFiles.delete(draftKey);
+}
+
+/** Whether the draft has files now, also in a composer opened after the asking one was closed. */
+export function hasDraftFiles(draftKey: string): boolean {
+  return draftsWithFiles.has(draftKey);
+}
+
+/** The unsettled scheduling of one draft, if any. */
+export function useScheduleAttempt(draftKey: string): ScheduleAttempt | undefined {
+  return useStore(composerDraftsStore, (state) => state.scheduleAttempts[draftKey]);
+}
+
+/** The same as of now: a second click in one frame must see what the first one started. */
+export function getScheduleAttempt(draftKey: string): ScheduleAttempt | undefined {
+  return composerDraftsStore.getState().scheduleAttempts[draftKey];
+}
+
+/** Notes the scheduling of one draft; `undefined` once it is settled. */
+export function setScheduleAttempt(draftKey: string, attempt: ScheduleAttempt | undefined): void {
+  composerDraftsStore.setState((state) => ({
+    scheduleAttempts: { ...state.scheduleAttempts, [draftKey]: attempt },
+  }));
+}
+
+/** More than anybody sends in a session; it only keeps the memory bounded. */
+const PUBLISHED_KEYS_MAX = 2_000;
+
+const publishedKey = (channelId: string, clientMsgId: string) =>
+  `${channelId}:${keyOf(clientMsgId)}`;
+
+/**
+ * Remembers that these keys are messages of the channel: the feed keeps only some of its pages, but
+ * a key once used stays used. Kept here to go with the session.
+ */
+export function notePublishedKeys(channelId: string, clientMsgIds: readonly string[]): void {
+  const { publishedKeys } = composerDraftsStore.getState();
+  const added = clientMsgIds
+    .map((clientMsgId) => publishedKey(channelId, clientMsgId))
+    .filter((key) => !publishedKeys.has(key));
+  if (added.length === 0) return;
+  composerDraftsStore.setState({
+    publishedKeys: new Set([...publishedKeys, ...added].slice(-PUBLISHED_KEYS_MAX)),
+  });
+}
+
+/** Whether a message with this key has been seen in the channel in this session. */
+export function useIsKeyPublished(channelId: string, clientMsgId: string): boolean {
+  return useStore(composerDraftsStore, (state) =>
+    state.publishedKeys.has(publishedKey(channelId, clientMsgId)),
   );
 }
 
@@ -359,6 +510,11 @@ export function usePendingChannelSends(channelId: string): readonly OutgoingMess
     composerDraftsStore,
     (state) => state.pendingSends[channelId] ?? NO_PENDING_SENDS,
   );
+}
+
+/** Keys (`keyOf`) of the sends that `noteSendAnswered` was told of. */
+export function useAnsweredSends(): ReadonlySet<string> {
+  return useStore(composerDraftsStore, (state) => state.answeredSends);
 }
 
 /** The backed-up outgoing send of one channel under this `clientMsgId`, if any. */
@@ -397,6 +553,7 @@ export function addPendingChannelSend(channelId: string, row: OutgoingMessage): 
       ...row,
       createdAt: old.createdAt,
       ...(old.uncertain || row.uncertain ? { uncertain: true } : {}),
+      ...(old.draft === undefined ? {} : { draft: old.draft }),
     };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });
@@ -420,6 +577,66 @@ export function confirmPendingChannelSend(channelId: string, clientMsgId: string
   if (!hasPendingChannelSend(channelId, clientMsgId)) return;
   removePendingChannelSend(channelId, clientMsgId);
   if (outboxOwner !== undefined) void deleteStoredSend(keyOf(clientMsgId));
+}
+
+/** Confirms the send that this own message of the feed is, if there is one (`isMessageOf`). */
+export function confirmFromFeed(channelId: string, message: MessageResponse): void {
+  const row = getPendingChannelSend(channelId, message.clientMsgId);
+  if (row && isMessageOf(message, row)) confirmPendingChannelSend(channelId, row.clientMsgId);
+}
+
+/**
+ * The server has answered a send with its message. From here on the key alone confirms it, as for any
+ * other send, in the feed and in what is announced: the message may be edited or deleted by now, or
+ * before the feed is read (UL-1051).
+ */
+export function noteSendAnswered(channelId: string, clientMsgId: string): void {
+  const row = getPendingChannelSend(channelId, clientMsgId);
+  if (row?.draft === undefined) return;
+  composerDraftsStore.setState(({ pendingSends, answeredSends }) => ({
+    answeredSends: new Set([...answeredSends, keyOf(clientMsgId)]),
+    pendingSends: {
+      ...pendingSends,
+      [channelId]: (pendingSends[channelId] ?? []).map((other) =>
+        other === row ? { ...row, draft: undefined } : other,
+      ),
+    },
+  }));
+}
+
+/**
+ * The key of a send went out with the other text of its scheduled message (UL-1051), so this text was
+ * never sent. It goes back to the field if that is empty, with its mentions, and the row goes. What
+ * was typed or added there meanwhile is left alone: then the row stays, failed for good, with the
+ * text. Returns whether it is back in the field; null when the send was no such one.
+ */
+export function giveBackUnsent(
+  channelId: string,
+  clientMsgId: string,
+  failure: OutgoingMessageFailure,
+): boolean | null {
+  const row = getPendingChannelSend(channelId, clientMsgId);
+  if (row?.draft === undefined) return null;
+  const { text, mentions } = row.draft;
+  if (
+    (composerDraftsStore.getState().drafts[channelId] ?? '') === '' &&
+    !hasDraftFiles(channelId)
+  ) {
+    setChannelDraft(channelId, text);
+    setChannelMentions(channelId, mentions);
+    removePendingChannelSend(channelId, clientMsgId);
+    return true;
+  }
+  // Certain now, whatever became of the earlier tries: the server has this key with another text.
+  composerDraftsStore.setState(({ pendingSends }) => ({
+    pendingSends: {
+      ...pendingSends,
+      [channelId]: (pendingSends[channelId] ?? []).map((other) =>
+        other === row ? { ...row, status: 'failed', failure, uncertain: undefined } : other,
+      ),
+    },
+  }));
+  return false;
 }
 
 /** Marks a backed-up send as failed. */
@@ -468,6 +685,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
       createdAt: row.createdAt,
       status: 'pending',
       ...(row.uncertain || row.failure.outcomeUnknown ? { uncertain: true } : {}),
+      ...(row.draft === undefined ? {} : { draft: row.draft }),
     };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });
@@ -482,6 +700,6 @@ export function resetComposerDrafts(): void {
   outboxOwner = undefined;
   restoredFor = undefined;
   withoutMirror(() => {
-    composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
+    composerDraftsStore.setState(composerDraftsStore.getInitialState(), true);
   });
 }
