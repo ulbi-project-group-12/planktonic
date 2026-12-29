@@ -1,4 +1,6 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { cutText } from '../cut-text.js';
+import { CODE_PLACES, maskCode, mayCutCode, unmaskCode } from './ai-answer-code.js';
 import type { AiPromptSource, AiSourceRef } from './ai-source-prompt.js';
 
 /** The longest answer that is stored. */
@@ -24,22 +26,44 @@ interface AnsweredPrompt {
  *   stays a link. An image becomes its alternative text.
  * - An address (`https://…`, `www.…`, an email) goes, unless one of the sources holds that very one.
  * - `[1, 2]` becomes `[1][2]`, and the marker of a number that is no source goes. `cited` are the
- *   numbers of the markers left.
+ *   numbers of the markers left. Sources count from 1, so `[0]` is no marker and stays: it is an
+ *   index. `items[1]` outside code cannot be told from a word with its citation and is one.
+ * - Code spans and fenced blocks stay as they are, their brackets are no markers (`maskCode`).
  *
- * Code is treated as any other text, so `list[0](x)` in an answer loses its brackets. Not the
- * renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted input.
- * Every pattern here is bounded, and what a pattern does not understand loses the characters that
- * would make it a link.
+ * Not the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
+ * input. Every pattern here is bounded, and what a pattern does not understand loses the characters
+ * that would make it a link.
  */
 export function cleanAnswerText(
   answer: string,
   prompt: AnsweredPrompt,
 ): { text: string; cited: number[] } {
   const known = knownAddresses(prompt.used);
-  const clean = (text: string) => settled(text, prompt.byNumber, known);
-  // Twice: the cut may leave the start of an address, which is another address.
-  const text = clean(cutText(clean(answer.slice(0, MAX_INPUT_CHARS)), AI_ANSWER_MAX_CHARS));
-  return { text, cited: Array.from(text.matchAll(MARKER), ([, n]) => Number(n)) };
+  // Twice: the cut may leave the start of an address, which is another address, or half a block.
+  const whole = cleanAroundCode(answer.slice(0, MAX_INPUT_CHARS), prompt.byNumber, known);
+  return cleanAroundCode(cutText(whole.text, AI_ANSWER_MAX_CHARS), prompt.byNumber, known);
+}
+
+function cleanAroundCode(
+  answer: string,
+  byNumber: AnsweredPrompt['byNumber'],
+  known: ReadonlySet<string>,
+): { text: string; cited: number[] } {
+  const visible = answer
+    .toWellFormed()
+    .replace(/\r\n?/g, '\n')
+    .replace(INVISIBLE, '')
+    .replace(CODE_PLACES, '');
+  const clean = (strict: boolean) => {
+    const { text, pieces } = maskCode(visible, { strict });
+    return { text: settled(text, byNumber, known), pieces };
+  };
+  let cleaned = clean(false);
+  if (mayCutCode(cleaned)) cleaned = clean(true);
+  return {
+    text: unmaskCode(cleaned),
+    cited: Array.from(cleaned.text.matchAll(MARKER), ([, n]) => Number(n)),
+  };
 }
 
 function settled(
@@ -61,35 +85,50 @@ function settled(
   return current.replace(/[[\]<>():@\\&]|www\./gi, ' ').trim();
 }
 
+/** Characters nobody sees; the two joiners stay, emoji and some scripts need them. */
+const INVISIBLE = /(?![\t\n\u200C\u200D])[\p{Cc}\p{Cf}]/gu;
+
+/** What an address may consist of up to the end of its domain. An escape elsewhere hides nothing. */
+const ADDRESS_CHARACTERS = /^[\w.:/@+-]+$/;
+
 /** The characters a reader of the rendered text gets, where an address could hide behind them. */
 function asRead(text: string): string {
   return (
     text
-      .toWellFormed()
-      .replace(/\r\n?/g, '\n')
-      // Invisible characters; the two joiners stay, emoji and some scripts need them.
-      .replace(/(?![\t\n\u200C\u200D])[\p{Cc}\p{Cf}]/gu, '')
-      .replace(/\\([:/.@])/g, '$1')
+      .replace(/\\([:/.@_+-])/g, '$1')
       .replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));/gi, (_all, hex?: string, decimal?: string) => {
         const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
-        return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+        return code <= 0x10ffff ? String.fromCodePoint(code).replace(CODE_PLACES, '') : '';
       })
-      .replace(/&(colon|sol|period|commat);/g, (_all, name: string) => NAMED[name] ?? '')
+      .toWellFormed()
+      .replace(INVISIBLE, '')
+      .replace(/&[a-z][a-z\d]{1,31};/gi, (entity) => {
+        const read = readEntity(entity);
+        return ADDRESS_CHARACTERS.test(read) ? read : entity;
+      })
+      // Left over by `maskCode`; and a backslash there would keep a span from opening.
+      .replace(/`+|~{3,}|\\+(?=[\uE000-\uF8FF])/g, '')
   );
 }
 
-const NAMED: Readonly<Record<string, string>> = { colon: ':', sol: '/', period: '.', commat: '@' };
+/** By the renderer's own parser, which knows all the names; a single entity is no work for it. */
+function readEntity(entity: string): string {
+  const [paragraph] = fromMarkdown(entity).children;
+  const [text] = paragraph?.type === 'paragraph' ? paragraph.children : [];
+  return text?.type === 'text' ? text.value : entity;
+}
 
-const MARKER = /\[(\d{1,9})\]/g;
+const MARKER = /\[([1-9]\d{0,8})\]/g;
 const MARKER_LIST = /\[ {0,3}\d{1,9}(?: {0,3}[,;] {0,3}\d{1,9}){1,50} {0,3}\]/g;
 
 function withCheckedMarkers(text: string, byNumber: AnsweredPrompt['byNumber']): string {
   return text
-    .replace(MARKER_LIST, (list) =>
-      Array.from(list.matchAll(/\d+/g), ([n]) => `[${String(Number(n))}]`).join(''),
-    )
-    .replace(/ ?\[(\d{1,9})\]/g, (marker, n: string) =>
-      byNumber.has(Number(n)) && !n.startsWith('0') ? marker : '',
+    .replace(MARKER_LIST, (list) => {
+      const numbers = Array.from(list.matchAll(/\d+/g), ([n]) => n);
+      return numbers.some((n) => n.startsWith('0')) ? list : numbers.map((n) => `[${n}]`).join('');
+    })
+    .replace(/ ?\[([1-9]\d{0,8})\]/g, (marker, n: string) =>
+      byNumber.has(Number(n)) ? marker : '',
     );
 }
 
@@ -99,9 +138,9 @@ const INLINE_LINK = /(!?)\[((?:[^[\]\n]|\[[^[\]\n]{0,100}\]){0,500})\]\(([^()\n]
 const DEFINITION =
   /^[ \t]{0,3}(?:>[ \t]?){0,10}\[([^[\]\n]{1,500})\]:[ \t]*(?=[</#]|www\.|[a-z][a-z\d+.-]{1,30}:)\S{1,2000}(?:[ \t]+["'(][^\n]{0,500})?[ \t]*$/gim;
 const REFERENCE = /!?\[([^[\]\n]{1,500})\](?:\[([^[\]\n]{0,500})\])?/g;
-/** Tags that lead somewhere or load something. The clients show no HTML; this is the second wall. */
+/** Tags that lead somewhere or load something. */
 const HTML_TAG =
-  /<(\/?(?:a|area|audio|base|button|embed|form|iframe|image|img|input|link|meta|object|script|source|style|svg|track|video)(?=[\s/>]|$))(?:[^<>]{0,2000}>)?/gi;
+  /<\/?(?:a|area|audio|base|button|embed|form|iframe|image|img|input|link|meta|object|script|source|style|svg|track|video)(?=[\s/>])[^<>]{0,2000}>/gi;
 /** `<scheme:…>`, of any scheme, and `<name@host>`. */
 const AUTOLINK =
   /<([a-z][a-z\d+.-]{1,31}:[^<>\s]{0,2000})>|<(?=[a-z][a-z\d+.-]{1,31}:|[^<>\s@]+@)/gi;
@@ -128,8 +167,10 @@ function withoutLinks(text: string, references: Set<string>): string {
           return link;
         return plain(label) + (reference && /^\d+$/.test(reference) ? `[${reference}]` : '');
       })
-      .replace(HTML_TAG, (tag, name: string) => (tag.endsWith('>') ? '' : `< ${name}`))
+      .replace(HTML_TAG, '')
       .replace(AUTOLINK, (_all, address?: string) => address ?? '')
+      // Any other HTML, which could take the code after it along: a space makes it a text.
+      .replace(/<(?=[a-z/!?])/gi, '< ')
   );
 }
 
@@ -142,9 +183,8 @@ function isInAppPath(path: string): boolean {
 
 /** To the next blank, as the longest of the renderer's own rules. */
 const ADDRESS = /(?:[a-z][a-z\d+.-]{1,30}:\/\/|www\.)[^ \t\n]*/gi;
-const EMAIL = /<?(?:mailto:|xmpp:)?([\w.+-]{1,64}@[\w.-]+)>?/gi;
 /** `zod@4.1.2` is no email: no renderer links a domain without a letter after a dot. */
-const EMAIL_DOMAIN = /\.[\w-]*[a-z]/i;
+const EMAIL = /<?(?:mailto:|xmpp:)?([\w.+-]{1,64}@[\w.-]*\.[\w-]*[a-z][\w.-]*)>?/gi;
 
 function withoutAddresses(text: string, known: ReadonlySet<string>): string {
   return text
@@ -154,10 +194,7 @@ function withoutAddresses(text: string, known: ReadonlySet<string>): string {
       // The renderer may count the ending as a part of the address: a long one could say something.
       return known.has(addressKey(match)) ? address + ending.slice(0, 4) : ending;
     })
-    .replace(EMAIL, (match, address: string) => {
-      if (!EMAIL_DOMAIN.test(address.slice(address.indexOf('@')))) return match;
-      return known.has(addressKey(address)) ? address : '';
-    });
+    .replace(EMAIL, (_all, address: string) => (known.has(addressKey(address)) ? address : ''));
 }
 
 /** The addresses in the texts the model was shown. */

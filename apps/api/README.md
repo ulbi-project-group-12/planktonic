@@ -1193,7 +1193,9 @@ not look at where a text came from: a handler with its own query, as `TASKS`, ap
 Its `limits` count the finished lines, and `clipData` cuts one text by the length it has in them.
 `cleanAnswerText` is for an answer shown as Markdown: links become their labels (a plain path inside
 the app stays a link), images their alternative texts, an address goes unless a source holds it, and
-so do the markers of numbers that are no source. It does not spare code.
+so do the markers of numbers that are no source. Code spans and closed fenced blocks at the start of
+a line stay as they are and hold no markers; an indented block, or a fence in a list or a quote, is
+cleaned as text. A client that draws the markers must leave code alone too.
 
 **Questions (`QA`, UL-397).** The question is embedded, the search gives the nearest windows of
 messages, and at most 120 messages go to the model, the nearest first, cut to 2 000 characters each:

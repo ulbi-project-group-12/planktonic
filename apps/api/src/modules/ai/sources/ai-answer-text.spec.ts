@@ -1,9 +1,11 @@
 // UL-397: an answer leads nowhere the server does not know. What counts is what the reader's client
 // makes of the text, so the results are also read with the parser the web app renders with.
+import type { Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import { describe, expect, it } from 'vitest';
+import { maskCode, unmaskCode } from './ai-answer-code.js';
 import { AI_ANSWER_MAX_CHARS, cleanAnswerText } from './ai-answer-text.js';
 import { numberSources } from './ai-source-prompt.js';
 
@@ -18,16 +20,25 @@ const prompt = numberSources(
 );
 const clean = (text: string) => cleanAnswerText(text, prompt).text;
 
-/** Every address the rendered text would lead to or load. */
-function addressesIn(markdown: string): string[] {
-  const found: string[] = [];
-  const walk = (node: object) => {
-    if ('url' in node) found.push(String(node.url));
-    if ('children' in node) (node.children as object[]).forEach(walk);
+/** What the renderer makes of a text: where it leads or loads from, and the markers it shows. */
+function rendered(markdown: string) {
+  const addresses: string[] = [];
+  const markers = { text: new Set<number>(), indented: new Set<number>() };
+  const walk = (node: Nodes) => {
+    if ('url' in node) addresses.push(node.url);
+    const start = node.position?.start.offset ?? 0;
+    const indented = node.type === 'code' && !/[`~]/.test(markdown.charAt(start));
+    if (node.type === 'text' || indented) {
+      for (const [, n] of node.value.matchAll(/\[([1-9]\d*)\]/g)) {
+        markers[indented ? 'indented' : 'text'].add(Number(n));
+      }
+    }
+    if ('children' in node) node.children.forEach(walk);
   };
   walk(fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }));
-  return found;
+  return { addresses, markers };
 }
+const addressesIn = (markdown: string) => rendered(markdown).addresses;
 
 describe('cleanAnswerText: links', () => {
   it.each([
@@ -93,6 +104,13 @@ describe('cleanAnswerText: links', () => {
     'https&colon;//evil.test',
     'www&period;evil.test',
     'x&commat;evil.test',
+    'leak@evil\\-x.test',
+    'leak@evil\\_x.test',
+    'le\\+ak@evil\\.test',
+    'leak@evil&lowbar;x.test',
+    'leak@evil.&fjlig;',
+    'x@x@evil.test',
+    'x@evil.test@1',
     'h[7]ttps://evil.test',
     'hhttps://attps://evil.test',
     '[http](x)s://evil.test',
@@ -120,7 +138,31 @@ describe('cleanAnswerText: links', () => {
       ...['[', ']', '(', ')', '](', ']:', '][', '<', '>', '!', '\\', ' ', '\n', '\n\n', '> ', '- '],
       ...['a', '1', '7', ':', '/', '//', 'www.', 'https://', 'https:', '.test', 'evil.test', '@'],
       ...['&#58;', '&#x5b;', '&colon;', '\u200B', '`', '*', '"', '/path', '<a href=', 'mailto:'],
-      ...['https://example.org', '\u00A0', '|', '^'],
+      ...['https://example.org', '\u00A0', '|', '^', '\\-', '\\_', '&lowbar;', '&fjlig;', 'x@'],
+      ...[
+        '``',
+        '```',
+        '\n```\n',
+        '\n~~~\n',
+        '~~~',
+        '`https://evil.test`',
+        '`a|b`',
+        '`a]: //evil.test`',
+        '    ',
+        '1. ',
+      ],
+      ...[
+        '\n| - | - |\n',
+        '\n  ```\n',
+        '\n```\u00A0\n',
+        '&#96;',
+        '[1]',
+        '`a[2]`',
+        '<!--',
+        '<div>',
+        '[7]',
+        '\uE000',
+      ],
     ];
     // A small generator with a seed: a failure repeats.
     let state = 397;
@@ -132,11 +174,20 @@ describe('cleanAnswerText: links', () => {
       const answer = Array.from({ length: 2 + next(14) }, () => pieces[next(pieces.length)]).join(
         '',
       );
-      const text = clean(answer);
-      const strange = addressesIn(text).filter(
+      const { text, cited } = cleanAnswerText(answer, prompt);
+      const { addresses, markers } = rendered(text);
+      const strange = addresses.filter(
         (url) => !/^\/(?![/\\])/.test(url) && !/^https:\/\/example\.org[^a-z\d]*$/.test(url),
       );
       expect(strange, JSON.stringify({ answer, text })).toEqual([]);
+      // What is shown as a marker is cited, and what is cited is no code (an indented block is
+      // text). An escaped bracket makes no marker, though it looks like one.
+      const uncited = /[\\&]/.test(text) ? [] : [...markers.text].filter((n) => !cited.includes(n));
+      const inCode = cited.filter((n) => !markers.text.has(n) && !markers.indented.has(n));
+      expect({ uncited, inCode }, JSON.stringify({ answer, text })).toEqual({
+        uncited: [],
+        inCode: [],
+      });
       expect(clean(text), JSON.stringify(answer)).toBe(text);
     }
   });
@@ -147,6 +198,11 @@ describe('cleanAnswerText: links', () => {
       const text = clean(`[a]x${nested}@evil.test(//evil.test)`);
       expect(addressesIn(text), String(depth)).toEqual([]);
     }
+  });
+
+  it('leaves entities and versions as they are', () => {
+    const answer = 'zod@4.1.2 &lt;b&gt; &amp; &copy;';
+    expect(clean(answer)).toBe(answer);
   });
 
   it('leaves ordinary Markdown as it is', () => {
@@ -165,10 +221,17 @@ describe('cleanAnswerText: links', () => {
     '&#',
     'a.',
     'a@',
+    'a@.1',
     'https://',
     '[1,',
     '[a]: ',
     '> ',
+    '`a',
+    '`a` ',
+    '~~~a\n',
+    '```\n',
+    '&lowbar;',
+    '&copy;',
   ])('stays fast on a long run of %j', (piece) => {
     const startedAt = performance.now();
     clean(piece.repeat(50_000));
@@ -178,7 +241,7 @@ describe('cleanAnswerText: links', () => {
 
 describe('cleanAnswerText: markers and size', () => {
   it('removes the marker of a number that is no source, and tells the others', () => {
-    expect(cleanAnswerText('One [1], two [7] and three [3][0][01].', prompt)).toEqual({
+    expect(cleanAnswerText('One [1], two [7] and three [3].', prompt)).toEqual({
       text: 'One [1], two and three [3].',
       cited: [1, 3],
     });
@@ -186,6 +249,14 @@ describe('cleanAnswerText: markers and size', () => {
 
   it('writes a list of numbers as one marker each', () => {
     expect(clean('So [1, 2] and [3;7].')).toBe('So [1][2] and [3].');
+  });
+
+  it('takes no index for a marker where it can tell', () => {
+    expect(cleanAnswerText('list[0], [0, 1] and [01]', prompt)).toEqual({
+      text: 'list[0], [0, 1] and [01]',
+      cited: [],
+    });
+    expect(cleanAnswerText('It is small[1].', prompt).cited).toEqual([1]);
   });
 
   it('cuts a long answer, and an address the cut would shorten', () => {
@@ -206,5 +277,86 @@ describe('cleanAnswerText: markers and size', () => {
   it('is a text Postgres can hold', () => {
     expect(clean('a\0b\uD800c')).toBe('ab\uFFFDc');
     expect(clean(' \0\n')).toBe('');
+  });
+});
+
+describe('cleanAnswerText: code', () => {
+  it.each([
+    'Use `array[0]`, `items[1]` and `useState([1, 2, 3])`.',
+    'Open `http://localhost:3000`, not `[a](//evil.test)`.',
+    '`` a ` b [7] `` and `<script>` and `a || b`',
+    '**`Promise<T>`** in [`a[7]`](/docs)',
+    '- one `x[7]`\n- two `y[7]`',
+    'Run:\n\n```ts\nconst [a] = items[1];\nfetch("http://localhost:3000/[7]");\n\n<script>\n```\n\nDone.',
+    '~~~\n```\nx[7]\n~~~',
+    '- a\n```\nx[7]\n```',
+  ])('leaves %j alone and reads no marker in it', (answer) => {
+    expect(cleanAnswerText(answer, prompt)).toEqual({ text: answer, cited: [] });
+  });
+
+  it('reads the markers around it', () => {
+    const answer = 'So `a[2]` [1] and `b`[7]`c` [3].';
+    expect(cleanAnswerText(answer, prompt)).toEqual({
+      text: 'So `a[2]` [1] and `b` `c` [3].',
+      cited: [1, 3],
+    });
+  });
+
+  it('keeps a span with the end of a label where no label is open', () => {
+    const answer = 'As [1] says, `let x: T[a]: b`';
+    expect(cleanAnswerText(answer, prompt)).toEqual({ text: answer, cited: [1] });
+  });
+
+  it('takes an escape before it away, and the text of an entity that looks like its place', () => {
+    expect(clean('a \\[7]`x[1]` \\`b`')).toBe('a `x[1]` `b`');
+    expect(clean('`a` b&#xE000;')).toBe('`a` b');
+  });
+
+  it('reads what follows an unclosed fence as text', () => {
+    expect(clean('```\na\n~~~\nx[7]\n~~~')).toBe('a\n\nx');
+    expect(clean('a\n~~~ b')).toBe('a\n b');
+  });
+
+  it('gives every piece back, however many there are', () => {
+    const text = '`a` '.repeat(6_500);
+    expect(unmaskCode(maskCode(text, { strict: false }))).toBe(text);
+  });
+
+  it('removes the characters nobody sees from it', () => {
+    expect(clean('`a\u202Eb\0c\uE000`')).toBe('`abc`');
+  });
+
+  it.each([
+    ['an unclosed fence', '```\nhttps://evil.test'],
+    ['a fence closed by another one', '```\nhttps://evil.test\n~~~'],
+    ['a fence too short to close', '````\nhttps://evil.test\n```'],
+    ['a fence another blank keeps open', '```\na\n```\u00A0\n```\nhttps://evil.test\n```'],
+    ['a fence in a list', '- a\n  ```\nhttps://evil.test\n  ```'],
+    ['a fence in a quote', '> ```\nhttps://evil.test\n> ```'],
+    ['a fence in HTML', '<div>\n```\n\nhttps://evil.test\n```'],
+    ['a fence behind a comment', '<!--\n```\n-->\nhttps://evil.test\n```'],
+    ['an indented line', 'a\n    https://evil.test'],
+    ['an indented block in a list', '- a\n\n    https://evil.test'],
+    ['an escaped backtick', 'a \\`https://evil.test`'],
+    ['an escape before a span', 'a \\[7]`https://evil.test`'],
+    ['unbalanced backticks', '``https://evil.test`'],
+    ['a span shifted by one backtick', '` a\n`b` https://evil.test `c`'],
+    ['spans that would join', '`a`[7]``https://evil.test``'],
+    ['a span over two cells', '| a | b |\n| - | - |\n| `x | https://evil.test` |'],
+    ['a table the cleaning makes', '| a | b |\n| - [7]| - |\n| `x | https://evil.test` |'],
+    ['a span that ends a label', '[a\n`b]: //evil.test`'],
+    ['a span that ends a label once a marker is gone', '[a[7] `b]: //evil.test`'],
+    ['a span that ends a label with an escape', '[a\\] `b]: //evil.test`'],
+    ['a span an address runs into', 'https://example.org/`x https://evil.test`'],
+    ['a span an attribute opens', '<b title="`">https://evil.test`'],
+    ['an entity for a backtick', '&#96;https://evil.test&#96;'],
+    ['a character that stands for code', '\uE000 `a` &#xE000;'],
+  ])('lets nothing hide in %s', (_name, answer) => {
+    expect(addressesIn(clean(answer))).toEqual([]);
+  });
+
+  it('cuts a block into text, not into an open one', () => {
+    const text = clean(`\`\`\`\n${'https://evil.test '.repeat(400)}\n\`\`\``);
+    expect(text).not.toMatch(/`|evil/);
   });
 });

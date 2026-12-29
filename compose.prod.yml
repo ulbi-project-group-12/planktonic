@@ -128,8 +128,8 @@ services:
       # The sign-in pages read Google and Apple availability from the api (UL-749): a 60 s cached
       # internal request, fail-closed on error. Web needs no copy of the OAuth ids.
       API_INTERNAL_URL: http://api:3001
-      # The AI panel (UL-401): shown only for the exact value `true`. Empty until the worker can
-      # answer (UL-397). Read per request.
+      # The AI panel (UL-401): shown only for the exact value `true`. Empty until UL-403
+      # switches it on, after UL-386. Read per request.
       AI_PANEL_ENABLED: ${AI_PANEL_ENABLED:-}
       # Universal Links / App Links (UL-494): the .well-known association files on every host this
       # service answers (APP_HOST; LANDING_HOST too with compose.prod.server.yml). Empty: that file
