@@ -1,6 +1,17 @@
+import type { Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { cutText } from '../cut-text.js';
-import { CODE_PLACES, maskCode, mayCutCode, unmaskCode } from './ai-answer-code.js';
+import {
+  CODE_PLACES,
+  type CodeRange,
+  fencedBlocks,
+  MAX_PARSED_CHARS,
+  maskCode,
+  mayCutCode,
+  nestedFences,
+  parseMarkdown,
+  unmaskCode,
+} from './ai-answer-code.js';
 import type { AiPromptSource, AiSourceRef } from './ai-source-prompt.js';
 
 /** The longest answer that is stored. */
@@ -28,9 +39,11 @@ interface AnsweredPrompt {
  * - `[1, 2]` becomes `[1][2]`, and the marker of a number that is no source goes. `cited` are the
  *   numbers of the markers left. Sources count from 1, so `[0]` is no marker and stays: it is an
  *   index. `items[1]` outside code cannot be told from a word with its citation and is one.
- * - Code spans and fenced blocks stay as they are, their brackets are no markers (`maskCode`).
+ * - Code spans and fenced blocks stay as they are, their brackets are no markers (`maskCode`). A
+ *   block inside a list or a quote is kept only if the result, parsed as the renderer parses it, still
+ *   has it as a block and leads nowhere else; if not, such blocks are cleaned as text (UL-398).
  *
- * Not the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
+ * The cleaning does not use the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
  * input. Every pattern here is bounded, and what a pattern does not understand loses the characters
  * that would make it a link.
  */
@@ -46,7 +59,7 @@ export function cleanAnswerText(
   for (let step = 0; ;) {
     const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known);
     const over = cut.text.length - AI_ANSWER_MAX_CHARS;
-    if (over <= 0) return cut;
+    if (over <= 0) return { text: cut.text, cited: cut.cited };
     step = Math.max(over, step * 2);
     limit = Math.max(0, limit - step);
   }
@@ -62,16 +75,61 @@ function cleanAroundCode(
     .replace(/\r\n?/g, '\n')
     .replace(INVISIBLE, '')
     .replace(CODE_PLACES, '');
+  const nested = nestedFences(visible);
+  if (nested.length > 0) {
+    const kept = cleanWith(visible, nested, byNumber, known);
+    if (isAsMasked(kept, known)) return kept;
+  }
+  return cleanWith(visible, [], byNumber, known);
+}
+
+function cleanWith(
+  visible: string,
+  nested: readonly CodeRange[],
+  byNumber: AnsweredPrompt['byNumber'],
+  known: ReadonlySet<string>,
+): { text: string; cited: number[]; blocks: string[] } {
   const clean = (strict: boolean) => {
-    const { text, pieces } = maskCode(visible, { strict });
-    return { text: settled(text, byNumber, known), pieces };
+    const { text, pieces, blocks } = maskCode(visible, { strict, blocks: nested });
+    return { text: settled(text, byNumber, known), pieces, blocks };
   };
   let cleaned = clean(false);
   if (mayCutCode(cleaned)) cleaned = clean(true);
   return {
     text: unmaskCode(cleaned),
     cited: Array.from(cleaned.text.matchAll(MARKER), ([, n]) => Number(n)),
+    blocks: cleaned.blocks,
   };
+}
+
+/**
+ * Whether the renderer reads every block taken out as a block of its own, and finds nothing that
+ * leads elsewhere. A text too long to check is never stored: it is cut and cleaned again.
+ */
+function isAsMasked(
+  { text, blocks }: { text: string; blocks: readonly string[] },
+  known: ReadonlySet<string>,
+): boolean {
+  if (text.length > MAX_PARSED_CHARS) return true;
+  const tree = parseMarkdown(text);
+  if (tree === null) return false;
+  const read = fencedBlocks(text, tree).map(({ start, end }) => text.slice(start, end));
+  const allRead = blocks.every((block) => {
+    const at = read.indexOf(block);
+    if (at !== -1) read.splice(at, 1);
+    return at !== -1;
+  });
+  return allRead && !leadsElsewhere(tree, known);
+}
+
+function leadsElsewhere(node: Nodes, known: ReadonlySet<string>): boolean {
+  if ('url' in node) {
+    const bare = node.url.replace(/^(?:mailto:|http:\/\/)/, '');
+    if (!isInAppPath(node.url) && ![node.url, bare].some((url) => known.has(addressKey(url)))) {
+      return true;
+    }
+  }
+  return 'children' in node && node.children.some((child) => leadsElsewhere(child, known));
 }
 
 function settled(
