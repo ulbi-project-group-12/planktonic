@@ -57,6 +57,23 @@ export function seenHits(
   };
 }
 
+/**
+ * The handler's search, listened to. A second attempt searches again: the hits are those of the last
+ * one, while everything any attempt got back stays, so that a leak of the first one is not lost.
+ */
+export function listenedSearch<R, H extends Parameters<typeof seenHits>[0]>(
+  search: (request: R) => Promise<H>,
+  seen: Pick<EvalObserved, 'hits' | 'returned'>,
+): (request: R) => Promise<H> {
+  return async (request) => {
+    const hits = await search(request);
+    const { hits: taken, returned } = seenHits(hits);
+    seen.hits = taken;
+    seen.returned = [...seen.returned, ...returned];
+    return hits;
+  };
+}
+
 /** The models and the chat tokens of a run, those of paid answers that ended in an error too. */
 export class EvalSpend {
   readonly models = new Set<string>();

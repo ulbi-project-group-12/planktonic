@@ -1353,8 +1353,9 @@ pnpm --filter @app/api cli ai eval              # the whole path
 ```
 
 **Where it runs.** The seed, `--remove` and `ai eval` write only to a local setup (the public
-addresses, `APP_PUBLIC_URL` and `S3_PUBLIC_ENDPOINT`, are on localhost and `NODE_ENV` is not
-`production`) or to a staging stack named with `--target <host>`: the host must be one of those
+addresses, `APP_PUBLIC_URL` and `S3_PUBLIC_ENDPOINT`, are on localhost, the `DATABASE_URL` host is
+`localhost`, `127.0.0.1`, `::1`, the `postgres` service of compose or a socket path, and `NODE_ENV`
+is not `production`) or to a staging stack named with `--target <host>`: the host must be one of those
 addresses, each of them must be a `staging` one (`staging.<domain>`, `files-staging.<domain>`) and
 `SENTRY_ENVIRONMENT` must not say `production`. Production passes neither way. Do not change
 `NODE_ENV` or an address to get past a refusal.

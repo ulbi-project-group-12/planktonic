@@ -35,6 +35,7 @@ import {
   evalPassed,
   evalReport,
   hasUnreadableCitations,
+  listenedSearch,
   type RawAnswer,
   scoreQuestion,
   seenHits,
@@ -174,11 +175,7 @@ export class AiEvalService {
   /** The worker's processor over its handler, with the search and the model listened to. */
   private processor(seen: Seen): AiGenerateProcessor {
     const retrieval = {
-      search: async (request: AiRetrievalRequest) => {
-        const hits = await this.retrieval.search(request);
-        Object.assign(seen, seenHits(hits));
-        return hits;
-      },
+      search: listenedSearch((request: AiRetrievalRequest) => this.retrieval.search(request), seen),
       confirmReadable: this.retrieval.confirmReadable.bind(this.retrieval),
     };
     const chain = {

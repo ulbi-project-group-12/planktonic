@@ -22,9 +22,21 @@ const isStaging = (host: string): boolean =>
 const hostOf = (address: string): string =>
   URL.canParse(address) ? new URL(address).hostname : address;
 
+/** The host a connection string leads to; its `host` parameter wins, as in the driver. */
+function databaseHost(url: string): string | null {
+  if (!URL.canParse(url)) return null;
+  const { hostname, searchParams } = new URL(url);
+  return (searchParams.get('host') ?? hostname).toLowerCase() || null;
+}
+
+/** This machine (a socket path too) or the database service of compose.yaml. */
+const isLocalDatabase = (host: string): boolean =>
+  isLocal(host) || host === '::1' || host === 'postgres' || host.startsWith('/');
+
 /**
- * Why nothing may be written with these settings, or null. Without `--target` only a local setup
- * passes. With it, the named host must be one of the configured public addresses and every one of
+ * Why nothing may be written with these settings, or null. Without `--target` the database must be a
+ * local one too, whatever the addresses say. Only its host is ever told. Without `--target` only a local
+ * setup passes. With it, the named host must be one of the configured public addresses and every one of
  * them a staging one, so no spelling of the command passes on production.
  */
 export function aiEvalRefusal(env: Settings, target: string | null): string | null {
@@ -36,8 +48,14 @@ export function aiEvalRefusal(env: Settings, target: string | null): string | nu
     return 'these settings are of production (SENTRY_ENVIRONMENT)';
   }
   if (target === null) {
-    if (env.NODE_ENV !== 'production' && hosts.every(isLocal)) return null;
-    return 'this is not a local setup: name the staging stack with --target <its web host>';
+    if (env.NODE_ENV === 'production' || !hosts.every(isLocal)) {
+      return 'this is not a local setup: name the staging stack with --target <its web host>';
+    }
+    const url = env.DATABASE_URL?.trim() ?? '';
+    if (url === '') return null;
+    const host = databaseHost(url);
+    if (host !== null && isLocalDatabase(host)) return null;
+    return `the database is not a local one (DATABASE_URL host: ${host ?? 'unreadable'})`;
   }
   if (!hosts.includes(target.toLowerCase())) {
     return `--target ${target} is no public address of this configuration (APP_PUBLIC_URL, S3_PUBLIC_ENDPOINT)`;

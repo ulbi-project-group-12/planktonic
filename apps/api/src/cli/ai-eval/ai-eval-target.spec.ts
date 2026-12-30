@@ -27,6 +27,25 @@ describe('aiEvalRefusal (UL-400)', () => {
     ).toBeNull();
   });
 
+  it.each(['localhost', '127.0.0.1', '[::1]', 'postgres'])(
+    'takes the local database host %s without a target',
+    (host) => {
+      const env = { ...local, DATABASE_URL: `postgresql://app:pw@${host}:5432/app` };
+      expect(aiEvalRefusal(env, null)).toBeNull();
+    },
+  );
+
+  it.each([
+    ['postgresql://app:s3cret@db.example.com:5432/app', 'db.example.com'],
+    ['postgresql://app:s3cret@localhost/app?host=10.0.0.5', '10.0.0.5'],
+    ['postgresql:///app', 'unreadable'],
+    ['not a url s3cret', 'unreadable'],
+  ])('refuses the database of %s without a target, telling the host only', (url, host) => {
+    const refusal = aiEvalRefusal({ ...local, DATABASE_URL: url }, null);
+    expect(refusal).toContain(`DATABASE_URL host: ${host})`);
+    expect(refusal).not.toContain('s3cret');
+  });
+
   it('runs on staging only when the target names it, whatever NODE_ENV says', () => {
     expect(aiEvalRefusal(staging, 'staging.example.com')).toBeNull();
     expect(

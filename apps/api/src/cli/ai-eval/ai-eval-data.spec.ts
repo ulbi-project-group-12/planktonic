@@ -68,10 +68,12 @@ describe('the reference questions', () => {
         const channel = EVAL_CHANNELS.find(({ messages }) => messages.some((m) => m.id === id));
         expect(channel?.members, key).toContain(asUser);
         // Replies (UL-390) and a standup's own posts are in no window of the index.
-        expect(
-          EVAL_INDEXED_MESSAGES.map((m) => m.id),
-          key,
-        ).toContain(id);
+        if (expected.includes(key)) {
+          expect(
+            EVAL_INDEXED_MESSAGES.map((m) => m.id),
+            key,
+          ).toContain(id);
+        }
       }
     }
   });

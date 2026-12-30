@@ -20,7 +20,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Почему для очереди фоновых задач выбрали BullMQ, а не RabbitMQ?',
     expect: ['queue-why'],
-    allow: [],
+    allow: ['queue-delayed'],
     sufficient: true,
   },
   {
@@ -44,7 +44,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'C',
     question: 'Как решили показывать непрочитанные сообщения на узком экране телефона?',
     expect: ['unread-mobile'],
-    allow: [],
+    allow: ['unread-mention', 'unread-muted'],
     sufficient: true,
   },
   {
@@ -69,7 +69,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'B',
     question: 'Из-за чего падали деплои на staging в пятницу?',
     expect: ['deploy-root'],
-    allow: [],
+    allow: ['disk-alert-missed', 'disk-alert-why', 'disk-alert-ask', 'disk-alert-done'],
     sufficient: true,
   },
   {

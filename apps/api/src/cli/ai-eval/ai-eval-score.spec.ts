@@ -7,6 +7,7 @@ import {
   evalReport,
   EvalSpend,
   hasUnreadableCitations,
+  listenedSearch,
   scoreQuestion,
   seenHits,
 } from './ai-eval-score.js';
@@ -98,6 +99,19 @@ describe('scoreQuestion (UL-400)', () => {
     };
     expect(scoreQuestion(files, seen, true)).toMatchObject({ cited: null, passed: true });
     expect(scoreQuestion(files, { ...seen, hits: [] }, true).passed).toBe(false);
+  });
+
+  it('keeps a leak of the first attempt, and the hits of the second', async () => {
+    const answers = [
+      [{ distance: 0.2, messageIds: [secret] }],
+      [{ distance: 0.2, messageIds: [other] }],
+    ];
+    const seen = { hits: [], returned: [] };
+    const search = listenedSearch(() => Promise.resolve(answers.shift()!), seen);
+    await search(undefined);
+    await search(undefined);
+    expect(seen.hits).toEqual([[other]]);
+    expect(scoreQuestion(nothing, { ...observed([]), ...seen }, false).leak).toBe(true);
   });
 
   it('sees a leak in a hit the handler drops as too far', () => {
