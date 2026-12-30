@@ -93,6 +93,10 @@ export function forgetPushSubscription(
 ): Promise<void> | undefined {
   // A save still waiting would bind the browser to the account that is leaving.
   rebindsAsked += 1;
+  // Without the permission there is nothing to forget, and the push service is not asked: a revoked
+  // permission deactivates the subscriptions (Push API), and the api drops their rows on a 404/410.
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted')
+    return undefined;
   // No service worker, nothing to forget: undefined lets sign-out go on without waiting a tick.
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined;
   const forget = (async () => {

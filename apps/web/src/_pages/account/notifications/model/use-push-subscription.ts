@@ -55,7 +55,11 @@ interface BrowserState {
 async function readBrowserState(): Promise<BrowserState> {
   const support = pushSupport();
   if (support !== 'supported') return { support, permission: undefined, subscribed: false };
-  const subscription = await currentBrowserSubscription().catch(() => null);
+  // Without the permission no subscription is active (Push API): the push service is not asked.
+  const subscription =
+    Notification.permission === 'granted'
+      ? await currentBrowserSubscription().catch(() => null)
+      : null;
   return { support, permission: Notification.permission, subscribed: subscription !== null };
 }
 
