@@ -19,12 +19,7 @@ export default defineConfig({
   // No service worker: in WebKit the requests of a page it controls pass by `page.route`, even
   // though public/sw.js has no fetch handler, so a test that drops a request drops nothing. None
   // of these scenarios is about the worker (install and web push).
-  // TEMPORARY (UL-743 diagnostics): E2E_SW=allow runs with the worker, to compare.
-  use: {
-    ...base.use,
-    launchOptions: {},
-    serviceWorkers: process.env.E2E_SW === 'allow' ? 'allow' : 'block',
-  },
+  use: { ...base.use, launchOptions: {}, serviceWorkers: 'block' },
   projects: engines.flatMap(({ name, device }) => [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts/, use: { ...device } },
     {

@@ -127,35 +127,7 @@ jobs:
           docker logs seaweedfs
           exit 1
       - name: Run browser tests
-        # TEMPORARY (UL-743 diagnostics): the protocol log, and the api's request log.
-        env:
-          DEBUG: pw:protocol
-          DEBUG_FILE: ${{ github.workspace }}/e2e/diag/protocol.log
-          E2E_API_LOG_LEVEL: info
-        run: mkdir -p e2e/diag && pnpm e2e:browsers --project=${{ matrix.browser }}
-      # TEMPORARY (UL-743 diagnostics): the sign-out test again, with the service worker.
-      - name: Sign-out with the service worker
-        if: always() && matrix.browser == 'webkit'
-        continue-on-error: true
-        env:
-          DEBUG: pw:protocol
-          DEBUG_FILE: ${{ github.workspace }}/e2e/diag/protocol-sw.log
-          E2E_API_LOG_LEVEL: info
-          E2E_SW: allow
-        run: >-
-          mkdir -p e2e/diag && pnpm e2e:browsers --project=${{ matrix.browser }} --grep sign-out
-          --output=diag/results-sw --reporter=list
-      - name: Pack the diagnostics
-        if: always()
-        run: gzip -f e2e/diag/*.log || true
-      - name: Upload the diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: diagnostics-${{ matrix.browser }}
-          path: e2e/diag/
-          if-no-files-found: warn
-          retention-days: 3
+        run: pnpm e2e:browsers --project=${{ matrix.browser }}
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
