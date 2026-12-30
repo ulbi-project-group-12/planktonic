@@ -1170,10 +1170,36 @@ stay out until another change nearby or `ai reindex-channel`. The job also runs 
 indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
 search must show the text of the live messages, never `content`.
 
+**Threads (UL-390).** A thread is a source of its own: rows of the type `THREAD` with the root's id as
+`source_id`. Its replies are cut into blocks of 20 by `thread_seq` (`window_seq` is the first: 1, 21,
+41…), so a thread of up to 20 replies is one row, or several parts when its text is long. A deleted reply
+keeps its number, so no reply ever moves to another block. The first 10 blocks also hold the root: up to
+1500 characters of it in the first part, 300 in the others. `message_ids` names every message whose text
+is in the row, the root included, so a change of the root takes these rows out in its transaction as
+well. The root stays in its channel window too.
+
+A new, edited or deleted reply, and a change of a root that has had replies, writes `ai.index.thread`.
+The first 200 replies share one job, which builds the 10 blocks that hold the root; every later block has
+a job of its own. So no job reads more than 200 replies, however long the thread is, and it embeds only the
+blocks whose text changed. Everything said above of `ai.index.windows` holds here: the delay, the retries,
+the last read before a call, the rule for forwarded text (`readIndexedMessages`), a write under the lock of
+the channel. Only what people wrote is in a thread: no standup post or answer, no message about a pull
+request. A thread without a live reply of a person has no row. Threads of direct and group conversations
+write no event, and the job skips them.
+
+`ai reindex-channel` builds the channel windows only, not the threads. A thread that is not in the index
+(older than UL-390, made by another model, or left out by a job that failed or found AI off) gets there
+with the next reply, edit or deletion in it: its first 200 replies then, later ones block by block. Rows
+with an old text do not come of this: the change that made it old has removed them.
+
+A next source (a task, a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
+first, and one `read` that gives its scope and chunks. `SourceIndexer` and `writeSource` do the rest.
+
 All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
 variables only then. An older api accepts an edit or a deletion and leaves the old text in
 `ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
-and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing. A later start of the newer version repairs neither. After a rollback, or a deploy that
+and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
+`reindex-thread` job, and that thread waits for its next change. A later start of the newer version repairs neither. After a rollback, or a deploy that
 mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
 once only the newer version runs
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
@@ -1211,7 +1237,7 @@ at most `AI_TEXT_MAX_WORDS` words, those with a digit first, then the longest. B
 access filter, a value built once, and the fusion never reads the table again. A hit of the text branch
 alone has `distance: null`. Direct and group conversations, text forwarded from them and messages about
 pull requests are in neither branch because the indexer never writes them (`isIndexed` for the channel,
-`readWindowMessages` for the messages); the search itself has no rule for them.
+`readIndexedMessages` for the messages); the search itself has no rule for them.
 `search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
 out: a handler passes its `confirmAccess`. Texts read through `AiMessageSources` come with a check of
 access; a handler that reads the rows of its hits in another way calls
@@ -1277,8 +1303,8 @@ messages, and at most 120 messages go to the model, the best first, cut to 2 000
 the whole prompt stays under 20 000 characters, and the sources take what the rules and the question
 leave (`qa.prompt.ts`). Each of the six leading hits first gets an equal share of that room, its
 messages with the rarest words of the question first; only its first message may be longer than the
-share. The messages are read right before each model is asked. A `THREAD` is searched as its whole
-channel, as the index knows no threads yet.
+share. The messages are read right before each model is asked. A message found by a window and by its
+thread is one source. A `THREAD` is searched as its whole channel, the chunks of its threads included.
 Between that read and the send `confirmReadable` asks for every source of the prompt again. An
 embedding provider that is down (5xx, 408, no answer) costs an attempt, and the job tries once more; one
 that asks to slow down puts the request back into the queue; anything else it refuses, or a worker without

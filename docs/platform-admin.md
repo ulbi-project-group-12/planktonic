@@ -131,6 +131,10 @@ A deleted message, or the old text of an edited one, leaves the index at once. T
 windows around a new, edited or deleted message by itself, half a minute later or more (UL-388). If AI
 was off then, run the command for the channel once it is on.
 
+The command does not index the replies in threads (UL-390). The worker does that by itself after a reply is
+sent, edited or deleted, and an older thread gets into the index with its next change. After a change of
+the model the threads leave the search in the same way until then.
+
 Running the command twice is safe: windows that did not change are not sent again.
 
 After a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL` everything has to be sent, and paid for, again;
