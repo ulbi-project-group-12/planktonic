@@ -112,6 +112,6 @@ describe('AI provider registration', () => {
     opened.push(moduleRef);
 
     const handlers = moduleRef.get<AiHandler[]>(AI_HANDLERS, { strict: false });
-    expect(handlers.map(({ kind }) => kind)).toEqual(['TASKS', 'QA']);
+    expect(handlers.map(({ kind }) => kind)).toEqual(['TASKS', 'QA', 'CATCHUP']);
   });
 });
