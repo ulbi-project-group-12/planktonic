@@ -125,90 +125,102 @@ test('fails fast when the browser is offline and never delivers the message behi
   }
 });
 
-test('a send whose answer is lost after the server stored it is confirmed, not failed', async ({
-  page,
-}) => {
-  const marker = `ul193-${randomUUID()}`;
-
-  // The POST reaches the API (the message is stored and broadcast), then the connection drops
-  // before the browser sees the 201: the client cannot know the outcome from the request alone.
-  const routePattern = `**${MESSAGES_URL}*`;
-  let dropped = 0;
-  await page.route(routePattern, async (route) => {
-    if (route.request().method() !== 'POST') {
-      await route.continue().catch(() => undefined);
-      return;
-    }
-    await route.fetch().catch(() => undefined);
-    dropped += 1;
-    await route.abort('failed').catch(() => undefined);
+// The two tests that drop a request. In WebKit the requests of a page that the service worker
+// controls pass by `page.route`, even though public/sw.js has no fetch handler, so the worker is
+// blocked for these two, in that engine only.
+test.describe(() => {
+  test.use({
+    serviceWorkers: async ({ browserName }, use) => {
+      await use(browserName === 'webkit' ? 'block' : 'allow');
+    },
   });
 
-  try {
-    await openChannel(page);
-    const list = page.getByRole('log', { name: t('chat.feed.label') });
-    await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
-    await page.getByRole('button', { name: t('chat.composer.send') }).click();
+  test('a send whose answer is lost after the server stored it is confirmed, not failed', async ({
+    page,
+  }) => {
+    const marker = `ul193-${randomUUID()}`;
 
-    // An in-flight send offers no Cancel: the server may already have stored it.
-    const row = list.getByRole('article').filter({ hasText: marker });
-    await expect(row.getByRole('button', { name: t('common.actions.cancel') })).toHaveCount(0);
-
-    // The newest page is read after the lost answer and confirms the stored message: one
-    // ordinary row, no failure caption, no Retry/Hide.
-    await expect(row).not.toContainText(t('chat.feed.sending'));
-    await expect(row).not.toContainText(new RegExp(t('chat.feed.notSent', { reason: '.*' })));
-    await expect(row.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: t('chat.feed.hide') })).toHaveCount(0);
-    await expect(list.getByText(marker)).toHaveCount(1);
-    // The route took the POST: without this the test passes on an ordinary send.
-    expect(dropped).toBeGreaterThan(0);
-  } finally {
-    await page.unroute(routePattern);
-  }
-});
-
-test('a send that never reached the server is only hidden, and focus returns to the composer', async ({
-  page,
-}) => {
-  const marker = `ul193-${randomUUID()}`;
-
-  // The connection fails before the API sees the POST. To the browser this looks exactly like a
-  // lost answer, so the row offers Hide (the outcome is unknown), not Delete.
-  const routePattern = `**${MESSAGES_URL}*`;
-  let dropped = 0;
-  await page.route(routePattern, async (route) => {
-    if (route.request().method() === 'POST') {
+    // The POST reaches the API (the message is stored and broadcast), then the connection drops
+    // before the browser sees the 201: the client cannot know the outcome from the request alone.
+    const routePattern = `**${MESSAGES_URL}*`;
+    let dropped = 0;
+    await page.route(routePattern, async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.continue().catch(() => undefined);
+        return;
+      }
+      await route.fetch().catch(() => undefined);
       dropped += 1;
-      await route.abort('failed');
-    } else await route.continue().catch(() => undefined);
+      await route.abort('failed').catch(() => undefined);
+    });
+
+    try {
+      await openChannel(page);
+      const list = page.getByRole('log', { name: t('chat.feed.label') });
+      await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
+      await page.getByRole('button', { name: t('chat.composer.send') }).click();
+
+      // An in-flight send offers no Cancel: the server may already have stored it.
+      const row = list.getByRole('article').filter({ hasText: marker });
+      await expect(row.getByRole('button', { name: t('common.actions.cancel') })).toHaveCount(0);
+
+      // The newest page is read after the lost answer and confirms the stored message: one
+      // ordinary row, no failure caption, no Retry/Hide.
+      await expect(row).not.toContainText(t('chat.feed.sending'));
+      await expect(row).not.toContainText(new RegExp(t('chat.feed.notSent', { reason: '.*' })));
+      await expect(row.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: t('chat.feed.hide') })).toHaveCount(0);
+      await expect(list.getByText(marker)).toHaveCount(1);
+      // The route took the POST: without this the test passes on an ordinary send.
+      expect(dropped).toBeGreaterThan(0);
+    } finally {
+      await page.unroute(routePattern);
+    }
   });
 
-  try {
-    await openChannel(page);
-    const list = page.getByRole('log', { name: t('chat.feed.label') });
-    const composer = page.getByLabel(t('chat.composer.label'), { exact: true });
-    await composer.fill(marker);
-    await page.getByRole('button', { name: t('chat.composer.send') }).click();
+  test('a send that never reached the server is only hidden, and focus returns to the composer', async ({
+    page,
+  }) => {
+    const marker = `ul193-${randomUUID()}`;
 
-    const row = list.getByRole('article').filter({ hasText: marker });
-    await expect.poll(() => dropped, 'the route took the POST').toBeGreaterThan(0);
-    await expect(row).toContainText(
-      t('chat.feed.notSent', { reason: t('chat.feed.failure.network') }),
-    );
-    await expect(row.getByRole('button', { name: t('chat.feed.dismiss') })).toHaveCount(0);
-    const reread = page.waitForResponse(
-      (response) => response.request().method() === 'GET' && response.url().includes(MESSAGES_URL),
-    );
-    await row.getByRole('button', { name: t('chat.feed.hide') }).click();
+    // The connection fails before the API sees the POST. To the browser this looks exactly like a
+    // lost answer, so the row offers Hide (the outcome is unknown), not Delete.
+    const routePattern = `**${MESSAGES_URL}*`;
+    let dropped = 0;
+    await page.route(routePattern, async (route) => {
+      if (route.request().method() === 'POST') {
+        dropped += 1;
+        await route.abort('failed');
+      } else await route.continue().catch(() => undefined);
+    });
 
-    // Hiding reads the newest page again; nothing was stored, so the message stays gone.
-    expect((await reread).ok()).toBe(true);
-    await expect(list.getByText(marker)).toHaveCount(0);
-    await expect(composer).toBeFocused();
-  } finally {
-    await page.unroute(routePattern);
-  }
+    try {
+      await openChannel(page);
+      const list = page.getByRole('log', { name: t('chat.feed.label') });
+      const composer = page.getByLabel(t('chat.composer.label'), { exact: true });
+      await composer.fill(marker);
+      await page.getByRole('button', { name: t('chat.composer.send') }).click();
+
+      const row = list.getByRole('article').filter({ hasText: marker });
+      await expect.poll(() => dropped, 'the route took the POST').toBeGreaterThan(0);
+      await expect(row).toContainText(
+        t('chat.feed.notSent', { reason: t('chat.feed.failure.network') }),
+      );
+      await expect(row.getByRole('button', { name: t('chat.feed.dismiss') })).toHaveCount(0);
+      const reread = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' && response.url().includes(MESSAGES_URL),
+      );
+      await row.getByRole('button', { name: t('chat.feed.hide') }).click();
+
+      // Hiding reads the newest page again; nothing was stored, so the message stays gone.
+      expect((await reread).ok()).toBe(true);
+      await expect(list.getByText(marker)).toHaveCount(0);
+      await expect(composer).toBeFocused();
+    } finally {
+      await page.unroute(routePattern);
+    }
+  });
 });
 
 test('deleting a failed send clears it promptly with a full feed and a throttled CPU', async ({

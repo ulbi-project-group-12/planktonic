@@ -16,10 +16,7 @@ const engines = [
 export default defineConfig({
   ...base,
   // Without the base config's `--host-resolver-rules`: only Chromium knows that argument.
-  // No service worker: in WebKit the requests of a page it controls pass by `page.route`, even
-  // though public/sw.js has no fetch handler, so a test that drops a request drops nothing. None
-  // of these scenarios is about the worker (install and web push).
-  use: { ...base.use, launchOptions: {}, serviceWorkers: 'block' },
+  use: { ...base.use, launchOptions: {} },
   projects: engines.flatMap(({ name, device }) => [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts/, use: { ...device } },
     {
