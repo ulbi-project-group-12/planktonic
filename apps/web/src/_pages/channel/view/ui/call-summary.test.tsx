@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,10 @@ import { CallSummary, callSummaryBody } from './call-summary';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 
 /** A voice store in the given state; CallSummary only reads `status` and `channelId`. */
-function voiceStore(status: 'idle' | 'connected' | 'reconnecting', channelId: string | null) {
+function voiceStore(
+  status: 'idle' | 'connecting' | 'connected' | 'reconnecting',
+  channelId: string | null,
+) {
   return createStore(() => ({ status, channelId })) as unknown as VoiceRoomStore;
 }
 
@@ -47,6 +50,23 @@ function capturePosts(gate: Promise<void> = Promise.resolve()) {
 describe('CallSummary (UL-448)', () => {
   beforeEach(() => {
     resetComposerDrafts();
+  });
+
+  it('holds its place while the call connects, so that nothing moves when it comes', () => {
+    const store = voiceStore('connecting', CHANNEL);
+    const { container } = renderWithApi(<CallSummary channelId={CHANNEL} voiceStore={store} />);
+    const place = () => container.querySelector('[data-slot=call-summary-place]');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(place()).toHaveAttribute('aria-hidden', 'true');
+    expect(place()).toHaveClass('desktop-s:block', 'size-10');
+
+    act(() => {
+      store.setState({ status: 'connected' });
+    });
+    expect(screen.getByRole('button', { name: 'Write up agreements' })).toHaveClass(
+      'desktop-s:size-10',
+    );
+    expect(place()).toBeNull();
   });
 
   it.each([

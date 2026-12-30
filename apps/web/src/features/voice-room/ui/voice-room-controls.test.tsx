@@ -43,6 +43,59 @@ const inCall = (channelId: string, extra: Partial<VoiceRoomState> = {}) => ({
 });
 
 describe('VoiceRoomControls', () => {
+  it.each([
+    ['Join voice', {}],
+    ['Move call here', inCall('other')],
+  ])('does not describe %s as Leave', async (name, state) => {
+    const { store } = fakeStore(state);
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const button = screen.getByRole('button', { name });
+
+    act(() => {
+      button.focus();
+    });
+    await userEvent.hover(button);
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(button).not.toHaveAccessibleDescription();
+  });
+
+  it('does not leave on the second click of a double click on Join', async () => {
+    const { store, actions } = fakeStore();
+    vi.mocked(actions.join).mockImplementation(() => {
+      store.setState(inCall('c1', { status: 'connecting' }));
+      return Promise.resolve();
+    });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const user = userEvent.setup();
+
+    await user.dblClick(screen.getByRole('button', { name: 'Join voice' }));
+    expect(actions.join).toHaveBeenCalledTimes(1);
+    expect(actions.leave).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(actions.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a call be left after the channel was archived under it', () => {
+    const { store } = fakeStore(inCall('c1'));
+    renderWithIntl(
+      <VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} disabled />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeEnabled();
+  });
+
+  it('puts Turn on sound under the buttons of a wide screen, where it moves none', () => {
+    const { store } = fakeStore(inCall('c1', { audioBlocked: true }));
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.getByRole('button', { name: 'Turn on sound' }).parentElement).toHaveClass(
+      'desktop-s:order-last',
+      'desktop-s:basis-full',
+    );
+  });
+
   it('shows the call buttons as named icons with tooltips, on one DOM node from Join', async () => {
     const { store } = fakeStore();
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
@@ -51,11 +104,11 @@ describe('VoiceRoomControls', () => {
     expect(within(join).getByText('Join voice')).not.toHaveClass('sr-only');
 
     act(() => {
-      store.setState(inCall('c1', { audioBlocked: true }));
+      store.setState(inCall('c1'));
     });
     expect(screen.getByRole('button', { name: 'Leave' })).toBe(join);
     expect(join).toHaveAttribute('data-palette', 'danger');
-    for (const name of ['Leave', 'Mute', 'Share screen', 'Turn on sound']) {
+    for (const name of ['Leave', 'Mute', 'Share screen']) {
       const button = screen.getByRole('button', { name });
       expect(within(button).getByText(name)).toHaveClass('sr-only');
       act(() => {

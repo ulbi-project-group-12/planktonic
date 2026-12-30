@@ -7,7 +7,11 @@ import { useForm } from 'react-hook-form';
 import { NotebookPen } from 'lucide-react';
 import { z } from 'zod';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
-import { useIsInVoiceCall, type VoiceRoomStore } from '@/features/voice-room';
+import {
+  useIsInVoiceCall,
+  useIsJoiningVoiceCall,
+  type VoiceRoomStore,
+} from '@/features/voice-room';
 import { uuidv7 } from '@/shared/lib';
 import { Button, Field, Modal, Textarea, Tooltip } from '@/shared/ui';
 import { addPendingChannelSend } from '../model/composer-drafts';
@@ -44,6 +48,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   const t = useTranslations('channel.voice.summary');
   const tCommon = useTranslations('common.actions');
   const inCall = useIsInVoiceCall(channelId, voiceStore);
+  const joining = useIsJoiningVoiceCall(channelId, voiceStore);
   const send = useSendMessage();
   const [open, setOpen] = useState(false);
   // Beside the drafts: it survives the way to another channel and back (UL-1040).
@@ -134,6 +139,14 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
             <span className="sr-only">{t('open')}</span>
           </Button>
         </Tooltip>
+      ) : joining ? (
+        // A wide header is right-aligned: a button that came only with the connection would move
+        // Leave, Mute and Share under the pointer, so its place is held from the start (UL-836).
+        <span
+          aria-hidden
+          data-slot="call-summary-place"
+          className="hidden size-10 desktop-s:block"
+        />
       ) : null}
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}
       <Modal isShown={open} onClose={hide} title={t('title')} size="m">

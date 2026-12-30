@@ -74,6 +74,8 @@ export function VoiceRoomControls({
   const { join, leave, toggleMic, retryMic, startAudio, toggleScreenShare } = voiceStore.getState();
   // The error notice unmounts when its action works; focus then moves to a button that stays.
   const primaryRef = useRef<HTMLButtonElement>(null);
+  // Join and Leave are one button: the tooltip is Leave's, and Join has none.
+  const [leaveTip, setLeaveTip] = useState(false);
   const micRef = useRef<HTMLButtonElement>(null);
 
   const inCall = status !== 'idle';
@@ -105,7 +107,13 @@ export function VoiceRoomControls({
       data-voice-row={ownRow || undefined}
     >
       {/* One button in both states, inside one tooltip: it keeps its DOM node and the focus. */}
-      <Tooltip content={t('leave')} className={here ? undefined : 'hidden'}>
+      <Tooltip
+        content={t('leave')}
+        open={here && leaveTip}
+        onOpenChange={(next) => {
+          setLeaveTip(here && next);
+        }}
+      >
         <Button
           ref={primaryRef}
           type="button"
@@ -114,8 +122,19 @@ export function VoiceRoomControls({
           size="s"
           disabled={!here && disabled}
           // A call in another channel is said in words: two icons would not.
-          className={here ? ICON_BUTTON : elsewhere ? WORDED_BUTTON : COMPACT_BUTTON}
-          onClick={() => void (here ? leave() : join(workspaceSlug, channelId))}
+          className={
+            here
+              ? ICON_BUTTON
+              : elsewhere
+                ? WORDED_BUTTON
+                : // As high as its neighbours' row on a wide screen.
+                  cn(COMPACT_BUTTON, 'desktop-s:h-10')
+          }
+          onClick={(event) => {
+            if (!here) void join(workspaceSlug, channelId);
+            // The second click of a double click on Join lands on the Leave that replaced it.
+            else if (event.detail <= 1) void leave();
+          }}
         >
           {here ? (
             <PhoneOff className={ICON} aria-hidden />
@@ -171,18 +190,20 @@ export function VoiceRoomControls({
         </Tooltip>
       ) : null}
       {here && audioBlocked ? (
-        <Tooltip content={t('enableAudio')}>
+        // From `desktop-s` up it is under the row: it comes and goes during a call, and in the
+        // row it would move Leave, Mute and Share (UL-836).
+        <div className={cn('contents desktop-s:flex desktop-s:basis-full', UNDER_ROW)}>
           <Button
             type="button"
             variant="subtle"
             size="s"
-            className={ICON_BUTTON}
+            className="relative max-desktop-s:size-11 max-desktop-s:px-0"
             onClick={() => void startAudio()}
           >
-            <Volume2 className={ICON} aria-hidden />
-            <span className="sr-only">{t('enableAudio')}</span>
+            <Volume2 className={COMPACT_ICON} aria-hidden />
+            <span className={COMPACT_TEXT}>{t('enableAudio')}</span>
           </Button>
-        </Tooltip>
+        </div>
       ) : null}
       {elsewhere ? (
         <Button

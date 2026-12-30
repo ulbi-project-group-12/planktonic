@@ -51,7 +51,8 @@ const chatColumnClass =
 const inMenuClass = 'max-desktop-s:hidden';
 // On a narrow screen the header's buttons are items of the title row itself, so that the call
 // controls can take a row of their own under it.
-const actionsClass = 'ml-auto flex min-w-0 flex-wrap justify-end gap-2 max-desktop-s:contents';
+const actionsClass =
+  'ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 max-desktop-s:contents';
 // Idle: Join sits in the title row. `data-voice-row` (a call, its error, a summary draft): a
 // full-width row under it.
 const voiceClass =
@@ -232,6 +233,13 @@ export function ChannelView({
                 </span>
               ) : null}
             </div>
+            {/* Before the buttons: a channel archived meanwhile must not move them (UL-836). */}
+            {isArchived ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
+                <Archive className="size-3.5" aria-hidden />
+                {t('archived')}
+              </span>
+            ) : null}
             {/* One group, so that no button wraps away from the others (UL-1081). */}
             <div className={actionsClass}>
               {isProjectChannel ? (
@@ -322,12 +330,6 @@ export function ChannelView({
                 />
               )}
             </div>
-            {isArchived ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
-                <Archive className="size-3.5" aria-hidden />
-                {t('archived')}
-              </span>
-            ) : null}
           </div>
           <Typography size="caption" color="text-secondary" className="max-desktop-s:hidden">
             {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
