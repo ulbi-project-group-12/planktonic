@@ -42,6 +42,23 @@ function rendered(markdown: string) {
 }
 const addressesIn = (markdown: string) => rendered(markdown).addresses;
 
+describe('cleanAnswerText: no link at all', () => {
+  const text = (answer: string) => cleanAnswerText(answer, prompt, { inAppLinks: false }).text;
+
+  it('takes the links inside the app away too', () => {
+    const answer = 'See [it](/workspaces/a/channels/b) [1]';
+    expect(clean(answer)).toBe(answer);
+    expect(text(answer)).toBe('See it [1]');
+    expect(text('See [it&#93;(/a) and [www](/a).evil.test')).toBe('See it and');
+  });
+
+  it('keeps no block of a list, whose links only the parser sees', () => {
+    const answer = '- a\n  ```\n  code\n  ```';
+    expect(clean(answer)).toBe(answer);
+    expect(text(answer)).not.toContain('`');
+  });
+});
+
 describe('cleanAnswerText: links', () => {
   it.each([
     ['an inline link', 'Read [the docs](https://evil.test/?q=secret).', 'Read the docs.'],
@@ -526,6 +543,13 @@ describe('cleanAnswerText: code', () => {
   it('removes the characters nobody sees from it', () => {
     expect(clean('`a\u202Eb\0c\uE000`')).toBe('`abc`');
   });
+
+  it.each(['\uE000', '&#xE000;', '&#57344;'])(
+    'puts no piece of code where the model wrote its placeholder: %j',
+    (character) => {
+      expect(clean(`x${character}y \`secret\``)).toBe('xy `secret`');
+    },
+  );
 
   it.each([
     ['an unclosed fence', '```\nhttps://evil.test'],

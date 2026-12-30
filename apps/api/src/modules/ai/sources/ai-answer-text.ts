@@ -29,6 +29,13 @@ interface AnsweredPrompt {
   used: readonly AiPromptSource[];
 }
 
+/** What may stay in one text. */
+interface CleaningRules {
+  byNumber: AnsweredPrompt['byNumber'];
+  known: ReadonlySet<string>;
+  inAppLinks: boolean;
+}
+
 /**
  * The text of an answer as Markdown that leads nowhere the server does not know (UL-397). A source
  * can talk a model into writing a link whose address carries what other sources say, so:
@@ -43,6 +50,9 @@ interface AnsweredPrompt {
  *   block inside a list or a quote is kept only if the result, parsed as the renderer parses it, still
  *   has it as a block and leads nowhere else; if not, such blocks are cleaned as text (UL-398).
  *
+ * With `inAppLinks: false` a path inside the app is no link either, and a block inside a list or a quote
+ * is cleaned as text.
+ *
  * The cleaning does not use the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
  * input. Every pattern here is bounded, and what a pattern does not understand loses the characters
  * that would make it a link.
@@ -50,17 +60,18 @@ interface AnsweredPrompt {
 export function cleanAnswerText(
   answer: string,
   prompt: AnsweredPrompt,
+  { inAppLinks = true }: { inAppLinks?: boolean } = {},
 ): { text: string; cited: number[] } {
-  const known = knownAddresses(prompt.used);
+  const rules = { byNumber: prompt.byNumber, known: knownAddresses(prompt.used), inAppLinks };
   // Twice: the cut may leave the start of an address, which is another address, or half a block.
   const long = answer.slice(0, MAX_INPUT_CHARS);
-  const whole = cleanAroundCode(long, prompt.byNumber, known, 'unchecked');
+  const whole = cleanAroundCode(long, rules, 'unchecked');
   // Half a block is cleaned as text and may grow by that: then less is taken, in growing steps.
   let limit = AI_ANSWER_MAX_CHARS;
   for (let step = 0; ;) {
     // The parser is used a fixed number of times: a text that has to shrink again goes without it.
     const blocks = step === 0 ? 'checked' : 'as text';
-    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known, blocks);
+    const cut = cleanAroundCode(cutText(whole.text, limit), rules, blocks);
     const over = cut.text.length - AI_ANSWER_MAX_CHARS;
     if (over <= 0) return { text: cut.text, cited: cut.cited };
     step = Math.max(over, step * 2);
@@ -70,8 +81,7 @@ export function cleanAnswerText(
 
 function cleanAroundCode(
   answer: string,
-  byNumber: AnsweredPrompt['byNumber'],
-  known: ReadonlySet<string>,
+  rules: CleaningRules,
   // What to do with the blocks of lists and quotes. `unchecked` is for a text that is cleaned again.
   blocks: 'checked' | 'unchecked' | 'as text',
 ): { text: string; cited: number[] } {
@@ -80,23 +90,22 @@ function cleanAroundCode(
     .replace(/\r\n?/g, '\n')
     .replace(INVISIBLE, '')
     .replace(CODE_PLACES, '');
-  const nested = blocks === 'as text' ? [] : nestedFences(visible);
+  const nested = blocks === 'as text' || !rules.inAppLinks ? [] : nestedFences(visible);
   if (nested.length > 0) {
-    const kept = cleanWith(visible, nested, byNumber, known);
-    if (blocks === 'unchecked' || isAsMasked(kept, known)) return kept;
+    const kept = cleanWith(visible, nested, rules);
+    if (blocks === 'unchecked' || isAsMasked(kept, rules.known)) return kept;
   }
-  return cleanWith(visible, [], byNumber, known);
+  return cleanWith(visible, [], rules);
 }
 
 function cleanWith(
   visible: string,
   nested: readonly CodeRange[],
-  byNumber: AnsweredPrompt['byNumber'],
-  known: ReadonlySet<string>,
+  rules: CleaningRules,
 ): { text: string; cited: number[]; blocks: string[] } {
   const clean = (strict: boolean) => {
     const { text, pieces, blocks } = maskCode(visible, { strict, blocks: nested });
-    return { text: settled(text, byNumber, known), pieces, blocks };
+    return { text: settled(text, rules), pieces, blocks };
   };
   let cleaned = clean(false);
   if (mayCutCode(cleaned)) cleaned = clean(true);
@@ -135,16 +144,12 @@ function leadsElsewhere(tree: Root, known: ReadonlySet<string>): boolean {
   return false;
 }
 
-function settled(
-  text: string,
-  byNumber: AnsweredPrompt['byNumber'],
-  known: ReadonlySet<string>,
-): string {
+function settled(text: string, { byNumber, known, inAppLinks }: CleaningRules): string {
   const references = new Set<string>();
   let current = text;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const next = withoutAddresses(
-      withoutLinks(withCheckedMarkers(asRead(current), byNumber), references),
+      withoutLinks(withCheckedMarkers(asRead(current), byNumber), references, inAppLinks),
       known,
     );
     if (next === current) return current.trim();
@@ -212,7 +217,7 @@ const HTML_TAG =
 const AUTOLINK =
   /<([a-z][a-z\d+.-]{1,31}:[^<>\s]{0,2000})>|<(?=[a-z][a-z\d+.-]{1,31}:|[^<>\s@]+@)/gi;
 
-function withoutLinks(text: string, references: Set<string>): string {
+function withoutLinks(text: string, references: Set<string>, inAppLinks: boolean): string {
   // A label that is a number is a citation the model wrote as a link.
   const plain = (label: string) => (/^\d+$/.test(label) ? `[${label}]` : label);
   return (
@@ -220,7 +225,8 @@ function withoutLinks(text: string, references: Set<string>): string {
       .replace(INLINE_LINK, (link, image?: string, label?: string, target?: string): string => {
         if (label === undefined || target === undefined) return '] (';
         const path = /^\s*(\S+)/.exec(target)?.[1] ?? '';
-        const stays = !image && !/^\d*$/.test(label) && !/[[\]]/.test(label) && isInAppPath(path);
+        const stays =
+          inAppLinks && !image && !/^\d*$/.test(label) && !/[[\]]/.test(label) && isInAppPath(path);
         return stays ? `[${label}](${path})` : plain(label);
       })
       .replace(DEFINITION, (_line, reference: string) => {
