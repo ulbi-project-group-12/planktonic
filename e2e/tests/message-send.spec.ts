@@ -149,8 +149,9 @@ test.describe(() => {
         await route.continue().catch(() => undefined);
         return;
       }
-      await route.fetch().catch(() => undefined);
+      // Counted before the answer: the message's event may confirm the row first.
       dropped += 1;
+      await route.fetch().catch(() => undefined);
       await route.abort('failed').catch(() => undefined);
     });
 
