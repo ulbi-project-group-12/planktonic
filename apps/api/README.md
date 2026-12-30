@@ -837,8 +837,11 @@ at its 100 suites reads them too, since its suite may have been cut with a later
   parsed, the commit gets a suite `0` with the conclusion `unread`, and `ci_state` is never `SUCCESS`.
   That suite stays: a later version that can parse the result still shows `NEUTRAL` until the head
   is a new commit.
-- Only what is stored counts. Nothing deletes deliveries today; once UL-1024 does, a result whose
-  delivery is gone is not found again, and `SUCCESS` can show although it was a failure. The same for
+- Only what is stored counts. The deliveries of a commit are deleted 30 days after the newest of them
+  was settled (`retention.sweep`), together, so an old failure is not lost next to a newer pass (only
+  a run that ends at its cap can leave a part of them until the next hour).
+  After that a pull request opened on this commit shows no checks, or `SUCCESS` from a suite that
+  runs later; a record keeps the results it has. The same for
   a delivery that never reached us, and for one that came through an earlier installation.
 
 `SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`,
@@ -1183,6 +1186,14 @@ goes with the job: it starts again if 10 000 later failures push the job out wit
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.
+
+**Old service rows (UL-910).** Every hour `retention.sweep` deletes old notifications, ended sessions,
+finished AI requests and settled GitHub deliveries; what is kept how long, and which rows stay, is in
+[docs/architecture.md](../../docs/architecture.md#what-is-deleted-and-when). One statement takes at most
+1000 rows and skips locked ones, with 100 ms between two, and a run takes at most 50 000 rows of a
+table: a table that is already large is emptied over several hours or days. A table that fails does not
+stop the others; the job then fails, and the next hour is its retry. Rows are counted in
+`retention_deleted_total{table}`.
 
 **Searching `ai_chunks` for a user (UL-393).** `modules/ai/retrieval` holds the only query that reads
 the index for a person. The access rule is in its `WHERE`: a chunk of a channel needs that channel in
@@ -1587,7 +1598,7 @@ requests are left out of this HTTP histogram because long-polling would dominate
 realtime-specific metrics are a separate task.
 
 The worker also serves `ai_gate_delayed_total{key, reason}` and `ai_queue_wait_seconds{key}`
-(UL-539), and `ai_requests_swept_total{outcome}` (UL-847).
+(UL-539), `ai_requests_swept_total{outcome}` (UL-847) and `retention_deleted_total{table}` (UL-910).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
 (`http://127.0.0.1:9465/metrics` in host development), switched by the same

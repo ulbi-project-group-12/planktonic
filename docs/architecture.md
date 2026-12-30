@@ -114,6 +114,26 @@ not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4
   support session gets batch links only to images of PUBLIC channels, and no link past its own end.
   Their negative access tests are UL-423 (still open). The AI assistant has no endpoints yet, so it has no checks yet.
 
+## What is deleted, and when
+
+The worker's hourly `retention.sweep` (`apps/api/src/modules/retention`, UL-910) deletes old rows of
+the service tables. The periods are in one place, `RETENTION_DAYS` in `retention.policy.ts`:
+
+| Table               | Deleted                                                                     |
+| ------------------- | --------------------------------------------------------------------------- |
+| `notifications`     | 90 days after the notification was made, read or not                        |
+| `sessions`          | 30 days after the session was revoked or expired, with the exceptions below |
+| `ai_requests`       | 30 days after a `DONE`, `ERROR` or `CANCELLED` request ended                |
+| `github_deliveries` | 30 days after the delivery was settled; a `PENDING` one never               |
+
+- Three kinds of ended sessions stay: the last one a person had (it is when they were last active, for
+  the platform admin), those of a support sign-in whose end is not recorded yet, and those of a person
+  who still has a push subscription without a session ([push.md](push.md)). A deleted session takes
+  its push rows with it; the journal of support sign-ins keeps its row.
+- The results of one commit's checks go together, once the newest of them is old.
+- `task_events` is never deleted: it is the history of a task, which people read. How long `audit_log`
+  is kept is not decided yet; nothing deletes it.
+
 ## Further reading
 
 - [README](../README.md): local setup, environment variables, scripts, CI, releases.

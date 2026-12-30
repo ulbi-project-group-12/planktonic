@@ -52,6 +52,10 @@ answer of its `PATCH` to the same handler. Applying one read twice is safe: the 
 at once, and the badge is never counted by hand but reread from the server. After a read-all the
 list is reread too, because `createdAt <= upTo` alone does not prove that a row was read.
 
+A notification is deleted 90 days after it was made, read or not (UL-910,
+[architecture.md](architecture.md#what-is-deleted-and-when)). An unread one leaves the count without
+an event; the next read of the count is right.
+
 ## The table
 
 | `type`             | Source event                                                                               | Recipients                                                                                                                                        | Timing               | `dedupeKey`                              | `groupKey`               | Telegram / push                |
