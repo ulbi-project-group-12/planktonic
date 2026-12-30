@@ -20,12 +20,10 @@ import { aiSwitchNow } from '../../modules/ai/ai-switch.js';
 import { AiTokenBudget } from '../../modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../modules/ai/provider-gate.js';
 import { QaHandler } from '../../modules/ai/handlers/qa.handler.js';
-import { AI_QA_MAX_DISTANCE } from '../../modules/ai/handlers/qa.prompt.js';
 import {
   type AiRetrievalRequest,
   AiRetrievalService,
 } from '../../modules/ai/retrieval/ai-retrieval.service.js';
-import type { AiRetrievalHit } from '../../modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiMessageSources } from '../../modules/ai/sources/ai-message-sources.js';
 import type { CliOutput } from '../run-cli.js';
 import { EVAL_MESSAGES, EVAL_SCOPE } from './ai-eval-data.js';
@@ -33,11 +31,13 @@ import { EVAL_SLUG, evalUserId } from './ai-eval-ids.js';
 import { AiEvalRepository } from './ai-eval.repository.js';
 import {
   type EvalObserved,
+  EvalSpend,
   evalPassed,
   evalReport,
   hasUnreadableCitations,
   type RawAnswer,
   scoreQuestion,
+  seenHits,
 } from './ai-eval-score.js';
 import { EVAL_QUESTIONS, type EvalQuestion } from './fixtures/ai-eval-questions.js';
 
@@ -48,16 +48,7 @@ import { EVAL_QUESTIONS, type EvalQuestion } from './fixtures/ai-eval-questions.
 const MAX_GATE_WAIT_MS = 60_000;
 
 /** What one run of the handler showed, filled by the wrappers around its search and its model. */
-interface Seen {
-  hits: string[][];
-  unreadable: boolean;
-}
-
-/** The hits the handler takes from its search, by the rule of `QaHandler`: their messages. */
-const usedHits = (hits: readonly AiRetrievalHit[]): string[][] =>
-  hits
-    .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
-    .map(({ messageIds }) => messageIds);
+type Seen = Pick<EvalObserved, 'hits' | 'returned' | 'unreadable'>;
 
 /**
  * `ai eval` (UL-400): the reference questions, each asked as its user. The whole path is that of
@@ -67,8 +58,7 @@ const usedHits = (hits: readonly AiRetrievalHit[]): string[][] =>
  */
 @Injectable()
 export class AiEvalService {
-  private readonly models = new Set<string>();
-  private readonly tokens = { in: 0, out: 0 };
+  private readonly spend = new EvalSpend();
 
   constructor(
     private readonly repository: AiEvalRepository,
@@ -105,10 +95,11 @@ export class AiEvalService {
       const observed = retrievalOnly ? await this.search(question) : await this.ask(question);
       rows.push(scoreQuestion(question, observed, retrievalOnly));
     }
-    const models = [this.embedder.model ?? '-', ...this.models];
+    const models = [this.embedder.model ?? '-', ...this.spend.models];
     for (const line of evalReport(rows, { retrievalOnly, models })) output.out(line);
     if (!retrievalOnly) {
-      output.out(`Chat tokens: ${String(this.tokens.in)} in, ${String(this.tokens.out)} out`);
+      const { tokensIn, tokensOut } = this.spend;
+      output.out(`Chat tokens: ${String(tokensIn)} in, ${String(tokensOut)} out`);
     }
     return evalPassed(rows, retrievalOnly) ? 0 : 1;
   }
@@ -129,7 +120,13 @@ export class AiEvalService {
 
   private async search(question: EvalQuestion): Promise<EvalObserved> {
     const userId = evalUserId(question.asUser);
-    const observed: EvalObserved = { hits: [], answer: null, unreadable: false, error: null };
+    const observed: EvalObserved = {
+      hits: [],
+      returned: [],
+      answer: null,
+      unreadable: false,
+      error: null,
+    };
     try {
       const scope = await this.scopeAccess.resolve(userId, EVAL_SCOPE);
       const hits = await this.retrieval.search({
@@ -141,7 +138,7 @@ export class AiEvalService {
           return Promise.resolve();
         },
       });
-      return { ...observed, hits: usedHits(hits) };
+      return { ...observed, ...seenHits(hits) };
     } catch (error) {
       return { ...observed, error: errorLabel(error) };
     }
@@ -149,7 +146,7 @@ export class AiEvalService {
 
   private async ask(question: EvalQuestion): Promise<EvalObserved> {
     const userId = evalUserId(question.asUser);
-    const seen: Seen = { hits: [], unreadable: false };
+    const seen: Seen = { hits: [], returned: [], unreadable: false };
     let request: AiRequest;
     try {
       const created = await this.requests.createRequest(
@@ -179,17 +176,14 @@ export class AiEvalService {
     const retrieval = {
       search: async (request: AiRetrievalRequest) => {
         const hits = await this.retrieval.search(request);
-        seen.hits = usedHits(hits);
+        Object.assign(seen, seenHits(hits));
         return hits;
       },
       confirmReadable: this.retrieval.confirmReadable.bind(this.retrieval),
     };
     const chain = {
       chat: async (options: Parameters<AiModelChain['chat']>[0]) => {
-        const answer = await this.chain.chat(options);
-        this.models.add(answer.model);
-        this.tokens.in += answer.tokensIn;
-        this.tokens.out += answer.tokensOut;
+        const answer = await this.spend.count(this.chain.chat(options));
         seen.unreadable = hasUnreadableCitations(answer.data as RawAnswer);
         return answer;
       },

@@ -1,6 +1,8 @@
 // How a run of the reference set is judged and printed (UL-400): pure. It takes ids and yes or no
 // only, so no text of a message or an answer can reach the output.
 
+import { spentTokens } from '../../modules/ai/ai-failure.js';
+import { AI_QA_MAX_DISTANCE } from '../../modules/ai/handlers/qa.prompt.js';
 import { evalMessageId, evalMessageLabel, closedMessageIds } from './ai-eval-data.js';
 import type { EvalQuestion } from './fixtures/ai-eval-questions.js';
 
@@ -16,6 +18,8 @@ export const AI_EVAL_TOP_HITS = 5;
 export interface EvalObserved {
   /** The hits the search gave the handler, the nearest first: the messages of each. */
   hits: readonly (readonly string[])[];
+  /** Every message the search returned, those the handler drops as too far included. */
+  returned: readonly string[];
   /** Null when no answer was stored: retrieval only, or `error` says why. */
   answer: { sufficient: boolean; cited: readonly string[] } | null;
   /** The model wrote citations the server does not read. */
@@ -39,6 +43,52 @@ export interface EvalRow {
   passed: boolean;
   citedLabels: string[];
   error: string | null;
+}
+
+/** What a search showed: the hits `QaHandler` takes, by its rule, and all that came back. */
+export function seenHits(
+  hits: readonly { distance: number; messageIds: string[] }[],
+): Pick<EvalObserved, 'hits' | 'returned'> {
+  return {
+    hits: hits
+      .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
+      .map(({ messageIds }) => messageIds),
+    returned: hits.flatMap(({ messageIds }) => messageIds),
+  };
+}
+
+/** The models and the chat tokens of a run, those of paid answers that ended in an error too. */
+export class EvalSpend {
+  readonly models = new Set<string>();
+  tokensIn = 0;
+  tokensOut = 0;
+
+  async count<T extends { model: string; tokensIn: number; tokensOut: number }>(
+    call: Promise<T>,
+  ): Promise<T> {
+    try {
+      const answer = await call;
+      this.add(answer);
+      return answer;
+    } catch (error) {
+      this.add(spentTokens(error));
+      throw error;
+    }
+  }
+
+  private add({
+    model,
+    tokensIn,
+    tokensOut,
+  }: {
+    model: string | null;
+    tokensIn: number;
+    tokensOut: number;
+  }): void {
+    if (model !== null) this.models.add(model);
+    this.tokensIn += tokensIn;
+    this.tokensOut += tokensOut;
+  }
 }
 
 /** What `chat` got from the model, before the server's rules. */
@@ -67,7 +117,7 @@ export function scoreQuestion(
   const expected = question.expect.map(evalMessageId);
   const allowed = new Set([...expected, ...question.allow.map(evalMessageId)]);
   const closed = closedMessageIds(question.asUser);
-  const { hits, answer, error } = observed;
+  const { hits, returned, answer, error } = observed;
   const cited = answer?.cited ?? [];
   // From 1; 0: in no hit.
   const places = expected.map((id) => hits.findIndex((hit) => hit.includes(id)) + 1);
@@ -79,7 +129,7 @@ export function scoreQuestion(
       : cited.every((id) => allowed.has(id)) &&
         (expected.length === 0 ? cited.length === 0 : cited.some((id) => expected.includes(id)));
   const sufficient = answer === null ? null : answer.sufficient === question.sufficient;
-  const leak = [...hits.flat(), ...cited].some((id) => closed.has(id));
+  const leak = [...returned, ...cited].some((id) => closed.has(id));
   return {
     id: question.id,
     user: question.asUser,

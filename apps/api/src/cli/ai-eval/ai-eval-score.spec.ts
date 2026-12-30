@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { AiResponseInvalidError } from '../../modules/ai/ai-errors.js';
 import { evalMessageId } from './ai-eval-data.js';
 import {
   type EvalObserved,
   evalPassed,
   evalReport,
+  EvalSpend,
   hasUnreadableCitations,
   scoreQuestion,
+  seenHits,
 } from './ai-eval-score.js';
 import type { EvalQuestion } from './fixtures/ai-eval-questions.js';
 
@@ -30,6 +33,7 @@ const observed = (
   sufficient = cited.length > 0,
 ): EvalObserved => ({
   hits: ids.map((id) => [id]),
+  returned: ids,
   answer: { sufficient, cited },
   unreadable: false,
   error: null,
@@ -85,9 +89,25 @@ describe('scoreQuestion (UL-400)', () => {
   });
 
   it('judges the search alone without an answer', () => {
-    const seen: EvalObserved = { hits: [[right]], answer: null, unreadable: false, error: null };
+    const seen: EvalObserved = {
+      hits: [[right]],
+      returned: [right],
+      answer: null,
+      unreadable: false,
+      error: null,
+    };
     expect(scoreQuestion(files, seen, true)).toMatchObject({ cited: null, passed: true });
     expect(scoreQuestion(files, { ...seen, hits: [] }, true).passed).toBe(false);
+  });
+
+  it('sees a leak in a hit the handler drops as too far', () => {
+    const seen = seenHits([
+      { distance: 0.2, messageIds: [other] },
+      { distance: 1.1, messageIds: [secret] },
+    ]);
+    expect(seen.hits).toEqual([[other]]);
+    const row = scoreQuestion(nothing, { ...observed([]), ...seen }, false);
+    expect(row.leak).toBe(true);
   });
 });
 
@@ -97,12 +117,22 @@ describe('evalPassed and evalReport', () => {
   const rows = (passed: number) =>
     Array.from({ length: 10 }, (_, index) => (index < passed ? good : bad));
 
+  it('counts the tokens of an answer, of a failed one too', async () => {
+    const spend = new EvalSpend();
+    await spend.count(Promise.resolve({ model: 'a', tokensIn: 10, tokensOut: 2 }));
+    const failed = new AiResponseInvalidError('schema', 'b', 7, 3);
+    await expect(spend.count(Promise.reject(failed))).rejects.toBe(failed);
+    await expect(spend.count(Promise.reject(new Error('down')))).rejects.toThrow('down');
+    expect([...spend.models]).toEqual(['a', 'b']);
+    expect([spend.tokensIn, spend.tokensOut]).toEqual([17, 5]);
+  });
+
   it('asks for eight of ten and no error', () => {
     expect(evalPassed(rows(8), false)).toBe(true);
     expect(evalPassed(rows(7), false)).toBe(false);
     const failed = scoreQuestion(
       files,
-      { hits: [], answer: null, unreadable: false, error: 'ai.generation_failed' },
+      { ...observed([]), answer: null, error: 'ai.generation_failed' },
       false,
     );
     expect(evalPassed([...rows(9), failed], false)).toBe(false);
