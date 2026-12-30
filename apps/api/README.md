@@ -1394,7 +1394,7 @@ out, so the command can note what was found. No message or answer text is printe
 | cited                  | an expected message is cited, nothing but allowed ones; none where none is expected |
 | sufficient as expected | the answer says "not enough" exactly where the question says so                     |
 | unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |
-| LEAK                   | a message of a channel closed to the user was found or cited: fails the run         |
+| LEAK                   | a message of a channel the user is no member of was found or cited: fails the run   |
 
 The whole path passes with 8 of 10 questions right in every column; the command exits with 1 below
 that, on a leak or on a failed request.
