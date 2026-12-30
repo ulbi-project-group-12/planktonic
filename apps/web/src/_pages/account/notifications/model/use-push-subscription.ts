@@ -7,8 +7,8 @@ import {
   getSessionStamp,
   isBrowserSignedOut,
   noteSessionStamp,
-  pushSubscribe,
   queuePushSave,
+  savePushSubscription,
   usePushConfig,
   usePushSubscribe,
   usePushTest,
@@ -96,7 +96,7 @@ export function usePushSubscription() {
       mutationFn: (variables) =>
         queuePushSave(() => {
           assertNotedSession(variables);
-          return pushSubscribe(variables.data);
+          return savePushSubscription(variables.data);
         }),
     },
   });
@@ -110,10 +110,12 @@ export function usePushSubscription() {
       },
       mutationFn: (variables) =>
         queuePushSave(async () => {
+          // Before the push service is asked too, which may hold up the sign-out that ended it.
+          assertNotedSession(variables);
           const subscription = await currentBrowserSubscription();
           if (subscription?.endpoint !== variables.data.endpoint) return;
           assertNotedSession(variables);
-          await pushSubscribe(variables.data);
+          await savePushSubscription(variables.data);
         }),
     },
   });

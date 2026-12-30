@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { forgetPushSubscription, resetPushSavesForTests } from './push-binding';
+import { resetPushSavesForTests } from './push-binding';
 import { setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
   ensurePushBinding,
   ensureSessionHandlers,
+  refreshAccessToken,
   resetPushBindingForTests,
   sessionStore,
   signIn,
@@ -83,6 +84,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   resetPushBindingForTests();
   resetPushSavesForTests();
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
@@ -247,7 +249,7 @@ it('does not send a save that waited past the sign-out', async () => {
   });
   sessionStore.setState({ accessToken: token('session-2', 1) });
 
-  // The api forgets the browser first; the waiting save would bind it again.
+  // The api is asked to delete the row; the waiting save would bind it again.
   const signedOut = signOut();
   saves.release();
   await signedOut;
@@ -279,42 +281,364 @@ it('sends nothing without the notification permission', async () => {
   expect(pushCalls()).toEqual([]);
 });
 
-it('on sign-out deletes the subscription on the server first, then in the browser', async () => {
+/** A signed-in tab whose session start has sent the browser's subscription. */
+async function startBound(accessToken = token('session-1', 1)) {
+  sessionStore.setState({ accessToken, restoreStatus: 'done' });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+  calls.length = 0;
+  events.length = 0;
+}
+
+/** Answers the logout with `answer`, everything else as `stubApi` does. */
+function answerLogout(answer: (signal?: AbortSignal | null) => Promise<Response>) {
+  const other = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const response = await other(input, init);
+    return input === '/api/auth/logout' ? answer(init?.signal) : response;
+  });
+}
+
+/** Holds `getSubscription` until `release`; `asked` counts the calls. */
+function holdPushService() {
+  const { getRegistration } = navigator.serviceWorker;
+  const held = Promise.withResolvers<undefined>();
+  const state = {
+    asked: 0,
+    tokenWhenAsked: '' as string | undefined,
+    release: () => {
+      held.resolve(undefined);
+    },
+  };
+  navigator.serviceWorker.getRegistration = async () => {
+    state.tokenWhenAsked = sessionStore.getState().accessToken;
+    const registration = (await getRegistration())!;
+    const getSubscription = () => {
+      state.asked += 1;
+      events.push('getSubscription');
+      return held.promise.then(() => registration.pushManager.getSubscription());
+    };
+    return { pushManager: { getSubscription } } as unknown as ServiceWorkerRegistration;
+  };
+  return state;
+}
+
+/** Lets a clean-up that waits for nothing any more finish. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const unsubscribeCalls = () => calls.filter(({ url }) => url === '/api/push/unsubscribe');
+const signInAs = (email: string) => signIn({ email, password: 'example-passphrase' });
+
+it('on sign-out sends the logout and the deletion at once, then drops the subscription in the browser', async () => {
   stubBrowser('granted');
   stubApi();
-  sessionStore.setState({ accessToken: 'token-a' });
+  await startBound();
+  const push = holdPushService();
+  push.release();
 
-  await signOut();
+  const signedOut = signOut();
+  await settle();
+  await signedOut;
+  await vi.waitFor(() => {
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
 
-  expect(pushCalls()).toEqual([
+  expect([...events].sort().slice(0, 2)).toEqual([
+    'POST /api/auth/logout',
+    'POST /api/push/unsubscribe',
+  ]);
+  expect(events.slice(2)).toEqual(['getSubscription', 'browser unsubscribe']);
+  expect(unsubscribeCalls()).toEqual([
     {
       url: '/api/push/unsubscribe',
       method: 'POST',
-      authorization: 'Bearer token-a',
+      authorization: `Bearer ${token('session-1', 1)}`,
       body: { endpoint: ENDPOINT },
     },
   ]);
-  expect(events).toEqual([
-    'POST /api/push/unsubscribe',
-    'browser unsubscribe',
-    'POST /api/auth/logout',
-  ]);
-  expect(sessionStore.getState().accessToken).toBeUndefined();
+  // The local session was cleared before the browser was asked.
+  expect(push.tokenWhenAsked).toBeUndefined();
+  // Only the deletion outlives the tab: a late logout answer could clear a newer sign-in's cookie.
+  const optionsOf = (url: string) =>
+    vi.mocked(globalThis.fetch).mock.calls.find(([input]) => input === url)?.[1];
+  expect(optionsOf('/api/push/unsubscribe')).toMatchObject({ keepalive: true });
+  expect(optionsOf('/api/auth/logout')).toBeDefined();
+  expect(optionsOf('/api/auth/logout')).not.toHaveProperty('keepalive');
 });
 
-it('still signs out when the push service or the api does not answer', async () => {
+it('signs out without waiting for a push service that never answers', async () => {
   stubBrowser('granted');
-  vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url === '/api/auth/logout') return Promise.resolve(Response.json({ ok: true }));
-    return Promise.reject(new TypeError('Failed to fetch'));
-  });
-  sessionStore.setState({ accessToken: 'token-a' });
+  stubApi();
+  await startBound();
+  const push = holdPushService();
 
   await signOut();
 
-  expect(unsubscribe).toHaveBeenCalledOnce();
+  expect(events).toContain('POST /api/auth/logout');
   expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
+  await pause();
+  expect(push.asked).toBe(1);
+  expect(unsubscribe).not.toHaveBeenCalled();
+
+  // Nor does it hold up the saves of the next session.
+  stubBrowser('granted');
+  await signInAs('bea@example.com');
+  await vi.waitFor(() => {
+    expect(calls.at(-1)).toMatchObject({ method: 'PUT', authorization: 'Bearer token-b' });
+  });
+});
+
+it.each(['getRegistration', 'getSubscription'] as const)(
+  'signs out when %s throws',
+  async (method) => {
+    stubBrowser('granted');
+    stubApi();
+    await startBound();
+    const fail = () => {
+      throw new DOMException('', 'IndexSizeError');
+    };
+    navigator.serviceWorker.getRegistration =
+      method === 'getRegistration'
+        ? fail
+        : () =>
+            Promise.resolve({
+              pushManager: { getSubscription: fail },
+            } as unknown as ServiceWorkerRegistration);
+
+    await signOut();
+    await pause();
+
+    expect(events).toContain('POST /api/auth/logout');
+    expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
+  },
+);
+
+it('does not ask the push service while the logout still waits for the session lock', async () => {
+  stubBrowser('granted');
+  stubApi();
+  await startBound();
+  const push = holdPushService();
+  push.release();
+  vi.useFakeTimers();
+  const other = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  const refresh = Promise.withResolvers<Response>();
+  vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+    input === '/api/auth/refresh' ? refresh.promise : other(input, init),
+  );
+  const refreshing = refreshAccessToken();
+  const signedOut = signOut();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await signedOut;
+
+  // Local state is cleared, and the row is deleted without the push service.
+  expect(sessionStore.getState().accessToken).toBeUndefined();
+  expect(events).toEqual(['POST /api/push/unsubscribe']);
+
+  refresh.resolve(Response.json({ accessToken: 'late-token' }));
+  await refreshing;
+  await vi.advanceTimersByTimeAsync(10);
+  expect(events).toEqual([
+    'POST /api/push/unsubscribe',
+    'POST /api/auth/logout',
+    'getSubscription',
+    'browser unsubscribe',
+  ]);
+});
+
+it('drops the subscription 2 s after a logout that gets no answer', async () => {
+  stubBrowser('granted');
+  stubApi();
+  await startBound();
+  const push = holdPushService();
+  push.release();
+  vi.useFakeTimers();
+  answerLogout(
+    (signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('', 'AbortError'));
+        });
+      }),
+  );
+
+  const signedOut = signOut();
+  await vi.advanceTimersByTimeAsync(1_900);
+  expect(push.asked).toBe(0);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(3_000);
+  await signedOut;
+  expect(sessionStore.getState().accessToken).toBeUndefined();
+});
+
+it('still drops the subscription in the browser when the network is down', async () => {
+  stubBrowser('granted');
+  stubApi();
+  await startBound();
+  const fetcher = vi.mocked(globalThis.fetch);
+  fetcher.mockClear().mockRejectedValue(new TypeError('Failed to fetch'));
+
+  await signOut();
+
+  await vi.waitFor(() => {
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+  expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
+  // The deletion of the same endpoint is not asked for twice.
+  expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual([
+    '/api/auth/logout',
+    '/api/push/unsubscribe',
+  ]);
+});
+
+it('still drops the subscription in the browser when the session lock is refused', async () => {
+  stubBrowser('granted');
+  stubApi();
+  await startBound();
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: () => Promise.reject(new DOMException('', 'InvalidStateError')) },
+  });
+  try {
+    await signOut();
+    await vi.waitFor(() => {
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
+    expect(sessionStore.getState().accessToken).toBeUndefined();
+  } finally {
+    Reflect.deleteProperty(navigator, 'locks');
+  }
+});
+
+it('does not ask the push service once somebody has signed in while the logout was answered', async () => {
+  stubBrowser('granted');
+  stubApi();
+  const answer = Promise.withResolvers<Response>();
+  answerLogout(() => answer.promise);
+  await startBound();
+  const push = holdPushService();
+  const signedOut = signOut();
+  await settle();
+
+  // In another tab: a finished sign-in there takes the shared marker away.
+  clearSignedOutFlag();
+  answer.resolve(Response.json({}));
+  await signedOut;
+  await pause();
+  expect(push.asked).toBe(0);
+});
+
+it.each([
+  ['asks the api to delete the row after a logout that failed', 503, 1],
+  ['leaves the row to a logout that succeeded', 200, 0],
+])('%s, when this tab has not sent the subscription', async (_name, status, count) => {
+  stubBrowser('granted');
+  stubApi();
+  answerLogout(() => Promise.resolve(Response.json({}, { status })));
+  sessionStore.setState({ accessToken: 'token-a', restoreStatus: 'done' });
+
+  await signOut();
+  await vi.waitFor(() => {
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  expect(unsubscribeCalls().map(({ authorization }) => authorization)).toEqual(
+    Array.from({ length: count }, () => 'Bearer token-a'),
+  );
+});
+
+it.each([
+  ['here', () => signInAs('bea@example.com')],
+  [
+    'in another tab',
+    () => {
+      clearSignedOutFlag();
+      return Promise.resolve();
+    },
+  ],
+])(
+  'keeps the subscription of whoever signed in %s while the clean-up ran',
+  async (_name, enter) => {
+    stubBrowser('granted');
+    stubApi();
+    answerLogout(() => Promise.resolve(Response.json({}, { status: 503 })));
+    // Nothing sent from this tab: the row would be deleted only after the push service answers.
+    sessionStore.setState({ accessToken: 'token-a', restoreStatus: 'done' });
+    const push = holdPushService();
+    await signOut();
+    await vi.waitFor(() => {
+      expect(push.asked).toBe(1);
+    });
+
+    await enter();
+    push.release();
+    await pause();
+
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(unsubscribeCalls()).toEqual([]);
+  },
+);
+
+it.each([
+  ['drops the subscription after a sign-in that was refused', 401, 1],
+  ['keeps it after a sign-in that was accepted', 200, 0],
+])('without storage %s', async (_name, status, dropped) => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('', 'QuotaExceededError');
+  });
+  stubBrowser('granted');
+  stubApi();
+  sessionStore.setState({ accessToken: 'token-a', restoreStatus: 'done' });
+  const push = holdPushService();
+  await signOut();
+  await vi.waitFor(() => {
+    expect(push.asked).toBe(1);
+  });
+  if (status === 401) {
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({}, { status }));
+    await expect(signInAs('bea@example.com')).rejects.toMatchObject({ status });
+  } else {
+    await signInAs('bea@example.com');
+  }
+  push.release();
+  await pause();
+  expect(unsubscribe).toHaveBeenCalledTimes(dropped);
+});
+
+it('binds the next session again after a deletion that was still on its way', async () => {
+  stubBrowser('granted');
+  stubApi();
+  await startBound();
+  const other = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  const deletion = Promise.withResolvers<Response>();
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const response = await other(input, init);
+    return input === '/api/push/unsubscribe' ? deletion.promise : response;
+  });
+  const push = holdPushService();
+  await signOut();
+  // The clean-up asks the browser before anyone is back, and finds the next session afterwards.
+  await vi.waitFor(() => {
+    expect(push.asked).toBe(1);
+  });
+  await signInAs('ada@example.com');
+  push.release();
+
+  const saves = () => pushCalls().filter(({ method }) => method === 'PUT');
+  await vi.waitFor(() => {
+    expect(saves()).toHaveLength(1);
+  });
+  deletion.resolve(new Response(null, { status: 204 }));
+  await vi.waitFor(() => {
+    expect(saves()).toHaveLength(2);
+  });
+  expect(saves().map(({ authorization }) => authorization)).toEqual([
+    'Bearer token-b',
+    'Bearer token-b',
+  ]);
+  expect(unsubscribe).not.toHaveBeenCalled();
 });
 
 it.each(['default', 'denied', undefined] as const)(
@@ -332,8 +656,8 @@ it.each(['default', 'denied', undefined] as const)(
     });
     sessionStore.setState({ accessToken: 'token-a' });
 
-    expect(forgetPushSubscription()).toBeUndefined();
     await signOut();
+    await pause();
 
     expect(getRegistration).not.toHaveBeenCalled();
     expect(getSubscription).not.toHaveBeenCalled();
@@ -359,14 +683,17 @@ it.each(['default', 'denied', 'granted'] as const)(
     });
 
     vi.stubGlobal('Notification', { permission });
-    const forgotten = forgetPushSubscription();
+    const push = holdPushService();
+    const signedOut = signOut();
     // Allowed again before the waiting save runs: only the sign-out keeps it back.
     vi.stubGlobal('Notification', { permission: 'granted' });
     saves.release();
     saves.release();
-    await forgotten;
-    await settle();
+    await signedOut;
+    await pause();
 
     expect(pushCalls().filter(({ method }) => method === 'PUT')).toHaveLength(2);
+    // The push service is asked by the clean-up only, not by the save that will not be sent.
+    expect(push.asked).toBe(permission === 'granted' ? 1 : 0);
   },
 );

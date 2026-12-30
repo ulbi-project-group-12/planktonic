@@ -4,8 +4,13 @@ import base from './playwright.config.js';
 // The main scenarios in the other two engines (UL-743): `pnpm e2e:browsers`, in CI the workflow
 // e2e-browsers. The stand and the settings are playwright.config.ts's own.
 
-/** Sign-in, sending a message, the task card. An explicit list: a new spec does not join alone. */
-const SPECS = ['auth-flow.spec.ts', 'message-send.spec.ts', 'task-card.spec.ts'];
+/** Sign-in, sign-out with push, sending a message, the task card. An explicit list: a new spec does not join alone. */
+const SPECS = [
+  'auth-flow.spec.ts',
+  'message-send.spec.ts',
+  'sign-out-push.spec.ts',
+  'task-card.spec.ts',
+];
 
 // Each engine signs in with a setup project of its own, so a CI leg needs one browser installed.
 const engines = [

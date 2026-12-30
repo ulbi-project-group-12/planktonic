@@ -65,6 +65,12 @@ native device:
 - A revoke deletes the row (the `push_subscriptions_drop_on_session_revoke` trigger), whichever path
   ended the session. An expired session fires no trigger; `PushSubscriptionsRepository.listForUser`
   skips it, and the user's next save deletes the row.
+- On sign-out the web client sends the logout without waiting for push. Next to it, it asks the
+  api to delete the endpoint this tab sent last (`POST /api/push/unsubscribe`): that covers a logout
+  that fails and a row still bound to another session of the same person. The browser's own
+  subscription is dropped last, once the logout is answered or 2 s after it was sent, and only while
+  nobody has signed in in this browser again, in any tab. The push service is not asked earlier,
+  because a page can stop at that call (`forgetPushSubscription`, UL-1078).
 - Every sender reads `listForUser` when it sends, not when it queues. A message the push service has
   already accepted cannot be recalled; its TTL bounds it (10 minutes for the test notification).
 

@@ -11,7 +11,20 @@ import { pushSubscribe, pushUnsubscribe } from './generated/api';
  * previous person's notifications after someone else signs in.
  */
 
+/** On sign-out: the limit of the request to the api, and the wait for the answer to the logout. */
 const SIGN_OUT_PUSH_TIMEOUT_MS = 2_000;
+
+/**
+ * The endpoint this tab sent last. With it a sign-out can tell the api which row to delete without
+ * asking the browser's push service, which may not answer.
+ */
+let savedEndpoint: string | undefined;
+
+/** Every save goes through here (and through `queuePushSave`). */
+export function savePushSubscription(request: PushSubscriptionRequest): Promise<void> {
+  savedEndpoint = request.endpoint;
+  return pushSubscribe(request);
+}
 
 async function existingSubscription(): Promise<PushSubscription | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
@@ -37,7 +50,13 @@ let rebindsAsked = 0;
  */
 export function queuePushSave<T>(save: () => Promise<T>): Promise<T> {
   const result = (lastSave ?? Promise.resolve()).then(save);
-  const tail = result.then(
+  holdLaterSaves(result);
+  return result;
+}
+
+/** Lets the saves asked for from now on run once `work` is over, however it ends. */
+function holdLaterSaves(work: Promise<unknown>): void {
+  const tail = work.then(
     () => undefined,
     () => undefined,
   );
@@ -45,12 +64,12 @@ export function queuePushSave<T>(save: () => Promise<T>): Promise<T> {
   void tail.then(() => {
     if (lastSave === tail) lastSave = undefined;
   });
-  return result;
 }
 
 /** Tests only: forget the saves of the test before, a waiting one is not sent any more. */
 export function resetPushSavesForTests(): void {
   lastSave = undefined;
+  savedEndpoint = undefined;
   rebindsAsked += 1;
 }
 
@@ -74,43 +93,90 @@ export function rebindPushSubscription(): Promise<void> {
 
 async function saveSubscription(isCurrent: () => boolean): Promise<void> {
   try {
+    // Before the push service is asked too: a sign-out must not find the page held up by it.
+    if (!isCurrent()) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const subscription = await existingSubscription();
     const request = subscription && subscriptionRequest(subscription);
-    if (request && isCurrent()) await pushSubscribe(request);
+    if (request && isCurrent()) await savePushSubscription(request);
   } catch {
     // Best effort: the settings page sends it again, and the next session start retries.
   }
 }
 
+export interface EndedSession {
+  /** The token of the account that leaves. */
+  accessToken: string | undefined;
+  /** Resolves once the logout request is on its way, or cannot be sent at all. */
+  logoutSent: Promise<void>;
+  /** Whether the api confirmed the logout. Resolves when the request is over, however it ends. */
+  loggedOut: Promise<boolean>;
+  /** Whether nobody has signed in in this browser since, in any tab. */
+  mayDrop: () => boolean;
+}
+
 /**
- * Sign-out: the api forgets this browser's subscription first (while the session can still
- * authenticate the request), then the browser drops it. Bounded, so a slow push service or api
- * never holds up signing out.
+ * Sign-out: this browser stops getting the pushes of the account that leaves. Nothing waits for it.
+ *
+ * The logout itself deletes the rows bound to the session it ends (the trigger
+ * `push_subscriptions_drop_on_session_revoke`). The row can outlive that when the logout fails or
+ * the row is still bound to another session of the same person, so the api is also asked to delete
+ * the last endpoint this tab sent, at once and next to the logout.
+ *
+ * The push service comes last: in WebKit `getSubscription()` was seen to stop the whole page, and
+ * whatever has not been sent by then never is.
  */
-export function forgetPushSubscription(
-  timeoutMs = SIGN_OUT_PUSH_TIMEOUT_MS,
-): Promise<void> | undefined {
+export function forgetPushSubscription(session: EndedSession): void {
   // A save still waiting would bind the browser to the account that is leaving.
   rebindsAsked += 1;
-  // Without the permission there is nothing to forget, and the push service is not asked: a revoked
-  // permission deactivates the subscriptions (Push API), and the api drops their rows on a 404/410.
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted')
-    return undefined;
-  // No service worker, nothing to forget: undefined lets sign-out go on without waiting a tick.
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined;
-  const forget = (async () => {
-    const subscription = await existingSubscription();
-    if (!subscription) return;
-    try {
-      await pushUnsubscribe(
-        { endpoint: subscription.endpoint },
-        { signal: AbortSignal.timeout(timeoutMs) },
-      );
-    } catch {
-      // The browser still unsubscribes below; the api drops the row on the next 404/410 send.
-    }
-    await subscription.unsubscribe();
-  })().catch(() => undefined);
-  return Promise.race([forget, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+  const endpoint = savedEndpoint;
+  savedEndpoint = undefined;
+  // Without the permission the push service is not asked: a revoked permission deactivates the
+  // subscriptions (Push API), and the logout deletes the session's row.
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (endpoint) deleteRow(endpoint, session.accessToken);
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  // Best effort: a subscription that stays is bound to the next account by its own sign-in.
+  dropBrowserSubscription(session, endpoint).catch(() => undefined);
+}
+
+/**
+ * Asks the api to delete the row of the account that leaves; another person's row stays. The token
+ * is given here, so that a 401 is final (`apiFetch`) and the next session's token is never used. If
+ * the same person signs in again meanwhile, their save is sent once more after this request.
+ */
+function deleteRow(endpoint: string, accessToken: string | undefined): void {
+  if (!accessToken) return;
+  const request = pushUnsubscribe(
+    { endpoint },
+    {
+      keepalive: true,
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeoutMs: SIGN_OUT_PUSH_TIMEOUT_MS,
+    },
+  ).catch(() => undefined);
+  holdLaterSaves(Promise.all([lastSave, request]));
+}
+
+async function dropBrowserSubscription(
+  { accessToken, logoutSent, loggedOut, mayDrop }: EndedSession,
+  deletedEndpoint: string | undefined,
+): Promise<void> {
+  await logoutSent;
+  // The answer proves that the request has left. Without one, the time is enough for it to leave.
+  const isLoggedOut = await Promise.race([
+    loggedOut,
+    new Promise<false>((resolve) => {
+      setTimeout(() => {
+        resolve(false);
+      }, SIGN_OUT_PUSH_TIMEOUT_MS);
+    }),
+  ]);
+  if (!mayDrop()) return;
+  const subscription = await existingSubscription();
+  // Asked again, right before it goes: all tabs and accounts of the browser share the subscription.
+  if (!subscription || !mayDrop()) return;
+  const { endpoint } = subscription;
+  if (!isLoggedOut && endpoint !== deletedEndpoint) deleteRow(endpoint, accessToken);
+  await subscription.unsubscribe();
 }
