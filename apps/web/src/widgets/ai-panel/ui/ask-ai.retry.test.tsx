@@ -170,16 +170,19 @@ describe('AskAi: asking a failed question again', () => {
     },
   );
 
-  it.each(['queued', 'running', 'cancelled', 'done'] as const)(
-    'offers no Retry outside a failure (%s)',
-    async (state) => {
-      requests[A] = { ...aiRequestMock(state), id: A };
-      storeRequestId(SLUG, A);
-      render();
-      await screen.findByRole('button', { name: /New question|Cancel/ });
-      expect(retryButton()).not.toBeInTheDocument();
-    },
-  );
+  it.each([
+    ['queued', 'Your question is in the queue'],
+    ['running', 'Preparing the answer'],
+    ['cancelled', 'The question was cancelled'],
+    ['done', 'The answer is ready'],
+  ] as const)('offers no Retry outside a failure (%s)', async (state, text) => {
+    requests[A] = { ...aiRequestMock(state), id: A };
+    storeRequestId(SLUG, A);
+    render();
+    // "New question" is there before the request is read, so it says nothing of the state.
+    await screen.findByText(text);
+    expect(retryButton()).not.toBeInTheDocument();
+  });
 
   it('sends one POST for a double press, also after the panel is reopened', async () => {
     const held = holdAnswer(accepted);

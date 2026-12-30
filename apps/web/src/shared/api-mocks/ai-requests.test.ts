@@ -86,6 +86,12 @@ describe('aiRequestHandlers', () => {
     });
   });
 
+  it('answers about the workspace it was set up for', async () => {
+    server.use(...aiRequestHandlers('error', 'other-team'));
+    const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
+    expect(AiRequest.parse(await read.json()).scope.workspaceSlug).toBe('other-team');
+  });
+
   it.each(['queued', 'running'] as const)('%s: cancels the request', async (scenario) => {
     server.use(...aiRequestHandlers(scenario));
     const response = await post(`/${AI_REQUEST_MOCK_ID}/cancel`);

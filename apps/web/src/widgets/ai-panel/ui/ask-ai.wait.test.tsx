@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { NextIntlClientProvider } from 'next-intl';
@@ -97,6 +97,43 @@ describe('AskAi: when to ask again, and how long the queue is', () => {
     ])('speaks Russian in %s', async (timeZone, time) => {
       const alert = await refused(aiQuotaExhaustedMock(), timeZone, 'ru');
       expect(alert).toHaveTextContent(`Лимит ИИ пока исчерпан. Попробуйте снова после ${time}.`);
+    });
+
+    // Chicago is at UTC-6: the refusal at 17:00, the reset at 18:00, midnight at 06:00 UTC.
+    it.each([
+      ['a minute passes', () => vi.advanceTimersByTime(60_000)],
+      [
+        'the tab comes back after a sleep',
+        () => document.dispatchEvent(new Event('visibilitychange')),
+      ],
+    ])('names the date once midnight has passed and %s', async (_name, pass) => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setInterval', 'clearInterval'],
+        shouldAdvanceTime: false,
+      });
+      vi.setSystemTime(new Date('2026-12-09T23:00:00.000Z'));
+      const alert = await refused(aiQuotaExhaustedMock(), 'America/Chicago');
+      expect(alert).toHaveTextContent('after 6:00 PM.');
+      vi.setSystemTime(new Date('2026-12-10T06:00:00.000Z'));
+      act(() => {
+        pass();
+      });
+      expect(alert).toHaveTextContent('after Dec 9, 2026, 6:00 PM.');
+    });
+
+    it('stops looking at the clock once the panel is gone', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      server.use(
+        http.post('*/api/ai/requests', () =>
+          HttpResponse.json(aiQuotaExhaustedMock(), { status: 429 }),
+        ),
+      );
+      const view = render();
+      await userEvent.type(screen.getByRole('textbox'), 'Why?{Control>}{Enter}{/Control}');
+      await screen.findByRole('alert');
+      expect(vi.getTimerCount()).toBe(1);
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it.each([undefined, 'soon'])('keeps the plain text when resetAt is %s', async (resetAt) => {

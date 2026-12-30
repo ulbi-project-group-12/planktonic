@@ -1,7 +1,7 @@
 'use client';
 
 import { useFormatter, useTranslations } from 'next-intl';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { quotaReset } from '../model/quota-reset';
 import { useSecondsLeft, type RateLimitWait } from '../model/rate-limit-wait';
@@ -11,9 +11,30 @@ const HOUR_S = 3600;
 const MINUTES_UP_TO_S = 2 * HOUR_S;
 const HOURS_UP_TO_S = 48 * HOUR_S;
 
-/** The time to the minute, read at each render: the panel may stay open past midnight. */
-const currentMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
-const noSubscription = () => () => undefined;
+const MINUTE_MS = 60_000;
+const currentMinute = () => Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
+
+/**
+ * The time to the minute. While `ticking` it is looked at again every minute and on the way back to
+ * the tab: a panel left open passes midnight. Which day that makes is the formatter's to say, so
+ * no midnight of a zone, DST or not, is computed here.
+ */
+function useCurrentMinute(ticking: boolean): number {
+  const subscribe = useCallback(
+    (onTick: () => void) => {
+      if (!ticking) return () => undefined;
+      const timer = setInterval(onTick, MINUTE_MS);
+      // A sleeping computer runs its timers late.
+      document.addEventListener('visibilitychange', onTick);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', onTick);
+      };
+    },
+    [ticking],
+  );
+  return useSyncExternalStore(subscribe, currentMinute, currentMinute);
+}
 
 /** What to say of a question the server did not take, sent from the form or asked again. */
 export function useSendFailure(error: unknown, wait: RateLimitWait | null) {
@@ -21,7 +42,8 @@ export function useSendFailure(error: unknown, wait: RateLimitWait | null) {
   const errorText = useApiErrorText();
   const format = useFormatter();
   const seconds = useSecondsLeft(wait);
-  const now = useSyncExternalStore(noSubscription, currentMinute, currentMinute);
+  const reset = wait === null ? quotaReset(error) : null;
+  const now = useCurrentMinute(reset !== null);
   // The refusal is an alert once; how long it lasts changes, so it is a quiet status next to it.
   let errorMessage: string | undefined;
   let waitMessage: string | undefined;
@@ -35,7 +57,6 @@ export function useSendFailure(error: unknown, wait: RateLimitWait | null) {
       waitMessage = t('waitHours', { hours: Math.ceil(seconds / HOUR_S) });
     else waitMessage = t('waitDays', { days: Math.ceil(seconds / (24 * HOUR_S)) });
   } else if (error) {
-    const reset = quotaReset(error);
     if (reset) {
       // In the viewer's zone, which the provider sets: the day is named when it is not today.
       const today = format.dateTime(reset.at, 'date') === format.dateTime(now, 'date');

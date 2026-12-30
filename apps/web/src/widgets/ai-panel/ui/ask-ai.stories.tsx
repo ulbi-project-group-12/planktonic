@@ -29,10 +29,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const mockApi = (scenario: AiRequestMockScenario) =>
+/** The mocks answer about the story's own workspace, or a retry would be sent for another one. */
+const mockApi = (scenario: AiRequestMockScenario, workspaceSlug: string) =>
   startApiMocks({
     workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
-    handlers: aiRequestHandlers(scenario),
+    handlers: aiRequestHandlers(scenario, workspaceSlug),
   });
 
 /**
@@ -48,7 +49,7 @@ function state(
     args: { workspaceSlug },
     loaders: [
       async () => {
-        await mockApi(scenario);
+        await mockApi(scenario, workspaceSlug);
         if (requestId === null) clearStoredRequestId(workspaceSlug);
         else storeRequestId(workspaceSlug, requestId);
         return {};
@@ -67,7 +68,7 @@ export const RunningWithPreview: Story = {
   args: { workspaceSlug: 'story-preview' },
   loaders: [
     async () => {
-      await mockApi('running');
+      await mockApi('running', 'story-preview');
       const requestId = id('5');
       storeRequestId('story-preview', requestId);
       const text = 'The launch moved to **Friday** [1]. The migration task is ';
@@ -89,7 +90,7 @@ export const FailedAndRateLimited: Story = {
   args: { workspaceSlug: 'story-retry-waits' },
   loaders: [
     async () => {
-      await mockApi('error');
+      await mockApi('error', 'story-retry-waits');
       storeRequestId('story-retry-waits', id('9'));
       updateAskDraft('story-retry-waits', { wait: startRateLimitWait(45_000) });
       return {};
@@ -102,7 +103,7 @@ export const QuotaExhausted: Story = {
   args: { workspaceSlug: 'story-quota' },
   loaders: [
     async () => {
-      await mockApi('quota-exhausted');
+      await mockApi('quota-exhausted', 'story-quota');
       clearStoredRequestId('story-quota');
       updateAskDraft('story-quota', {
         text: 'What did we decide about the launch?',
@@ -120,7 +121,7 @@ function rateLimited(name: string, ms: number): Pick<Story, 'loaders' | 'args'> 
     args: { workspaceSlug },
     loaders: [
       async () => {
-        await mockApi('queued');
+        await mockApi('queued', workspaceSlug);
         clearStoredRequestId(workspaceSlug);
         updateAskDraft(workspaceSlug, {
           text: 'What did we decide about the launch?',

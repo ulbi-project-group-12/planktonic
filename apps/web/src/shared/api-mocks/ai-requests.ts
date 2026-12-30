@@ -177,7 +177,15 @@ const switchedOff: AiRequestCreate503 = {
  * The handlers of one scenario, for `withApiMocks(...)` in a story or `server.use(...)` in a test.
  * The created request echoes the body's kind, scope and question.
  */
-export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandler[] {
+export function aiRequestHandlers(
+  scenario: AiRequestMockScenario,
+  workspaceSlug = 'alpha-team',
+): RequestHandler[] {
+  /** The stored state as a request of this workspace: a retry from it asks about the same one. */
+  const stored = (state: AiRequestMockState, id: unknown): AiRequest => {
+    const request = aiRequestMock(state);
+    return { ...request, id: String(id), scope: { ...request.scope, workspaceSlug } };
+  };
   if (scenario === 'quota-exhausted') {
     return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
   }
@@ -193,16 +201,10 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
       const { kind, scope, question } = await request.json();
       return { ...aiRequestMock('queued'), kind, scope, question: question ?? null };
     }),
-    getAiRequestGetMockHandler200(({ params }) => ({
-      ...aiRequestMock(scenario),
-      id: params.requestId,
-    })),
+    getAiRequestGetMockHandler200(({ params }) => stored(scenario, params.requestId)),
     finished
       ? getAiRequestCancelMockHandler409(alreadyFinished)
-      : getAiRequestCancelMockHandler200(({ params }) => ({
-          ...aiRequestMock('cancelled'),
-          id: params.requestId,
-        })),
+      : getAiRequestCancelMockHandler200(({ params }) => stored('cancelled', params.requestId)),
   ];
 }
 
