@@ -66,7 +66,8 @@ beforeEach(async () => {
             apiKey: 'int-test-key',
             model: 'fake-embed',
             batchSize: 10,
-            limits: { rpm: 1000, rpd: 10_000, backgroundShare: 0.8 },
+            // `rpd` is in tokens: the whole chat is indexed at once here, in the BULK priority.
+            limits: { rpm: 1000, rpd: 10_000_000, backgroundShare: 1 },
           },
           gate,
         ),
