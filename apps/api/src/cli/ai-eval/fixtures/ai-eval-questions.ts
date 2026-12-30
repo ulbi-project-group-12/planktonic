@@ -9,10 +9,7 @@ export interface EvalQuestion {
   question: string;
   /** Every one of these should be found, and the answer should cite at least one. */
   expect: readonly string[];
-  /**
-   * May be cited as well, being about the same matter and true to it; anything else cited is
-   * wrong. A neighbour about another matter does not belong here.
-   */
+  /** May be cited as well, as it belongs in a good answer to this very question; else wrong. */
   allow: readonly string[];
   sufficient: boolean;
 }
@@ -23,7 +20,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Почему для очереди фоновых задач выбрали BullMQ, а не RabbitMQ?',
     expect: ['queue-why'],
-    allow: ['queue-delayed', 'queue-compare', 'queue-appendonly', 'queue-compose'],
+    allow: ['queue-delayed', 'queue-compare'],
     sufficient: true,
   },
   {
@@ -39,7 +36,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Сколько живёт access-токен?',
     expect: ['access-ttl'],
-    allow: ['refresh-ttl', 'token-401', 'token-401-why'],
+    allow: ['refresh-ttl'],
     sufficient: true,
   },
   {
@@ -47,15 +44,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'C',
     question: 'Как решили показывать непрочитанные сообщения на узком экране телефона?',
     expect: ['unread-mobile'],
-    allow: [
-      'unread-mention',
-      'unread-muted',
-      'unread-problem',
-      'unread-options',
-      'unread-no-bar',
-      'unread-server',
-      'unread-count-source',
-    ],
+    allow: ['unread-mention', 'unread-muted', 'unread-problem', 'unread-options', 'unread-no-bar'],
     sufficient: true,
   },
   {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiResponseInvalidError } from '../../modules/ai/ai-errors.js';
-import { evalMessageId } from './ai-eval-data.js';
+import { EVAL_MESSAGES, evalMessageId, evalMessageLabel } from './ai-eval-data.js';
 import {
   type EvalObserved,
   evalPassed,
@@ -81,6 +81,21 @@ describe('scoreQuestion (UL-400)', () => {
     expect(citing('backup-restored')).toMatchObject({ cited: true, passed: true, extra: 1 });
     // The same channel and near it, about another thing.
     expect(citing('deploy-root')).toMatchObject({ cited: false, passed: false, extra: 1 });
+  });
+
+  it.each([
+    ['q01', 'app-backend:21'],
+    ['q01', 'app-backend:22'],
+    ['q03', 'app-backend:14'],
+    ['q03', 'app-backend:15'],
+    ['q04', 'app-web:20'],
+    ['q04', 'app-web:21'],
+  ])('fails %s citing %s, true but not asked for (UL-1088)', (id, label) => {
+    const question = EVAL_QUESTIONS.find((one) => one.id === id)!;
+    const beside = EVAL_MESSAGES.find((one) => evalMessageLabel(one.id) === label)!.id;
+    const cited = [...question.expect.map(evalMessageId), beside];
+    const row = scoreQuestion(question, observed(cited, cited), false);
+    expect(row).toMatchObject({ found: true, cited: false, passed: false });
   });
 
   it('wants no citation and "not enough" where nothing answers', () => {
