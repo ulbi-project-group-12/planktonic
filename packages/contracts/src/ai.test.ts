@@ -68,6 +68,23 @@ describe('CreateAiRequestSchema', () => {
     expect(extra.error?.issues).toMatchObject([{ path: ['question'] }]);
   });
 
+  it('takes a position for a catch-up only, as digits a bigint holds (UL-405)', () => {
+    const at = (afterSeq: unknown) => CreateAiRequestSchema.safeParse({ ...catchup, afterSeq });
+    for (const afterSeq of ['0', '120', '9223372036854775807']) {
+      expect(at(afterSeq).data?.afterSeq).toBe(afterSeq);
+    }
+    // A generated client may send null for an unset optional field.
+    expect(at(null).success).toBe(true);
+    for (const afterSeq of [120, '', '-1', '01', '1e3', ' 1', '9223372036854775808']) {
+      expect(at(afterSeq).success, String(afterSeq)).toBe(false);
+    }
+    const other = { ...catchup, kind: 'WEEKLY' };
+    expect(CreateAiRequestSchema.safeParse({ ...other, afterSeq: null }).success).toBe(true);
+    expect(
+      CreateAiRequestSchema.safeParse({ ...other, afterSeq: '120' }).error?.issues,
+    ).toMatchObject([{ path: ['afterSeq'], params: { code: 'validation.invalid_format' } }]);
+  });
+
   it('limits the question and needs a client request id', () => {
     const qa = { ...catchup, kind: 'QA' };
     expect(CreateAiRequestSchema.safeParse({ ...qa, question: '   ' }).success).toBe(false);
@@ -148,6 +165,24 @@ describe('AiResult task drafts (UL-409)', () => {
   });
 });
 
+describe('AiResult of a catch-up (UL-405)', () => {
+  const result = { text: '- Launch moved [1]', sufficient: true, citations: [] };
+  const catchup = { afterSeq: '0', toSeq: '340', missed: 340, covered: 60 };
+
+  it('says what it covers, and stays valid without it', () => {
+    expect(AiResult.parse({ ...result, catchup })).toEqual({ ...result, catchup });
+    expect(AiResult.parse(result)).toEqual(result);
+  });
+
+  it('refuses a position that is a number and a count below 0', () => {
+    for (const change of [{ toSeq: 340 }, { missed: -1 }, { covered: 1.5 }]) {
+      expect(AiResult.safeParse({ ...result, catchup: { ...catchup, ...change } }).success).toBe(
+        false,
+      );
+    }
+  });
+});
+
 describe('AiRequest', () => {
   const queued = {
     id: REQUEST_ID,
@@ -166,6 +201,10 @@ describe('AiRequest', () => {
   it('accepts a queued request with or without a known position and wait', () => {
     expect(AiRequest.parse(queued)).toEqual(queued);
     expect(AiRequest.safeParse({ ...queued, position: null, etaMs: undefined }).success).toBe(true);
+  });
+
+  it('names the position of a catch-up', () => {
+    expect(AiRequest.parse({ ...queued, afterSeq: '0' }).afterSeq).toBe('0');
   });
 
   it('accepts a finished request with its result or error', () => {

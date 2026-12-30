@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { ChannelId } from './channel.js';
 import { type ErrorCode } from './errors.js';
+import { seqCursor } from './message.js';
 import { ProjectKey } from './project.js';
+import { ReadSeq } from './read-state.js';
 import { TaskDescriptionSchema, TaskTitleSchema } from './task.js';
 import { WorkspaceSlug } from './workspace.js';
 
@@ -59,7 +61,8 @@ export function isAiTerminalStatus(status: AiStatus): boolean {
  * The data a request reads. The api checks that the author may read the whole scope when the
  * request is created, and the retrieval itself only ever sees what the author may read (STACK
  * §7.3). Which kinds accept which scope types is a rule of the api service, not of this schema:
- * `TASKS` takes only a `THREAD` of a project's channel (UL-409).
+ * `TASKS` takes only a `THREAD` of a project's channel (UL-409), `CATCHUP` only a `CHANNEL` that is
+ * no direct or group conversation (UL-405).
  */
 export const AiScope = z
   .discriminatedUnion('type', [
@@ -92,6 +95,9 @@ export const AiQuestionSchema = z
  * Body of `POST /ai/requests`. `question` is required for `QA` and refused for every other kind;
  * `null` means no question, as an absent field does (generated clients may send `null` for an
  * unset optional field).
+ * `afterSeq` is for `CATCHUP` only: summarize the messages of the channel with a greater `seq`. Send the
+ * position the channel was opened with, as the reader's own pointer moves on as soon as the messages
+ * are on screen. Without it that pointer counts, as it is when the request is made.
  * `clientRequestId` makes the call idempotent: a retry with the same id returns the request stored
  * by the first call and spends no quota (the same rule as `clientMsgId` for messages).
  */
@@ -100,6 +106,7 @@ export const CreateAiRequestSchema = z
     kind: AiKind,
     scope: AiScope,
     question: AiQuestionSchema.nullish(),
+    afterSeq: seqCursor('afterSeq', true).nullish(),
     clientRequestId: z.uuid(),
   })
   .superRefine((body, ctx) => {
@@ -116,6 +123,14 @@ export const CreateAiRequestSchema = z
         code: 'custom',
         path: ['question'],
         message: 'Only a QA request takes a question',
+        params: { code: 'validation.invalid_format' },
+      });
+    }
+    if (body.kind !== 'CATCHUP' && body.afterSeq != null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['afterSeq'],
+        message: 'Only a CATCHUP request takes a position',
         params: { code: 'validation.invalid_format' },
       });
     }
@@ -199,11 +214,29 @@ export type AiTaskDraft = z.infer<typeof AiTaskDraftSchema>;
 export const AiTaskDraftsSchema = z.array(AiTaskDraftSchema).max(AI_TASK_DRAFTS_MAX);
 
 /**
+ * What a catch-up covers (UL-405). `missed` are the messages of the channel after `afterSeq` that were
+ * not deleted, `covered` those of them the summary was written from: the newest ones that fit and have
+ * a text. `toSeq` is the newest covered one, or `afterSeq` when there is none.
+ */
+export const AiCatchupSchema = z
+  .object({
+    afterSeq: ReadSeq,
+    toSeq: ReadSeq,
+    missed: z.int().nonnegative(),
+    covered: z.int().nonnegative(),
+  })
+  .meta({ id: 'AiCatchup' });
+
+export type AiCatchup = z.infer<typeof AiCatchupSchema>;
+
+/**
  * The outcome of a `DONE` request. `text` is Markdown (rendered with HTML off) that refers to
  * `citations` by their `n`. `sufficient: false` means the data the author may read was not enough
  * for an answer; `text` then says so instead of guessing (STACK §7.4).
  *
  * `taskDrafts` is there for a `TASKS` request only, and may be empty: the thread holds no work.
+ * `catchup` is there for a `CATCHUP` request only. With `missed: 0` there was nothing to summarize, and
+ * no model was asked.
  */
 export const AiResult = z
   .object({
@@ -211,6 +244,7 @@ export const AiResult = z
     sufficient: z.boolean(),
     citations: z.array(AiCitation),
     taskDrafts: AiTaskDraftsSchema.optional(),
+    catchup: AiCatchupSchema.optional(),
   })
   .meta({ id: 'AiResult' });
 
@@ -258,6 +292,7 @@ export const AiEtaMs = z.int().nonnegative();
  * - `result` is set only when `DONE`; `error` only when `ERROR`. A `DONE` request has `result: null`
  *   while its author cannot read its scope or a source the answer was written from (they left the
  *   project or a channel, the thread was deleted).
+ * - `afterSeq` is the position a `CATCHUP` summarizes from: send it again to repeat the request.
  * - `finishedAt` is set once the request reaches a terminal status.
  */
 export const AiRequest = z
@@ -266,6 +301,7 @@ export const AiRequest = z
     kind: AiKind,
     scope: AiScope,
     question: z.string().nullable(),
+    afterSeq: ReadSeq.optional(),
     status: AiStatus,
     position: AiQueuePosition.nullable(),
     etaMs: AiEtaMs.optional(),

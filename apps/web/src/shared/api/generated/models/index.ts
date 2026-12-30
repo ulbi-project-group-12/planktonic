@@ -167,6 +167,7 @@ export * from './adminWorkspaces403';
 export * from './adminWorkspaces404';
 export * from './adminWorkspacesParams';
 export * from './adminWorkspacesSort';
+export * from './aiCatchup';
 export * from './aiCitation';
 export * from './aiDailyRequestsExhaustedResponse';
 export * from './aiDailyRequestsExhaustedResponseCode';
