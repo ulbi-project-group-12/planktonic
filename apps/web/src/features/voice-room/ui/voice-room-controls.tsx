@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Headphones,
@@ -32,6 +32,11 @@ interface VoiceRoomControlsProps {
   store?: VoiceRoomStore;
 }
 
+/**
+ * For this long after a call ended by itself, pressing Join does nothing: it takes the place of
+ * a button the user may have been about to press, and joining opens the microphone.
+ */
+const REJOIN_GUARD_MS = 600;
 /** Icon only on a narrow screen (UL-853); the text stays the button's name. */
 const COMPACT_BUTTON = 'max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0';
 const COMPACT_ICON = 'size-5 desktop-s:size-3.5';
@@ -77,6 +82,22 @@ export function VoiceRoomControls({
   // Join and Leave are one button: the tooltip is Leave's, and Join has none.
   const [leaveTip, setLeaveTip] = useState(false);
   const micRef = useRef<HTMLButtonElement>(null);
+
+  // Every end but the user's own Leave comes with an error.
+  const endedByItselfRef = useRef(-Infinity);
+  useEffect(
+    () =>
+      voiceStore.subscribe((next, previous) => {
+        if (previous.status !== 'idle' && next.status === 'idle' && next.error !== null) {
+          endedByItselfRef.current = Date.now();
+        }
+      }),
+    [voiceStore],
+  );
+  const joinUnlessJustEnded = () => {
+    if (Date.now() - endedByItselfRef.current < REJOIN_GUARD_MS) return;
+    void join(workspaceSlug, channelId);
+  };
 
   const inCall = status !== 'idle';
   const here = inCall && callChannelId === channelId;
@@ -131,9 +152,11 @@ export function VoiceRoomControls({
                   cn(COMPACT_BUTTON, 'desktop-s:h-10')
           }
           onClick={(event) => {
-            if (!here) void join(workspaceSlug, channelId);
-            // The second click of a double click on Join lands on the Leave that replaced it.
-            else if (event.detail <= 1) void leave();
+            // Join and Leave take each other's place: the second click of a double click on one
+            // must not press the other.
+            if (event.detail > 1) return;
+            if (here) void leave();
+            else joinUnlessJustEnded();
           }}
         >
           {here ? (
@@ -247,7 +270,7 @@ export function VoiceRoomControls({
           onJoinAgain={() => {
             // The first button stays in place through join (Join, then Leave).
             primaryRef.current?.focus();
-            void join(workspaceSlug, channelId);
+            joinUnlessJustEnded();
           }}
         />
       ) : null}
