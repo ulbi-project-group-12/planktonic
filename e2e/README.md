@@ -59,9 +59,9 @@ than pinning a different Playwright version.
 
 ## Other engines: WebKit and Firefox (UL-743)
 
-`playwright.browsers.config.ts` runs three specs, and only these, in WebKit and in Firefox:
-`auth-flow.spec.ts` (sign-in), `message-send.spec.ts` and `task-card.spec.ts`. A new spec joins
-only when it is added to the list in that file.
+`playwright.browsers.config.ts` runs four specs, and only these, in WebKit and in Firefox:
+`auth-flow.spec.ts` (sign-in), `sign-out-push.spec.ts`, `message-send.spec.ts` and
+`task-card.spec.ts`. A new spec joins only when it is added to the list in that file.
 
 ```bash
 pnpm --filter @app/e2e exec playwright install webkit firefox   # once per machine
@@ -145,6 +145,12 @@ both tabs (UL-837), signing in in one of them brings back the unsent messages of
 `tests/sign-out-other-tab.spec.ts` covers a sign-out in one of two tabs (UL-839): the other tab goes
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
+
+`tests/sign-out-push.spec.ts` covers a sign-out while the browser's push service does not answer
+(UL-1078): the logout goes out before the push service is asked and the session has ended, and a late
+answer does not take the push subscription of whoever has signed in in another tab meanwhile. The
+page's `navigator.serviceWorker` and `Notification` are replaced by a stub: a test browser has no real
+push subscription, so real push stays a check by hand.
 
 `tests/late-reply-answer.spec.ts` covers a sign-out while a thread reply waits for its answer
 (UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the

@@ -1,4 +1,4 @@
-# The main browser scenarios (sign-in, sending a message, the task card) in WebKit and Firefox
+# The main browser scenarios (sign-in, sign-out, messages, the task card) in WebKit and Firefox
 # (UL-743): e2e/playwright.browsers.config.ts. On every push to main and nightly, not on pull
 # requests.
 #
@@ -32,7 +32,7 @@ jobs:
       matrix:
         browser: [webkit, firefox]
     runs-on: ubuntu-24.04
-    # Three specs, but the stand is built and started as for the whole suite, and a browser that is
+    # Four specs, but the stand is built and started as for the whole suite, and a browser that is
     # not cached yet brings many system packages.
     timeout-minutes: 25
     services:
