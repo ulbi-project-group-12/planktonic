@@ -142,6 +142,13 @@ const leave = () => stand.prisma.channelMember.deleteMany({ where: { channelId, 
 const remove = (id: string) =>
   stand.prisma.message.update({ where: { id }, data: { deletedAt: new Date() } });
 
+/** A message of the reader; `send` writes as somebody else. */
+async function own(body: string) {
+  const sent = await send(channelId, body);
+  await stand.prisma.message.update({ where: { id: sent.id }, data: { authorId: reader } });
+  return sent;
+}
+
 async function reply(parentId: string, body: string): Promise<void> {
   await stand.prisma.message.create({
     data: {
@@ -294,6 +301,66 @@ describe('a catch-up that runs', () => {
     expect(await counted('ai:budget')).toEqual(['0']);
     // It was asked all the same.
     expect(await counted('ai:requests')).toEqual(['1']);
+  });
+
+  it('takes the messages of the reader as context, and counts them nowhere', async () => {
+    const mine = await own('When do we ship?');
+    const missed = await send(channelId, 'We ship on Friday');
+    await own('Thanks');
+    model.script(
+      CHAT_MODEL,
+      tells({ text: 'It is Friday.', sources: [1, 2] }, { text: 'You said thanks.', sources: [3] }),
+    );
+
+    const requestId = await ask('0');
+    expect(await run(requestId)).toBe('DONE');
+    for (const text of ['When do we ship?', 'We ship on Friday', 'Thanks']) {
+      expect(model.bodies[0]).toContain(text);
+    }
+    expect((await read(requestId)).result).toMatchObject({
+      text: '- It is Friday. [1][2]',
+      citations: [{ sourceId: mine.id }, { sourceId: missed.id }],
+      catchup: { afterSeq: '0', toSeq: missed.seq, missed: 1, covered: 1 },
+    });
+  });
+
+  it.each([
+    ['nothing else came', false],
+    ['what others wrote is deleted', true],
+  ])('asks no model for the messages of the reader alone: %s', async (_name, deleted) => {
+    if (deleted) await remove((await send(channelId, 'deleted words')).id);
+    await own('my words');
+
+    const requestId = await ask('0');
+    expect(await run(requestId)).toBe('DONE');
+    expect(model.bodies).toHaveLength(0);
+    expect((await read(requestId)).result).toEqual({
+      text: AI_NOTHING_MISSED_TEXT.en,
+      sufficient: false,
+      citations: [],
+      catchup: { afterSeq: '0', toSeq: '0', missed: 0, covered: 0 },
+    });
+    expect(await counted('ai:budget')).toEqual(['0']);
+  });
+
+  it('keeps what was missed when the reader wrote more than the limit since', async () => {
+    const mine = AI_CATCHUP_MAX_MESSAGES + 3;
+    await stand.prisma.message.createMany({
+      data: Array.from({ length: mine + 1 }, (_, n) => ({
+        ...{ channelId, clientMsgId: randomUUID(), seq: BigInt(n + 1) },
+        ...{ authorId: n === 0 ? DEFAULT_AUTHOR_ID : reader },
+        ...{ body: `w${String(n + 1)}.`, bodyText: `w${String(n + 1)}.` },
+      })),
+    });
+    const requestId = await ask('0');
+    expect(await run(requestId)).toBe('DONE');
+    expect(model.bodies[0]).toContain('w1.');
+    expect(model.bodies[0]).toContain(`w${String(mine + 1)}.`);
+    expect(model.bodies[0]).not.toContain('w2.');
+    expect((await read(requestId)).result?.catchup).toEqual({
+      ...{ afterSeq: '0', toSeq: '1' },
+      ...{ missed: 1, covered: 1 },
+    });
   });
 
   it('finds nothing after a position past the last message', async () => {

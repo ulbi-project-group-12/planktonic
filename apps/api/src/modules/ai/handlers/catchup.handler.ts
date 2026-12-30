@@ -38,9 +38,9 @@ interface Place {
 }
 
 interface Missed {
-  /** All of them, those a prompt cannot hold included. */
+  /** All messages of other people, those a prompt cannot hold included. */
   total: number;
-  /** The newest that may be a source, newest first. */
+  /** Those that may be a source, the newest first, and after them the reader's own; none without one. */
   docs: MissedDoc[];
 }
 
@@ -49,8 +49,11 @@ interface Missed {
  * points comes back, each with the messages it was written from. The position comes from the client and
  * opens nothing: access is to the whole channel, checked before the claim and before each send.
  *
- * As for `QaHandler`, the texts are read right before each model is asked. With no message to read no
- * model is asked at all. Safe to run again from the start.
+ * The reader's own messages are not missed: they go along as context, count nowhere, and no point
+ * stands on them alone.
+ *
+ * As for `QaHandler`, the texts are read right before each model is asked. With nothing
+ * missed to read no model is asked at all. Safe to run again from the start.
  */
 @Injectable()
 export class CatchupHandler implements AiHandler {
@@ -119,7 +122,7 @@ export class CatchupHandler implements AiHandler {
     const { data, ...usage } = answer;
     try {
       if (!prompt) throw new Error('The model was asked without a prompt');
-      const { text, citations } = checkedPoints(data, prompt.byNumber);
+      const { text, citations } = checkedPoints(data, prompt);
       const sufficient = text !== '';
       return {
         result: AiResult.parse({
@@ -138,38 +141,41 @@ export class CatchupHandler implements AiHandler {
 
   /** The texts last: `read` checks access and leaves out what was deleted since the ids were listed. */
   private async read({ userId, workspaceId, channelId, afterSeq }: Place): Promise<Missed> {
-    const { total, newest } = await this.repository.findMissedMessages(
+    const { total, messages } = await this.repository.findMissedMessages(
+      userId,
       channelId,
       BigInt(afterSeq),
       AI_CATCHUP_MAX_MESSAGES,
     );
     const docs = await this.sources.read(
       { userId, workspaceId },
-      newest.map(({ id }) => id),
+      messages.map(({ id }) => id),
     );
     const byId = new Map(docs.map((doc) => [doc.ref.id, doc]));
-    return {
-      total,
-      docs: newest.flatMap(({ id, seq, replyCount }) => {
-        const doc = byId.get(id);
-        return doc ? [{ ...doc, seq, replyCount }] : [];
-      }),
-    };
+    const found = messages.flatMap(({ id, ...place }) => {
+      const doc = byId.get(id);
+      return doc ? [{ ...doc, ...place }] : [];
+    });
+    return { total, docs: found.some(({ own }) => !own) ? found : [] };
   }
 }
 
 /** The points under the server's rules; nothing in them is trusted (OWASP LLM01). */
 function checkedPoints(
   { points }: CatchupAnswer,
-  byNumber: ReturnType<typeof buildCatchupPrompt>['byNumber'],
+  { byNumber, used }: ReturnType<typeof buildCatchupPrompt>,
 ): Pick<AiResult, 'text' | 'citations'> {
+  const missed = new Set<string | undefined>(used.flatMap(({ own, ref }) => (own ? [] : [ref.id])));
   const kept = points
     .map(({ text, sources }) => ({
       text: pointText(text),
       citations: checkedCitations(sources, byNumber),
     }))
-    // A point nobody can check is not shown.
-    .filter(({ text, citations }) => text !== '' && citations.length > 0)
+    // A point nobody can check is not shown, nor one that tells the reader only what they wrote.
+    .filter(
+      ({ text, citations }) =>
+        text !== '' && citations.some(({ sourceId }) => missed.has(sourceId)),
+    )
     .slice(0, AI_CATCHUP_MAX_POINTS);
   return {
     text: kept
@@ -205,14 +211,15 @@ function pointText(text: string): string {
 function coverage(
   { afterSeq }: Place,
   { total }: Missed,
-  used: readonly Pick<MissedDoc, 'seq'>[],
+  used: readonly Pick<MissedDoc, 'seq' | 'own'>[],
 ): AiCatchup {
+  const covered = used.filter(({ own }) => !own);
   return {
     afterSeq,
-    toSeq: String(used.at(-1)?.seq ?? afterSeq),
+    toSeq: String(covered.at(-1)?.seq ?? afterSeq),
     // Counted beside the list, not in one snapshot with it.
-    missed: Math.max(total, used.length),
-    covered: used.length,
+    missed: Math.max(total, covered.length),
+    covered: covered.length,
   };
 }
 

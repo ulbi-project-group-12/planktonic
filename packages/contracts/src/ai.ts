@@ -214,9 +214,11 @@ export type AiTaskDraft = z.infer<typeof AiTaskDraftSchema>;
 export const AiTaskDraftsSchema = z.array(AiTaskDraftSchema).max(AI_TASK_DRAFTS_MAX);
 
 /**
- * What a catch-up covers (UL-405). `missed` are the messages of the channel after `afterSeq` that were
- * not deleted, `covered` those of them the summary was written from: the newest ones that fit and have
- * a text. `toSeq` is the newest covered one, or `afterSeq` when there is none.
+ * What a catch-up covers (UL-405). `missed` are the messages of other people in the channel after
+ * `afterSeq` that were not deleted: the reader's own are not missed, as in `unreadCount`, which counts
+ * deleted ones too and so may be larger. `covered` are those of them the summary was written from, the
+ * newest ones that fit and have a text, so never more than `missed`. `toSeq` is the newest covered one,
+ * or `afterSeq` when there is none.
  */
 export const AiCatchupSchema = z
   .object({

@@ -1262,7 +1262,10 @@ The newest messages after it go to the model, at most 200, cut to 2 000 characte
 ceiling of a prompt; not the replies in threads (only their number), files or reactions. The server writes the list itself:
 a point keeps the sources that were in the prompt, one without any is dropped, and links, addresses and
 markers of the model are removed from its text. `result.catchup` says how many messages were missed and how many
-of them the summary covers. With nothing to read no model is asked, and the reserved tokens go back.
+of them the summary covers. The reader's own messages are not missed, as in the unread badge: they count in
+neither number and go along only as context, marked `byReader`, in the room the others leave; a point that
+stands on them alone is dropped. A deleted message is not missed either, though the badge counts its position.
+With nothing missed to read no model is asked, and the reserved tokens go back.
 A row without a position (stored by an api from before UL-405, which drops the field) ends
 `ai.generation_failed`, as every `CATCHUP` does on a worker from before it: asking again helps once the
 deploy is over.

@@ -1,1 +1,1 @@
-export const nothingMissedRu = 'В канале нет новых сообщений.';
+export const nothingMissedRu = 'В канале нет новых сообщений от других людей.';

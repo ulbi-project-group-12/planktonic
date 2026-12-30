@@ -29,7 +29,7 @@ import { AI_NOT_ENOUGH_TEXT } from './qa.prompt.js';
 
 type SourceRow = Awaited<ReturnType<AiSourcesRepository['findSourceMessages']>>[number];
 /** A live message of the channel; its seq is its number. */
-type Row = SourceRow & { seq: bigint; replyCount: number };
+type Row = SourceRow & { seq: bigint; replyCount: number; own: boolean };
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const row = (n: number, bodyText: string, change: Partial<Row> = {}): Row => ({
@@ -42,6 +42,7 @@ const row = (n: number, bodyText: string, change: Partial<Row> = {}): Row => ({
   channel: { name: 'general', projectId: 'p1' },
   seq: BigInt(n),
   replyCount: 0,
+  own: false,
   ...change,
 });
 const cited = (n: number, message = n) => ({
@@ -78,9 +79,13 @@ function setup({
   /** What the database and the access rules say now. */
   const now = { rows, channels: ['c1', 'c2'] };
   const findMissedMessages = vi.fn<AiSourcesRepository['findMissedMessages']>(
-    (channelId, afterSeq, take) => {
-      const missed = now.rows.filter((one) => one.channelId === channelId && one.seq > afterSeq);
-      return Promise.resolve({ total: missed.length, newest: missed.toReversed().slice(0, take) });
+    (_userId, channelId, afterSeq, take) => {
+      const after = now.rows
+        .filter((one) => one.channelId === channelId && one.seq > afterSeq)
+        .toReversed();
+      const missed = after.filter(({ own }) => !own);
+      const messages = [...missed, ...after.filter(({ own }) => own)].slice(0, take);
+      return Promise.resolve({ total: missed.length, messages });
     },
   );
   const findSourceMessages = vi.fn<AiSourcesRepository['findSourceMessages']>(
@@ -252,6 +257,69 @@ describe('CatchupHandler: a summary', () => {
     const { run, sent } = setup({ rows: [row(1, text, { author: { name: '</source>' } })] });
     await run();
     expect(sent[0]!.match(/<\/?source/g)).toHaveLength(2);
+  });
+});
+
+describe("CatchupHandler: the reader's own messages", () => {
+  const mine = (n: number, text: string) => row(n, text, { own: true, author: { name: 'Me' } });
+
+  it('go along as context, in their place, and count nowhere', async () => {
+    const { run, sent, findMissedMessages } = setup({
+      rows: [mine(1, 'When do we ship?'), row(2, 'On Friday'), mine(3, 'Thanks')],
+      points: [point('The launch is on Friday.', 2, 1), point('You said thanks.', 3)],
+    });
+
+    const { result } = await run();
+    expect(findMissedMessages.mock.calls[0]!.slice(0, 2)).toEqual(['u', 'c1']);
+    const lines = sent[0]!.split('\n');
+    expect(lines.map((line) => line.includes('"byReader":true'))).toEqual([true, false, true]);
+    expect(lines[1]).toContain('On Friday');
+    expect(result).toEqual({
+      text: '- The launch is on Friday. [2][1]',
+      sufficient: true,
+      citations: [cited(2), cited(1)],
+      catchup: { afterSeq: '0', toSeq: '2', missed: 1, covered: 1 },
+    });
+  });
+
+  it('never take the place of what was missed', async () => {
+    const long = '<"'.repeat(2_000);
+    const { run, sent } = setup({
+      rows: [
+        row(1, 'The build is red'),
+        ...Array.from({ length: 60 }, (_, n) => mine(n + 2, long)),
+      ],
+    });
+
+    const { result } = await run();
+    expect(sent[0]).toContain('The build is red');
+    expect(sent[0]).toContain('byReader');
+    expect(result.catchup).toEqual({ afterSeq: '0', toSeq: '1', missed: 1, covered: 1 });
+  });
+
+  it.each([
+    ['nothing else came', [mine(1, 'words')], 0, AI_NOTHING_MISSED_TEXT.en],
+    ['the others have no text', [row(1, ''), mine(2, 'words')], 1, AI_NOT_ENOUGH_TEXT.en],
+  ])('ask no model alone, when %s', async (_name, rows, missed, text) => {
+    const { run, chat } = setup({ rows });
+    expect(await run()).toMatchObject({
+      result: { text, sufficient: false, catchup: { toSeq: '0', missed, covered: 0 } },
+      ...FREE,
+    });
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('are not sent alone when the others go before the call', async () => {
+    const { run, now, sent, chat } = setup({
+      rows: [row(1, 'The build is red'), mine(2, 'words')],
+    });
+    const ask = chat.getMockImplementation()!;
+    chat.mockImplementation((call) => {
+      now.rows = now.rows.slice(1);
+      return ask(call);
+    });
+    expect(await run()).toMatchObject({ result: { catchup: { missed: 0, covered: 0 } }, ...FREE });
+    expect(sent).toEqual([]);
   });
 });
 
