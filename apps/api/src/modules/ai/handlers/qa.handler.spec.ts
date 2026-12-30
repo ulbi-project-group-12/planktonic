@@ -12,6 +12,7 @@ import {
   AiEmbedFailedError,
   AiEmbedNotConfiguredError,
   AiResponseInvalidError,
+  AiSearchTimeoutError,
 } from '../ai-errors.js';
 import { AiTokensSpentError, rootOf, spentTokens } from '../ai-failure.js';
 import type { AiModelBreaker } from '../ai-model-breaker.js';
@@ -202,6 +203,15 @@ describe('QaHandler: an answer', () => {
     ]);
     expect(search.mock.calls[0]![0]).toMatchObject({ userId: 'u', scope: { workspaceId: 'w' } });
     expect(chat.mock.calls[0]![0]).toMatchObject({ priority: 1, schemaName: 'qa_answer' });
+  });
+
+  it('asks no model when the search timed out (UL-1082)', async () => {
+    const { run, search, chat } = setup();
+    const timeout = new AiSearchTimeoutError();
+    search.mockRejectedValue(timeout);
+
+    expect(await fail(run())).toBe(timeout);
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('drops a number that was not among the sources, from the list and from the text', async () => {

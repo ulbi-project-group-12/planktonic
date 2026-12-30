@@ -14,6 +14,7 @@ import {
   AiEmbedFailedError,
   AiResponseInvalidError,
   AiRunLostError,
+  AiSearchTimeoutError,
 } from './ai-errors.js';
 import { AiTokensSpentError } from './ai-failure.js';
 import type { AiHandler, AiHandlerOutput } from './ai-handler.js';
@@ -1017,6 +1018,22 @@ describe('AiGenerateProcessor and the token budget (UL-386)', () => {
     await expect(processor.process(job(1), 't')).resolves.toBe(status);
 
     expect(budget.calls).toEqual(calls);
+  });
+
+  it('does not run a search that timed out again, and gives the reservation back (UL-1082)', async () => {
+    const { processor, job, budget, repository } = budgeted(rejects(new AiSearchTimeoutError()));
+
+    // The first of two attempts: it ends the request, so BullMQ has nothing to retry.
+    await expect(processor.process(job(0), 't')).resolves.toBe('ERROR');
+
+    expect(repository.requeue).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenCalledWith(
+      'request-1',
+      'RUNNING',
+      'ai.generation_failed',
+      expect.objectContaining({ tokensIn: 0, tokensOut: 0 }),
+    );
+    expect(budget.calls).toEqual(['settle request-1 0']);
   });
 
   it('gives the whole reservation back when no model was asked', async () => {

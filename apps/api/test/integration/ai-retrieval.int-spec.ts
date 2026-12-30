@@ -6,14 +6,20 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from 'bullmq';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js';
-import { AiAccessLostError, AiEmbedResponseInvalidError } from '../../src/modules/ai/ai-errors.js';
+import {
+  AiAccessLostError,
+  AiEmbedResponseInvalidError,
+  AiSearchTimeoutError,
+} from '../../src/modules/ai/ai-errors.js';
 import { AI_PRIORITY } from '../../src/modules/ai/ai-priority.js';
 import { AiChunkRepository } from '../../src/modules/ai/index/ai-chunk.repository.js';
 import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
@@ -35,6 +41,7 @@ import { fakeEmbedding, FakeEmbeddings } from '../fixtures/fake-embeddings.js';
 import { deleteMessage, patchMessage } from './support/http.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const { fixture, member, privateChannel, conversation, send } = searchHelpers(stand);
@@ -872,6 +879,62 @@ describe('a message edited or deleted after indexing (UL-389)', () => {
     expect(asText(after)).not.toContain(OLD);
     expect(await liveText(after)).toEqual(texts);
   });
+});
+
+describe('the time limit of a search (UL-1082)', () => {
+  const LIMIT_MS = 500;
+
+  it.each(SEARCHES)(
+    'cuts off a slow search by %s and gives its connection back without the limit',
+    async (_, method) => {
+      const f = await fixture();
+      const id = await chunk(f, { channelId: f.publicChannelId });
+      // One connection: a search that kept it, or left its limit on it, shows below.
+      const client = new PrismaClient({
+        adapter: new PrismaPg({
+          connectionString: stand.apps[0]!.get(ConfigService).getOrThrow<string>('DATABASE_URL'),
+          max: 1,
+          connectionTimeoutMillis: 2000,
+        }),
+      });
+      const limited = new AiRetrievalRepository(client as unknown as PrismaService, LIMIT_MS);
+      const request = {
+        workspaceId: f.workspaceId,
+        model: storedModel(),
+        channelIds: [f.publicChannelId],
+        projectIds: [],
+        vector: fakeEmbedding(QUESTION),
+        text: QUESTION,
+      };
+      const locked = Promise.withResolvers<undefined>();
+      const released = Promise.withResolvers<undefined>();
+      // The slow query: it waits for the table as long as the lock is held.
+      const lock = stand.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`LOCK TABLE ai_chunks IN ACCESS EXCLUSIVE MODE`;
+          locked.resolve(undefined);
+          await released.promise;
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+      try {
+        try {
+          await Promise.race([locked.promise, lock]);
+          // Answered while the lock is still held: only the limit can have ended it.
+          await expect(limited[method](request)).rejects.toBeInstanceOf(AiSearchTimeoutError);
+          await expect(
+            client.$queryRaw`SELECT current_setting('statement_timeout') AS value`,
+          ).resolves.toEqual([{ value: '0' }]);
+        } finally {
+          released.resolve(undefined);
+          await lock;
+        }
+        expect((await limited[method](request)).map((hit) => hit.chunkId)).toEqual([id]);
+      } finally {
+        await client.$disconnect();
+      }
+    },
+  );
 });
 
 describe('the embedding call', () => {

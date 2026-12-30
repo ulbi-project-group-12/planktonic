@@ -77,6 +77,18 @@ export class AiResponseInvalidError extends Error {
   }
 }
 
+/**
+ * The database cut the search for sources off at its time limit (UL-1082). Nothing was sent to a
+ * model. Not retried by the job: the same search over the same rows would be as slow again at once,
+ * so the author asks again (`ai.generation_failed`).
+ */
+export class AiSearchTimeoutError extends Error {
+  constructor() {
+    super('The AI search for sources did not finish in its time limit');
+    this.name = 'AiSearchTimeoutError';
+  }
+}
+
 /** The worker has no EMBED_* variables: nothing is embedded on this server. */
 export class AiEmbedNotConfiguredError extends Error {
   constructor() {
