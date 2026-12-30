@@ -918,17 +918,17 @@ describe('the time limit of a search (UL-1082)', () => {
         { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
       try {
-        await Promise.race([locked.promise, lock]);
-        // Answered while the lock is still held: only the limit can have ended it.
-        await expect(limited[method](request)).rejects.toBeInstanceOf(AiSearchTimeoutError);
-        await expect(
-          client.$queryRaw`SELECT current_setting('statement_timeout') AS value`,
-        ).resolves.toEqual([{ value: '0' }]);
-      } finally {
-        released.resolve(undefined);
-        await lock;
-      }
-      try {
+        try {
+          await Promise.race([locked.promise, lock]);
+          // Answered while the lock is still held: only the limit can have ended it.
+          await expect(limited[method](request)).rejects.toBeInstanceOf(AiSearchTimeoutError);
+          await expect(
+            client.$queryRaw`SELECT current_setting('statement_timeout') AS value`,
+          ).resolves.toEqual([{ value: '0' }]);
+        } finally {
+          released.resolve(undefined);
+          await lock;
+        }
         expect((await limited[method](request)).map((hit) => hit.chunkId)).toEqual([id]);
       } finally {
         await client.$disconnect();

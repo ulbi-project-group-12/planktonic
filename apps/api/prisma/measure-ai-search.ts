@@ -15,11 +15,12 @@ import { PROJECT_ID, TEST_CHANNEL_ID, WORKSPACE_ID } from './seed-ids.js';
 // each row, and deletes the chunks. Random vectors and made-up words: the plans and the times
 // matter, not the hits.
 
-if (!['', 'development', 'test'].includes(process.env.NODE_ENV ?? '')) {
-  throw new Error('The AI search measurement must not run in production');
-}
 if (mayReadEnvFile() && process.env.DATABASE_URL === undefined && existsSync(ROOT_ENV_FILE)) {
   process.loadEnvFile(ROOT_ENV_FILE);
+}
+// After the file is read: it may set NODE_ENV too.
+if (!['', 'development', 'test'].includes(process.env.NODE_ENV ?? '')) {
+  throw new Error('The AI search measurement must not run in production');
 }
 const connectionString = process.env.DATABASE_URL;
 if (connectionString === undefined) throw new Error('DATABASE_URL is not set');
