@@ -128,13 +128,6 @@ jobs:
           exit 1
       - name: Run browser tests
         run: pnpm e2e:browsers --project=${{ matrix.browser }}
-      # TEMPORARY (UL-743 diagnostics): revert before the final review.
-      - name: Sign-out diagnostics
-        if: always() && matrix.browser == 'webkit'
-        continue-on-error: true
-        env:
-          E2E_API_LOG_LEVEL: info
-        run: node scripts/e2e.mjs --config playwright.diag.config.ts
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
