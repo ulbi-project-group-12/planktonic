@@ -9,7 +9,7 @@ export type CliCommand =
   | { kind: 'platform-admin.reset-2fa'; email: string; reason: string | null }
   | { kind: 'platform-admin.list' }
   | { kind: 'ai.reindex-channel'; channelId: string; reason: string | null }
-  | { kind: 'ai.eval'; retrievalOnly: boolean };
+  | { kind: 'ai.eval'; retrievalOnly: boolean; target: string | null };
 
 export class CliUsageError extends Error {
   constructor(message: string) {
@@ -35,9 +35,10 @@ Commands:
   ai reindex-channel <channel id> [--reason <text>]
       Index the messages of a public or private channel for the AI search. The worker does it in
       the background; what is already indexed and unchanged is not sent to the model again.
-  ai eval [--retrieval]
+  ai eval [--retrieval] [--target <host>]
       Ask the reference questions of the workspace ai-eval and print how they were answered;
-      --retrieval runs the search only. Run in the worker's environment, never in production
+      --retrieval runs the search only. Run in the worker's environment. Anywhere but a local
+      setup --target must name the web host of a staging stack; production is refused
       (apps/api/README.md, "Checking answer quality").
   help
       Print this text.
@@ -96,14 +97,22 @@ function emailAndReason(
   return { email, reason };
 }
 
+function parseEval(args: readonly string[]): CliCommand {
+  const rest = [...args];
+  let retrievalOnly = false;
+  let target: string | null = null;
+  for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
+    if (arg === '--retrieval' && !retrievalOnly) retrievalOnly = true;
+    else if (arg === '--target' && target === null && rest[0] && !rest[0].startsWith('-')) {
+      target = rest.shift() ?? null;
+    } else throw new CliUsageError('ai eval takes only --retrieval and --target <host>');
+  }
+  return { kind: 'ai.eval', retrievalOnly, target };
+}
+
 function parseAiCommand(sub: string | undefined, rest: readonly string[]): CliCommand {
   if (sub === undefined) throw new CliUsageError('ai needs a subcommand: reindex-channel or eval');
-  if (sub === 'eval') {
-    if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--retrieval')) {
-      throw new CliUsageError('ai eval takes only --retrieval');
-    }
-    return { kind: 'ai.eval', retrievalOnly: rest.length === 1 };
-  }
+  if (sub === 'eval') return parseEval(rest);
   if (sub !== 'reindex-channel') throw new CliUsageError(`unknown ai subcommand ${sub}`);
   const { given, reason } = oneAndReason('ai reindex-channel', 'channel id', rest);
   const channelId = given.trim().toLowerCase();

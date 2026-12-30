@@ -23,11 +23,17 @@ const old = evalMessageId('files-old');
 const other = evalMessageId('queue-why');
 const secret = evalMessageId('audit-vendor');
 
+/** One hit per message, in this order. */
 const observed = (
-  hits: string[],
+  ids: string[],
   cited: string[] = [],
   sufficient = cited.length > 0,
-): EvalObserved => ({ hits, answer: { sufficient, cited }, unreadable: false, error: null });
+): EvalObserved => ({
+  hits: ids.map((id) => [id]),
+  answer: { sufficient, cited },
+  unreadable: false,
+  error: null,
+});
 
 describe('scoreQuestion (UL-400)', () => {
   it('passes a found and cited source, an allowed one beside it', () => {
@@ -35,6 +41,20 @@ describe('scoreQuestion (UL-400)', () => {
     expect(row).toMatchObject({ found: true, rank: 2, cited: true, sufficient: true });
     expect(row.passed).toBe(true);
     expect(row.citedLabels).toEqual(['files-new', 'files-old']);
+  });
+
+  it('finds a source in the first five hits only, and tells the place of a farther one', () => {
+    const at = (place: number) => [...Array<string>(place - 1).fill(other), right];
+    expect(scoreQuestion(files, observed(at(5), [right]), false)).toMatchObject({
+      found: true,
+      rank: 5,
+      passed: true,
+    });
+    expect(scoreQuestion(files, observed(at(6), [right]), false)).toMatchObject({
+      found: false,
+      rank: 6,
+      passed: false,
+    });
   });
 
   it.each([
@@ -65,7 +85,7 @@ describe('scoreQuestion (UL-400)', () => {
   });
 
   it('judges the search alone without an answer', () => {
-    const seen: EvalObserved = { hits: [right], answer: null, unreadable: false, error: null };
+    const seen: EvalObserved = { hits: [[right]], answer: null, unreadable: false, error: null };
     expect(scoreQuestion(files, seen, true)).toMatchObject({ cited: null, passed: true });
     expect(scoreQuestion(files, { ...seen, hits: [] }, true).passed).toBe(false);
   });
@@ -91,7 +111,7 @@ describe('evalPassed and evalReport', () => {
   it('prints a row per question and counts each column by itself', () => {
     const lines = evalReport(rows(7), { retrievalOnly: false, models: ['m'] });
     expect(lines.filter((line) => line.startsWith('| q'))).toHaveLength(11);
-    expect(lines).toContain('Source found: 10/10');
+    expect(lines).toContain('Source found in the first 5 hits: 10/10');
     expect(lines).toContain('Sufficient as expected: 7/10');
     expect(lines).toContain('Passed: 7/10 (needs 8)');
   });
@@ -101,12 +121,15 @@ describe('hasUnreadableCitations', () => {
   const answer = (text: string, citations: (number | string)[] = [1], sufficient = true) =>
     hasUnreadableCitations({ answer: text, citations, sufficient });
 
-  it.each(['Small 【1】', 'Small 【1†source】', 'Small [source 1]', 'Small (Source 2)'])(
-    'counts %s',
-    (text) => {
-      expect(answer(text)).toBe(true);
-    },
-  );
+  it.each([
+    'Small 【1】',
+    'Small 【1†source】',
+    'Small [source 1]',
+    'Small (Source 2)',
+    'Small [источник 1]',
+  ])('counts %s', (text) => {
+    expect(answer(text)).toBe(true);
+  });
 
   it('counts a list entry that is no number', () => {
     expect(answer('Small [1]', ['[1]'])).toBe(true);

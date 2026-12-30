@@ -3,8 +3,8 @@
 export const EVAL_SLUG = 'ai-eval';
 
 /** A: everything. B: no private channel. C: the first project only. D: everything, never asks. */
-export const EVAL_USERS = { A: 'Анна', B: 'Борис', C: 'Вика', D: 'Дима' } as const;
-export type EvalUser = keyof typeof EVAL_USERS;
+export const EVAL_USERS = ['A', 'B', 'C', 'D'] as const;
+export type EvalUser = (typeof EVAL_USERS)[number];
 
 const KINDS = {
   workspace: 1,
@@ -23,8 +23,4 @@ export function evalId(kind: keyof typeof KINDS, n = 0): string {
 }
 
 export const EVAL_WORKSPACE_ID = evalId('workspace');
-export const evalUserId = (user: EvalUser): string =>
-  evalId('user', Object.keys(EVAL_USERS).indexOf(user) + 1);
-
-/** The run writes requests and spends the provider's limits, so production refuses it. */
-export const aiEvalRefused = (nodeEnv: string | undefined): boolean => nodeEnv === 'production';
+export const evalUserId = (user: EvalUser): string => evalId('user', EVAL_USERS.indexOf(user) + 1);

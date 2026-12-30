@@ -131,6 +131,16 @@ describe('the eval seed', () => {
     expect(await stand.prisma.aiChunk.count()).toBe(0);
   });
 
+  it('removes its own workspace only', async () => {
+    await seedAiEval(stand.prisma);
+    const others = () =>
+      stand.prisma.workspace.count({ where: { id: { not: EVAL_WORKSPACE_ID } } });
+    await stand.prisma.workspace.create({ data: { name: 'kept', slug: 'kept' } });
+    const before = await others();
+    await removeAiEval(stand.prisma);
+    expect(await others()).toBe(before);
+  });
+
   it('refuses production before it connects', async () => {
     const seed = promisify(execFile)(
       process.execPath,
@@ -141,7 +151,7 @@ describe('the eval seed', () => {
       },
     );
     await expect(seed).rejects.toMatchObject({
-      stderr: expect.stringContaining('must not run in production') as string,
+      stderr: expect.stringContaining('does not run here') as string,
     });
   });
 });

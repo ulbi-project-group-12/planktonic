@@ -6,7 +6,6 @@ import {
   EVAL_PROJECTS,
   evalMessageId,
 } from './ai-eval-data.js';
-import { aiEvalRefused } from './ai-eval-ids.js';
 import { EVAL_QUESTIONS } from './fixtures/ai-eval-questions.js';
 
 const inPrivate = (id: string) => closedMessageIds('B').has(id);
@@ -80,17 +79,5 @@ describe('the reference questions', () => {
     expect(telling.every(({ id }) => inPrivate(id))).toBe(true);
     expect(closedMessageIds('A').size).toBe(0);
     expect(closedMessageIds('C')).toEqual(closedMessageIds('B'));
-  });
-});
-
-describe('aiEvalRefused', () => {
-  it('refuses production only', () => {
-    expect(aiEvalRefused('production')).toBe(true);
-    expect([undefined, '', 'development', 'test'].map(aiEvalRefused)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
   });
 });

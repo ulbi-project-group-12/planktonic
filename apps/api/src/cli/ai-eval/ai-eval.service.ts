@@ -49,18 +49,15 @@ const MAX_GATE_WAIT_MS = 60_000;
 
 /** What one run of the handler showed, filled by the wrappers around its search and its model. */
 interface Seen {
-  hits: string[];
+  hits: string[][];
   unreadable: boolean;
 }
 
-/** The ids the handler takes from its search: the rule of `QaHandler`. */
-const usedIds = (hits: readonly AiRetrievalHit[]): string[] => [
-  ...new Set(
-    hits
-      .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
-      .flatMap(({ messageIds }) => messageIds),
-  ),
-];
+/** The hits the handler takes from its search, by the rule of `QaHandler`: their messages. */
+const usedHits = (hits: readonly AiRetrievalHit[]): string[][] =>
+  hits
+    .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
+    .map(({ messageIds }) => messageIds);
 
 /**
  * `ai eval` (UL-400): the reference questions, each asked as its user. The whole path is that of
@@ -144,7 +141,7 @@ export class AiEvalService {
           return Promise.resolve();
         },
       });
-      return { ...observed, hits: usedIds(hits) };
+      return { ...observed, hits: usedHits(hits) };
     } catch (error) {
       return { ...observed, error: errorLabel(error) };
     }
@@ -182,7 +179,7 @@ export class AiEvalService {
     const retrieval = {
       search: async (request: AiRetrievalRequest) => {
         const hits = await this.retrieval.search(request);
-        seen.hits = usedIds(hits);
+        seen.hits = usedHits(hits);
         return hits;
       },
       confirmReadable: this.retrieval.confirmReadable.bind(this.retrieval),

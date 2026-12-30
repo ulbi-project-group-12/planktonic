@@ -3,11 +3,22 @@
 
 import { AiScope } from '@app/contracts';
 import { evalId, EVAL_SLUG, EVAL_WORKSPACE_ID, type EvalUser } from './ai-eval-ids.js';
+import { EVAL_PROJECT_NAMES } from './fixtures/ai-eval-content.js';
 import { EVAL_CHAT } from './fixtures/ai-eval-messages.js';
 
 export const EVAL_PROJECTS = [
-  { id: evalId('project', 1), key: 'APP', name: 'Приложение', members: ['A', 'B', 'C', 'D'] },
-  { id: evalId('project', 2), key: 'PLAT', name: 'Платформа', members: ['A', 'B', 'D'] },
+  {
+    id: evalId('project', 1),
+    key: 'APP',
+    name: EVAL_PROJECT_NAMES.APP,
+    members: ['A', 'B', 'C', 'D'],
+  },
+  {
+    id: evalId('project', 2),
+    key: 'PLAT',
+    name: EVAL_PROJECT_NAMES.PLAT,
+    members: ['A', 'B', 'D'],
+  },
 ] as const;
 
 const CHANNELS = {

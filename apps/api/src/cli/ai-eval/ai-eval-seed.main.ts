@@ -1,26 +1,16 @@
 // `pnpm --filter @app/api db:seed:ai-eval [--remove]` (UL-400); in the server image
-// `node dist/cli/ai-eval/ai-eval-seed.main.js`. The default seed does not include this workspace.
+// `node dist/cli/ai-eval/ai-eval-seed.main.js --target <host>` (ai-eval-target.ts). The default seed does not include this workspace.
 
-import { existsSync } from 'node:fs';
-import { mayReadEnvFile, ROOT_ENV_FILE } from '../../core/config/env-file.js';
 import { EVAL_CHANNELS, EVAL_MESSAGES } from './ai-eval-data.js';
 import { EVAL_SLUG } from './ai-eval-ids.js';
+import { aiEvalRefusal, loadAiEvalEnv, parseSeedArgs } from './ai-eval-target.js';
 import { openAiEvalDatabase, removeAiEval, seedAiEval } from './ai-eval-seed.repository.js';
 
 async function main(args: readonly string[]): Promise<void> {
-  // The rule of prisma/seed.ts.
-  const nodeEnv = process.env.NODE_ENV ?? '';
-  if (!['', 'development', 'test'].includes(nodeEnv)) {
-    throw new Error(
-      `The eval seed must not run in production (NODE_ENV=${nodeEnv}); ` +
-        'it runs only with NODE_ENV unset, development or test',
-    );
-  }
-  const remove = args[0] === '--remove';
-  if (args.length > (remove ? 1 : 0)) throw new Error('The only option is --remove');
-  if (mayReadEnvFile() && process.env.DATABASE_URL === undefined && existsSync(ROOT_ENV_FILE)) {
-    process.loadEnvFile(ROOT_ENV_FILE);
-  }
+  const { remove, target } = parseSeedArgs(args);
+  loadAiEvalEnv();
+  const refusal = aiEvalRefusal(process.env, target);
+  if (refusal !== null) throw new Error(`The eval seed does not run here: ${refusal}`);
   const connectionString = process.env.DATABASE_URL;
   if (connectionString === undefined) throw new Error('DATABASE_URL is not set');
   const prisma = openAiEvalDatabase(connectionString);

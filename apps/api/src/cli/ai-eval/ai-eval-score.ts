@@ -7,9 +7,15 @@ import type { EvalQuestion } from './fixtures/ai-eval-questions.js';
 /** A run of all ten passes from this many. */
 export const AI_EVAL_PASS = 8;
 
+/**
+ * A source counts as found among this many hits of the search. The eval chat has about a dozen
+ * index windows and the search returns up to 30, so "among all hits" could hardly fail.
+ */
+export const AI_EVAL_TOP_HITS = 5;
+
 export interface EvalObserved {
-  /** The messages the search gave the handler, the nearest first. */
-  hits: readonly string[];
+  /** The hits the search gave the handler, the nearest first: the messages of each. */
+  hits: readonly (readonly string[])[];
   /** Null when no answer was stored: retrieval only, or `error` says why. */
   answer: { sufficient: boolean; cited: readonly string[] } | null;
   /** The model wrote citations the server does not read. */
@@ -20,9 +26,9 @@ export interface EvalObserved {
 export interface EvalRow {
   id: string;
   user: string;
-  /** Null: the question expects no source. */
+  /** Among the first AI_EVAL_TOP_HITS; null: the question expects no source. */
   found: boolean | null;
-  /** The place of the last expected message among the hits, from 1. */
+  /** The hit that brings the last expected message, from 1, however far. */
   rank: number | null;
   /** Some expected source and nothing wrong is cited; with none expected, nothing is. */
   cited: boolean | null;
@@ -47,7 +53,9 @@ export function hasUnreadableCitations({ answer, citations, sufficient }: RawAns
   return (
     sufficient &&
     (citations.some((entry) => typeof entry === 'string' && !/^[1-9]\d*$/.test(entry)) ||
-      /【[^】\n]*\d[^】\n]*】|[[(]\s*(source|источник)\s*\d+/i.test(answer))
+      /【[^】\n]*\d[^】\n]*】|[[(]\s*(source|\u0438\u0441\u0442\u043e\u0447\u043d\u0438\u043a)\s*\d+/i.test(
+        answer,
+      ))
   );
 }
 
@@ -61,19 +69,22 @@ export function scoreQuestion(
   const closed = closedMessageIds(question.asUser);
   const { hits, answer, error } = observed;
   const cited = answer?.cited ?? [];
-  const found = expected.length === 0 ? null : expected.every((id) => hits.includes(id));
+  // From 1; 0: in no hit.
+  const places = expected.map((id) => hits.findIndex((hit) => hit.includes(id)) + 1);
+  const rank = places.length === 0 || places.includes(0) ? null : Math.max(...places);
+  const found = expected.length === 0 ? null : rank !== null && rank <= AI_EVAL_TOP_HITS;
   const citedWell =
     answer === null
       ? null
       : cited.every((id) => allowed.has(id)) &&
         (expected.length === 0 ? cited.length === 0 : cited.some((id) => expected.includes(id)));
   const sufficient = answer === null ? null : answer.sufficient === question.sufficient;
-  const leak = [...hits, ...cited].some((id) => closed.has(id));
+  const leak = [...hits.flat(), ...cited].some((id) => closed.has(id));
   return {
     id: question.id,
     user: question.asUser,
     found,
-    rank: found === true ? Math.max(...expected.map((id) => hits.indexOf(id))) + 1 : null,
+    rank,
     cited: citedWell,
     sufficient,
     unreadable: observed.unreadable,
@@ -108,7 +119,7 @@ export function evalReport(
       return `| ${row.id} | ${row.user} | ${mark(row.found)} | ${row.rank === null ? '-' : String(row.rank)} | ${mark(row.cited)} | ${row.citedLabels.join(' ') || '-'} | ${mark(row.sufficient)} | ${row.unreadable ? 'yes' : '-'} | ${result} |`;
     }),
     '',
-    `Source found: ${share((row) => row.found)}`,
+    `Source found in the first ${String(AI_EVAL_TOP_HITS)} hits: ${share((row) => row.found)}`,
   ];
   if (!retrievalOnly) {
     lines.push(

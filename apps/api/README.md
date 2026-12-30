@@ -1352,20 +1352,26 @@ pnpm --filter @app/api cli ai eval --retrieval  # the search only
 pnpm --filter @app/api cli ai eval              # the whole path
 ```
 
-On staging, in `/opt/app/staging`. The containers run with `NODE_ENV=production`, which the seed and
-`ai eval` refuse, so each of these two is started in a one-off container that says otherwise. **Never
-do this in `/opt/app/prod`.**
+**Where it runs.** The seed, `--remove` and `ai eval` write only to a local setup (the public
+addresses, `APP_PUBLIC_URL` and `S3_PUBLIC_ENDPOINT`, are on localhost and `NODE_ENV` is not
+`production`) or to a staging stack named with `--target <host>`: the host must be one of those
+addresses, each of them must be a `staging` one (`staging.<domain>`, `files-staging.<domain>`) and
+`SENTRY_ENVIRONMENT` must not say `production`. Production passes neither way. Do not change
+`NODE_ENV` or an address to get past a refusal.
+
+On staging, in `/opt/app/staging`:
 
 ```bash
-docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli/ai-eval/ai-eval-seed.main.js
+T=staging.<domain>
+docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main.js --target $T
 for n in 1 2 3 4; do
   docker compose exec api node dist/cli.js ai reindex-channel e7a10400-0000-7000-8000-04000000000$n --reason "UL-400: eval"
 done
 # Wait for the four `channel …: DONE` lines of `docker compose logs worker`.
-docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli.js ai eval --retrieval
-docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli.js ai eval
+docker compose run --rm --no-deps worker node dist/cli.js ai eval --retrieval --target $T
+docker compose run --rm --no-deps worker node dist/cli.js ai eval --target $T
 # Clean up: removes the workspace, its users, index rows and requests.
-docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli/ai-eval/ai-eval-seed.main.js --remove
+docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main.js --remove --target $T
 ```
 
 **What a run costs.** `--retrieval`: 10 embedding calls. The whole path: 10 embedding calls and up to
@@ -1383,16 +1389,20 @@ out, so the command can note what was found. No message or answer text is printe
 
 | Column                 | Meaning                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------- |
-| source found           | every expected message is among those the search gave the handler                   |
-| rank                   | the place of the last expected one in that list; a far one may miss the prompt      |
+| source found           | every expected message is among the first 5 hits of the search (`AI_EVAL_TOP_HITS`) |
+| rank                   | the hit that brings the last expected message, however far; 1 is the nearest        |
 | cited                  | an expected message is cited, nothing but allowed ones; none where none is expected |
 | sufficient as expected | the answer says "not enough" exactly where the question says so                     |
 | unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |
 | LEAK                   | a message of a channel closed to the user was found or cited: fails the run         |
 
 The whole path passes with 8 of 10 questions right in every column; the command exits with 1 below
-that, on a leak or on a failed request. The chat is small (about a dozen index windows, the search
-returns up to 30), so "source found" can fail only by the distance threshold: watch the rank.
+that, on a leak or on a failed request.
+
+**What a pass of `--retrieval` means.** A row passes when every expected message is in the first 5
+hits and nothing of a closed channel was found. The exit code is 0 when there is no leak and no
+question failed to run, whatever was found: the result of this mode is the "Source found" line, to
+compare with the run before. It says nothing about the answers.
 
 ## Files (object storage)
 

@@ -5,25 +5,15 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { EVAL_CHANNELS, EVAL_MESSAGES, EVAL_PROJECTS, evalMessageId } from './ai-eval-data.js';
+import { evalId, EVAL_SLUG, EVAL_USERS, evalUserId, EVAL_WORKSPACE_ID } from './ai-eval-ids.js';
 import {
-  evalId,
-  EVAL_SLUG,
-  EVAL_USERS,
-  evalUserId,
-  EVAL_WORKSPACE_ID,
-  type EvalUser,
-} from './ai-eval-ids.js';
+  EVAL_DECISIONS,
+  EVAL_STANDUP_QUESTION,
+  EVAL_TASKS,
+  EVAL_USER_NAMES,
+} from './fixtures/ai-eval-content.js';
 
-const USERS = Object.keys(EVAL_USERS) as EvalUser[];
 const workspaceId = EVAL_WORKSPACE_ID;
-
-/** `[project, number, column, title, source message]` */
-const TASKS = [
-  [0, 1, 1, 'Фоновые задачи на BullMQ', 'queue-why'],
-  [0, 2, 0, 'Черновики сообщений переживают перезагрузку', null],
-  [1, 1, 3, 'Очистка старых образов после деплоя', 'deploy-root'],
-  [1, 2, 0, 'Проверять восстановление бэкапа раз в квартал', 'backup'],
-] as const;
 
 export const openAiEvalDatabase = (connectionString: string): PrismaClient =>
   new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
@@ -35,9 +25,9 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
       await tx.user.createMany({
         skipDuplicates,
         // No password hashes to '!', so nobody can sign in as them.
-        data: USERS.map((user) => ({
+        data: EVAL_USERS.map((user) => ({
           id: evalUserId(user),
-          name: EVAL_USERS[user],
+          name: EVAL_USER_NAMES[user],
           email: `ai-eval-${user.toLowerCase()}@users.invalid`,
           passwordHash: '!',
           locale: 'ru',
@@ -50,7 +40,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
       });
       await tx.workspaceMember.createMany({
         skipDuplicates,
-        data: USERS.map((user) => ({
+        data: EVAL_USERS.map((user) => ({
           workspaceId,
           userId: evalUserId(user),
           role: user === 'A' ? ('OWNER' as const) : ('MEMBER' as const),
@@ -63,7 +53,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
           workspaceId,
           key,
           name,
-          taskSeq: TASKS.filter(([project]) => EVAL_PROJECTS[project].id === id).length,
+          taskSeq: EVAL_TASKS.filter(([project]) => EVAL_PROJECTS[project].id === id).length,
         })),
       });
       await tx.projectMember.createMany({
@@ -137,7 +127,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
       });
       await tx.task.createMany({
         skipDuplicates,
-        data: TASKS.map(([project, number, column, title, source], index) => ({
+        data: EVAL_TASKS.map(([project, number, column, title, source], index) => ({
           id: evalId('task', index + 1),
           projectId: EVAL_PROJECTS[project].id,
           number,
@@ -155,8 +145,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
           {
             id: evalId('decision', 1),
             projectId: EVAL_PROJECTS[0].id,
-            title: 'Файлы храним в MinIO',
-            body: 'MinIO рядом с базой, отдача по presigned URL.',
+            ...EVAL_DECISIONS.old,
             authorId: evalUserId('B'),
             status: 'SUPERSEDED',
             sourceMessageId: evalMessageId('files-old'),
@@ -164,12 +153,10 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
           {
             id: evalId('decision', 2),
             projectId: EVAL_PROJECTS[0].id,
-            title: 'Файлы храним в SeaweedFS',
-            body: 'Тот же S3 API, community-версию MinIO перестали поддерживать.',
+            ...EVAL_DECISIONS.current,
             authorId: evalUserId('B'),
             sourceMessageId: evalMessageId('files-new'),
             supersedesId: evalId('decision', 1),
-            supersedeReason: 'MinIO community больше не поддерживается',
           },
         ],
       });
@@ -177,7 +164,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
       // One standup day. Off, so that the worker posts nothing into the eval chat.
       const root = EVAL_MESSAGES.find(({ standup }) => standup);
       if (!root) throw new Error('The eval chat has no standup day');
-      const questions = [{ id: evalId('standup', 9), text: 'Что сделано и что дальше?' }];
+      const questions = [{ id: evalId('standup', 9), text: EVAL_STANDUP_QUESTION }];
       await tx.standupConfig.createMany({
         skipDuplicates,
         data: [
@@ -241,7 +228,7 @@ export async function removeAiEval(prisma: PrismaClient): Promise<void> {
       await tx.channel.deleteMany({ where: { workspaceId } });
       await tx.project.deleteMany({ where: { workspaceId } });
       await tx.workspace.deleteMany({ where: { id: workspaceId } });
-      await tx.user.deleteMany({ where: { id: { in: USERS.map(evalUserId) } } });
+      await tx.user.deleteMany({ where: { id: { in: EVAL_USERS.map(evalUserId) } } });
     },
     { timeout: 60_000 },
   );

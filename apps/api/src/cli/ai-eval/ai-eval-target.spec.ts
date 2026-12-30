@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { aiEvalRefusal, parseSeedArgs } from './ai-eval-target.js';
+
+const local = {
+  APP_PUBLIC_URL: 'http://localhost:3000',
+  S3_PUBLIC_ENDPOINT: 'http://s3.localhost:58180',
+};
+// Both server stacks run NODE_ENV=production.
+const staging = {
+  NODE_ENV: 'production',
+  APP_PUBLIC_URL: 'https://staging.example.com',
+  S3_PUBLIC_ENDPOINT: 'https://files-staging.example.com',
+  SENTRY_ENVIRONMENT: 'staging',
+};
+const production = {
+  NODE_ENV: 'production',
+  APP_PUBLIC_URL: 'https://app.example.com',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.com',
+};
+
+describe('aiEvalRefusal (UL-400)', () => {
+  it('lets a local setup run without a target', () => {
+    expect(aiEvalRefusal(local, null)).toBeNull();
+    expect(aiEvalRefusal({}, null)).toBeNull();
+    expect(
+      aiEvalRefusal({ NODE_ENV: 'test', S3_PUBLIC_ENDPOINT: 'http://127.0.0.1:1' }, null),
+    ).toBeNull();
+  });
+
+  it('runs on staging only when the target names it, whatever NODE_ENV says', () => {
+    expect(aiEvalRefusal(staging, 'staging.example.com')).toBeNull();
+    expect(
+      aiEvalRefusal({ ...staging, APP_PUBLIC_URL: '' }, 'files-staging.example.com'),
+    ).toBeNull();
+    expect(aiEvalRefusal(staging, null)).not.toBeNull();
+    expect(aiEvalRefusal({ ...staging, NODE_ENV: 'development' }, null)).not.toBeNull();
+    expect(aiEvalRefusal(staging, 'staging.example.org')).not.toBeNull();
+  });
+
+  it.each(['development', 'production', undefined])(
+    'refuses production with NODE_ENV=%s and any target',
+    (NODE_ENV) => {
+      const env = { ...production, NODE_ENV };
+      for (const target of [null, 'app.example.com', 'files.example.com', 'staging.example.com']) {
+        expect(aiEvalRefusal(env, target), String(target)).not.toBeNull();
+      }
+    },
+  );
+
+  it('refuses when one address or the environment name says production', () => {
+    const mixed = { ...staging, S3_PUBLIC_ENDPOINT: production.S3_PUBLIC_ENDPOINT };
+    expect(aiEvalRefusal(mixed, 'staging.example.com')).not.toBeNull();
+    const named = { ...staging, SENTRY_ENVIRONMENT: 'production' };
+    expect(aiEvalRefusal(named, 'staging.example.com')).not.toBeNull();
+    expect(aiEvalRefusal({ SENTRY_ENVIRONMENT: 'production' }, null)).not.toBeNull();
+  });
+
+  it('does not take a domain that only mentions staging, or no address at all', () => {
+    const env = { APP_PUBLIC_URL: 'https://app.staging-tools.com' };
+    expect(aiEvalRefusal(env, 'app.staging-tools.com')).not.toBeNull();
+    expect(aiEvalRefusal({ APP_PUBLIC_URL: 'nonsense' }, null)).not.toBeNull();
+    expect(aiEvalRefusal({ NODE_ENV: 'production' }, null)).not.toBeNull();
+  });
+});
+
+describe('parseSeedArgs', () => {
+  it('reads --remove and --target in either order', () => {
+    expect(parseSeedArgs([])).toEqual({ remove: false, target: null });
+    expect(parseSeedArgs(['--target', 'staging.x', '--remove'])).toEqual({
+      remove: true,
+      target: 'staging.x',
+    });
+  });
+
+  it.each([[['--force']], [['--target']], [['--target', '--remove']], [['--remove', '--remove']]])(
+    'refuses %j',
+    (args) => {
+      expect(() => parseSeedArgs(args)).toThrow('--target <host>');
+    },
+  );
+});

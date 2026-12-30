@@ -8,7 +8,7 @@
 // Nest application context (no HTTP, CliModule) runs the command and closes. docs/platform-admin.md
 // is the operator's guide.
 import { NestFactory } from '@nestjs/core';
-import { aiEvalRefused } from './cli/ai-eval/ai-eval-ids.js';
+import { aiEvalRefusal, loadAiEvalEnv } from './cli/ai-eval/ai-eval-target.js';
 import { AiIndexCommandService } from './cli/ai-index/ai-index-command.service.js';
 import { CliUsageError, parseCliArgs, USAGE } from './cli/cli-args.js';
 import { cliActor } from './cli/cli-actor.js';
@@ -37,7 +37,7 @@ async function main(argv: readonly string[]): Promise<number> {
     return EXIT.ok;
   }
 
-  if (command.kind === 'ai.eval') return runAiEval(command.retrievalOnly);
+  if (command.kind === 'ai.eval') return runAiEval(command);
 
   // abortOnError: false makes a startup failure (an invalid environment included) reject here
   // instead of Nest calling process.exit. Only warnings and errors are logged: stdout is the
@@ -57,10 +57,18 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 /** Its own context: it needs the worker's environment and the AI pipeline (UL-400). */
-async function runAiEval(retrievalOnly: boolean): Promise<number> {
+async function runAiEval({
+  retrievalOnly,
+  target,
+}: {
+  retrievalOnly: boolean;
+  target: string | null;
+}): Promise<number> {
   // Before Nest starts: the run writes requests and spends the provider's limits.
-  if (aiEvalRefused(process.env.NODE_ENV)) {
-    output.err('error: ai eval does not run with NODE_ENV=production');
+  loadAiEvalEnv();
+  const refusal = aiEvalRefusal(process.env, target);
+  if (refusal !== null) {
+    output.err(`error: ai eval does not run here: ${refusal}`);
     return EXIT.failed;
   }
   // Imported only now: a module validates its environment as it is loaded, and the other commands
