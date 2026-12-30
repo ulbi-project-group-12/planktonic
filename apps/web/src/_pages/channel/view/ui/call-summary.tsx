@@ -7,9 +7,13 @@ import { useForm } from 'react-hook-form';
 import { NotebookPen } from 'lucide-react';
 import { z } from 'zod';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
-import { useIsInVoiceCall, type VoiceRoomStore } from '@/features/voice-room';
+import {
+  useIsInVoiceCall,
+  useIsJoiningVoiceCall,
+  type VoiceRoomStore,
+} from '@/features/voice-room';
 import { uuidv7 } from '@/shared/lib';
-import { Button, Field, Modal, Textarea } from '@/shared/ui';
+import { Button, Field, Modal, Textarea, Tooltip } from '@/shared/ui';
 import { addPendingChannelSend } from '../model/composer-drafts';
 import { setCallSummary, useCallSummary } from '../model/kept-texts';
 import { useSendMessage } from '../model/messages';
@@ -44,6 +48,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   const t = useTranslations('channel.voice.summary');
   const tCommon = useTranslations('common.actions');
   const inCall = useIsInVoiceCall(channelId, voiceStore);
+  const joining = useIsJoiningVoiceCall(channelId, voiceStore);
   const send = useSendMessage();
   const [open, setOpen] = useState(false);
   // Beside the drafts: it survives the way to another channel and back (UL-1040).
@@ -116,22 +121,32 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   return (
     <>
       {inCall || hasDraft ? (
-        <Button
-          type="button"
-          variant="subtle"
-          size="s"
-          // The archive takes no summary, but a text already written can still be read and copied.
-          disabled={disabled && !hasDraft}
-          data-voice-row
-          className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
-          onClick={() => {
-            clearErrors();
-            setOpen(true);
-          }}
-        >
-          <NotebookPen className="size-5 desktop-s:size-3.5" aria-hidden />
-          <span className="max-desktop-s:sr-only">{t('open')}</span>
-        </Button>
+        <Tooltip content={t('open')}>
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            // The archive takes no summary, but a text already written can still be read and copied.
+            disabled={disabled && !hasDraft}
+            data-voice-row
+            className="relative size-11 px-0 desktop-s:size-10"
+            onClick={() => {
+              clearErrors();
+              setOpen(true);
+            }}
+          >
+            <NotebookPen className="size-5" aria-hidden />
+            <span className="sr-only">{t('open')}</span>
+          </Button>
+        </Tooltip>
+      ) : joining ? (
+        // A wide header is right-aligned: a button that came only with the connection would move
+        // Leave, Mute and Share under the pointer, so its place is held from the start (UL-836).
+        <span
+          aria-hidden
+          data-slot="call-summary-place"
+          className="hidden size-10 desktop-s:block"
+        />
       ) : null}
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}
       <Modal isShown={open} onClose={hide} title={t('title')} size="m">

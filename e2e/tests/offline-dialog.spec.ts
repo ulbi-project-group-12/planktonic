@@ -1,4 +1,9 @@
-import { openSeedUserApi, sendMessage, uniqueId } from '../support/channel-scenario.js';
+import {
+  chooseChannelAction,
+  openSeedUserApi,
+  sendMessage,
+  uniqueId,
+} from '../support/channel-scenario.js';
 import { t } from '../support/messages.js';
 import { seedUsers } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
@@ -19,7 +24,7 @@ test('says at once that a channel was not left offline, and does not leave it la
     await page.goto(channel.path);
     const heading = page.getByRole('heading', { level: 1, name: channel.name });
     await expect(heading).toBeVisible();
-    await page.getByRole('button', { name: t('channel.leave.button') }).click();
+    await chooseChannelAction(page, t('channel.leave.button'));
     const dialog = page.getByRole('dialog', { name: t('channel.leave.title') });
 
     const leaves: string[] = [];

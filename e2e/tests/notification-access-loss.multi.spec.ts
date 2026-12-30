@@ -1,5 +1,5 @@
 import { expect, request as playwrightRequest, test } from '@playwright/test';
-import { openOwnerApi, uniqueId } from '../support/channel-scenario.js';
+import { chooseChannelAction, openOwnerApi, uniqueId } from '../support/channel-scenario.js';
 import { openOnDistinctInstances, type BoundBrowser } from '../support/instances.js';
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
@@ -90,7 +90,7 @@ test.describe('the notification center after an access loss on two api instances
 
       await owner.goto(channel.path);
       await expect(owner.getByRole('heading', { name: channel.name, level: 1 })).toBeVisible();
-      await owner.getByRole('button', { name: t('channel.members'), exact: true }).click();
+      await chooseChannelAction(owner, t('channel.members'));
       const dialog = owner.getByRole('dialog', { name: t('channel.membersTitle') });
       await dialog
         .getByRole('button', {

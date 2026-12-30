@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Headphones,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { cn } from '@/shared/lib';
-import { Button, Typography } from '@/shared/ui';
+import { Button, Tooltip, Typography } from '@/shared/ui';
 import {
   getVoiceRoomStore,
   MIC_ERRORS,
@@ -32,10 +32,24 @@ interface VoiceRoomControlsProps {
   store?: VoiceRoomStore;
 }
 
+/**
+ * For this long after a call ended by itself, pressing Join does nothing: it takes the place of
+ * a button the user may have been about to press, and joining opens the microphone.
+ */
+const REJOIN_GUARD_MS = 600;
+/** A held Enter repeats the click: it would leave, join and leave again. */
+function ignoreKeyRepeat(event: KeyboardEvent) {
+  if (event.repeat) event.preventDefault();
+}
 /** Icon only on a narrow screen (UL-853); the text stays the button's name. */
 const COMPACT_BUTTON = 'max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0';
 const COMPACT_ICON = 'size-5 desktop-s:size-3.5';
 const COMPACT_TEXT = 'max-desktop-s:sr-only';
+/** A running call's buttons are icons at every width: with words they do not fit the header. */
+const ICON_BUTTON = 'relative size-11 px-0 desktop-s:size-10';
+const ICON = 'size-5';
+/** From `desktop-s` up: a line of their own under the header's buttons, taking no width of the row. */
+const UNDER_ROW = 'desktop-s:order-last desktop-s:w-0 desktop-s:min-w-full desktop-s:justify-end';
 /** A call elsewhere keeps its words: two buttons side by side, each on up to two lines. */
 const WORDED_BUTTON =
   'max-desktop-s:h-11 max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:shrink max-desktop-s:whitespace-normal max-desktop-s:px-2';
@@ -69,7 +83,35 @@ export function VoiceRoomControls({
   const { join, leave, toggleMic, retryMic, startAudio, toggleScreenShare } = voiceStore.getState();
   // The error notice unmounts when its action works; focus then moves to a button that stays.
   const primaryRef = useRef<HTMLButtonElement>(null);
+  // Join and Leave are one button: the tooltip is Leave's, and Join has none.
+  const [leaveTip, setLeaveTip] = useState(false);
   const micRef = useRef<HTMLButtonElement>(null);
+
+  // Every end but the user's own Leave comes with an error.
+  const endedByItselfRef = useRef(-Infinity);
+  useEffect(
+    () =>
+      voiceStore.subscribe((next, previous) => {
+        if (previous.status !== 'idle' && next.status === 'idle' && next.error !== null) {
+          // Not `Date.now()`: a system clock set back would leave Join dead.
+          endedByItselfRef.current = performance.now();
+        }
+      }),
+    [voiceStore],
+  );
+  const joinUnlessJustEnded = () => {
+    if (performance.now() - endedByItselfRef.current < REJOIN_GUARD_MS) return false;
+    void join(workspaceSlug, channelId);
+    return true;
+  };
+  // Whether a click of the running series (`detail` 1, 2, …) has joined or left. Join and Leave
+  // take each other's place, so a double click on one must not press the other; a series whose
+  // clicks did nothing so far still counts.
+  const actedRef = useRef(false);
+  const pressOnce = (event: MouseEvent, press: () => boolean) => {
+    if (event.detail > 1 && actedRef.current) return;
+    actedRef.current = press();
+  };
 
   const inCall = status !== 'idle';
   const here = inCall && callChannelId === channelId;
@@ -83,6 +125,11 @@ export function VoiceRoomControls({
     <div
       className={cn(
         'flex flex-wrap items-center gap-2',
+        // From `desktop-s` up the buttons are items of the header's row, so that a caption can go
+        // under all of them. A call elsewhere is said in words and takes a line of its own.
+        elsewhere
+          ? 'desktop-s:order-last desktop-s:basis-full desktop-s:justify-end'
+          : 'desktop-s:contents',
         // The buttons start the row and its first line, so a status that comes or goes, or takes
         // several lines, never moves them under a finger (UL-836).
         ownRow && 'max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:items-start',
@@ -91,91 +138,114 @@ export function VoiceRoomControls({
         failed && !inCall && 'max-desktop-s:not-[:has(+button)]:mr-13',
       )}
       role="group"
+      // A new series of clicks, on any button here; a key press counts as one.
+      onClickCapture={(event) => {
+        if (event.detail <= 1) actedRef.current = false;
+      }}
       aria-label={t('label')}
       data-voice-row={ownRow || undefined}
     >
-      {here ? (
+      {/* One button in both states, inside one tooltip: it keeps its DOM node and the focus. */}
+      <Tooltip
+        content={t('leave')}
+        open={here && leaveTip}
+        onOpenChange={(next) => {
+          setLeaveTip(here && next);
+        }}
+      >
         <Button
           ref={primaryRef}
           type="button"
-          variant="solid"
-          palette="danger"
+          variant={here ? 'solid' : 'secondary'}
+          palette={here ? 'danger' : undefined}
           size="s"
-          className={COMPACT_BUTTON}
-          onClick={() => void leave()}
-        >
-          <PhoneOff className={COMPACT_ICON} aria-hidden />
-          <span className={COMPACT_TEXT}>{t('leave')}</span>
-        </Button>
-      ) : (
-        <Button
-          ref={primaryRef}
-          type="button"
-          variant="secondary"
-          size="s"
-          disabled={disabled}
+          disabled={!here && disabled}
           // A call in another channel is said in words: two icons would not.
-          className={elsewhere ? WORDED_BUTTON : COMPACT_BUTTON}
-          onClick={() => void join(workspaceSlug, channelId)}
-        >
-          <Headphones className={elsewhere ? undefined : COMPACT_ICON} aria-hidden />
-          <span className={elsewhere ? undefined : COMPACT_TEXT}>
-            {elsewhere ? t('switchHere') : t('join')}
-          </span>
-        </Button>
-      )}
-      {here ? (
-        <Button
-          ref={micRef}
-          type="button"
-          variant="secondary"
-          size="s"
-          disabled={status === 'connecting'}
-          className={COMPACT_BUTTON}
-          onClick={() => void toggleMic()}
-        >
-          {micEnabled ? (
-            <Mic className={COMPACT_ICON} aria-hidden />
-          ) : (
-            <MicOff className={COMPACT_ICON} aria-hidden />
-          )}
-          <span className={COMPACT_TEXT}>{micEnabled ? t('mute') : t('unmute')}</span>
-        </Button>
-      ) : null}
-      {here ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="s"
-          disabled={status === 'connecting'}
-          // Not `disabled` while the picker is open: that would drop keyboard focus.
-          aria-disabled={screenPending || undefined}
-          className={cn(COMPACT_BUTTON, 'aria-disabled:cursor-default aria-disabled:opacity-45')}
-          onClick={() => {
-            if (!screenPending) void toggleScreenShare();
+          className={
+            here
+              ? ICON_BUTTON
+              : elsewhere
+                ? WORDED_BUTTON
+                : // As high as its neighbours' row on a wide screen.
+                  cn(COMPACT_BUTTON, 'desktop-s:h-10')
+          }
+          onKeyDown={ignoreKeyRepeat}
+          onClick={(event) => {
+            pressOnce(event, () => {
+              if (!here) return joinUnlessJustEnded();
+              void leave();
+              return true;
+            });
           }}
         >
-          {screenSharing ? (
-            <MonitorOff className={COMPACT_ICON} aria-hidden />
+          {here ? (
+            <PhoneOff className={ICON} aria-hidden />
           ) : (
-            <MonitorUp className={COMPACT_ICON} aria-hidden />
+            <Headphones className={elsewhere ? undefined : COMPACT_ICON} aria-hidden />
           )}
-          <span className={COMPACT_TEXT}>
-            {screenSharing ? t('stopSharing') : t('shareScreen')}
+          <span className={here ? 'sr-only' : elsewhere ? undefined : COMPACT_TEXT}>
+            {here ? t('leave') : elsewhere ? t('switchHere') : t('join')}
           </span>
         </Button>
+      </Tooltip>
+      {here ? (
+        <Tooltip content={micEnabled ? t('mute') : t('unmute')}>
+          <Button
+            ref={micRef}
+            type="button"
+            variant="secondary"
+            size="s"
+            disabled={status === 'connecting'}
+            className={ICON_BUTTON}
+            onClick={() => void toggleMic()}
+          >
+            {micEnabled ? (
+              <Mic className={ICON} aria-hidden />
+            ) : (
+              <MicOff className={ICON} aria-hidden />
+            )}
+            <span className="sr-only">{micEnabled ? t('mute') : t('unmute')}</span>
+          </Button>
+        </Tooltip>
+      ) : null}
+      {here ? (
+        <Tooltip content={screenSharing ? t('stopSharing') : t('shareScreen')}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="s"
+            disabled={status === 'connecting'}
+            // Not `disabled` while the picker is open: that would drop keyboard focus.
+            aria-disabled={screenPending || undefined}
+            className={cn(ICON_BUTTON, 'aria-disabled:cursor-default aria-disabled:opacity-45')}
+            onClick={() => {
+              if (!screenPending) void toggleScreenShare();
+            }}
+          >
+            {screenSharing ? (
+              <MonitorOff className={ICON} aria-hidden />
+            ) : (
+              <MonitorUp className={ICON} aria-hidden />
+            )}
+            <span className="sr-only">{screenSharing ? t('stopSharing') : t('shareScreen')}</span>
+          </Button>
+        </Tooltip>
       ) : null}
       {here && audioBlocked ? (
-        <Button
-          type="button"
-          variant="subtle"
-          size="s"
-          className={COMPACT_BUTTON}
-          onClick={() => void startAudio()}
-        >
-          <Volume2 className={COMPACT_ICON} aria-hidden />
-          <span className={COMPACT_TEXT}>{t('enableAudio')}</span>
-        </Button>
+        // From `desktop-s` up it is under the row: it comes and goes during a call, and in the
+        // row it would move Leave, Mute and Share (UL-836).
+        <div className={cn('contents desktop-s:flex desktop-s:basis-full', UNDER_ROW)}>
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            className="relative max-desktop-s:size-11 max-desktop-s:px-0"
+            onClick={() => void startAudio()}
+          >
+            <Volume2 className={COMPACT_ICON} aria-hidden />
+            <span className={COMPACT_TEXT}>{t('enableAudio')}</span>
+          </Button>
+        </div>
       ) : null}
       {elsewhere ? (
         <Button
@@ -198,7 +268,11 @@ export function VoiceRoomControls({
           size="caption"
           color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
           // Takes what the buttons leave; a line of its own only when that is too narrow to read.
-          className="max-desktop-s:wrap-anywhere max-desktop-s:min-w-28 max-desktop-s:flex-1 max-desktop-s:basis-0 max-desktop-s:self-center"
+          className={cn(
+            'max-desktop-s:wrap-anywhere max-desktop-s:min-w-28 max-desktop-s:flex-1 max-desktop-s:basis-0 max-desktop-s:self-center',
+            'desktop-s:basis-full desktop-s:text-right',
+            UNDER_ROW,
+          )}
           aria-hidden
         >
           {statusText}
@@ -212,10 +286,10 @@ export function VoiceRoomControls({
             await retryMic();
             if (voiceStore.getState().micEnabled) micRef.current?.focus();
           }}
-          onJoinAgain={() => {
+          onJoinAgain={(event) => {
             // The first button stays in place through join (Join, then Leave).
             primaryRef.current?.focus();
-            void join(workspaceSlug, channelId);
+            pressOnce(event, joinUnlessJustEnded);
           }}
         />
       ) : null}
@@ -239,7 +313,7 @@ interface VoiceErrorNoticeProps {
   inCall: boolean;
   /** Settles when the attempt is over: the button is busy until then. */
   onRetryMic: () => Promise<void>;
-  onJoinAgain: () => void;
+  onJoinAgain: (event: MouseEvent) => void;
 }
 
 /**
@@ -257,6 +331,7 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
       role="alert"
       className={cn(
         'flex basis-full flex-wrap items-center gap-2 max-desktop-s:flex-nowrap',
+        UNDER_ROW,
         inCall
           ? // The call summary button sits beside the buttons only: the text runs under it too.
             'max-desktop-s:-mr-13 max-desktop-s:shrink-0 max-desktop-s:basis-[calc(100%+3.25rem)]'
@@ -327,6 +402,7 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
           variant="subtle"
           size="s"
           className={COMPACT_BUTTON}
+          onKeyDown={ignoreKeyRepeat}
           onClick={onJoinAgain}
         >
           {/* As an icon alone it must not look like the Join button beside it. */}

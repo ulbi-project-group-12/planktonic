@@ -1,8 +1,9 @@
 'use client';
 
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Ellipsis, LogOut, Settings, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { cn } from '@/shared/lib';
 import {
   Button,
   Dropdown,
@@ -17,6 +18,29 @@ import { NotificationLevelItems, useNotificationLevelControl } from './notificat
 import { type DialogOpener, isShown, returnFocus } from './use-external-open';
 
 const ITEM_CLASS = 'h-11 text-body-s';
+/** `desktop-s` of the design tokens. */
+const WIDE_QUERY = '(min-width: 1024px)';
+
+function subscribeToWidth(onChange: () => void) {
+  const query = window.matchMedia(WIDE_QUERY);
+  query.addEventListener('change', onChange);
+  return () => {
+    query.removeEventListener('change', onChange);
+  };
+}
+
+/**
+ * An item the wide header has a button for is left out of the menu there, not hidden by CSS:
+ * Radix's typeahead picks a hidden item too, and then moves the focus nowhere. The menu's content
+ * is rendered only once it is opened, so the server renders none of it.
+ */
+function useIsWide(): boolean {
+  return useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(WIDE_QUERY).matches,
+    () => false,
+  );
+}
 
 interface ChannelActionsMenuProps {
   channelId: string;
@@ -30,8 +54,9 @@ interface ChannelActionsMenuProps {
 }
 
 /**
- * The channel actions that do not fit the one-row header of a narrow screen (UL-853). Hidden from
- * `desktop-s` up, where each action has its own button. Key it by `channelId`.
+ * The channel actions that do not fit the one-row header. On a narrow screen: all but the call and
+ * the pins (UL-853). From `desktop-s` up only the rarer ones, Members, Settings and Leave channel
+ * (UL-1081), and no `⋯` for a group, which has none of them there. Key it by `channelId`.
  */
 export function ChannelActionsMenu({
   channelId,
@@ -47,8 +72,12 @@ export function ChannelActionsMenu({
   // The dialog chosen in the menu; it opens once the menu has let go of the focus.
   const chosenRef = useRef<RefObject<DialogOpener | null>>(null);
   const [open, setOpen] = useState(false);
+  const isWide = useIsWide();
 
-  // A window that grows past the breakpoint hides `⋯`: its menu goes with it.
+  // From `desktop-s` up: a group keeps its Leave button, so its menu would be empty.
+  const hasWideItems = Boolean(membersRef ?? settingsRef);
+
+  // A window that grows past the breakpoint may hide `⋯`: its menu goes with it.
   useEffect(() => {
     if (!open) return undefined;
     const closeIfHidden = () => {
@@ -74,7 +103,7 @@ export function ChannelActionsMenu({
           type="button"
           variant="secondary"
           size="icon"
-          className="size-11 desktop-s:hidden"
+          className={cn('max-desktop-s:size-11', !hasWideItems && 'desktop-s:hidden')}
           aria-label={t('view.more')}
         >
           <Ellipsis className="size-5" aria-hidden />
@@ -95,7 +124,7 @@ export function ChannelActionsMenu({
           chosen?.current?.(trigger);
         }}
       >
-        {catchUpRef ? (
+        {catchUpRef && !isWide ? (
           <CatchUpItem channelId={channelId} className={ITEM_CLASS} onSelect={choose(catchUpRef)} />
         ) : null}
         {membersRef ? (
@@ -120,7 +149,7 @@ export function ChannelActionsMenu({
           </>
         ) : null}
         {/* Last: its height follows its request, and nothing below it can move (UL-836). */}
-        {withNotificationLevel ? (
+        {withNotificationLevel && !isWide ? (
           <LevelSection channelId={channelId} channelName={channelName} />
         ) : null}
       </DropdownContent>

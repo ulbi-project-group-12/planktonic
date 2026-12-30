@@ -47,7 +47,9 @@ export function renderWithIntl(
   { locale = 'en', ...options }: RenderWithIntlOptions = {},
 ): RenderResult {
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <IntlTestProvider locale={locale}>{children}</IntlTestProvider>
+    <IntlTestProvider locale={locale}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </IntlTestProvider>
   );
   return render(ui, { ...options, wrapper });
 }

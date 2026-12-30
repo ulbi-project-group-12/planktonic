@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { delay, HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNotificationLevelGetQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -35,7 +35,7 @@ beforeEach(() => {
   );
 });
 
-function open(channel: Record<string, unknown> = {}) {
+function open(channel: Record<string, unknown> = {}, aiAssistant = false) {
   server.use(
     http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
       HttpResponse.json({
@@ -52,7 +52,7 @@ function open(channel: Record<string, unknown> = {}) {
   );
   const { queryClient } = renderWithApi(
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
-      <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} />
+      <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} aiAssistant={aiAssistant} />
     </VirtuosoMockContext>,
   );
   return Object.assign(userEvent.setup(), { queryClient });
@@ -68,7 +68,147 @@ async function openMenu(user: UserEvent) {
 const names = (menu: HTMLElement) =>
   [...menu.querySelectorAll('[role^=menuitem]')].map((item) => item.textContent);
 
+/** The window's side of `desktop-s`: jsdom does not lay out, so `matchMedia` is told. */
+function stubWidth(initiallyWide: boolean) {
+  let wide = initiallyWide;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal('matchMedia', () => ({
+    get matches() {
+      return wide;
+    },
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+  }));
+  return (next: boolean) => {
+    wide = next;
+    act(() => {
+      for (const listener of listeners) listener();
+    });
+  };
+}
+
+// jsdom has no CSS: what `desktop-s:hidden` takes out of the wide layout is told by the class.
+const onWide = (element: Element) => element.closest('.desktop-s\\:hidden') === null;
+
+/** The group of the header's buttons, next to the title. */
+async function headerActions() {
+  return (await more()).parentElement!;
+}
+
+const wideRow = (group: HTMLElement) =>
+  [...group.querySelectorAll('button')]
+    .filter(onWide)
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+const PINNED = 'PinnedPinned';
+const ROW = [
+  'Catch me up',
+  'Join voice',
+  PINNED,
+  'Channel notifications: All',
+  'More channel actions',
+];
+
+describe('ChannelView header on a wide screen (UL-1081)', () => {
+  beforeEach(() => {
+    stubWidth(true);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the manager of a public channel', {}, ['Members', 'Settings']],
+    ['a member of a public channel', { canManageChannel: false }, ['Members']],
+    [
+      'the manager of a private channel',
+      { type: 'PRIVATE' },
+      ['Members', 'Settings', 'Leave channel'],
+    ],
+    [
+      'a member of a private channel',
+      { type: 'PRIVATE', canManageChannel: false },
+      ['Members', 'Leave channel'],
+    ],
+  ])('shows %s the frequent actions, the rare ones in the menu', async (_c, channel, menu) => {
+    const user = open(channel, true);
+    const group = await headerActions();
+    await screen.findByRole('button', { name: 'Channel notifications: All' });
+    expect(wideRow(group)).toEqual(ROW);
+    // The group sits beside the title, which gives way; jsdom has no layout, so classes tell.
+    expect(screen.getByRole('heading', { level: 1 }).parentElement?.nextElementSibling).toBe(group);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass(
+      'desktop-s:flex-1',
+      'desktop-s:min-w-32',
+      'desktop-s:line-clamp-2',
+    );
+
+    // Nothing hidden by CSS only: what the header has a button for is not in the menu at all.
+    const opened = await openMenu(user);
+    expect(names(opened)).toEqual(menu);
+    // One line, before Leave; the one of the notification level is gone with it.
+    expect(within(opened).queryAllByRole('separator')).toHaveLength(
+      menu.includes('Leave channel') ? 1 : 0,
+    );
+  });
+
+  it.each([
+    ['m', 'Settings', 'Members'],
+    ['c', 'Members', 'Members'],
+    ['n', 'Members', 'Members'],
+    ['{End}', 'Members', 'Leave channel'],
+    ['{Home}', 'Leave channel', 'Members'],
+    ['{ArrowDown}', 'Leave channel', 'Leave channel'],
+  ])('keeps %s from %s among the items shown', async (key, from, to) => {
+    const user = open({ type: 'PRIVATE' }, true);
+    await screen.findByRole('button', { name: 'Channel notifications: All' });
+    await openMenu(user);
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+    act(() => {
+      item(from).focus();
+    });
+    await user.keyboard(key);
+    await waitFor(() => {
+      expect(item(to)).toHaveFocus();
+    });
+  });
+
+  it('keeps Leave group in the row of a group, with no menu button', async () => {
+    open({ type: 'GROUP', name: '', canManageChannel: false });
+    expect(wideRow(await headerActions())).toEqual([PINNED, 'Leave group']);
+  });
+});
+
 describe('ChannelActionsMenu (UL-853)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('follows the window across the breakpoint while it is open', async () => {
+    const setWide = stubWidth(false);
+    const user = open({}, true);
+    const menu = await openMenu(user);
+    const narrow = [
+      expect.stringMatching(/^Catch me up/),
+      'Members',
+      'Settings',
+      'As in the project',
+      'All',
+      'Mentions only',
+      'Nothing',
+    ];
+    await waitFor(() => {
+      expect(names(menu)).toEqual(narrow);
+    });
+
+    setWide(true);
+    expect(names(menu)).toEqual(['Members', 'Settings']);
+    expect(menu).toContainElement(document.activeElement as HTMLElement);
+
+    setWide(false);
+    expect(names(menu)).toEqual(narrow);
+  });
+
   it.each([
     [
       'a public channel its manager',
@@ -283,6 +423,6 @@ describe('ChannelActionsMenu (UL-853)', () => {
       'max-desktop-s:line-clamp-2',
       'max-desktop-s:leading-5.5',
     );
-    expect(await more()).toHaveClass('size-11');
+    expect(await more()).toHaveClass('max-desktop-s:size-11');
   });
 });

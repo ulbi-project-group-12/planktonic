@@ -1,9 +1,14 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand';
 import { renderWithIntl } from '@/shared/lib/testing';
-import type { VoiceRoomActions, VoiceRoomState } from '../model/voice-room-store';
+import type {
+  VoiceError,
+  VoiceRoomActions,
+  VoiceRoomState,
+  VoiceRoomStore,
+} from '../model/voice-room-store';
 import { VoiceRoomControls } from './voice-room-controls';
 
 /** A store with the real state shape and spied actions, moved by the test. */
@@ -43,6 +48,240 @@ const inCall = (channelId: string, extra: Partial<VoiceRoomState> = {}) => ({
 });
 
 describe('VoiceRoomControls', () => {
+  it.each([
+    ['Join voice', {}],
+    ['Move call here', inCall('other')],
+  ])('does not describe %s as Leave', async (name, state) => {
+    const { store } = fakeStore(state);
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const button = screen.getByRole('button', { name });
+
+    act(() => {
+      button.focus();
+    });
+    await userEvent.hover(button);
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(button).not.toHaveAccessibleDescription();
+  });
+
+  it('does not leave on the second click of a double click on Join', async () => {
+    const { store, actions } = fakeStore();
+    vi.mocked(actions.join).mockImplementation(() => {
+      store.setState(inCall('c1', { status: 'connecting' }));
+      return Promise.resolve();
+    });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const user = userEvent.setup();
+
+    await user.dblClick(screen.getByRole('button', { name: 'Join voice' }));
+    expect(actions.join).toHaveBeenCalledTimes(1);
+    expect(actions.leave).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(actions.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not rejoin on the second click of a double click on Leave', async () => {
+    const { store, actions } = fakeStore(inCall('c1'));
+    vi.mocked(actions.leave).mockImplementation(() => {
+      store.setState({ status: 'idle', channelId: null });
+      return Promise.resolve();
+    });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Leave' }));
+
+    expect(actions.leave).toHaveBeenCalledTimes(1);
+    expect(actions.join).not.toHaveBeenCalled();
+
+    // The user ended this call: a click of its own joins at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }), { detail: 1 });
+    expect(actions.join).toHaveBeenCalledTimes(1);
+  });
+
+  describe('after a call ended by itself', () => {
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    });
+
+    const end = (store: VoiceRoomStore, error: VoiceError, channelId = 'c1') => {
+      act(() => {
+        store.setState({
+          status: 'idle',
+          channelId: null,
+          error,
+          errorChannelId: channelId,
+        });
+      });
+    };
+
+    it.each([
+      ['a drop', 'dropped', 'c1'],
+      ['a failed join', 'connectFailed', 'c1'],
+      ['a removal', 'removed', 'c1'],
+      ['a join from elsewhere', 'duplicate', 'c1'],
+      ['a drop of a call in another channel', 'dropped', 'other'],
+    ] as const)('ignores Join for a moment after %s', (_case, error, callChannel) => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall(callChannel));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+      end(store, error, callChannel);
+      const join = screen.getByRole('button', { name: 'Join voice' });
+      act(() => {
+        vi.advanceTimersByTime(599);
+      });
+      // A pointer click and a key press (`detail` 0): focus stays on the button that was Leave.
+      fireEvent.click(join, { detail: 1 });
+      fireEvent.click(join, { detail: 0 });
+      expect(actions.join).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      fireEvent.click(join, { detail: 1 });
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    // A browser counts fast clicks as one series (`detail` 1, 2, …), ignored ones included.
+    it('joins on a later click of a series whose first one was ignored', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      end(store, 'dropped');
+      const join = screen.getByRole('button', { name: 'Join voice' });
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      fireEvent.click(join, { detail: 1 });
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      fireEvent.click(join, { detail: 2 });
+      fireEvent.click(join, { detail: 3 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('joins a series that started on another button, whatever an earlier one did', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Leave' }), { detail: 1 });
+      // Clicking Mute when the call drops: Join comes under the pointer in the same series.
+      fireEvent.click(screen.getByRole('button', { name: 'Mute' }), { detail: 1 });
+      end(store, 'dropped');
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Join voice' }), { detail: 2 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets go of Join even when the system clock was set back', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      end(store, 'dropped');
+
+      vi.setSystemTime(Date.now() - 3_600_000);
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Join voice' }), { detail: 1 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores Join again for the same moment', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+      end(store, 'dropped');
+      const again = screen.getByRole('button', { name: 'Join again' });
+      fireEvent.click(again);
+      expect(actions.join).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      fireEvent.click(again);
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    ['Leave', inCall('c1')],
+    ['Join voice', {}],
+    ['Join again', { error: 'dropped' as const, errorChannelId: 'c1' }],
+  ])('presses %s once for a held key', async (name, state) => {
+    const { store, actions } = fakeStore(state);
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const button = screen.getByRole('button', { name });
+    const action = name === 'Leave' ? actions.leave : actions.join;
+
+    // A browser clicks on every repeated keydown of Enter unless it is prevented.
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(action).toHaveBeenCalledTimes(1);
+    button.focus();
+    await userEvent.keyboard(' ');
+    expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a call be left after the channel was archived under it', () => {
+    const { store } = fakeStore(inCall('c1'));
+    renderWithIntl(
+      <VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} disabled />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeEnabled();
+  });
+
+  it('puts Turn on sound under the buttons of a wide screen, where it moves none', () => {
+    const { store } = fakeStore(inCall('c1', { audioBlocked: true }));
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.getByRole('button', { name: 'Turn on sound' }).parentElement).toHaveClass(
+      'desktop-s:order-last',
+      'desktop-s:basis-full',
+    );
+  });
+
+  it('shows the call buttons as named icons with tooltips, on one DOM node from Join', async () => {
+    const { store } = fakeStore();
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const join = screen.getByRole('button', { name: 'Join voice' });
+    // Outside a call the words stay on a wide screen.
+    expect(within(join).getByText('Join voice')).not.toHaveClass('sr-only');
+
+    act(() => {
+      store.setState(inCall('c1'));
+    });
+    expect(screen.getByRole('button', { name: 'Leave' })).toBe(join);
+    expect(join).toHaveAttribute('data-palette', 'danger');
+    for (const name of ['Leave', 'Mute', 'Share screen']) {
+      const button = screen.getByRole('button', { name });
+      expect(within(button).getByText(name)).toHaveClass('sr-only');
+      act(() => {
+        button.focus();
+      });
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+      act(() => {
+        button.blur();
+      });
+    }
+  });
+
   it('joins the channel room', async () => {
     const { store, actions } = fakeStore();
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);

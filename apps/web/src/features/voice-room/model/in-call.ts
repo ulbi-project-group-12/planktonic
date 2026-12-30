@@ -14,3 +14,9 @@ export function useIsInVoiceCall(channelId: string, store?: VoiceRoomStore): boo
     (s) => s.channelId === channelId && (s.status === 'connected' || s.status === 'reconnecting'),
   );
 }
+
+/** Whether this tab is still joining this channel's call: what a running call adds is not there yet. */
+export function useIsJoiningVoiceCall(channelId: string, store?: VoiceRoomStore): boolean {
+  const [voiceStore] = useState(() => store ?? getVoiceRoomStore());
+  return useStore(voiceStore, (s) => s.channelId === channelId && s.status === 'connecting');
+}

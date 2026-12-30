@@ -258,7 +258,8 @@ function privateChannelStory(canManageChannel: boolean): Story {
   };
 }
 
-export const PrivateChannel: Story = privateChannelStory(true);
+/** With the AI assistant: the fullest header row (UL-1081). */
+export const PrivateChannel: Story = { ...privateChannelStory(true), args: { aiAssistant: true } };
 export const LeavePrivateChannel: Story = privateChannelStory(false);
 
 export const ManageChannelRoles: Story = {
@@ -367,7 +368,11 @@ export const Archived: Story = {
 };
 
 /** The channel in Russian, whatever the toolbar says. */
-export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+export const DefaultRussian: Story = {
+  args: { aiAssistant: true },
+  globals: { locale: 'ru' },
+  loaders: Default.loaders,
+};
 
 /** The "not found or no access" state in Russian. */
 export const NotFoundOrNoAccessRussian: Story = {

@@ -117,6 +117,16 @@ const view = (channelId = CHANNEL_ID) => (
   </VirtuosoMockContext>
 );
 
+/** Members, Leave channel and Settings are in the header's `⋯` menu (UL-1081). */
+async function chooseInMenu(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  menu = 'More channel actions',
+) {
+  await user.click(await screen.findByRole('button', { name: menu }));
+  await user.click(screen.getByRole('menuitem', { name }));
+}
+
 describe('ChannelView', () => {
   beforeEach(async () => {
     replace.mockClear();
@@ -311,9 +321,10 @@ describe('ChannelView', () => {
     const user = userEvent.setup();
     renderWithApi(view(channel.id), { locale: 'ru' });
 
-    const members = await screen.findByRole('button', { name: 'Участники' });
+    const more = await screen.findByRole('button', { name: 'Ещё действия с каналом' });
     expect(readRoster).not.toHaveBeenCalled();
-    await user.click(members);
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Участники' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Участники канала' });
     expect(await within(dialog).findByText('Анна')).toBeInTheDocument();
@@ -339,7 +350,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id), { locale: 'ru' });
-    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    await chooseInMenu(user, 'Участники', 'Ещё действия с каналом');
     const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
     const removeButton = await dialog.findByRole('button', { name: 'Удалить Борис' });
     expect(dialog.queryByRole('button', { name: 'Удалить Анна' })).not.toBeInTheDocument();
@@ -392,9 +403,10 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id), { locale: 'ru' });
-    const members = await screen.findByRole('button', { name: 'Участники' });
+    const more = await screen.findByRole('button', { name: 'Ещё действия с каналом' });
     expect(readInvites).not.toHaveBeenCalled();
-    await user.click(members);
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Участники' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
     const pending = within(await dialog.findByRole('region', { name: 'Ожидающие приглашения' }));
     expect(await pending.findByText('Ожидающих приглашений нет.')).toBeInTheDocument();
@@ -444,8 +456,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id), { locale: 'ru' });
-    const members = await screen.findByRole('button', { name: 'Участники' });
-    await user.click(members);
+    await chooseInMenu(user, 'Участники', 'Ещё действия с каналом');
     const pending = async () =>
       within(await screen.findByRole('region', { name: 'Ожидающие приглашения' }));
     expect(await (await pending()).findByText(recipient.name)).toBeInTheDocument();
@@ -455,7 +466,7 @@ describe('ChannelView', () => {
     // Simulate another tab updating the shared mock invitation storage.
     localStorage.setItem('api-mocks.channel-invites', '[]');
     expect((await fetch(`${url}/invites/${id}/accept`, { method: 'POST' })).status).toBe(404);
-    await user.click(members);
+    await chooseInMenu(user, 'Участники', 'Ещё действия с каналом');
     expect(await (await pending()).findByText('Ожидающих приглашений нет.')).toBeInTheDocument();
   });
 
@@ -478,7 +489,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id), { locale: 'ru' });
-    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    await chooseInMenu(user, 'Участники', 'Ещё действия с каналом');
     const list = within(await screen.findByRole('region', { name: 'Ожидающие приглашения' }));
     await user.click(await list.findByRole('button', { name: 'Отозвать приглашение для Борис' }));
     await user.click(list.getByRole('button', { name: 'Отозвать' }));
@@ -510,9 +521,9 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
-    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(user, 'Members');
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
-    await user.click(dialog.getByRole('button', { name: 'Invite someone' }));
+    await user.click(await dialog.findByRole('button', { name: 'Invite someone' }));
     await user.click(await screen.findByRole('option', { name: recipient.name }));
     await user.click(dialog.getByRole('button', { name: 'Invite' }));
 
@@ -550,9 +561,9 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
-    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(user, 'Members');
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
-    await user.click(dialog.getByRole('button', { name: 'Invite someone' }));
+    await user.click(await dialog.findByRole('button', { name: 'Invite someone' }));
     await user.click(await screen.findByRole('option', { name: recipient.name }));
     await user.click(dialog.getByRole('button', { name: 'Invite' }));
 
@@ -586,7 +597,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
-    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(user, 'Members');
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
     await user.click(await dialog.findByRole('button', { name: 'Remove Boris' }));
     await user.click(dialog.getByRole('button', { name: 'Remove' }));
@@ -610,7 +621,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
-    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(user, 'Members');
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
     await user.click(await dialog.findByRole('button', { name: 'Remove Boris' }));
     expect(dialog.getByText('Remove Boris from the channel?')).toBeInTheDocument();
@@ -653,7 +664,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
-    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(user, 'Members');
     const roleButton = (name: string) =>
       screen.getByRole('button', { name: `Change role for ${name}` });
 
@@ -705,17 +716,16 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view());
-    const button = await screen.findByRole('button', { name: 'Leave channel' });
     const title = 'Are you sure you want to leave this channel?';
 
-    await user.click(button);
+    await chooseInMenu(user, 'Leave channel');
     const dialog = within(screen.getByRole('dialog', { name: title }));
     expect(leave).not.toHaveBeenCalled();
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument();
     expect(leave).not.toHaveBeenCalled();
 
-    await user.click(button);
+    await chooseInMenu(user, 'Leave channel');
     const confirming = within(screen.getByRole('dialog', { name: title }));
     try {
       await user.click(confirming.getByRole('button', { name: 'Leave' }));
@@ -767,7 +777,7 @@ describe('ChannelView', () => {
     const { queryClient } = renderWithApi(view());
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
     try {
-      await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+      await chooseInMenu(user, 'Leave channel');
       const dialog = within(
         screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
       );
@@ -819,7 +829,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view());
-    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    await chooseInMenu(user, 'Leave channel');
     const dialog = within(
       screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
     );
@@ -863,7 +873,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view());
-    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    await chooseInMenu(user, 'Leave channel');
     const dialog = within(
       screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
     );
@@ -893,7 +903,7 @@ describe('ChannelView', () => {
 
     const user = userEvent.setup();
     renderWithApi(view());
-    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    await chooseInMenu(user, 'Leave channel');
     const dialog = within(
       screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
     );
@@ -3695,7 +3705,11 @@ describe('ChannelView', () => {
     );
     renderWithApi(view(channel.id));
 
-    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    const chip = await screen.findByText('Archived');
+    // In the workspace line, out of the buttons' row, and no taller than the line (UL-836).
+    expect(chip.parentElement).toContainElement(screen.getByText(/^In workspace/));
+    expect(chip.parentElement).not.toContainElement(screen.getByRole('heading', { level: 1 }));
+    expect(chip).toHaveClass('-my-1');
     expect(screen.getByLabelText('Message')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
@@ -3828,7 +3842,9 @@ describe('ChannelView', () => {
       ),
     );
     renderWithApi(view(channel.id));
-    expect(await screen.findByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'More channel actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('hides the settings button for a plain member', async () => {
@@ -3849,7 +3865,8 @@ describe('ChannelView', () => {
     );
     renderWithApi(view(channel.id));
     expect(await screen.findByRole('heading', { name: 'member-only' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More channel actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
   it('shows an archive badge for an archived channel', async () => {
@@ -3869,7 +3886,8 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
 
     expect(await screen.findByText('Archived')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More channel actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
   it('offers a retry on a server error and shows the channel after it', async () => {
@@ -5126,7 +5144,7 @@ describe('ChannelView when a later read of the channel fails (UL-845)', () => {
       ),
     );
     const { queryClient } = renderWithApi(view());
-    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(userEvent.setup(), 'Members');
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findAllByRole('button');
     await waitFor(() => {
@@ -5370,7 +5388,7 @@ describe('ChannelView after a refusal (UL-845)', () => {
       ),
     );
     const page = open();
-    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    await chooseInMenu(userEvent.setup(), 'Members');
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('secretmember');
     const readRoster = async (next: number) => {

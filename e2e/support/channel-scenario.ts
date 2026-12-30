@@ -55,6 +55,12 @@ export async function sendMessage(page: Page, text: string): Promise<string> {
   return ((await response.json()) as { id: string }).id;
 }
 
+/** Picks an entry of the channel header's `⋯` menu: Members, Settings or Leave channel (UL-1081). */
+export async function chooseChannelAction(page: Page, action: string): Promise<void> {
+  await page.getByRole('button', { name: t('channel.view.more'), exact: true }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
 /** Opens a message's menu and picks an entry of it. */
 export async function chooseMessageAction(page: Page, text: string, action: string): Promise<void> {
   const row = messageRow(page, text);
