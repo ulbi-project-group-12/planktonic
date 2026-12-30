@@ -103,6 +103,7 @@ async function index(): Promise<void> {
 
 const run = (retrievalOnly: boolean) =>
   context.get(AiEvalService).run(retrievalOnly, ACTOR, output);
+const errors = () => printed.filter((line) => line.startsWith('error'));
 const tableRows = () => printed.filter((line) => /^\| q\d/.test(line));
 
 describe('the eval seed', () => {
@@ -171,7 +172,9 @@ describe('ai eval', () => {
   it('prints ten rows of the search alone, without a text and without asking a model', async () => {
     await seedAiEval(stand.prisma);
     await index();
-    expect(await run(true)).toBe(0);
+    const code = await run(true);
+    expect(errors()).toEqual([]);
+    expect(code).toBe(0);
     expect(tableRows()).toHaveLength(10);
     expect(printed).toContain('Messages of a closed channel found or cited: 0');
     expect(model.bodies).toHaveLength(0);
@@ -202,7 +205,9 @@ describe('ai eval', () => {
     await seedAiEval(stand.prisma);
     await index();
     // The fake model cites one source for everything, so the run stays under the bar.
-    expect(await run(false)).toBe(1);
+    const code = await run(false);
+    expect(errors()).toEqual([]);
+    expect(code).toBe(1);
     expect(tableRows()).toHaveLength(10);
     expect(printed).toContain('Messages of a closed channel found or cited: 0');
     const requests = await stand.prisma.aiRequest.findMany({

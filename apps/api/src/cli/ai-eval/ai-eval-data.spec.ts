@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   closedMessageIds,
   EVAL_CHANNELS,
+  EVAL_INDEXED_MESSAGES,
   EVAL_MESSAGES,
   EVAL_PROJECTS,
   evalMessageId,
@@ -66,10 +67,20 @@ describe('the reference questions', () => {
         const id = evalMessageId(key);
         const channel = EVAL_CHANNELS.find(({ messages }) => messages.some((m) => m.id === id));
         expect(channel?.members, key).toContain(asUser);
-        // Replies are in no window of the index (UL-390).
-        expect(channel?.messages.find((m) => m.id === id)?.seq, key).not.toBeNull();
+        // Replies (UL-390) and a standup's own posts are in no window of the index.
+        expect(
+          EVAL_INDEXED_MESSAGES.map((m) => m.id),
+          key,
+        ).toContain(id);
       }
     }
+  });
+
+  it('waits in the index for neither a reply nor the root of the standup day', () => {
+    const left = EVAL_MESSAGES.filter((message) => !EVAL_INDEXED_MESSAGES.includes(message));
+    expect(left.filter(({ standup }) => standup)).toHaveLength(1);
+    expect(left.every(({ standup, seq }) => standup || seq === null)).toBe(true);
+    expect(EVAL_INDEXED_MESSAGES.some(({ standup, seq }) => standup || seq === null)).toBe(false);
   });
 
   it('asks about the private channel as somebody who is not in it', () => {

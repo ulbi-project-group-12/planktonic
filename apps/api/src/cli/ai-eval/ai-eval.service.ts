@@ -26,7 +26,7 @@ import {
 } from '../../modules/ai/retrieval/ai-retrieval.service.js';
 import { AiMessageSources } from '../../modules/ai/sources/ai-message-sources.js';
 import type { CliOutput } from '../run-cli.js';
-import { EVAL_MESSAGES, EVAL_SCOPE } from './ai-eval-data.js';
+import { EVAL_INDEXED_MESSAGES, EVAL_SCOPE } from './ai-eval-data.js';
 import { EVAL_SLUG, evalUserId } from './ai-eval-ids.js';
 import { AiEvalRepository } from './ai-eval.repository.js';
 import {
@@ -112,7 +112,7 @@ export class AiEvalService {
     if (model === null) return 'the EMBED_* variables are not set';
     // Without the private channel in the index the access question would prove nothing.
     const indexed = await this.repository.indexedMessageIds(model);
-    const missing = EVAL_MESSAGES.filter(({ seq, id }) => seq !== null && !indexed.has(id)).length;
+    const missing = EVAL_INDEXED_MESSAGES.filter(({ id }) => !indexed.has(id)).length;
     return missing === 0
       ? null
       : `${String(missing)} messages of ${EVAL_SLUG} are not in the index of this embedding model: run ai reindex-channel and wait for the worker`;
