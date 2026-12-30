@@ -178,7 +178,7 @@ An unverified user sees the "confirm your email" screen instead of the app; UL-1
 | `/reset-password#…`                                                 | `(auth)`   | `auth/reset-password`   | UL-754                      | Guest with the fragment token                   |
 | `/verify-email`                                                     | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone: "confirm your email" screen             |
 | `/verify-email#…`                                                   | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone with token: link result                  |
-| `/invite/[token]`                                                   | `(public)` | `invite`                | UL-220, UL-148              | Anyone (guest → sign in → back)                 |
+| `/invite#…`                                                         | `(public)` | `invite`                | UL-220, UL-148              | Anyone (guest → sign in → back)                 |
 | `/workspaces`                                                       | `(app)`    | `workspace/list`        | UL-144                      | Signed in                                       |
 | `/workspaces/create`                                                | `(app)`    | `workspace/create`      | UL-218, UL-143              | Signed in                                       |
 | `/workspaces/[workspaceSlug]`                                       | `(app)`    | `workspace/dashboard`   | UL-218, UL-144              | Workspace member                                |
@@ -225,8 +225,8 @@ These addresses have no route and no builder in `routes.ts` yet. Add both with t
 - **Account settings are outside any workspace** (`/settings/*`): they are the same in every
   workspace. The app shell (UL-144) has no current workspace on these pages. `/settings` itself has
   no page yet; UL-222 adds the redirect to `/settings/profile`.
-- **Tokens**: an invite token is a path segment; email confirmation and password reset tokens are the
-  URL fragment (`/verify-email#<token>`, `/reset-password#<token>`), which reaches no server. The
+- **Tokens**: invite, email confirmation and password reset tokens are the URL fragment
+  (`/invite#<token>`, `/verify-email#<token>`, `/reset-password#<token>`), which reaches no server. The
   API builds the same addresses for emails; when the first email link appears (UL-158), move these paths to `packages/contracts` so web and api share one source.
 - **Renaming a workspace slug**: there are no redirects from the old slug. In phase 3 the old URL
   still shows the stub, because `WorkspaceLayout` checks only the format. It returns 404 once the
