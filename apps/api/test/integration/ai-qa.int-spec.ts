@@ -8,7 +8,7 @@ import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DelayedError, type Job } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiRequest } from '@app/contracts';
+import { AiRequest, ThreadReplyResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
@@ -37,7 +37,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { FakeChat, says } from '../fixtures/fake-chat.js';
 import { fakeEmbedding, FakeEmbeddings } from '../fixtures/fake-embeddings.js';
 import { exactAiRequest } from './support/ai-request.js';
-import { authorization } from './support/http.js';
+import { authorization, postReply } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
@@ -140,19 +140,20 @@ const run = (requestId: string) =>
     moveToDelayed,
   } as unknown as Job<AiGenerateJob>);
 
-/** A window of these messages of the channel; by default a vector equal to that of QUESTION. */
+/** A chunk, by default a window, of these messages of the channel; by default a vector equal to that of QUESTION. */
 async function index(
   channelId: string,
   messageIds: string[],
   vector = fakeEmbedding(QUESTION),
   content = 'old words of the index',
   windowSeq = 0,
+  { sourceType, sourceId } = { sourceType: 'CHANNEL_WINDOW', sourceId: channelId },
 ): Promise<void> {
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
                            channel_id, message_ids, content, content_hash, model,
                            source_updated_at, embedding)
-    VALUES (${randomUUIDv7()}::uuid, 'CHANNEL_WINDOW'::ai_chunk_source, ${channelId}::uuid, ${windowSeq},
+    VALUES (${randomUUIDv7()}::uuid, ${sourceType}::text::ai_chunk_source, ${sourceId}::uuid, ${windowSeq},
             ${f.workspaceId}::uuid, ${f.projectId}::uuid, ${channelId}::uuid,
             ${messageIds}::uuid[], ${content}, 'hash',
             ${storedModelName({ model: EMBED_MODEL, baseURL: embeddings.baseUrl })}, now(),
@@ -238,6 +239,60 @@ describe('a QA request (UL-397)', () => {
     const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: requestId } });
     expect(row).toMatchObject({ model: CHAT_MODEL, tokensIn: 70, tokensOut: 30 });
     expect(JSON.stringify(row.result)).not.toContain('We took it');
+  });
+
+  describe('from a chunk of a thread (UL-390)', () => {
+    /** A root in a window and in a thread, with a reply that only the thread has. */
+    async function indexedThread(channelId: string) {
+      const root = await send(channelId, 'root words');
+      const response = await postReply(stand.apps[0]!, channelId, root.id, 'reply words');
+      const reply = ThreadReplyResponse.parse(await response.json());
+      await index(channelId, [root.id]);
+      await index(channelId, [root.id, reply.id], undefined, undefined, 1, {
+        sourceType: 'THREAD',
+        sourceId: root.id,
+      });
+      return { root, reply };
+    }
+
+    it('gives each message once, and the citation of a reply opens its thread', async () => {
+      const { root, reply } = await indexedThread(f.publicChannelId);
+      model.script(CHAT_MODEL, answers('So [1], and so [2].', [1, 2]));
+
+      const requestId = await ask();
+      expect(await run(requestId)).toBe('DONE');
+
+      expect(model.bodies[0]!.split('root words')).toHaveLength(2);
+      expect(model.bodies[0]!.split('reply words')).toHaveLength(2);
+      const url = `/workspaces/${f.slug}/channels/${f.publicChannelId}?message=`;
+      const { result } = await read(requestId);
+      expect(result?.citations).toHaveLength(2);
+      expect(result?.citations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ sourceId: root.id, url: `${url}${root.id}` }),
+          expect.objectContaining({
+            sourceId: reply.id,
+            state: 'AVAILABLE',
+            url: `${url}${reply.id}&thread=${root.id}`,
+            text: 'reply words',
+          }),
+        ]),
+      );
+    });
+
+    it('is hidden from an author who can no longer read the channel of the thread', async () => {
+      const userId = await member(f);
+      const channelId = await privateChannel(f, [userId]);
+      await indexedThread(channelId);
+
+      const requestId = await ask(userId);
+      expect(await run(requestId)).toBe('DONE');
+      expect(model.bodies[0]).toContain('reply words');
+      expect((await read(requestId, userId)).result).not.toBeNull();
+
+      await leave(channelId, userId);
+      expect(await read(requestId, userId)).toMatchObject({ status: 'DONE', result: null });
+    });
   });
 
   it('tells an outsider about a private channel what it tells about nothing, asking no model', async () => {

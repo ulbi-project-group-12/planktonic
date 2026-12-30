@@ -132,8 +132,8 @@ async function reply({ channelId, rootId }: Team, userId: string, body = 'hello'
 async function relay() {
   const { mention, digest } = processors();
   const rows = await stand.prisma.outbox.findMany({
-    // The root wrote an event for the AI search index as well.
-    where: { processedAt: null, type: { not: 'ai.index.windows' } },
+    // The root and the replies wrote events for the AI search index as well.
+    where: { processedAt: null, type: { notIn: ['ai.index.windows', 'ai.index.thread'] } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   for (const { id, type, payload } of rows) {
