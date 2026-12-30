@@ -3326,7 +3326,7 @@ describe('ChannelView', () => {
     fireEvent.focus(row);
   }
 
-  it.each<[string, number, (feed: HTMLElement) => void, number]>([
+  it.each<[string, number, (feed: HTMLElement, growAbove: () => void) => void, number]>([
     [
       'stops restoring the reading position once the reader scrolls',
       0,
@@ -3360,6 +3360,17 @@ describe('ChannelView', () => {
         focusRow(feed, 500);
       },
       600,
+    ],
+    [
+      'goes on restoring the reading position after a focus right after its own step',
+      500,
+      (feed, growAbove) => {
+        // The list renders nothing new for this one, so only the step itself tells of the offset.
+        growAbove();
+        expect(feed.scrollTop).toBe(600);
+        focusRow(feed, 600);
+      },
+      700,
     ],
   ])('%s after a prepend', async (_, older, byReader, expected) => {
     const channel = await postChannel({ name: `after-prepend-${String(expected)}` });
@@ -3431,7 +3442,10 @@ describe('ChannelView', () => {
       ).toBe(true);
       expect(feed.scrollTop).toBe(older);
       // The reader does something while the rows are still being measured.
-      byReader(feed);
+      byReader(feed, () => {
+        above += 100;
+        flushFrame();
+      });
       above += 100;
       for (let frame = 0; frame < 6; frame += 1) flushFrame();
 
