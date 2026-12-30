@@ -275,9 +275,7 @@ describe('AskAi', () => {
     render();
     await ask();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The AI limit for today is reached.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('The AI limit is reached for now.');
     expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     expect(calls.gets()).toHaveLength(0);

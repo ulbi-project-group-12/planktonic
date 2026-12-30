@@ -3,16 +3,12 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
 import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
-import { useSecondsLeft, type RateLimitWait } from '../model/rate-limit-wait';
-
-const HOUR_S = 3600;
-/** The longest waits told in minutes and in hours; the rest is told in days. */
-const MINUTES_UP_TO_S = 2 * HOUR_S;
-const HOURS_UP_TO_S = 48 * HOUR_S;
+import type { RateLimitWait } from '../model/rate-limit-wait';
+import { useSendFailure } from './use-send-failure';
 
 interface AskAiFormProps {
   /** The way back to earlier questions, above the field; it scrolls with it. */
@@ -44,23 +40,7 @@ export function AskAiForm({
     fieldRef.current?.focus();
   }, []);
 
-  const seconds = useSecondsLeft(wait);
-  const waiting = seconds > 0;
-  // The refusal is an alert once; how long it lasts changes, so it is a quiet status next to it.
-  let errorMessage: string | undefined;
-  let waitMessage: string | undefined;
-  if (wait !== null) {
-    errorMessage = t('rateLimited');
-    if (seconds === 0) waitMessage = t('waitOver');
-    else if (seconds < 60) waitMessage = t('waitSoon');
-    else if (seconds <= MINUTES_UP_TO_S)
-      waitMessage = t('waitMinutes', { minutes: Math.ceil(seconds / 60) });
-    else if (seconds <= HOURS_UP_TO_S)
-      waitMessage = t('waitHours', { hours: Math.ceil(seconds / HOUR_S) });
-    else waitMessage = t('waitDays', { days: Math.ceil(seconds / (24 * HOUR_S)) });
-  } else if (error) {
-    errorMessage = isApiError(error) ? errorText(error) : t('notSent');
-  }
+  const { errorMessage, waitMessage, waiting } = useSendFailure(error, wait);
 
   // The Enter that brought the focus here may still be held: its repeats are not typing.
   const enterFromElsewhereRef = useRef(true);
@@ -145,7 +125,7 @@ export function AskAiForm({
             </p>
           ) : null}
           {/* Always mounted, so that a screen reader hears each change. */}
-          <p role="status" className="empty:hidden">
+          <p role="status" className="empty:-mt-1">
             {waitMessage}
           </p>
         </div>

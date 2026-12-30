@@ -26,6 +26,8 @@ import type {
  * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
  * | `hidden`          | `201` queued        | `DONE`, the reader may not see it     | `409`         |
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
+ * | `error-final`     | `201` queued        | `ERROR` `ai.disabled`, not retried    | `409`         |
+ * | `queued-long`     | `201` queued        | `QUEUED`, about 4 minutes             | `CANCELLED`   |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
  * | `disabled`        | `503` switched off  | (none: nothing was created)           | (none)        |
@@ -43,6 +45,8 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'done',
   'hidden',
   'error',
+  'error-final',
+  'queued-long',
   'cancelled',
   'quota-exhausted',
   'disabled',
@@ -97,13 +101,11 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
         {
           n: 2,
           sourceType: 'TASK',
-          sourceId: '019a8f00-0000-7000-8000-000000000b02',
           state: 'NO_ACCESS',
         },
         {
           n: 3,
           sourceType: 'MESSAGE',
-          sourceId: '019a8f00-0000-7000-8000-000000000303',
           state: 'DELETED',
         },
       ],
@@ -116,6 +118,13 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
     finishedAt: FINISHED_AT,
     error: { code: 'ai.queue_timeout', message: errorMessage('ai.queue_timeout') },
   },
+  'error-final': {
+    ...base,
+    status: 'ERROR',
+    finishedAt: FINISHED_AT,
+    error: { code: 'ai.disabled', message: errorMessage('ai.disabled') },
+  },
+  'queued-long': { ...base, position: 40, etaMs: 4 * 60_000 },
   cancelled: { ...base, status: 'CANCELLED', finishedAt: FINISHED_AT },
 };
 
@@ -168,7 +177,15 @@ const switchedOff: AiRequestCreate503 = {
  * The handlers of one scenario, for `withApiMocks(...)` in a story or `server.use(...)` in a test.
  * The created request echoes the body's kind, scope and question.
  */
-export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandler[] {
+export function aiRequestHandlers(
+  scenario: AiRequestMockScenario,
+  workspaceSlug = 'alpha-team',
+): RequestHandler[] {
+  /** The stored state as a request of this workspace: a retry from it asks about the same one. */
+  const stored = (state: AiRequestMockState, id: unknown): AiRequest => {
+    const request = aiRequestMock(state);
+    return { ...request, id: String(id), scope: { ...request.scope, workspaceSlug } };
+  };
   if (scenario === 'quota-exhausted') {
     return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
   }
@@ -177,22 +194,17 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
     scenario === 'done' ||
     scenario === 'hidden' ||
     scenario === 'error' ||
+    scenario === 'error-final' ||
     scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {
       const { kind, scope, question } = await request.json();
       return { ...aiRequestMock('queued'), kind, scope, question: question ?? null };
     }),
-    getAiRequestGetMockHandler200(({ params }) => ({
-      ...aiRequestMock(scenario),
-      id: params.requestId,
-    })),
+    getAiRequestGetMockHandler200(({ params }) => stored(scenario, params.requestId)),
     finished
       ? getAiRequestCancelMockHandler409(alreadyFinished)
-      : getAiRequestCancelMockHandler200(({ params }) => ({
-          ...aiRequestMock('cancelled'),
-          id: params.requestId,
-        })),
+      : getAiRequestCancelMockHandler200(({ params }) => stored('cancelled', params.requestId)),
   ];
 }
 

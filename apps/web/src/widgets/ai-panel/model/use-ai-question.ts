@@ -21,6 +21,7 @@ import { keepAnswerPreview, restartAnswerPreview, useAnswerPreview } from './ans
 import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import { useAiLiveRequest } from './live-request';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
+import { isRetryable } from './retryable';
 import {
   clearStoredRequestId,
   countEarlierRequests,
@@ -144,7 +145,8 @@ export function useAiQuestion(workspaceSlug: string) {
   };
 
   // Callbacks here and not in `mutate()`: they must run even if the panel was closed meanwhile.
-  // The answer of a session that has ended since belongs to nobody, so each one checks.
+  // The answer of a session that has ended since belongs to nobody, so each one checks. The
+  // workspace is the one asked about: a mutation under way takes the callbacks of the latest render.
   const create = useAiRequestCreate({
     mutation: {
       // Offline the request must fail and say so, not wait in silence for the network.
@@ -152,19 +154,57 @@ export function useAiQuestion(workspaceSlug: string) {
       onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: (created, { data }, sent) => {
         if (sent.session !== getSessionStamp()) return;
-        const { text } = getAskDraft(workspaceSlug);
-        updateAskDraft(workspaceSlug, {
+        const slug = data.scope.workspaceSlug;
+        const { text } = getAskDraft(slug);
+        updateAskDraft(slug, {
           // Text typed while the request was on its way was not sent: it stays.
           text: text.trim() === data.question ? '' : text,
           attempt: null,
           sending: false,
         });
         put(created);
-        storeRequestId(workspaceSlug, created.id);
+        storeRequestId(slug, created.id);
       },
-      onError: (error, _variables, sent) => {
+      onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
-        updateAskDraft(workspaceSlug, { error, wait: rateLimitWait(error), sending: false });
+        updateAskDraft(data.scope.workspaceSlug, {
+          error,
+          wait: rateLimitWait(error),
+          sending: false,
+        });
+      },
+    },
+  });
+
+  // A mutation of its own: whatever a retry does, the text typed in the form stays as it is.
+  const resend = useAiRequestCreate({
+    mutation: {
+      networkMode: 'always',
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: (created, { data }, sent) => {
+        if (sent.session !== getSessionStamp()) return;
+        const slug = data.scope.workspaceSlug;
+        const { retrying, retryKeys } = getAskDraft(slug);
+        updateAskDraft(slug, {
+          retryKeys: Object.fromEntries(
+            Object.entries(retryKeys).filter(([failedId]) => failedId !== retrying),
+          ),
+          retrying: null,
+          sending: false,
+        });
+        put(created);
+        storeRequestId(slug, created.id);
+      },
+      onError: (error, { data }, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        const slug = data.scope.workspaceSlug;
+        const { retrying } = getAskDraft(slug);
+        updateAskDraft(slug, {
+          retryError: retrying === null ? null : { requestId: retrying, error },
+          wait: rateLimitWait(error),
+          retrying: null,
+          sending: false,
+        });
       },
     },
   });
@@ -308,6 +348,28 @@ export function useAiQuestion(workspaceSlug: string) {
     sending: draft.sending,
     sendError: draft.error,
     wait: draft.wait,
+    retrying: draft.sending && draft.retrying !== null && draft.retrying === requestId,
+    retryError: draft.retryError?.requestId === requestId ? draft.retryError.error : null,
+    /** Asks the failed question on screen again, as a new request. */
+    retry: () => {
+      const failed = request.data;
+      // Gone by now: replaced by another question, or the session has ended.
+      if (failed?.id !== readStoredRequestId(workspaceSlug)) return;
+      if (!isRetryable(failed)) return;
+      const current = getAskDraft(workspaceSlug);
+      if (current.sending) return;
+      if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
+      const clientRequestId = current.retryKeys[failed.id] ?? crypto.randomUUID();
+      updateAskDraft(workspaceSlug, {
+        retryKeys: { ...current.retryKeys, [failed.id]: clientRequestId },
+        retrying: failed.id,
+        sending: true,
+        retryError: null,
+        wait: null,
+      });
+      const { kind, scope, question } = failed;
+      resend.mutate({ data: { kind, scope, question, clientRequestId } });
+    },
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.
       const current = getAskDraft(workspaceSlug);

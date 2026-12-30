@@ -32,7 +32,13 @@ function post(path = '') {
   });
 }
 
-const statusOf = (scenario: string) => (scenario === 'hidden' ? 'DONE' : scenario.toUpperCase());
+/** The scenarios not named after the status they answer. */
+const STATUS_OF: Partial<Record<string, string>> = {
+  hidden: 'DONE',
+  'error-final': 'ERROR',
+  'queued-long': 'QUEUED',
+};
+const statusOf = (scenario: string) => STATUS_OF[scenario] ?? scenario.toUpperCase();
 
 describe('aiRequestMock', () => {
   it.each(['queued', 'running', 'done', 'hidden', 'error', 'cancelled'] as const)(
@@ -80,6 +86,12 @@ describe('aiRequestHandlers', () => {
     });
   });
 
+  it('answers about the workspace it was set up for', async () => {
+    server.use(...aiRequestHandlers('error', 'other-team'));
+    const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
+    expect(AiRequest.parse(await read.json()).scope.workspaceSlug).toBe('other-team');
+  });
+
   it.each(['queued', 'running'] as const)('%s: cancels the request', async (scenario) => {
     server.use(...aiRequestHandlers(scenario));
     const response = await post(`/${AI_REQUEST_MOCK_ID}/cancel`);
@@ -87,7 +99,7 @@ describe('aiRequestHandlers', () => {
     expect(AiRequest.parse(await response.json()).status).toBe('CANCELLED');
   });
 
-  it.each(['done', 'hidden', 'error', 'cancelled'] as const)(
+  it.each(['done', 'hidden', 'error', 'error-final', 'cancelled'] as const)(
     '%s: refuses to cancel a finished request',
     async (scenario) => {
       server.use(...aiRequestHandlers(scenario));
