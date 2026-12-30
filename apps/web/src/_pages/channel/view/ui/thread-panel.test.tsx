@@ -11,6 +11,7 @@ import {
 } from '@app/contracts';
 import { createQueryClient, getSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { noteNavigation } from '@/shared/config';
 import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { applyReply, applyThreadRoot, catchUpThread, threadQueryKey } from '../model/thread';
 import { resetComposerDrafts } from '../model/composer-drafts';
@@ -811,6 +812,178 @@ describe('ThreadPanel: when a linked reply is called missing (UL-344)', () => {
 
     fireEvent.pointerUp(screen.getByText('reply 1'), { button: 0 });
     expect(await screen.findByText(LINK_NOT_FOUND)).toBeInTheDocument();
+  });
+});
+
+describe('ThreadPanel: the open link pressed again (UL-1080)', () => {
+  /** What Next does at a press of a link to the open address. */
+  const pressAgain = async () => {
+    const address = `http://localhost/workspaces/team/channels/${CHANNEL}?thread=${ROOT}&message=${replyId(2)}`;
+    await act(async () => {
+      noteNavigation(address, 'push', { href: address });
+      await Promise.resolve();
+    });
+    await settle();
+  };
+  const failure = (status: number) => new HttpResponse(null, { status });
+
+  it('reads a page that failed once more for each press, and goes to its reply', async () => {
+    let fail = true;
+    const { reads } = answerReads(({ after }) => {
+      if (after === 0) return HttpResponse.json(threadPage([1], true));
+      return fail ? failure(429) : HttpResponse.json(threadPage([2]));
+    });
+    renderWithApi(panel(replyId(2)));
+    await screen.findByText('reply 1');
+    await settle();
+    expect(reads).toEqual([0, 1]);
+
+    await pressAgain();
+    expect(reads).toEqual([0, 1, 1]);
+    expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
+
+    fail = false;
+    await pressAgain();
+    await waitFor(() => {
+      expect(rowOf('reply 2')).toHaveClass('bg-brand-subtle');
+    });
+    expect(reads).toEqual([0, 1, 1, 1]);
+    expect(scrollIntoView.mock.instances).toEqual([rowOf('reply 2')]);
+  });
+
+  it.each([
+    ['shows the reply', [1, 2]],
+    ['says that it is not there', [1]],
+  ])('repeats the failed re-read of a whole thread, and %s', async (_, seqs) => {
+    let fail = true;
+    const { reads } = answerReads(() =>
+      fail ? failure(429) : HttpResponse.json(threadPage(seqs)),
+    );
+    renderWithApi(panel(replyId(2)), { queryClient: cachedThread([1]) });
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    await settle();
+
+    await pressAgain();
+    expect(reads).toEqual([0, 0]);
+    expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
+
+    fail = false;
+    await pressAgain();
+    expect(
+      await screen.findByText(seqs.includes(2) ? 'reply 2' : LINK_NOT_FOUND),
+    ).toBeInTheDocument();
+    expect(reads).toEqual([0, 0, 0]);
+  });
+
+  it('reads a thread again whose first read failed', async () => {
+    let fail = true;
+    const { reads } = answerReads(() =>
+      fail ? failure(500) : HttpResponse.json(threadPage([1, 2])),
+    );
+    renderWithApi(panel(replyId(2)));
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    await settle();
+
+    fail = false;
+    await pressAgain();
+    await waitFor(() => {
+      expect(rowOf('reply 2')).toHaveClass('bg-brand-subtle');
+    });
+    expect(reads).toEqual([0, 0]);
+  });
+
+  it.each([
+    ['a page', true],
+    ['the whole thread', false],
+  ])('does not repeat the read of %s that is still running', async (_, hasMore) => {
+    const thread = answerReads(({ after }) =>
+      hasMore && after === 0 ? HttpResponse.json(threadPage([1], true)) : failure(429),
+    );
+    renderWithApi(panel(replyId(2)), hasMore ? {} : { queryClient: cachedThread([1]) });
+    await waitFor(() => {
+      expect(thread.reads).toHaveLength(hasMore ? 2 : 1);
+    });
+    await settle();
+
+    thread.state.hold = true;
+    await pressAgain();
+    expect(thread.held).toHaveLength(1);
+    const asked = thread.reads.length;
+    await pressAgain();
+    await pressAgain();
+    thread.release();
+    await settle();
+    expect(thread.reads).toHaveLength(asked);
+  });
+
+  it('answers a press also while the thread is read for another reason', async () => {
+    const thread = answerReads(() => HttpResponse.json(threadPage([1, 2])));
+    const { queryClient } = renderWithApi(panel(replyId(2)));
+    await waitFor(() => {
+      expect(rowOf('reply 2')).toHaveClass('bg-brand-subtle');
+    });
+    thread.state.hold = true;
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: threadKey });
+    });
+    await waitFor(() => {
+      expect(thread.held).toHaveLength(1);
+    });
+
+    await pressAgain();
+    await waitFor(() => {
+      expect(scrollIntoView.mock.instances).toEqual([rowOf('reply 2'), rowOf('reply 2')]);
+    });
+    expect(thread.reads).toEqual([0, 0]);
+    thread.release();
+  });
+
+  it('says again that the reply is absent also while the thread is read', async () => {
+    const thread = answerReads(() => HttpResponse.json(threadPage([1])));
+    const { queryClient } = renderWithApi(panel(replyId(2)));
+    await screen.findByText(LINK_NOT_FOUND);
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    thread.state.hold = true;
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: threadKey });
+    });
+    await waitFor(() => {
+      expect(thread.held).toHaveLength(1);
+    });
+
+    await pressAgain();
+    expect(await screen.findByText(LINK_NOT_FOUND)).toBeInTheDocument();
+    expect(thread.reads).toEqual([0, 0]);
+    thread.release();
+  });
+
+  it('scrolls once to a reply it is just about to show', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      return frames.push(callback);
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames[id - 1] = () => undefined;
+    });
+    answerReads(() => HttpResponse.json(threadPage([1, 2])));
+    renderWithApi(panel(replyId(2)));
+    await screen.findByText('reply 2');
+    await settle();
+    const before = frames.length;
+
+    await pressAgain();
+    expect(frames).toHaveLength(before);
+    act(() => {
+      for (const frame of frames.splice(0)) frame(0);
+    });
+    await settle();
+    expect(scrollIntoView.mock.instances).toEqual([rowOf('reply 2')]);
+    request.mockRestore();
+    cancel.mockRestore();
   });
 });
 

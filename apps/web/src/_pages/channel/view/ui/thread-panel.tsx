@@ -629,14 +629,25 @@ function useReplyTarget({
     // nothing but the new page tells that another one may be needed.
   }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
-  // The same link pressed again leads to its reply again, or says again that it is not there.
-  const presses = useRepeatedLink(() => pending && !missing);
+  // The same link pressed again leads to its reply again, or says again that it is not there. While
+  // the thread is being read for it, a press asks for nothing.
+  const presses = useRepeatedLink(() => pending && !missing && fetchStatus !== 'idle');
   const [seenPresses, setSeenPresses] = useState(presses);
   if (seenPresses !== presses) {
     setSeenPresses(presses);
     setShownId(null);
     setVerdict((previous) => ({ ...previous, dismissed: false }));
   }
+
+  // The effects above do not repeat a read that failed: a press does, once.
+  const repeatedRef = useRef(presses);
+  useEffect(() => {
+    if (repeatedRef.current === presses) return;
+    repeatedRef.current = presses;
+    if (found || missing) return;
+    if (!hasNextPage) void refetch();
+    else if (isFetchNextPageError) void fetchNextPage();
+  }, [presses, found, missing, hasNextPage, isFetchNextPageError, refetch, fetchNextPage]);
 
   useEffect(() => {
     if (!pending || !found) return undefined;
