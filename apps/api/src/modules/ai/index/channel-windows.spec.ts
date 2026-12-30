@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AI_INDEX_BLOCK, OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import { AI_EMBED_MAX_INPUT_CHARS } from '../ai-embedder.js';
+import { AI_CHUNK_MESSAGE_CHARS } from './chunk-text.js';
 import {
-  AI_CHUNK_MESSAGE_CHARS,
   AI_WINDOW_STEP,
   buildChannelChunks,
   windowEnd,

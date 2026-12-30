@@ -35,8 +35,9 @@ type Language = keyof typeof AI_NOT_ENOUGH_TEXT;
  * Whenever the data does not answer, the result is the same one (UL-398), so that nothing tells a
  * question about a closed channel from one about nothing.
  *
- * A question about a thread is searched in its whole channel: the index knows no threads yet. Safe
- * to run again from the start: a second run embeds the question and reads everything anew.
+ * A question about a thread is searched in its whole channel, the chunks of its threads (UL-390)
+ * included. Safe to run again from the start: a second run embeds the question and reads everything
+ * anew.
  */
 @Injectable()
 export class QaHandler implements AiHandler {

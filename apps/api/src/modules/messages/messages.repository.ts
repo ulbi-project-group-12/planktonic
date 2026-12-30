@@ -721,7 +721,7 @@ export class MessagesRepository {
         // And the standup answer behind it (UL-373): it holds the same text (ADR-0003).
         await tx.standupAnswer.deleteMany({ where: { messageId } });
         // And its text in the AI search index (UL-389): not through the queue, a late worker would
-        // still find it. The job below only builds the rest of its windows again.
+        // still find it. The jobs below only build the rest of its windows and its thread again.
         await removeMessageFromIndex(tx, messageId);
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
@@ -742,16 +742,32 @@ export class MessagesRepository {
   }
 
   /**
-   * Has the worker build the AI search windows of a new (UL-388) or changed (UL-389) message again.
-   * Only what the index holds: channel messages, not replies, and no direct or group conversation.
+   * Has the worker build again what the AI search index makes from a new (UL-388) or changed (UL-389)
+   * message: the windows of a channel message, the thread of a reply (UL-390), and both for the root
+   * of a thread. Only what the index holds: no direct or group conversation, and in a thread only what
+   * a person wrote, so a standup answer changes nothing. Public for the thread reply transaction.
    */
-  private async queueReindex(
+  async queueReindex(
     tx: Prisma.TransactionClient,
     { channel }: MessageSendFacts,
-    { seq }: Pick<MessageRow, 'seq'>,
+    {
+      id,
+      seq,
+      kind,
+      parentId,
+      threadSeq,
+      replyCount,
+    }: Pick<MessageRow, 'id' | 'seq' | 'kind' | 'parentId' | 'threadSeq' | 'replyCount'>,
   ): Promise<void> {
-    if (seq === null || (channel.type !== 'PUBLIC' && channel.type !== 'PRIVATE')) return;
-    await this.outbox.add(tx, 'ai.index.windows', { channelId: channel.id, seq: String(seq) });
+    if (channel.type !== 'PUBLIC' && channel.type !== 'PRIVATE') return;
+    const channelId = channel.id;
+    if (seq !== null)
+      await this.outbox.add(tx, 'ai.index.windows', { channelId, seq: String(seq) });
+    const rootId = parentId ?? (replyCount > 0 ? id : null);
+    if (rootId === null || kind !== 'USER') return;
+    // The root is in the blocks that begin with reply 1.
+    const place = String(threadSeq ?? 1);
+    await this.outbox.add(tx, 'ai.index.thread', { channelId, rootId, threadSeq: place });
   }
 
   /**

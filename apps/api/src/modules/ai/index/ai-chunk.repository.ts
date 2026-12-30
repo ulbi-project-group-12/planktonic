@@ -1,13 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import { type ChannelType, Prisma } from '../../../generated/prisma/client.js';
-import {
-  buildChannelChunks,
-  type ChannelChunk,
-  chunkHash,
-  windowEnd,
-  type WindowMessage,
-} from './channel-windows.js';
+import { type AiChunkSource, type ChannelType, Prisma } from '../../../generated/prisma/client.js';
+import { buildChannelChunks, windowEnd } from './channel-windows.js';
+import { chunkHash, type ChunkMessage, type SourceChunk } from './chunk-text.js';
+import { buildThreadChunks, threadBlockEnd } from './thread-chunks.js';
 
 export interface IndexChannel {
   type: ChannelType;
@@ -24,8 +20,43 @@ export interface StoredChunk {
   model: string;
 }
 
+type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
+
+/** Whose readers may find the chunks: those of the channel, or of the project without a channel. */
+export interface SourceScope {
+  workspaceId: string;
+  projectId: string | null;
+  channelId: string | null;
+}
+
+/**
+ * What the index is made from: a channel, a thread. It is cut into pieces, each named by its first
+ * number (`window_seq`), so that a change touches a few of them.
+ */
+export interface IndexSource {
+  readonly type: AiChunkSource;
+  readonly id: string;
+  /** For the log: ids only. */
+  readonly label: string;
+  /**
+   * Holds, `FOR SHARE`, the row that every change of the text locks first. The first statement of a
+   * write, before `ai_chunks`.
+   */
+  lock(tx: Prisma.TransactionClient): Promise<unknown>;
+  /**
+   * The chunks of these pieces as the live text gives them now; null when the source is gone or may
+   * not be indexed. The one place that decides what of it goes out: the text that is sent, compared
+   * and stored comes from here.
+   */
+  read(
+    db: Reader,
+    pieces: readonly bigint[],
+    model: string,
+  ): Promise<{ scope: SourceScope; chunks: SourceChunk[] } | null>;
+}
+
 export interface EmbeddedChunk {
-  chunk: ChannelChunk;
+  chunk: SourceChunk;
   vector: readonly number[];
 }
 
@@ -65,12 +96,25 @@ export class AiChunkRepository {
     });
   }
 
-  readMessages(channelId: string, windows: readonly bigint[]): Promise<WindowMessage[]> {
-    return readWindowMessages(this.prisma, channelId, windows);
+  /** The root of a thread and how many replies it has had, the deleted ones included. */
+  findThread(channelId: string, rootId: string): Promise<{ replyCount: number } | null> {
+    return this.prisma.message.findFirst({
+      where: { id: rootId, channelId, parentId: null },
+      select: { replyCount: true },
+    });
   }
 
-  storedChunks(channelId: string, windows: readonly bigint[]): Promise<StoredChunk[]> {
-    return readStoredChunks(this.prisma, channelId, windows);
+  /** The chunks of these pieces as they should be; null when the source has none in the index. */
+  async currentChunks(
+    source: IndexSource,
+    pieces: readonly bigint[],
+    model: string,
+  ): Promise<SourceChunk[] | null> {
+    return (await source.read(this.prisma, pieces, model))?.chunks ?? null;
+  }
+
+  storedChunks(source: IndexSource, pieces: readonly bigint[]): Promise<StoredChunk[]> {
+    return readStoredChunks(this.prisma, source, pieces);
   }
 
   /** The models that made the rows the index has of the channel. */
@@ -85,53 +129,47 @@ export class AiChunkRepository {
 
   /**
    * Writes what still holds. The embedding call happened outside any transaction, so the text may
-   * have changed since: under a lock on the channel the windows are read and built again, a vector
-   * is stored only when its text is still the current one, and rows of these windows that the
-   * current text no longer has are deleted.
+   * have changed since: under the lock of the source its pieces are read and built again, a vector
+   * is stored only when its text is still the current one, and rows of these pieces that the
+   * current text no longer has are deleted. A source that is gone, or may no longer be indexed,
+   * loses all its rows.
    *
-   * Every send, edit and deletion of a message locks the channel row `FOR NO KEY UPDATE` first, so while
-   * this holds it `FOR SHARE` no message can change: an old text never replaces a newer one, and a
-   * deletion comes either before the read here or after the commit, when it can see the row
-   * (`removeMessageFromIndex` relies on this). Lock order: channel, then `ai_chunks`.
+   * Every send, edit and deletion of a message or a reply locks the channel row `FOR NO KEY UPDATE`
+   * first, so while this holds it `FOR SHARE` no message can change: an old text never replaces a
+   * newer one, and a deletion comes either before the read here or after the commit, when it can see
+   * the row (`removeMessageFromIndex` relies on this). Lock order: the source, then `ai_chunks`.
    *
    * `leftOut` are chunks that get no vector now. A stored row of an older text of theirs goes
    * too: it may hold words that were edited or deleted since. One that differs only in its model
    * stays: its text is right, and after a wrong model name it must not be paid for again.
    */
-  async write(
-    channelId: string,
+  async writeSource(
+    source: IndexSource,
     model: string,
-    windows: readonly bigint[],
+    pieces: readonly bigint[],
     embedded: readonly EmbeddedChunk[],
-    leftOut: readonly ChannelChunk[] = [],
+    leftOut: readonly SourceChunk[] = [],
   ): Promise<ChunkWriteResult> {
+    const { type, id: sourceId } = source;
     const leftOutKeys = new Set(leftOut.map(chunkKey));
     const vectors = new Map(embedded.map(({ chunk, vector }) => [chunk, vectorLiteral(vector)]));
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const [channel] = await tx.$queryRaw<
-          { name: string | null; workspace_id: string; project_id: string | null }[]
-        >`
-          SELECT name, workspace_id, project_id FROM channels
-          WHERE id = ${channelId}::uuid
-          FOR SHARE`;
-        // Deleted with its chunks, or never a channel with a name.
-        if (channel?.name == null) return { written: 0, stale: embedded.length, deleted: 0 };
-
-        const messages = await readWindowMessages(tx, channelId, windows);
-        const current = new Map(
-          buildChannelChunks(channel.name, windows, messages, model).map((chunk) => [
-            chunkKey(chunk),
-            chunk,
-          ]),
-        );
-        const gone = (await readStoredChunks(tx, channelId, windows)).filter((row) => {
+        await source.lock(tx);
+        const now = await source.read(tx, pieces, model);
+        if (now === null) {
+          const { count } = await tx.aiChunk.deleteMany({ where: { sourceType: type, sourceId } });
+          return { written: 0, stale: embedded.length, deleted: count };
+        }
+        const { scope } = now;
+        const current = new Map(now.chunks.map((chunk) => [chunkKey(chunk), chunk]));
+        const gone = (await readStoredChunks(tx, source, pieces)).filter((row) => {
           const chunk = current.get(chunkKey(row));
           if (!chunk) return true;
           if (!leftOutKeys.has(chunkKey(row))) return false;
           return chunkHash(row.model, chunk.messageIds, chunk.content) !== row.contentHash;
         });
-        // By the hash that was read, too: another job shares the channel lock and may have put a new
+        // By the hash that was read, too: another job shares the lock and may have put a new
         // vector into the same row since. PostgreSQL checks it again after waiting for that job.
         const { count: deleted } =
           gone.length === 0
@@ -146,9 +184,9 @@ export class AiChunkRepository {
         if (valid.length > 0) {
           const rows = valid.map(
             ({ chunk }) => Prisma.sql`(
-              'CHANNEL_WINDOW'::ai_chunk_source, ${channelId}::uuid, ${chunk.windowSeq}::bigint,
-              ${chunk.part}::int, ${channel.workspace_id}::uuid, ${channel.project_id}::uuid,
-              ${channelId}::uuid, ${chunk.messageIds}::uuid[], ${chunk.content}::text,
+              ${type}::text::ai_chunk_source, ${sourceId}::uuid, ${chunk.windowSeq}::bigint,
+              ${chunk.part}::int, ${scope.workspaceId}::uuid, ${scope.projectId}::uuid,
+              ${scope.channelId}::uuid, ${chunk.messageIds}::uuid[], ${chunk.content}::text,
               ${chunk.contentHash}::text, ${model}::text, ${chunk.sourceUpdatedAt}::timestamptz,
               ${vectors.get(chunk)}::vector)`,
           );
@@ -191,7 +229,7 @@ export class AiChunkRepository {
  *
  * The caller holds the channel row `FOR NO KEY UPDATE`, so no index write is half-way: one that came
  * first is visible here, one that comes later no longer finds the old text. Lock order: channel, then
- * `ai_chunks`, as in `write`.
+ * `ai_chunks`, as in `writeSource`.
  */
 export function removeMessageFromIndex(
   tx: Prisma.TransactionClient,
@@ -201,35 +239,104 @@ export function removeMessageFromIndex(
     DELETE FROM ai_chunks WHERE message_ids @> ARRAY[${messageId}::uuid]`;
 }
 
-type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
+export function isIndexed(
+  channel: Pick<IndexChannel, 'type' | 'name'> | null,
+): channel is { type: 'PUBLIC' | 'PRIVATE'; name: string } {
+  return (channel?.type === 'PUBLIC' || channel?.type === 'PRIVATE') && channel.name !== null;
+}
+
+/** The windows of a channel's feed (UL-387). Thread replies have no `seq` and are in none. */
+export function channelSource(channelId: string): IndexSource {
+  return {
+    type: 'CHANNEL_WINDOW',
+    id: channelId,
+    label: `channel ${channelId}`,
+    lock: (tx) => lockChannel(tx, channelId),
+    read: async (db, windows, model) => {
+      const channel = await readIndexedChannel(db, channelId);
+      if (channel === null) return null;
+      const messages = await readIndexedMessages(db, channelId, {
+        OR: windows.map((seq) => ({ seq: { gte: seq, lte: windowEnd(seq) } })),
+      });
+      const feed = messages.flatMap(({ seq, ...message }) =>
+        seq === null ? [] : [{ ...message, seq }],
+      );
+      return { scope: channel, chunks: buildChannelChunks(channel.name, windows, feed, model) };
+    },
+  };
+}
+
+/** The blocks of a thread (UL-390): its replies, the first of them with the root. */
+export function threadSource(channelId: string, rootId: string): IndexSource {
+  return {
+    type: 'THREAD',
+    id: rootId,
+    label: `thread ${rootId}`,
+    lock: (tx) => lockChannel(tx, channelId),
+    read: async (db, blocks, model) => {
+      const channel = await readIndexedChannel(db, channelId);
+      if (channel === null) return null;
+      const messages = await readIndexedMessages(db, channelId, {
+        OR: [
+          { id: rootId, parentId: null },
+          ...blocks.map((block) => ({
+            parentId: rootId,
+            threadSeq: { gte: Number(block), lte: Number(threadBlockEnd(block)) },
+          })),
+        ],
+      });
+      const root = messages.find(({ id }) => id === rootId) ?? null;
+      const replies = messages.flatMap(({ threadSeq, ...message }) =>
+        threadSeq === null ? [] : [{ ...message, seq: BigInt(threadSeq) }],
+      );
+      return {
+        scope: channel,
+        chunks: buildThreadChunks(channel.name, root, blocks, replies, model),
+      };
+    },
+  };
+}
+
+function lockChannel(tx: Prisma.TransactionClient, channelId: string): Promise<unknown> {
+  return tx.$queryRaw`SELECT id FROM channels WHERE id = ${channelId}::uuid FOR SHARE`;
+}
+
+async function readIndexedChannel(
+  db: Reader,
+  channelId: string,
+): Promise<(SourceScope & { name: string }) | null> {
+  const channel = await db.channel.findUnique({
+    where: { id: channelId },
+    select: { type: true, name: true, workspaceId: true, projectId: true },
+  });
+  if (!isIndexed(channel)) return null;
+  const { name, workspaceId, projectId } = channel;
+  return { name, workspaceId, projectId, channelId };
+}
 
 /**
- * Live messages people wrote in the channel feed. Thread replies have no `seq`; a standup's own
- * posts and the messages about pull requests (UL-330) are of another kind.
+ * Live messages people wrote, in their order. A standup's own posts and answers and the messages about
+ * pull requests (UL-330) are of another kind.
  *
  * Text forwarded from a direct or group conversation is left out, as the conversation itself is: the
  * forwarder's note stays. So is text whose source channel is gone, since nothing tells what it was.
  * A copy always names the channel of the first original, and keeps it when that message is deleted.
- * Every build of a window reads through here, so the text that is sent, compared and stored follows
- * one rule.
+ * Every build of a window or a thread reads through here, so the text that is sent, compared and
+ * stored follows one rule.
  */
-async function readWindowMessages(
+async function readIndexedMessages(
   db: Reader,
   channelId: string,
-  windows: readonly bigint[],
-): Promise<WindowMessage[]> {
-  if (windows.length === 0) return [];
+  { OR }: { OR: Prisma.MessageWhereInput[] },
+): Promise<(ChunkMessage & { seq: bigint | null; threadSeq: number | null })[]> {
+  if (OR.length === 0) return [];
   const rows = await db.message.findMany({
-    where: {
-      channelId,
-      deletedAt: null,
-      kind: 'USER',
-      OR: windows.map((seq) => ({ seq: { gte: seq, lte: windowEnd(seq) } })),
-    },
-    orderBy: { seq: 'asc' },
+    where: { channelId, deletedAt: null, kind: 'USER', OR },
+    orderBy: [{ seq: 'asc' }, { threadSeq: 'asc' }],
     select: {
       id: true,
       seq: true,
+      threadSeq: true,
       bodyText: true,
       forwardedBody: true,
       forwardedChannelId: true,
@@ -243,19 +350,12 @@ async function readWindowMessages(
     { channels: { some: { id: channelId } } },
     rows.flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
   );
-  return rows.flatMap(({ author, seq, forwardedBody, forwardedChannelId, ...row }) =>
-    seq === null
-      ? []
-      : [
-          {
-            ...row,
-            seq,
-            authorName: author.name,
-            forwardedBody:
-              forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
-          },
-        ],
-  );
+  return rows.map(({ author, forwardedBody, forwardedChannelId, ...row }) => ({
+    ...row,
+    authorName: author.name,
+    forwardedBody:
+      forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
+  }));
 }
 
 /**
@@ -282,11 +382,11 @@ export async function indexedSources(
 /** Not a read for a user: the indexer compares hashes and never returns a text. */
 function readStoredChunks(
   db: Reader,
-  channelId: string,
-  windows: readonly bigint[],
+  { type, id }: IndexSource,
+  pieces: readonly bigint[],
 ): Promise<StoredChunk[]> {
   return db.aiChunk.findMany({
-    where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId, windowSeq: { in: [...windows] } },
+    where: { sourceType: type, sourceId: id, windowSeq: { in: [...pieces] } },
     select: { id: true, windowSeq: true, part: true, contentHash: true, model: true },
   });
 }

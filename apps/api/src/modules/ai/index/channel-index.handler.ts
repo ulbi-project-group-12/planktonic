@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AI_PRIORITY } from '../ai-priority.js';
-import { AiChunkRepository } from './ai-chunk.repository.js';
+import { AiChunkRepository, channelSource, isIndexed } from './ai-chunk.repository.js';
 import {
   type AiIndexCounts,
   type AiIndexJobHandler,
@@ -11,16 +11,15 @@ import {
   type AiIndexResult,
   type AiIndexRun,
 } from './ai-index-job.js';
+import { AI_WINDOW_STEP, windowEnd, windowSeqs } from './channel-windows.js';
 import {
   AI_INDEX_SLICE_MS,
-  ChannelWindowIndexer,
   countsText,
   indexBasis,
-  isIndexed,
+  SourceIndexer,
   WindowProgress,
   WindowState,
-} from './channel-window-indexer.js';
-import { AI_WINDOW_STEP, windowEnd, windowSeqs } from './channel-windows.js';
+} from './source-indexer.js';
 
 /** Windows read at a time. */
 export const AI_INDEX_PAGE_WINDOWS = 50;
@@ -36,26 +35,27 @@ const JobData = WindowState.extend({
 /**
  * Indexes one channel (UL-387), a page of windows at a time. The table is the progress: a window
  * whose hash is stored needs no call, so a run after a crash, a closed gate or a second command
- * continues instead of starting over. The work on the windows is in {@link ChannelWindowIndexer}.
+ * continues instead of starting over. The work on the windows is in {@link SourceIndexer}.
  *
  * When some texts were left out the job ends `PARTIAL`, and the next command tries them again. When
  * nothing of the channel is in the index, it fails.
  *
  * Private channels are indexed like public ones, archived ones too; the search checks the reader.
  * Direct and group conversations are not (the lead's decision, 2026-12-22), and neither is their
- * text that somebody forwarded to a channel (`readWindowMessages`).
+ * text that somebody forwarded to a channel (`readIndexedMessages`). Threads are not in
+ * the windows, and this job does not build them (UL-390).
  */
 @Injectable()
 export class ChannelIndexHandler implements AiIndexJobHandler {
   readonly job = OUTBOX_EVENTS['ai.index.channel'].job;
   private readonly logger = new Logger(ChannelIndexHandler.name);
-  private readonly indexer: ChannelWindowIndexer;
+  private readonly indexer: SourceIndexer;
 
   constructor(
     private readonly chunks: AiChunkRepository,
     private readonly embedder: AiEmbedder,
   ) {
-    this.indexer = new ChannelWindowIndexer(chunks, embedder);
+    this.indexer = new SourceIndexer(chunks, embedder);
   }
 
   async run({
@@ -106,8 +106,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       }
 
       const outcome = await this.indexer.index({
-        channelId,
-        channelName: channel.name,
+        source: channelSource(channelId),
         model,
         windows,
         priority: AI_PRIORITY.BULK,

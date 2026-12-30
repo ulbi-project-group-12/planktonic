@@ -825,7 +825,7 @@ describe('MessagesRepository.delete', () => {
   });
 });
 
-describe('the AI search index (UL-388, UL-389)', () => {
+describe('the AI search index (UL-388, UL-389, UL-390)', () => {
   const access = {
     canRead: () => true,
     canSend: () => true,
@@ -943,8 +943,52 @@ describe('the AI search index (UL-388, UL-389)', () => {
     ]);
   });
 
+  const reply = { seq: null, parentId: KEY, threadSeq: 23 } satisfies Partial<MessageRow>;
+
+  it.each(['PUBLIC', 'PRIVATE'])(
+    'queues the thread of an edited and of a deleted reply of a %s channel, and no window',
+    async (type) => {
+      const edit = transaction(type, reply);
+      await edit.repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, KEY);
+      const removal = transaction(type, reply);
+      await removal.repository.delete(CHANNEL, row.id, AUTHOR, access, KEY);
+
+      const event = { channelId: CHANNEL, rootId: KEY, threadSeq: '23' };
+      expect(outbox.add.mock.calls).toEqual([
+        [edit.tx, 'ai.index.thread', event],
+        [removal.tx, 'ai.index.thread', event],
+      ]);
+      expect(removal.$executeRaw).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('queues the windows and the thread of a root that is edited or deleted', async () => {
+    const stored = { replyCount: 2 };
+    await transaction('PUBLIC', stored).repository.update(
+      ...([CHANNEL, row.id, AUTHOR, 'edited', 1, access] as const),
+    );
+    await transaction('PUBLIC', stored).repository.delete(CHANNEL, row.id, AUTHOR, access);
+
+    const both = [
+      ['ai.index.windows', { channelId: CHANNEL, seq: '1' }],
+      ['ai.index.thread', { channelId: CHANNEL, rootId: row.id, threadSeq: '1' }],
+    ];
+    expect(outbox.add.mock.calls.map(([, ...event]) => event as unknown)).toEqual([
+      ...both,
+      ...both,
+    ]);
+  });
+
+  it('queues only the windows of a standup post with replies: its text is in no thread', async () => {
+    const stored = { kind: 'STANDUP', replyCount: 2 } as const;
+    await transaction('PUBLIC', stored).repository.delete(CHANNEL, row.id, AUTHOR, access);
+    expect(outbox.add.mock.calls.map(([, type]) => type as unknown)).toEqual(['ai.index.windows']);
+  });
+
   it.each<[string, string, Partial<MessageRow>]>([
-    ['a reply', 'PUBLIC', { seq: null, parentId: KEY }],
+    ['a standup answer', 'PUBLIC', { ...reply, kind: 'STANDUP' }],
+    ['a reply in a direct conversation', 'DM', reply],
+    ['a direct message with replies', 'DM', { replyCount: 2 }],
     ['a direct message', 'DM', {}],
     ['a group message', 'GROUP', {}],
   ])('removes the rows of %s and queues nothing', async (_name, type, stored) => {

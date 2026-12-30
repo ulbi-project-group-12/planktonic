@@ -35,7 +35,8 @@ model AiChunk {
   /// What the text was cut from: the channel of a window, else the root message, task, decision,
   /// answer or pull request. No foreign key: the table depends on `sourceType`.
   sourceId        String                      @map("source_id") @db.Uuid
-  /// The first `seq` of a channel window; 0 for every other source.
+  /// The first `seq` of a channel window, the first `thread_seq` of a block of a thread (UL-390); 0
+  /// for every other source.
   windowSeq       BigInt                      @default(0) @map("window_seq")
   /// The place among the parts of a text too long for one row.
   part            Int                         @default(0)

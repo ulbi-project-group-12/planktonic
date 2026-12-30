@@ -18,7 +18,7 @@ import { AiChunkRepository } from './ai-chunk.repository.js';
 import { type AiIndexResult, AiIndexUnsettledError } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
 import { ChannelIndexHandler } from './channel-index.handler.js';
-import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './channel-window-indexer.js';
+import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './source-indexer.js';
 import { buildChannelChunks, windowEnd, windowSeqs } from './channel-windows.js';
 import { ChannelWindowsHandler } from './channel-windows.handler.js';
 
@@ -65,9 +65,10 @@ const prisma = {
     Promise.resolve(channel ? [{ name: channel.name, workspace_id: 'w', project_id: 'p' }] : []),
   $executeRaw: (_sql: unknown, { values }: Prisma.Sql) => {
     if (writeError) return Promise.reject(writeError);
-    for (let at = 0; at < values.length; at += 12) {
-      const [, windowSeq, part, , , , messageIds, content, contentHash, model, , vector] =
-        values.slice(at, at + 12) as [
+    for (let at = 0; at < values.length; at += 13) {
+      const [, , windowSeq, part, , , , messageIds, content, contentHash, model, , vector] =
+        values.slice(at, at + 13) as [
+          string,
           string,
           bigint,
           number,
