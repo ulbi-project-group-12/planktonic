@@ -46,6 +46,15 @@ export const oldRowsQuery: Record<
     WHERE r.status IN ('DONE', 'ERROR', 'CANCELLED')
       AND coalesce(r.finished_at, r.created_at) < ${before}
     ORDER BY r.id LIMIT ${limit} FOR UPDATE SKIP LOCKED`,
+
+  // `processed_at` is NULL until the relay has queued the job, so a waiting event of any age, also of a
+  // type this release does not know, is never picked. The relay locks only such rows: the two never
+  // want the same one. As for notifications, the id (a uuidv7 made just before the row, so before
+  // `processed_at`) bounds the scan by the primary key, and no index on `processed_at` is needed.
+  outbox: (before, limit) => Prisma.sql`
+    SELECT o.id FROM outbox o
+    WHERE o.id < ${firstUuidV7At(before)}::uuid AND o.processed_at < ${before}
+    ORDER BY o.id LIMIT ${limit} FOR UPDATE SKIP LOCKED`,
 };
 
 /**

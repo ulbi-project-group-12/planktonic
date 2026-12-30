@@ -539,9 +539,9 @@ SHARE`, so nobody could send in the channel during the RPC and the cutoff wait, 
 
 ## Deferred / open questions
 
-- Cleanup/retention job for very old `completed_at IS NOT NULL` rows and their processed outbox
-  rows: not needed for correctness (partial index keeps the pending scan small); can be added with
-  general outbox retention.
+- Cleanup/retention job for very old `completed_at IS NOT NULL` rows: not needed for correctness
+  (partial index keeps the pending scan small). Their processed outbox rows are deleted after 7 days
+  (UL-901); recovery (§6) needs only the revocation row and its `job_id`.
 - Measuring backfill duration and `EXPLAIN` on production-sized staging data: operational step before
   stage 1 deploy; writes to `channels` and `users` wait for its whole length (§2).
 - Live LiveKit `v1.14.0` verification results and manual rolling/rollback exercise: to be recorded in

@@ -1,10 +1,11 @@
-// The hourly clean-up of old service rows against real Postgres (UL-910): what goes, what stays, and
-// the plans of the unread count and of the clean-up itself. What a pull request shows
-// after the results of its commit are gone is in github-early-checks.int-spec.ts.
+// The hourly clean-up of old service rows against real Postgres (UL-910, the outbox UL-901): what
+// goes, what stays, and the plans of the unread count and of the clean-up itself. What a pull request
+// shows after the results of its commit are gone is in github-early-checks.int-spec.ts.
 import { randomUUID } from 'node:crypto';
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { firstUuidV7At } from '../../src/core/prisma/uuid-v7.js';
 import { Prisma } from '../../src/generated/prisma/client.js';
@@ -466,6 +467,100 @@ describe('notifications', () => {
   });
 });
 
+/** An outbox event made `created` days ago and relayed `processed` days ago; its id is of that time. */
+async function outboxEvent(
+  requestedBy: string,
+  created: number,
+  processed: number | null,
+  type = 'debug.ping',
+): Promise<string> {
+  const createdAt = daysAgo(created);
+  const id = `${firstUuidV7At(createdAt).slice(0, 24)}${randomUUID().slice(24)}`;
+  await stand.prisma.outbox.create({
+    data: {
+      id,
+      type,
+      payload: { requestedBy, requestedAt: createdAt.toISOString() },
+      createdAt,
+      processedAt: processed === null ? null : daysAgo(processed),
+    },
+  });
+  return id;
+}
+const outboxIds = async () => {
+  const rows = await stand.prisma.outbox.findMany({ select: { id: true } });
+  return new Set(rows.map(({ id }) => id));
+};
+
+describe('outbox events', () => {
+  it('go 7 days after they were relayed, not after they were made', async () => {
+    await outboxEvent('old', 8, 8);
+    const recent = await outboxEvent('recent', 6, 6);
+    const relayedLate = await outboxEvent('relayed late', 40, 6);
+
+    expect(await sweep()).toMatchObject({ outbox: 1 });
+    expect(await outboxIds()).toEqual(new Set([recent, relayedLate]));
+  });
+
+  it('stay while they wait, whatever their age, and are relayed later', async () => {
+    const known = await outboxEvent('known', 400, null);
+    // Written by a release that knows the type; this one leaves it to the next.
+    const unknown = await outboxEvent('unknown', 400, null, 'future.event');
+
+    expect(await sweep()).toMatchObject({ outbox: 0 });
+    expect(await outboxIds()).toEqual(new Set([known, unknown]));
+
+    const relayed: string[] = [];
+    await new OutboxRepository(prisma()).relayBatch(['debug.ping'], 100, (rows) => {
+      relayed.push(...rows.map(({ id }) => id));
+      return Promise.resolve();
+    });
+    expect(relayed).toEqual([known]);
+    // Relayed just now, so its 7 days begin now.
+    expect(await sweep()).toMatchObject({ outbox: 0 });
+  });
+
+  it('are deleted while the relay holds its batch, and never one of that batch', async () => {
+    const old = await outboxEvent('old', 8, 8);
+    const waiting = await outboxEvent('waiting', 30, null);
+    let during: unknown;
+    const moved = await new OutboxRepository(prisma()).relayBatch(['debug.ping'], 100, async () => {
+      during = await sweep();
+    });
+
+    expect(moved).toBe(1);
+    expect(during).toMatchObject({ outbox: 1 });
+    const left = await outboxIds();
+    expect(left.has(old)).toBe(false);
+    expect(left).toEqual(new Set([waiting]));
+  });
+
+  it('are relayed while the clean-up holds its batch', async () => {
+    await outboxEvent('old', 8, 8);
+    const waiting = await outboxEvent('waiting', 30, null);
+    const moved = await stand.prisma.$transaction(
+      async (tx) => {
+        expect(await tx.$executeRaw(deleteOldQuery('outbox', daysAgo(7), 1_000))).toBe(1);
+        return new OutboxRepository(prisma()).relayBatch(['debug.ping'], 100, () =>
+          Promise.resolve(),
+        );
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    expect(moved).toBe(1);
+    expect(await outboxIds()).toEqual(new Set([waiting]));
+  });
+
+  it('go in batches up to the cap of a run, once each, and the next run goes on', async () => {
+    for (let n = 0; n < 8; n += 1) await outboxEvent(String(n), 8, 8);
+    const limits = { batch: 3, batches: 2, pauseMs: 0 };
+    expect(await sweep(limits)).toMatchObject({ outbox: 6 });
+    const both = await Promise.all([sweep(limits), sweep(limits)]);
+    expect(both.reduce((sum, result) => sum + (result.outbox ?? 0), 0)).toBe(2);
+    expect(await stand.prisma.outbox.count()).toBe(0);
+  });
+});
+
 describe('a row that a request holds is left to the next run, without waiting for it', () => {
   const addTwo = {
     notifications: async () => notifications(await user(), 91, 2),
@@ -482,6 +577,10 @@ describe('a row that a request holds is left to the next run, without waiting fo
       await delivery('one', 31);
       await delivery('two', 31);
     },
+    outbox: async () => {
+      await outboxEvent('one', 8, 8);
+      await outboxEvent('two', 8, 8);
+    },
   };
   // One of the old rows of the table.
   const hold = {
@@ -489,6 +588,7 @@ describe('a row that a request holds is left to the next run, without waiting fo
     sessions: Prisma.sql`SELECT 1 FROM sessions WHERE revoked_at IS NOT NULL LIMIT 1 FOR UPDATE`,
     ai_requests: Prisma.sql`SELECT 1 FROM ai_requests LIMIT 1 FOR UPDATE`,
     github_deliveries: Prisma.sql`SELECT 1 FROM github_deliveries LIMIT 1 FOR UPDATE`,
+    outbox: Prisma.sql`SELECT 1 FROM outbox LIMIT 1 FOR UPDATE`,
   };
 
   it.each(RETENTION_TABLES)('%s', async (table) => {
@@ -505,7 +605,7 @@ describe('a row that a request holds is left to the next run, without waiting fo
 });
 
 it('nothing people read hangs on a deleted row', async () => {
-  // Every foreign key to the four tables, with what a delete does to the row that has it. A new one
+  // Every foreign key to the five tables, with what a delete does to the row that has it. A new one
   // that cascades to something people read must not get past this list.
   const keys = await stand.prisma.$queryRaw<{ key: string }[]>`
     SELECT conrelid::regclass || '.' || conname || ' '
@@ -513,7 +613,7 @@ it('nothing people read hangs on a deleted row', async () => {
       AS key
     FROM pg_constraint
     WHERE contype = 'f' AND confrelid = ANY(ARRAY[
-      'notifications', 'sessions', 'ai_requests', 'github_deliveries']::regclass[])`;
+      'notifications', 'sessions', 'ai_requests', 'github_deliveries', 'outbox']::regclass[])`;
   expect(keys.map(({ key }) => key).sort()).toEqual([
     'impersonations.impersonations_parent_session_id_fkey SET NULL',
     'impersonations.impersonations_session_id_fkey SET NULL',
@@ -603,6 +703,29 @@ describe('query plans', () => {
     expect(withIndex).toContain('notifications_user_id_unread_idx');
     // It reads the 5000 read ones too, or even the 2000 of the other person.
     expect(without).toMatch(/Rows Removed by Filter: [57]000/);
+  });
+
+  it('the clean-up finds old outbox events by their id, without an index of its own', async () => {
+    const add = (count: number, days: number) => {
+      const createdAt = daysAgo(days);
+      const prefix = firstUuidV7At(createdAt).slice(0, 24);
+      return stand.prisma.outbox.createMany({
+        data: Array.from({ length: count }, () => ({
+          id: `${prefix}${randomUUID().slice(24)}`,
+          type: 'debug.ping',
+          payload: {},
+          createdAt,
+          processedAt: createdAt,
+        })),
+      });
+    };
+    await add(10, 8);
+    await add(5_000, 1);
+    await stand.prisma.$executeRaw`ANALYZE outbox`;
+    const old = oldRowsQuery.outbox(daysAgo(7), 1_000);
+    const found = await explain(stand.prisma, 'Old outbox events', old);
+    expect(found).toMatch(/Index Cond: \(id </);
+    expect(found).not.toContain('Seq Scan');
   });
 
   it('the clean-up finds old notifications by their id, and its plan for deliveries names the index of the check results', async () => {

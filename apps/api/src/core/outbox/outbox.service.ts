@@ -21,7 +21,8 @@ export class OutboxOutsideTransactionError extends Error {
  *
  * Delivery is at least once: the job gets `jobId = outbox.id`, so one row gives one job in the
  * queue, but a job can still run twice (a worker stopped mid-job, UL-255). Processors must be
- * idempotent; `job.id` (the outbox id) is the key to deduplicate on.
+ * idempotent; `job.id` (the outbox id) is the key to deduplicate on. Never the row itself: it is
+ * deleted 7 days after it was relayed (UL-901).
  */
 @Injectable()
 export class OutboxService {
@@ -41,7 +42,8 @@ export class OutboxService {
 
   /**
    * `add` for many rows of one type in a single insert. The caller mints the ids (UUIDv7), so it
-   * can store each one next to its own row without matching the inserted rows back.
+   * can store each one next to its own row without matching the inserted rows back. Not another kind
+   * of UUID: the clean-up finds old rows by the time in the id, and would leave such a row for ever.
    */
   async addMany<Type extends OutboxEventType>(
     tx: Prisma.TransactionClient,

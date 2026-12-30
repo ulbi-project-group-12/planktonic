@@ -125,12 +125,15 @@ the service tables. The periods are in one place, `RETENTION_DAYS` in `retention
 | `sessions`          | 30 days after the session was revoked or expired, with the exceptions below |
 | `ai_requests`       | 30 days after a `DONE`, `ERROR` or `CANCELLED` request ended                |
 | `github_deliveries` | 30 days after the delivery was settled; a `PENDING` one never               |
+| `outbox`            | 7 days after the relay queued the event (UL-901); a waiting one never       |
 
 - Three kinds of ended sessions stay: the last one a person had (it is when they were last active, for
   the platform admin), those of a support sign-in whose end is not recorded yet, and those of a person
   who still has a push subscription without a session ([push.md](push.md)). A deleted session takes
   its push rows with it; the journal of support sign-ins keeps its row.
 - The results of one commit's checks go in one statement, once all of them are old.
+- No code reads an `outbox` row after the relay: the job carries the payload, and processors tell a
+  repeat by the job id or by their own tables. A new processor must not look the row up either.
 - `task_events` is never deleted: it is the history of a task, which people read. How long `audit_log`
   is kept is not decided yet; nothing deletes it.
 

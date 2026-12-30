@@ -14,8 +14,8 @@ const RELAY_TRANSACTION_TIMEOUT_MS = 15_000;
 
 /**
  * The outbox table (UL-256). Rows are written only through the caller's transaction (`insert`),
- * and moved by the relay (`relayBatch`); nothing deletes them yet (a cleanup of old processed rows
- * comes when the table needs it: the partial index keeps the relay fast meanwhile).
+ * and moved by the relay (`relayBatch`). `retention.sweep` deletes a row 7 days after it was
+ * processed, and never one that waits (UL-901, modules/retention).
  */
 @Injectable()
 export class OutboxRepository {

@@ -10,6 +10,7 @@ import {
 import type { RetentionRepository } from './retention.repository.js';
 
 const NOW = new Date('2026-12-30T12:00:00.000Z');
+const DAYS_7_BEFORE = new Date('2026-12-23T12:00:00.000Z');
 const DAYS_30_BEFORE = new Date('2026-11-30T12:00:00.000Z');
 const DAYS_90_BEFORE = new Date('2026-10-01T12:00:00.000Z');
 const LIMITS = { batch: 3, batches: 2, pauseMs: 0 };
@@ -48,12 +49,14 @@ describe('RetentionSweepProcessor', () => {
       sessions: 0,
       ai_requests: 0,
       github_deliveries: 0,
+      outbox: 0,
     });
     expect(repository.deleteOld.mock.calls).toEqual([
       ['notifications', DAYS_90_BEFORE, RETENTION_LIMITS.batch],
       ['sessions', DAYS_30_BEFORE, RETENTION_LIMITS.batch],
       ['ai_requests', DAYS_30_BEFORE, RETENTION_LIMITS.batch],
       ['github_deliveries', DAYS_30_BEFORE, RETENTION_LIMITS.batch],
+      ['outbox', DAYS_7_BEFORE, RETENTION_LIMITS.batch],
     ]);
   });
 
