@@ -328,7 +328,12 @@ export function ChannelView({
               must not move them (UL-836). One line, and the chip no taller than it (`-my-1`), so
               that the feed below stays too. */}
           <div className="flex items-center gap-2 max-desktop-s:hidden">
-            <Typography size="caption" color="text-secondary" className="min-w-0 truncate">
+            <Typography
+              size="caption"
+              color="text-secondary"
+              className="min-w-0 truncate"
+              title={t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
+            >
               {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
             </Typography>
             {isArchived ? (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Headphones,
@@ -37,6 +37,10 @@ interface VoiceRoomControlsProps {
  * a button the user may have been about to press, and joining opens the microphone.
  */
 const REJOIN_GUARD_MS = 600;
+/** A held Enter repeats the click: it would leave, join and leave again. */
+function ignoreKeyRepeat(event: KeyboardEvent) {
+  if (event.repeat) event.preventDefault();
+}
 /** Icon only on a narrow screen (UL-853); the text stays the button's name. */
 const COMPACT_BUTTON = 'max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0';
 const COMPACT_ICON = 'size-5 desktop-s:size-3.5';
@@ -89,14 +93,24 @@ export function VoiceRoomControls({
     () =>
       voiceStore.subscribe((next, previous) => {
         if (previous.status !== 'idle' && next.status === 'idle' && next.error !== null) {
-          endedByItselfRef.current = Date.now();
+          // Not `Date.now()`: a system clock set back would leave Join dead.
+          endedByItselfRef.current = performance.now();
         }
       }),
     [voiceStore],
   );
   const joinUnlessJustEnded = () => {
-    if (Date.now() - endedByItselfRef.current < REJOIN_GUARD_MS) return;
+    if (performance.now() - endedByItselfRef.current < REJOIN_GUARD_MS) return false;
     void join(workspaceSlug, channelId);
+    return true;
+  };
+  // Whether a click of the running series (`detail` 1, 2, …) has joined or left. Join and Leave
+  // take each other's place, so a double click on one must not press the other; a series whose
+  // clicks did nothing so far still counts.
+  const actedRef = useRef(false);
+  const pressOnce = (event: MouseEvent, press: () => boolean) => {
+    if (event.detail > 1 && actedRef.current) return;
+    actedRef.current = press();
   };
 
   const inCall = status !== 'idle';
@@ -124,6 +138,10 @@ export function VoiceRoomControls({
         failed && !inCall && 'max-desktop-s:not-[:has(+button)]:mr-13',
       )}
       role="group"
+      // A new series of clicks, on any button here; a key press counts as one.
+      onClickCapture={(event) => {
+        if (event.detail <= 1) actedRef.current = false;
+      }}
       aria-label={t('label')}
       data-voice-row={ownRow || undefined}
     >
@@ -151,12 +169,13 @@ export function VoiceRoomControls({
                 : // As high as its neighbours' row on a wide screen.
                   cn(COMPACT_BUTTON, 'desktop-s:h-10')
           }
+          onKeyDown={ignoreKeyRepeat}
           onClick={(event) => {
-            // Join and Leave take each other's place: the second click of a double click on one
-            // must not press the other.
-            if (event.detail > 1) return;
-            if (here) void leave();
-            else joinUnlessJustEnded();
+            pressOnce(event, () => {
+              if (!here) return joinUnlessJustEnded();
+              void leave();
+              return true;
+            });
           }}
         >
           {here ? (
@@ -267,10 +286,10 @@ export function VoiceRoomControls({
             await retryMic();
             if (voiceStore.getState().micEnabled) micRef.current?.focus();
           }}
-          onJoinAgain={() => {
+          onJoinAgain={(event) => {
             // The first button stays in place through join (Join, then Leave).
             primaryRef.current?.focus();
-            joinUnlessJustEnded();
+            pressOnce(event, joinUnlessJustEnded);
           }}
         />
       ) : null}
@@ -294,7 +313,7 @@ interface VoiceErrorNoticeProps {
   inCall: boolean;
   /** Settles when the attempt is over: the button is busy until then. */
   onRetryMic: () => Promise<void>;
-  onJoinAgain: () => void;
+  onJoinAgain: (event: MouseEvent) => void;
 }
 
 /**
@@ -383,6 +402,7 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
           variant="subtle"
           size="s"
           className={COMPACT_BUTTON}
+          onKeyDown={ignoreKeyRepeat}
           onClick={onJoinAgain}
         >
           {/* As an icon alone it must not look like the Join button beside it. */}

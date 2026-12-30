@@ -145,6 +145,59 @@ describe('VoiceRoomControls', () => {
       expect(actions.join).toHaveBeenCalledTimes(1);
     });
 
+    // A browser counts fast clicks as one series (`detail` 1, 2, …), ignored ones included.
+    it('joins on a later click of a series whose first one was ignored', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      end(store, 'dropped');
+      const join = screen.getByRole('button', { name: 'Join voice' });
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      fireEvent.click(join, { detail: 1 });
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      fireEvent.click(join, { detail: 2 });
+      fireEvent.click(join, { detail: 3 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('joins a series that started on another button, whatever an earlier one did', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Leave' }), { detail: 1 });
+      // Clicking Mute when the call drops: Join comes under the pointer in the same series.
+      fireEvent.click(screen.getByRole('button', { name: 'Mute' }), { detail: 1 });
+      end(store, 'dropped');
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Join voice' }), { detail: 2 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets go of Join even when the system clock was set back', () => {
+      vi.useFakeTimers();
+      const { store, actions } = fakeStore(inCall('c1'));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+      end(store, 'dropped');
+
+      vi.setSystemTime(Date.now() - 3_600_000);
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Join voice' }), { detail: 1 });
+
+      expect(actions.join).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores Join again for the same moment', () => {
       vi.useFakeTimers();
       const { store, actions } = fakeStore(inCall('c1'));
@@ -161,6 +214,28 @@ describe('VoiceRoomControls', () => {
       fireEvent.click(again);
       expect(actions.join).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it.each([
+    ['Leave', inCall('c1')],
+    ['Join voice', {}],
+    ['Join again', { error: 'dropped' as const, errorChannelId: 'c1' }],
+  ])('presses %s once for a held key', async (name, state) => {
+    const { store, actions } = fakeStore(state);
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const button = screen.getByRole('button', { name });
+    const action = name === 'Leave' ? actions.leave : actions.join;
+
+    // A browser clicks on every repeated keydown of Enter unless it is prevented.
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(action).toHaveBeenCalledTimes(1);
+    button.focus();
+    await userEvent.keyboard(' ');
+    expect(action).toHaveBeenCalledTimes(2);
   });
 
   it('lets a call be left after the channel was archived under it', () => {
