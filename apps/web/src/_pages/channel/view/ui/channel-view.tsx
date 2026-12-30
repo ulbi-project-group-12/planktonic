@@ -202,9 +202,10 @@ export function ChannelView({
         <header className="flex shrink-0 flex-col gap-1">
           {/* From `desktop-s` up the title has no basis of its own: a long name takes a second line
               instead of pushing the buttons down. A column too narrow for both (a thread open, a
-              call) still moves the whole group under the title (UL-1081). */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
+              call) still moves the whole group under the title (UL-1081). The row aligns at the top,
+              so that a call's caption under the buttons does not move the title. */}
+          <div className="flex flex-wrap items-center gap-2 desktop-s:items-start">
+            <Icon className="size-6 shrink-0 text-fg-muted desktop-s:mt-2" aria-hidden />
             <div className="contents max-desktop-s:flex max-desktop-s:min-w-24 max-desktop-s:flex-1 max-desktop-s:items-center max-desktop-s:gap-1">
               {/* Name and description are free text: a long word must wrap, not widen the page. */}
               <Typography
@@ -217,7 +218,7 @@ export function ChannelView({
                 title={title}
                 // The padding, taken back by the margin, keeps the marks of capitals like U+0419 and
                 // U+0401 inside the clipped box.
-                className="wrap-anywhere desktop-s:-mt-0.5 desktop-s:line-clamp-2 desktop-s:min-w-32 desktop-s:flex-1 desktop-s:pt-0.5 max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
+                className="wrap-anywhere desktop-s:mt-px desktop-s:line-clamp-2 desktop-s:min-w-32 desktop-s:flex-1 desktop-s:pt-0.5 max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
               >
                 {title}
               </Typography>
@@ -301,7 +302,6 @@ export function ChannelView({
                     description: channel.data.description,
                   }}
                   openRef={settingsRef}
-                  withTrigger={false}
                 />
               ) : null}
               {/* Last in the row, so nothing that loads later moves it. */}

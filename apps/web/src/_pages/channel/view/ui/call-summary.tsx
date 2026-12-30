@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { useIsInVoiceCall, type VoiceRoomStore } from '@/features/voice-room';
 import { uuidv7 } from '@/shared/lib';
-import { Button, Field, Modal, Textarea } from '@/shared/ui';
+import { Button, Field, Modal, Textarea, Tooltip } from '@/shared/ui';
 import { addPendingChannelSend } from '../model/composer-drafts';
 import { setCallSummary, useCallSummary } from '../model/kept-texts';
 import { useSendMessage } from '../model/messages';
@@ -116,22 +116,24 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   return (
     <>
       {inCall || hasDraft ? (
-        <Button
-          type="button"
-          variant="subtle"
-          size="s"
-          // The archive takes no summary, but a text already written can still be read and copied.
-          disabled={disabled && !hasDraft}
-          data-voice-row
-          className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
-          onClick={() => {
-            clearErrors();
-            setOpen(true);
-          }}
-        >
-          <NotebookPen className="size-5 desktop-s:size-3.5" aria-hidden />
-          <span className="max-desktop-s:sr-only">{t('open')}</span>
-        </Button>
+        <Tooltip content={t('open')}>
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            // The archive takes no summary, but a text already written can still be read and copied.
+            disabled={disabled && !hasDraft}
+            data-voice-row
+            className="relative size-11 px-0 desktop-s:size-10"
+            onClick={() => {
+              clearErrors();
+              setOpen(true);
+            }}
+          >
+            <NotebookPen className="size-5" aria-hidden />
+            <span className="sr-only">{t('open')}</span>
+          </Button>
+        </Tooltip>
       ) : null}
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}
       <Modal isShown={open} onClose={hide} title={t('title')} size="m">

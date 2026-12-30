@@ -43,6 +43,31 @@ const inCall = (channelId: string, extra: Partial<VoiceRoomState> = {}) => ({
 });
 
 describe('VoiceRoomControls', () => {
+  it('shows the call buttons as named icons with tooltips, on one DOM node from Join', async () => {
+    const { store } = fakeStore();
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const join = screen.getByRole('button', { name: 'Join voice' });
+    // Outside a call the words stay on a wide screen.
+    expect(within(join).getByText('Join voice')).not.toHaveClass('sr-only');
+
+    act(() => {
+      store.setState(inCall('c1', { audioBlocked: true }));
+    });
+    expect(screen.getByRole('button', { name: 'Leave' })).toBe(join);
+    expect(join).toHaveAttribute('data-palette', 'danger');
+    for (const name of ['Leave', 'Mute', 'Share screen', 'Turn on sound']) {
+      const button = screen.getByRole('button', { name });
+      expect(within(button).getByText(name)).toHaveClass('sr-only');
+      act(() => {
+        button.focus();
+      });
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+      act(() => {
+        button.blur();
+      });
+    }
+  });
+
   it('joins the channel room', async () => {
     const { store, actions } = fakeStore();
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);

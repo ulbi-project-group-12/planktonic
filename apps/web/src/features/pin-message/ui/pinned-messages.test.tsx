@@ -85,6 +85,8 @@ describe('PinnedMessages', () => {
     // when the pins load, and nothing beside it moves (UL-1081).
     expect(within(button).getByText('Pinned')).toHaveAttribute('aria-hidden', 'true');
     expect(within(button).getByText('2')).not.toHaveClass('desktop-s:hidden');
+    // A wide button has words: the count sits out over the corner, clear of them.
+    expect(within(button).getByText('2')).toHaveClass('desktop-s:-top-2', 'desktop-s:-right-2');
   });
 
   it('shows the count, lists the pins and goes to the chosen message', async () => {

@@ -57,11 +57,12 @@ export function PinnedMessages({
           {t('open')}
         </span>
         <span className="sr-only">{count > 0 ? t('openWithCount', { count }) : t('open')}</span>
-        {/* Over the corner, not in line: the button keeps its width when the pins load. */}
+        {/* Over the corner, not in line: the button keeps its width when the pins load. A wide one
+            has words there, so the count sits further out. */}
         {count > 0 ? (
           <span
             aria-hidden
-            className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-brand-primary px-1 text-micro leading-4 text-on-brand"
+            className="absolute top-0.5 right-0.5 desktop-s:-top-2 desktop-s:-right-2 min-w-4 rounded-full bg-brand-primary px-1 text-micro leading-4 text-on-brand"
           >
             {count}
           </span>

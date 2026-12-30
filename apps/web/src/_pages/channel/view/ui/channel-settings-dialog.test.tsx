@@ -1,13 +1,28 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { type ComponentProps, useRef } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
+import type { DialogOpener } from './use-external-open';
 
 const SLUG = 'chan-settings';
+
+/** The dialog as the header uses it: with no button of its own, opened through `openRef`. */
+function SettingsFromMenu(props: Omit<ComponentProps<typeof ChannelSettingsDialog>, 'openRef'>) {
+  const openRef = useRef<DialogOpener | null>(null);
+  return (
+    <>
+      <button type="button" onClick={(event) => openRef.current?.(event.currentTarget)}>
+        Settings
+      </button>
+      <ChannelSettingsDialog {...props} openRef={openRef} />
+    </>
+  );
+}
 const KEY = 'WEB';
 
 function postWorkspace(body: unknown): Promise<Response> {
@@ -52,7 +67,7 @@ describe('ChannelSettingsDialog', () => {
     const channel = await postChannel({ name: 'general', description: 'Description' });
     const user = userEvent.setup();
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'general', description: 'Description' }}
@@ -76,7 +91,7 @@ describe('ChannelSettingsDialog', () => {
     const channel = await postChannel({ name: 'patch-me' });
     const user = userEvent.setup();
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'patch-me', description: '' }}
@@ -98,7 +113,7 @@ describe('ChannelSettingsDialog', () => {
     const channel = await postChannel({ name: 'other' });
     const user = userEvent.setup();
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'other', description: '' }}
@@ -140,7 +155,7 @@ describe('ChannelSettingsDialog', () => {
     const user = userEvent.setup();
     answer400(channel.id, [{ path: 'name', code: 'validation.required', message: 'Required' }]);
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'invalid', description: '' }}
@@ -159,7 +174,7 @@ describe('ChannelSettingsDialog', () => {
     const user = userEvent.setup();
     answer400(channel.id, [{ path: 'archived', code: 'validation.invalid_value', message: 'No' }]);
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'unknown-field', description: '' }}
@@ -189,7 +204,7 @@ describe('ChannelSettingsDialog', () => {
       }),
     );
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'archive-me', description: '' }}
@@ -226,7 +241,7 @@ describe('ChannelSettingsDialog', () => {
     );
 
     const { rerender } = renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'first', description: '' }}
@@ -242,7 +257,7 @@ describe('ChannelSettingsDialog', () => {
     expect(patchBody).toEqual({ name: 'second', description: '' });
 
     rerender(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'second', description: '' }}
@@ -276,7 +291,7 @@ describe('ChannelSettingsDialog', () => {
       ),
     );
     renderWithApi(
-      <ChannelSettingsDialog
+      <SettingsFromMenu
         workspaceSlug={SLUG}
         channelId={channel.id}
         initialValues={{ name: 'forbidden', description: '' }}

@@ -18,9 +18,8 @@ interface ChannelSettingsDialogProps {
   workspaceSlug: string;
   channelId: string;
   initialValues: ChannelFormValues;
-  openRef?: RefObject<DialogOpener | null>;
-  /** False where only the `⋯` menu opens the dialog (UL-1081). */
-  withTrigger?: boolean;
+  /** The header's `⋯` menu opens the dialog (UL-1081). */
+  openRef: RefObject<DialogOpener | null>;
 }
 
 /**
@@ -32,7 +31,6 @@ export function ChannelSettingsDialog({
   channelId,
   initialValues,
   openRef,
-  withTrigger = true,
 }: ChannelSettingsDialogProps) {
   const t = useTranslations('channel.settings');
   const tCommon = useTranslations('common');
@@ -130,11 +128,6 @@ export function ChannelSettingsDialog({
 
   return (
     <>
-      {withTrigger ? (
-        <Button type="button" variant="secondary" onClick={show}>
-          {t('open')}
-        </Button>
-      ) : null}
       <Modal
         isShown={isOpen}
         onClose={close}
