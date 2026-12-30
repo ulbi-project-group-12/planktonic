@@ -29,7 +29,8 @@ export const AI_TEXT_MAX_WORDS = 50;
 
 /**
  * The time one search may take in the database (UL-1082), both branches together: they are one
- * statement. Chosen, not measured (`ai-search:measure`).
+ * statement. Over 50,000 readable chunks the slowest one took 1.4 s on a GitHub runner
+ * (`ai-search:measure`); the time grows with the rows that match.
  */
 export const AI_SEARCH_TIMEOUT_MS = 5000;
 
