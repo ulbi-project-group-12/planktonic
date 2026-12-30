@@ -8,6 +8,7 @@
 // Nest application context (no HTTP, CliModule) runs the command and closes. docs/platform-admin.md
 // is the operator's guide.
 import { NestFactory } from '@nestjs/core';
+import { loadAndJudge } from './cli/ai-eval/ai-eval-target.js';
 import { AiIndexCommandService } from './cli/ai-index/ai-index-command.service.js';
 import { CliUsageError, parseCliArgs, USAGE } from './cli/cli-args.js';
 import { cliActor } from './cli/cli-actor.js';
@@ -36,6 +37,8 @@ async function main(argv: readonly string[]): Promise<number> {
     return EXIT.ok;
   }
 
+  if (command.kind === 'ai.eval') return runAiEval(command);
+
   // abortOnError: false makes a startup failure (an invalid environment included) reject here
   // instead of Nest calling process.exit. Only warnings and errors are logged: stdout is the
   // command's answer.
@@ -48,6 +51,35 @@ async function main(argv: readonly string[]): Promise<number> {
       return await runAiCommand(command, app.get(AiIndexCommandService), cliActor(), output);
     }
     return await runCommand(command, app.get(PlatformAdminService), cliActor(), output);
+  } finally {
+    await app.close();
+  }
+}
+
+/** Its own context: it needs the worker's environment and the AI pipeline (UL-400). */
+async function runAiEval({
+  retrievalOnly,
+  target,
+}: {
+  retrievalOnly: boolean;
+  target: string | null;
+}): Promise<number> {
+  // Before Nest starts: the run writes requests and spends the provider's limits.
+  const refusal = loadAndJudge(target);
+  if (refusal !== null) {
+    output.err(`error: ai eval does not run here: ${refusal}`);
+    return EXIT.failed;
+  }
+  // Imported only now: a module validates its environment as it is loaded, and the other commands
+  // run without the worker's.
+  const { AiEvalModule } = await import('./cli/ai-eval/ai-eval.module.js');
+  const { AiEvalService } = await import('./cli/ai-eval/ai-eval.service.js');
+  const app = await NestFactory.createApplicationContext(AiEvalModule, {
+    abortOnError: false,
+    logger: ['error', 'warn'],
+  });
+  try {
+    return await app.get(AiEvalService).run(retrievalOnly, cliActor(), output);
   } finally {
     await app.close();
   }

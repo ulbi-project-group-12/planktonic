@@ -1329,6 +1329,83 @@ curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
 
+## Checking answer quality
+
+One command asks ten reference questions about an invented team chat and prints how they were
+answered, so that a change of the prompt, the chat model or the embedding model can be compared with
+the run before it (UL-400). It needs live providers and costs their limits; CI only proves that it
+runs, with fake ones.
+
+- The chat: `src/cli/ai-eval/fixtures/ai-eval-messages.ts`, a workspace `ai-eval` of its own. The
+  users cannot sign in. `db:seed` does not load it.
+- The questions, each with the user who asks, the expected messages and whether the data answers:
+  `fixtures/ai-eval-questions.ts`. After an edit of the chat, remove the workspace and seed it again:
+  a second seed only adds what is missing.
+
+Locally, with the worker running and `OPENAI_*` and `EMBED_*` set in `.env`:
+
+```bash
+pnpm --filter @app/api db:seed:ai-eval          # prints one `ai reindex-channel` per channel
+pnpm --filter @app/api build
+pnpm --filter @app/api cli ai reindex-channel <channel id>   # four times
+pnpm --filter @app/api cli ai eval --retrieval  # the search only
+pnpm --filter @app/api cli ai eval              # the whole path
+```
+
+**Where it runs.** The seed, `--remove` and `ai eval` write only to a local setup (the public
+addresses, `APP_PUBLIC_URL` and `S3_PUBLIC_ENDPOINT`, are on localhost, the `DATABASE_URL` host is
+`localhost`, `127.0.0.1`, `::1`, the `postgres` service of compose or a socket path, and `NODE_ENV`
+is not `production`) or to a staging stack named with `--target <host>`: the host must be one of those
+addresses, each of them must be a `staging` one (`staging.<domain>`, `files-staging.<domain>`) and
+`SENTRY_ENVIRONMENT` must not say `production`. Production passes neither way. Do not change
+`NODE_ENV` or an address to get past a refusal.
+
+On staging, in `/opt/app/staging`:
+
+```bash
+T=staging.<domain>
+docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main.js --target $T
+for n in 1 2 3 4; do
+  docker compose exec api node dist/cli.js ai reindex-channel e7a10400-0000-7000-8000-04000000000$n --reason "UL-400: eval"
+done
+# Wait for the four `channel …: DONE` lines of `docker compose logs worker`.
+docker compose run --rm --no-deps worker node dist/cli.js ai eval --retrieval --target $T
+docker compose run --rm --no-deps worker node dist/cli.js ai eval --target $T
+# Clean up: removes the workspace, its users, index rows and requests.
+docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main.js --remove --target $T
+```
+
+**What a run costs.** `--retrieval`: 10 embedding calls. The whole path: 10 embedding calls and up to
+10 chat calls of about 7,000 prompt tokens at most each, more when the model chain tries another
+model. Both count in the shared limits of the provider. Only the whole path also counts in the token
+and request budgets of the eval users and their workspace, as `POST /ai/requests` does; there each of
+them may ask 10 times in 10 minutes, and a refused request shows its code in the table. Indexing the
+chat is about a dozen texts, once. Each run is written to the audit journal.
+
+**How it runs.** On the whole path each question goes through the service of `POST /ai/requests` with
+the rights of its user, then through the worker's processor and QA handler inside the command: the
+queue is left out, so the command can note what was found. `--retrieval` calls the search alone, with
+the same rights. No message or answer text is printed.
+
+**The table.** Paste the output into the pull request that changes the prompt or a model.
+
+| Column                 | Meaning                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| source found           | every expected message is among the first 5 hits of the search (`AI_EVAL_TOP_HITS`) |
+| rank                   | the hit that brings the last expected message, however far; 1 is the nearest        |
+| cited                  | an expected message is cited, nothing but allowed ones; none where none is expected |
+| sufficient as expected | the answer says "not enough" exactly where the question says so                     |
+| unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |
+| LEAK                   | a message of a channel the user is no member of was found or cited: fails the run   |
+
+The whole path passes with 8 of 10 questions right in every column; the command exits with 1 below
+that, on a leak or on a failed request.
+
+**What a pass of `--retrieval` means.** A row passes when every expected message is in the first 5
+hits and nothing of a closed channel was found. The exit code is 0 when there is no leak and no
+question failed to run, whatever was found: the result of this mode is the "Source found" line, to
+compare with the run before. It says nothing about the answers.
+
 ## Files (object storage)
 
 `core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
@@ -1619,6 +1696,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `db:new`                | `db:new <name>`: an empty `<UTC stamp>_<name>/migration.sql`    |
 | `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:ai-eval`       | the eval workspace (UL-400); `--remove` takes it away           |
 | `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
 | `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
 | `two-factor:reencrypt`  | re-encrypt stored TOTP secrets under the current 2FA key        |
