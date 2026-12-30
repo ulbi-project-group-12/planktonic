@@ -80,6 +80,9 @@ export const RunningWithPreview: Story = {
 export const Done: Story = state('done', id('3'));
 /** An answer whose sources its author can no longer read. */
 export const Hidden: Story = state('hidden', id('6'));
+export const CatchUpDone: Story = state('catch-up', id('b1'));
+export const CatchUpCapped: Story = state('catch-up-capped', id('b2'));
+export const NothingMissed: Story = state('nothing-missed', id('b3'));
 export const Failed: Story = state('error', id('4'));
 /** A failure that asking again cannot cure: no "Retry". */
 export const FailedForGood: Story = state('error-final', id('7'));
@@ -93,6 +96,22 @@ export const FailedAndRateLimited: Story = {
       await mockApi('error', 'story-retry-waits');
       storeRequestId('story-retry-waits', id('9'));
       updateAskDraft('story-retry-waits', { wait: startRateLimitWait(45_000) });
+      return {};
+    },
+  ],
+};
+
+/** A catch-up the per-user limit refused before it became a request. */
+export const CatchUpRefused: Story = {
+  args: { workspaceSlug: 'story-catch-up-refused' },
+  loaders: [
+    async () => {
+      await mockApi('queued', 'story-catch-up-refused');
+      clearStoredRequestId('story-catch-up-refused');
+      updateAskDraft('story-catch-up-refused', {
+        catchUp: { channelId: AI_REQUEST_MOCK_ID, afterSeq: '120' },
+        wait: startRateLimitWait(45_000),
+      });
       return {};
     },
   ],

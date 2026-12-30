@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
-import { dropUnconfirmedAnswer } from '@/entities/ai-request';
+import { dropUnconfirmedAnswer, takeCatchUp, useCatchUpIntent } from '@/entities/ai-request';
 import {
   aiRequestGet,
   getApiErrorCode,
@@ -16,18 +16,29 @@ import {
   useAiRequestGet,
   useConnectionStore,
   type AiRequest,
+  type AiRequestCreateBody,
 } from '@/shared/api';
 import { keepAnswerPreview, restartAnswerPreview, useAnswerPreview } from './answer-preview';
-import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import {
+  type CatchUp,
+  catchUpPosition,
+  getAskDraft,
+  updateAskDraft,
+  useAskDraft,
+} from './ask-drafts';
 import { useAiLiveRequest } from './live-request';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import { isRetryable } from './retryable';
 import {
   clearStoredRequestId,
   countEarlierRequests,
+  dropStoredRequest,
+  findStoredCatchUp,
   readStoredRequestId,
+  rememberCatchUp,
   returnToEarlierRequest,
   setStoredRequestAside,
+  showStoredRequest,
   storeRequestId,
   subscribeStoredRequestId,
 } from './stored-request';
@@ -176,7 +187,7 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
-  // A mutation of its own: whatever a retry does, the text typed in the form stays as it is.
+  // A retry, or a catch-up. A mutation of its own: whatever it does, the text typed in the form stays.
   const resend = useAiRequestCreate({
     mutation: {
       networkMode: 'always',
@@ -190,10 +201,16 @@ export function useAiQuestion(workspaceSlug: string) {
             Object.entries(retryKeys).filter(([failedId]) => failedId !== retrying),
           ),
           retrying: null,
+          catchUp: null,
           sending: false,
         });
         put(created);
         storeRequestId(slug, created.id);
+        const { scope, afterSeq } = data;
+        if (data.kind === 'CATCHUP' && scope.type === 'CHANNEL' && afterSeq != null) {
+          const position = catchUpPosition({ channelId: scope.channelId, afterSeq });
+          rememberCatchUp(slug, position, created.id);
+        }
       },
       onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
@@ -335,8 +352,80 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
+  /** Asks as a new request, unless something is on its way or has to wait. */
+  const askAgain = (of: string, body: Omit<AiRequestCreateBody, 'clientRequestId'>) => {
+    const current = getAskDraft(workspaceSlug);
+    if (current.sending) return;
+    if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
+    const clientRequestId = current.retryKeys[of] ?? crypto.randomUUID();
+    updateAskDraft(workspaceSlug, {
+      retryKeys: { ...current.retryKeys, [of]: clientRequestId },
+      retrying: of,
+      sending: true,
+      retryError: null,
+      wait: null,
+    });
+    resend.mutate({ data: { ...body, clientRequestId } });
+  };
+  const sendCatchUp = (catchUp: CatchUp) => {
+    const { channelId, afterSeq } = catchUp;
+    askAgain(catchUpPosition(catchUp), {
+      kind: 'CATCHUP',
+      scope: { type: 'CHANNEL', workspaceSlug, channelId },
+      afterSeq,
+    });
+  };
+
+  /** A press of "Catch me up": the summary of this position the panel has, or else a new one. */
+  const startCatchUp = ({ channelId, afterSeq }: CatchUp) => {
+    // The answer to what is on its way takes the screen over.
+    if (getAskDraft(workspaceSlug).sending) return;
+    const catchUp = { channelId, afterSeq };
+    const known = findStoredCatchUp(workspaceSlug, catchUpPosition(catchUp));
+    if (known !== null) {
+      const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(known));
+      if (cached?.status !== 'ERROR' && cached?.status !== 'CANCELLED') {
+        updateAskDraft(workspaceSlug, { catchUp: null });
+        if (known !== requestId) noteReads(NO_READS);
+        showStoredRequest(workspaceSlug, known);
+        return;
+      }
+      dropStoredRequest(workspaceSlug, known);
+    }
+    setStoredRequestAside(workspaceSlug);
+    updateAskDraft(workspaceSlug, { catchUp });
+    sendCatchUp(catchUp);
+  };
+  const startCatchUpRef = useRef(startCatchUp);
+  useEffect(() => {
+    startCatchUpRef.current = startCatchUp;
+  });
+  const intent = useCatchUpIntent(workspaceSlug);
+  useEffect(() => {
+    // Taken from the store, so that an effect that runs twice asks once.
+    const taken = intent && takeCatchUp(workspaceSlug);
+    if (taken) startCatchUpRef.current(taken);
+  }, [intent, workspaceSlug]);
+
+  const { catchUp } = draft;
+  const isOf = (id: string | null) => draft.retrying !== null && draft.retrying === id;
+  const refusalOf = (id: string | null) =>
+    draft.retryError?.requestId === id ? draft.retryError.error : null;
+
   return {
     requestId,
+    /** The catch-up that has no request yet: on its way, or refused. */
+    catchUp: catchUp && {
+      channelId: catchUp.channelId,
+      sending: draft.sending && isOf(catchUpPosition(catchUp)),
+      error: refusalOf(catchUpPosition(catchUp)),
+      retry: () => {
+        sendCatchUp(catchUp);
+      },
+      dismiss: () => {
+        updateAskDraft(workspaceSlug, { catchUp: null });
+      },
+    },
     request: requestId === null ? undefined : request.data,
     /** The answer so far, while it is being written. */
     preview,
@@ -348,27 +437,16 @@ export function useAiQuestion(workspaceSlug: string) {
     sending: draft.sending,
     sendError: draft.error,
     wait: draft.wait,
-    retrying: draft.sending && draft.retrying !== null && draft.retrying === requestId,
-    retryError: draft.retryError?.requestId === requestId ? draft.retryError.error : null,
+    retrying: draft.sending && isOf(requestId),
+    retryError: refusalOf(requestId),
     /** Asks the failed question on screen again, as a new request. */
     retry: () => {
       const failed = request.data;
       // Gone by now: replaced by another question, or the session has ended.
       if (failed?.id !== readStoredRequestId(workspaceSlug)) return;
       if (!isRetryable(failed)) return;
-      const current = getAskDraft(workspaceSlug);
-      if (current.sending) return;
-      if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
-      const clientRequestId = current.retryKeys[failed.id] ?? crypto.randomUUID();
-      updateAskDraft(workspaceSlug, {
-        retryKeys: { ...current.retryKeys, [failed.id]: clientRequestId },
-        retrying: failed.id,
-        sending: true,
-        retryError: null,
-        wait: null,
-      });
       const { kind, scope, question, afterSeq } = failed;
-      resend.mutate({ data: { kind, scope, question, afterSeq, clientRequestId } });
+      askAgain(failed.id, { kind, scope, question, afterSeq });
     },
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.

@@ -35,18 +35,28 @@ function post(path = '') {
 /** The scenarios not named after the status they answer. */
 const STATUS_OF: Partial<Record<string, string>> = {
   hidden: 'DONE',
+  'catch-up': 'DONE',
+  'catch-up-capped': 'DONE',
+  'nothing-missed': 'DONE',
   'error-final': 'ERROR',
   'queued-long': 'QUEUED',
 };
 const statusOf = (scenario: string) => STATUS_OF[scenario] ?? scenario.toUpperCase();
 
 describe('aiRequestMock', () => {
-  it.each(['queued', 'running', 'done', 'hidden', 'error', 'cancelled'] as const)(
-    'gives a %s request that matches the contract',
-    (state) => {
-      expect(AiRequest.parse(aiRequestMock(state)).status).toBe(statusOf(state));
-    },
-  );
+  it.each([
+    'queued',
+    'running',
+    'done',
+    'hidden',
+    'catch-up',
+    'catch-up-capped',
+    'nothing-missed',
+    'error',
+    'cancelled',
+  ] as const)('gives a %s request that matches the contract', (state) => {
+    expect(AiRequest.parse(aiRequestMock(state)).status).toBe(statusOf(state));
+  });
 
   it('puts a queued request third in line with a wait', () => {
     expect(aiRequestMock('queued')).toMatchObject({ position: 3, etaMs: 45_000 });

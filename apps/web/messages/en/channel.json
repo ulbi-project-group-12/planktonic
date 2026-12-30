@@ -224,5 +224,11 @@
       "tooLong": "Too long: at most {max} characters.",
       "archived": "The channel is archived: the summary can no longer be posted here."
     }
+  },
+  "catchUp": {
+    "button": "Catch me up",
+    "available": "Since you last read",
+    "nothing": "Nothing was unread at opening",
+    "unknown": "Unread messages not loaded yet"
   }
 }

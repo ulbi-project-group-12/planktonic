@@ -12,6 +12,7 @@ import {
   DropdownSeparator,
   DropdownTrigger,
 } from '@/shared/ui';
+import { CatchUpItem } from './catch-up-button';
 import { NotificationLevelItems, useNotificationLevelControl } from './notification-level-menu';
 import { type DialogOpener, isShown, returnFocus } from './use-external-open';
 
@@ -22,6 +23,7 @@ interface ChannelActionsMenuProps {
   channelName: string;
   /** A project channel: the notification level is the member's to choose. */
   withNotificationLevel: boolean;
+  catchUpRef?: RefObject<DialogOpener | null>;
   membersRef?: RefObject<DialogOpener | null>;
   settingsRef?: RefObject<DialogOpener | null>;
   leave?: { openRef: RefObject<DialogOpener | null>; kind: 'channel' | 'group' };
@@ -35,6 +37,7 @@ export function ChannelActionsMenu({
   channelId,
   channelName,
   withNotificationLevel,
+  catchUpRef,
   membersRef,
   settingsRef,
   leave,
@@ -92,6 +95,9 @@ export function ChannelActionsMenu({
           chosen?.current?.(trigger);
         }}
       >
+        {catchUpRef ? (
+          <CatchUpItem channelId={channelId} className={ITEM_CLASS} onSelect={choose(catchUpRef)} />
+        ) : null}
         {membersRef ? (
           <DropdownItem className={ITEM_CLASS} onSelect={choose(membersRef)}>
             <Users className="size-4" aria-hidden />

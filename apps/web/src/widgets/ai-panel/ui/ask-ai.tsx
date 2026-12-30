@@ -5,6 +5,7 @@ import { Button } from '@/shared/ui';
 import { useAiQuestion } from '../model/use-ai-question';
 import { AiRequestView } from './ai-request-view';
 import { AskAiForm } from './ask-ai-form';
+import { CatchUpSend } from './catch-up';
 
 /** The body of the AI panel: the question form, or the state of the question asked. */
 export function AskAi({
@@ -37,7 +38,18 @@ export function AskAi({
         onForget={ai.forget}
         onOpenSource={onOpenSource}
       />
-      {ai.requestId === null ? (
+      {ai.requestId === null && ai.catchUp ? (
+        <CatchUpSend
+          workspaceSlug={workspaceSlug}
+          channelId={ai.catchUp.channelId}
+          sending={ai.catchUp.sending}
+          error={ai.catchUp.error}
+          wait={ai.wait}
+          onRetry={ai.catchUp.retry}
+          onDismiss={ai.catchUp.dismiss}
+        />
+      ) : null}
+      {ai.requestId === null && !ai.catchUp ? (
         <AskAiForm
           earlier={
             ai.earlierCount > 0 ? (

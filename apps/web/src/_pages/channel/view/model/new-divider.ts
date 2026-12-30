@@ -64,9 +64,19 @@ export function useNewMessagesDivider(channelId: string): string | null | undefi
     });
   }, [channelId, queryClient]);
 
-  return useStore(dividerStore, (state) =>
-    state.channelId === channelId ? state.firstUnreadSeq : undefined,
-  );
+  return useFrozenFirstUnread(channelId);
+}
+
+/** The same without a visit of its own, for the rest of the page: the feed starts the visit. */
+export function useFrozenFirstUnread(channelId: string): string | null | undefined {
+  return useStore(dividerStore, (state) => frozenFirstUnread(channelId, state));
+}
+
+export function frozenFirstUnread(
+  channelId: string,
+  state = dividerStore.getState(),
+): string | null | undefined {
+  return state.channelId === channelId ? state.firstUnreadSeq : undefined;
 }
 
 /**

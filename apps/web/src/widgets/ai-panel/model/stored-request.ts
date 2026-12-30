@@ -13,6 +13,7 @@ const KEY_PREFIX = 'ai-panel:';
 const currentKey = (workspaceSlug: string) => `${KEY_PREFIX}${workspaceSlug}`;
 // A slug has no colon, so no workspace's own key looks like this.
 const earlierKey = (workspaceSlug: string) => `${KEY_PREFIX}earlier:${workspaceSlug}`;
+const catchUpsKey = (workspaceSlug: string) => `${KEY_PREFIX}catch-ups:${workspaceSlug}`;
 /** The session (`sid`) the ids belong to. */
 const OWNER_KEY = `${KEY_PREFIX}:session`;
 
@@ -87,6 +88,48 @@ export function returnToEarlierRequest(workspaceSlug: string): void {
   if (first === undefined) return;
   writeEarlier(workspaceSlug, rest);
   storeRequestId(workspaceSlug, first);
+}
+
+/** Brings one of the panel's questions on screen; the one there now goes to the end of the line. */
+export function showStoredRequest(workspaceSlug: string, requestId: string): void {
+  if (readStoredRequestId(workspaceSlug) === requestId) return;
+  setStoredRequestAside(workspaceSlug);
+  forgetEarlier(workspaceSlug, requestId);
+  storeRequestId(workspaceSlug, requestId);
+}
+
+/** Forgets one of the panel's questions, on screen or not. */
+export function dropStoredRequest(workspaceSlug: string, requestId: string): void {
+  forgetEarlier(workspaceSlug, requestId);
+  if (readStoredRequestId(workspaceSlug) === requestId) clearStoredRequestId(workspaceSlug);
+}
+
+function forgetEarlier(workspaceSlug: string, requestId: string): void {
+  writeEarlier(
+    workspaceSlug,
+    readEarlier(workspaceSlug).filter((id) => id !== requestId),
+  );
+}
+
+/** The catch-ups among the panel's questions, as `position=id`; one it has let go of is none. */
+function readCatchUps(workspaceSlug: string): [position: string, requestId: string][] {
+  const kept = [readStoredRequestId(workspaceSlug), ...readEarlier(workspaceSlug)];
+  return (read(catchUpsKey(workspaceSlug)) ?? '').split(',').flatMap((entry) => {
+    const [position = '', requestId = ''] = entry.split('=');
+    return kept.includes(requestId) ? [[position, requestId]] : [];
+  });
+}
+
+/** The request that has summarized this position already, so that a second press opens it. */
+export function findStoredCatchUp(workspaceSlug: string, position: string): string | null {
+  return readCatchUps(workspaceSlug).find(([known]) => known === position)?.[1] ?? null;
+}
+
+/** For a request the panel holds already (`storeRequestId`). */
+export function rememberCatchUp(workspaceSlug: string, position: string, requestId: string): void {
+  const others = readCatchUps(workspaceSlug).filter(([known]) => known !== position);
+  const entries = [...others, [position, requestId]].map((entry) => entry.join('='));
+  write(catchUpsKey(workspaceSlug), entries.join(','));
 }
 
 /** For the end of a session: the questions of every workspace belong to the account that left. */
