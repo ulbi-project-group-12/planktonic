@@ -452,6 +452,37 @@ describe('ai.index reindex-thread', () => {
     expect(await run({ type: 'ai.index.thread', payload })).toEqual({ outcome: 'SKIPPED' });
   });
 
+  it.each([
+    ['a thread', () => threadSource(CHANNEL, uuid(50))],
+    ['a channel', () => channelSource(CHANNEL)],
+  ])('writes %s under the lock of its channel, taken before the text is read', async (_, of) => {
+    const steps: string[] = [];
+    const client = database(true);
+    const locking = {
+      ...client,
+      $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) => {
+        steps.push(sql.join('?').replaceAll(/\s+/g, ' ').trim(), String(values));
+        return Promise.resolve([]);
+      },
+      channel: {
+        ...client.channel,
+        findUnique: (query: { where: { id: string } }) => {
+          steps.push('read');
+          return client.channel.findUnique(query);
+        },
+      },
+    };
+    const held = { $transaction: <T>(run: (tx: unknown) => Promise<T>) => run(locking) };
+
+    await new AiChunkRepository(held as unknown as PrismaService).writeSource(of(), 'm', [1n], []);
+
+    expect(steps).toEqual([
+      'SELECT id FROM channels WHERE id = ?::uuid FOR SHARE',
+      CHANNEL,
+      'read',
+    ]);
+  });
+
   describe('text forwarded to the channel', () => {
     it.each([
       ['a private channel', OPEN, true],

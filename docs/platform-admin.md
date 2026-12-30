@@ -133,7 +133,7 @@ was off then, run the command for the channel once it is on.
 
 The command does not index the replies in threads (UL-390). The worker does that by itself after a reply is
 sent, edited or deleted, and an older thread gets into the index with its next change. After a change of
-the model the threads leave the search in the same way until then.
+the model the threads leave the search in the same way until then. UL-1089 will add them to the command.
 
 Running the command twice is safe: windows that did not change are not sent again.
 
@@ -167,6 +167,17 @@ The run compares every window with the live messages. It deletes the rows whose 
 the changed ones and builds what a dropped job left out; what did not change is not sent again. The
 old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a changed row stays until
 its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so run it again.
+
+All of that is about the windows of a channel. The command never touches the rows of threads (UL-390), so
+an old text can stay in them. After you have taken the list above, and also once only the newer version
+runs, delete them for all channels: nothing in a row tells whether an old api left it behind.
+
+```sql
+DELETE FROM ai_chunks WHERE source_type = 'THREAD';
+```
+
+The search does not find the threads until they are built again: each with its next reply, edit or
+deletion, or all of them by the command once it covers threads (UL-1089).
 
 ## Locally
 

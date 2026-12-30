@@ -1187,7 +1187,7 @@ the channel. Only what people wrote is in a thread: no standup post or answer, n
 request. A thread without a live reply of a person has no row. Threads of direct and group conversations
 write no event, and the job skips them.
 
-`ai reindex-channel` builds the channel windows only, not the threads. A thread that is not in the index
+`ai reindex-channel` builds the channel windows only, not the threads (UL-1089 will add them). A thread that is not in the index
 (older than UL-390, made by another model, or left out by a job that failed or found AI off) gets there
 with the next reply, edit or deletion in it: its first 200 replies then, later ones block by block. Rows
 with an old text do not come of this: the change that made it old has removed them.
@@ -1201,8 +1201,8 @@ variables only then. An older api accepts an edit or a deletion and leaves the o
 and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
 `reindex-thread` job, and that thread waits for its next change. A later start of the newer version repairs neither. After a rollback, or a deploy that
 mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
-once only the newer version runs
-([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
+once only the newer version runs, and delete the rows of threads, which that command does not check
+([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
