@@ -11,7 +11,7 @@ import {
   scoreQuestion,
   seenHits,
 } from './ai-eval-score.js';
-import type { EvalQuestion } from './fixtures/ai-eval-questions.js';
+import { EVAL_QUESTIONS, type EvalQuestion } from './fixtures/ai-eval-questions.js';
 
 const files: EvalQuestion = {
   id: 'q02',
@@ -69,6 +69,18 @@ describe('scoreQuestion (UL-400)', () => {
     ['the data was said not to answer', observed([right]), { sufficient: false, cited: false }],
   ])('fails when %s', (_case, seen, expected) => {
     expect(scoreQuestion(files, seen, false)).toMatchObject({ ...expected, passed: false });
+  });
+
+  it('takes a neighbour about the same matter in the reference set, and no other one (UL-1088)', () => {
+    const backups = EVAL_QUESTIONS.find(({ id }) => id === 'q05')!;
+    const source = evalMessageId('backup');
+    const citing = (key: string) => {
+      const cited = [source, evalMessageId(key)];
+      return scoreQuestion(backups, observed(cited, cited), false);
+    };
+    expect(citing('backup-restored')).toMatchObject({ cited: true, passed: true, extra: 1 });
+    // The same channel and near it, about another thing.
+    expect(citing('deploy-root')).toMatchObject({ cited: false, passed: false, extra: 1 });
   });
 
   it('wants no citation and "not enough" where nothing answers', () => {
@@ -158,6 +170,20 @@ describe('evalPassed and evalReport', () => {
       false,
     );
     expect(evalPassed([...rows(9), failed], false)).toBe(false);
+  });
+
+  it('prints the average of the citations beside the expected ones (UL-1088)', () => {
+    const line = (list: ReturnType<typeof scoreQuestion>[]) =>
+      evalReport(list, { retrievalOnly: false, models: ['m'] }).find((one) =>
+        one.startsWith('Cited beside'),
+      );
+    const two = scoreQuestion(files, observed([right], [right, old, other]), false);
+    const unanswered = scoreQuestion(files, { ...observed([]), answer: null }, false);
+    // Allowed and wrong ones both count; a question without an answer does not.
+    expect(line([good, two, good, unanswered])).toBe(
+      'Cited beside the expected messages, average per answer: 0.7',
+    );
+    expect(line([unanswered])).toBe('Cited beside the expected messages, average per answer: -');
   });
 
   it('prints a row per question and counts each column by itself', () => {

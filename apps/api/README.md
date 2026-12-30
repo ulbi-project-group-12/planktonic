@@ -1446,6 +1446,9 @@ the same rights. No message or answer text is printed.
 | unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |
 | LEAK                   | a message of a channel the user is no member of was found or cited: fails the run   |
 
+Under the table, "cited beside the expected messages" is the average number of other messages an
+answer cites, the allowed ones included: a measure of how much it says beside the question.
+
 The whole path passes with 8 of 10 questions right in every column; the command exits with 1 below
 that, on a leak or on a failed request.
 

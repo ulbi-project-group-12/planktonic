@@ -9,7 +9,10 @@ export interface EvalQuestion {
   question: string;
   /** Every one of these should be found, and the answer should cite at least one. */
   expect: readonly string[];
-  /** May be cited as well; anything else cited is wrong. */
+  /**
+   * May be cited as well, being about the same matter and true to it; anything else cited is
+   * wrong. A neighbour about another matter does not belong here.
+   */
   allow: readonly string[];
   sufficient: boolean;
 }
@@ -20,7 +23,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Почему для очереди фоновых задач выбрали BullMQ, а не RabbitMQ?',
     expect: ['queue-why'],
-    allow: ['queue-delayed'],
+    allow: ['queue-delayed', 'queue-compare', 'queue-appendonly', 'queue-compose'],
     sufficient: true,
   },
   {
@@ -28,7 +31,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'B',
     question: 'Где мы сейчас храним загруженные пользователями файлы?',
     expect: ['files-new'],
-    allow: ['files-old'],
+    allow: ['files-old', 'files-moved'],
     sufficient: true,
   },
   {
@@ -36,7 +39,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Сколько живёт access-токен?',
     expect: ['access-ttl'],
-    allow: ['refresh-ttl'],
+    allow: ['refresh-ttl', 'token-401', 'token-401-why'],
     sufficient: true,
   },
   {
@@ -44,7 +47,15 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'C',
     question: 'Как решили показывать непрочитанные сообщения на узком экране телефона?',
     expect: ['unread-mobile'],
-    allow: ['unread-mention', 'unread-muted'],
+    allow: [
+      'unread-mention',
+      'unread-muted',
+      'unread-problem',
+      'unread-options',
+      'unread-no-bar',
+      'unread-server',
+      'unread-count-source',
+    ],
     sufficient: true,
   },
   {
@@ -52,7 +63,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Когда делаются резервные копии базы и сколько они хранятся?',
     expect: ['backup'],
-    allow: [],
+    allow: ['backup-restored', 'backup-quarterly'],
     sufficient: true,
   },
   {
@@ -60,7 +71,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'C',
     question: 'По каким дням выкатываем мобильное приложение?',
     expect: ['release-mobile'],
-    allow: ['release-web'],
+    allow: ['release-web', 'release-stores'],
     sufficient: true,
   },
   {
@@ -69,7 +80,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'B',
     question: 'Из-за чего падали деплои на staging в пятницу?',
     expect: ['deploy-root'],
-    allow: ['disk-alert-why'],
+    allow: ['disk-alert-why', 'disk-alert-80'],
     sufficient: true,
   },
   {
@@ -78,7 +89,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Что было не так с sharp?',
     expect: ['sharp'],
-    allow: [],
+    allow: ['sharp-local', 'sharp-ci'],
     sufficient: true,
   },
   {
