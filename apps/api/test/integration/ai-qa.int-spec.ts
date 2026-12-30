@@ -36,6 +36,7 @@ import { AiMessageSources } from '../../src/modules/ai/sources/ai-message-source
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FakeChat, says } from '../fixtures/fake-chat.js';
 import { fakeEmbedding, FakeEmbeddings } from '../fixtures/fake-embeddings.js';
+import { exactAiRequest } from './support/ai-request.js';
 import { authorization } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
@@ -188,7 +189,7 @@ const leave = (channelId: string, userId: string) =>
 
 async function read(requestId: string, userId = DEFAULT_AUTHOR_ID): Promise<AiRequest> {
   const header = await authorization(stand.apps[0]!, userId);
-  return AiRequest.parse((await call('GET', `/${requestId}`, header)).body);
+  return exactAiRequest((await call('GET', `/${requestId}`, header)).body);
 }
 
 const NOT_ENOUGH = { text: AI_NOT_ENOUGH_TEXT.en, sufficient: false, citations: [] };
@@ -404,7 +405,7 @@ describe('a QA request (UL-397)', () => {
       const { id } = AiRequest.parse((await call('POST', '', header, sent)).body);
       expect(await run(id)).toBe('DONE');
       const shown = await call('GET', `/${id}`, header);
-      expect(AiRequest.parse(shown.body).result).toMatchObject({
+      expect(exactAiRequest(shown.body).result).toMatchObject({
         text: expect.stringMatching(/^It is so \[\d\]\.$/) as string,
         citations: [{ state: 'AVAILABLE', text: 'open words' }],
       });
@@ -415,7 +416,7 @@ describe('a QA request (UL-397)', () => {
         await call('GET', `/${id}`, header),
         await call('POST', '', header, sent),
       ]) {
-        expect(body).toMatchObject({ id, status: 'DONE', result: null });
+        expect(exactAiRequest(body)).toMatchObject({ id, status: 'DONE', result: null });
       }
 
       await stand.prisma.channelMember.create({ data: { channelId, userId, role: 'MEMBER' } });

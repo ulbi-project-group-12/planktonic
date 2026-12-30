@@ -181,9 +181,9 @@ describe('AiCitationAccess', () => {
       { messages: [message(ROOT)], tasks: [inProject(REPLY, { projectId: CLOSED })] },
       { channelIds: new Set([CLOSED]), projectIds: new Set([OPEN]) },
     );
-    expect(await read(pointer(1, ROOT), pointer(2, REPLY, 'TASK'))).toMatchObject([
-      { state: 'NO_ACCESS' },
-      { state: 'NO_ACCESS' },
+    expect(await read(pointer(1, ROOT), pointer(2, REPLY, 'TASK'))).toStrictEqual([
+      { n: 1, sourceType: 'MESSAGE', state: 'NO_ACCESS' },
+      { n: 2, sourceType: 'TASK', state: 'NO_ACCESS' },
     ]);
   });
 

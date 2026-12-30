@@ -6,11 +6,12 @@
 // cannot read is hidden whole.
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AiRequest, type AiSourceType } from '@app/contracts';
+import type { AiCitation, AiRequest, AiSourceType } from '@app/contracts';
 import type { AiReadScope } from '../../src/modules/ai/ai-handler.js';
 import { storedAnswer } from '../../src/modules/ai/ai-stored-answer.js';
 import { storedCitation } from '../../src/modules/ai/sources/ai-citations.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { exactAiRequest } from './support/ai-request.js';
 import { authorization } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
@@ -78,9 +79,26 @@ async function get(requestId: string, header?: string) {
 async function read(requestId: string): Promise<AiRequest['result']> {
   const { status, body } = await get(requestId);
   expect(status).toBe(200);
-  const request = AiRequest.parse(body);
+  const request = exactAiRequest(body);
   expect(request.status).toBe('DONE');
   return request.result;
+}
+
+/**
+ * The answer with exactly these citations, in the body as it is sent. None of `words` (the texts
+ * and ids of their sources) is anywhere in it.
+ */
+async function expectClosed(
+  requestId: string,
+  citations: AiCitation[],
+  words: string[],
+): Promise<void> {
+  const { status, body } = await get(requestId);
+  expect(status).toBe(200);
+  const { result } = body as { result: unknown };
+  expect(result).toStrictEqual({ text: ANSWER, sufficient: true, citations });
+  exactAiRequest(body);
+  for (const word of words) expect(JSON.stringify(body)).not.toContain(word);
 }
 
 /** The answer is shown, hidden by `change`, and shown as before once that is undone. */
@@ -92,7 +110,7 @@ async function expectHiddenBy(
   expect(shown).toMatchObject({ text: ANSWER, citations: [{ state: 'AVAILABLE' }] });
   const undo = await change();
   const { body } = await get(requestId);
-  expect(body).toMatchObject({ status: 'DONE', result: null });
+  expect(exactAiRequest(body)).toMatchObject({ status: 'DONE', result: null });
   expect(JSON.stringify(body)).not.toContain('secret');
   await undo();
   expect(await read(requestId)).toEqual(shown);
@@ -181,10 +199,11 @@ describe('a stored answer read again (UL-399)', () => {
 
   it('says of a deleted message, or of one that is gone, only that it was deleted', async () => {
     const message = await send(f.publicChannelId, 'the secret message');
+    const goneId = randomUUID();
     const requestId = await store(
       [
         ['MESSAGE', message.id],
-        ['TASK', randomUUID()],
+        ['TASK', goneId],
       ],
       { channelIds: [f.publicChannelId] },
     );
@@ -194,14 +213,14 @@ describe('a stored answer read again (UL-399)', () => {
       data: { deletedAt: new Date() },
     });
 
-    expect(await read(requestId)).toEqual({
-      text: ANSWER,
-      sufficient: true,
-      citations: [
+    await expectClosed(
+      requestId,
+      [
         { n: 1, sourceType: 'MESSAGE', state: 'DELETED' },
         { n: 2, sourceType: 'TASK', state: 'DELETED' },
       ],
-    });
+      ['the secret message', message.id, goneId, f.publicChannelId],
+    );
   });
 
   it('shows the forwarded text of a message without its own', async () => {
@@ -301,11 +320,18 @@ describe('a stored answer read again (UL-399)', () => {
       {},
     );
 
-    expect((await read(requestId))?.citations).toEqual([
-      { n: 1, sourceType: 'MESSAGE', state: 'NO_ACCESS' },
-      { n: 2, sourceType: 'TASK', state: 'NO_ACCESS' },
-      { n: 3, sourceType: 'DECISION', state: 'NO_ACCESS' },
-    ]);
+    await expectClosed(
+      requestId,
+      [
+        { n: 1, sourceType: 'MESSAGE', state: 'NO_ACCESS' },
+        { n: 2, sourceType: 'TASK', state: 'NO_ACCESS' },
+        { n: 3, sourceType: 'DECISION', state: 'NO_ACCESS' },
+      ],
+      [
+        ...['the secret message', 'The secret task', 'The secret decision', other.slug],
+        ...[message.id, taskId, decisionId, other.publicChannelId],
+      ],
+    );
   });
 
   it('keeps the rule for an answer that does not say where it came from', async () => {
@@ -337,6 +363,7 @@ describe('a stored answer read again (UL-399)', () => {
     const support = await get(requestId, await impersonate(stand, userId));
     expect(support.status).toBe(403);
     expect(support.body).toMatchObject({ code: 'impersonation.forbidden' });
+    expect(JSON.stringify(support.body)).not.toContain('secret');
 
     await stand.prisma.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
     const deactivated = await get(requestId, own);

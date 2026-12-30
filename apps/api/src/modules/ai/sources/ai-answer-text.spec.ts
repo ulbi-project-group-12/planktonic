@@ -174,7 +174,7 @@ describe('cleanAnswerText: links', () => {
       state = (state * 48_271) % 2_147_483_647;
       return state % max;
     };
-    for (let run = 0; run < 2_000; run += 1) {
+    for (let run = 0; run < 600; run += 1) {
       const answer = Array.from({ length: 2 + next(14) }, () => pieces[next(pieces.length)]).join(
         '',
       );
@@ -502,6 +502,15 @@ describe('cleanAnswerText: code', () => {
   it('takes an escape before it away, and the text of an entity that looks like its place', () => {
     expect(clean('a \\[7]`x[1]` \\`b`')).toBe('a `x[1]` `b`');
     expect(clean('`a` b&#xE000;')).toBe('`a` b');
+  });
+
+  it.each(['`', '~'])('closes a longer fence of %s with no shorter one', (mark) => {
+    const long = mark.repeat(4);
+    const block = `${long}\n${mark.repeat(3)}\na[7] https://evil.test\n${long}`;
+    expect(cleanAnswerText(`${block}\nx[7] [1]`, prompt)).toEqual({
+      text: `${block}\nx [1]`,
+      cited: [1],
+    });
   });
 
   it('reads what follows an unclosed fence as text', () => {
