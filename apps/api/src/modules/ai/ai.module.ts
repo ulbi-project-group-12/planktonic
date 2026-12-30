@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AccessModule } from '../../core/access/access.module.js';
 import type { WorkerEnv } from '../../core/config/worker-env.js';
@@ -63,6 +63,79 @@ const providerGate = {
 export class AiModule {}
 
 /**
+ * What the worker's AI runs on, without its BullMQ processors: `AiWorkerModule` below adds them, and
+ * the eval command of the server CLI (UL-400) takes the same list without them.
+ */
+export const AI_PIPELINE_PROVIDERS: Provider[] = [
+  providerGate,
+  {
+    provide: AiProvider,
+    inject: [ConfigService, ProviderGate],
+    useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
+      new AiProvider(
+        aiProviderConfigFromEnv({
+          OPENAI_BASE_URL: config.get('OPENAI_BASE_URL', { infer: true }),
+          OPENAI_API_KEY: config.get('OPENAI_API_KEY', { infer: true }),
+          AI_CHAT_MODEL: config.get('AI_CHAT_MODEL', { infer: true }),
+        }),
+        gate,
+      ),
+  },
+  {
+    provide: AiEmbedder,
+    inject: [ConfigService, ProviderGate],
+    useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
+      new AiEmbedder(
+        aiEmbedderConfigFromEnv({
+          EMBED_BASE_URL: config.get('EMBED_BASE_URL', { infer: true }),
+          EMBED_API_KEY: config.get('EMBED_API_KEY', { infer: true }),
+          AI_EMBED_MODEL: config.get('AI_EMBED_MODEL', { infer: true }),
+          EMBED_DIM: config.get('EMBED_DIM', { infer: true }),
+          AI_EMBED_BATCH_SIZE: config.get('AI_EMBED_BATCH_SIZE', { infer: true }),
+          AI_SHARED_EMBED_TPD: config.get('AI_SHARED_EMBED_TPD', { infer: true }),
+          AI_SHARED_EMBED_RPM: config.get('AI_SHARED_EMBED_RPM', { infer: true }),
+        }),
+        gate,
+      ),
+  },
+  AiSourcesRepository,
+  TaskDraftsHandler,
+  QaHandler,
+  {
+    provide: AI_HANDLERS,
+    inject: [TaskDraftsHandler, QaHandler],
+    useFactory: (...handlers: AiHandler[]) => handlers,
+  },
+  AiRequestsRepository,
+  AiScopeAccess,
+  AiCancelBus,
+  // The model chain (UL-548): what the handlers call.
+  {
+    provide: AiModelBreaker,
+    inject: [ConfigService, SettingsService],
+    useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+      new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+  },
+  AiModelChainRepository,
+  AiModelChain,
+  // The search index (UL-387): a new source adds its handler to both places.
+  AiChunkRepository,
+  ChannelIndexHandler,
+  ChannelWindowsHandler,
+  {
+    provide: AI_INDEX_JOBS,
+    inject: [ChannelIndexHandler, ChannelWindowsHandler],
+    useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
+  },
+  // The search over ai_chunks (UL-393), for the handlers of this module only.
+  AiRetrievalRepository,
+  AiRetrievalService,
+  // Messages as sources of a prompt (UL-946), for the handlers of this module only.
+  AiMessageSources,
+  aiTokenBudgetProvider,
+];
+
+/**
  * Worker side: the `ai.generate` processor (UL-384) and the chat client built from
  * OPENAI_BASE_URL, OPENAI_API_KEY and AI_CHAT_MODEL (UL-382), and the embedding client built from
  * the EMBED_* ones (UL-387). Imported by WorkerModule only: the api never holds a provider key, and
@@ -71,76 +144,7 @@ export class AiModule {}
  */
 @Module({
   imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
-  providers: [
-    providerGate,
-    {
-      provide: AiProvider,
-      inject: [ConfigService, ProviderGate],
-      useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
-        new AiProvider(
-          aiProviderConfigFromEnv({
-            OPENAI_BASE_URL: config.get('OPENAI_BASE_URL', { infer: true }),
-            OPENAI_API_KEY: config.get('OPENAI_API_KEY', { infer: true }),
-            AI_CHAT_MODEL: config.get('AI_CHAT_MODEL', { infer: true }),
-          }),
-          gate,
-        ),
-    },
-    {
-      provide: AiEmbedder,
-      inject: [ConfigService, ProviderGate],
-      useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
-        new AiEmbedder(
-          aiEmbedderConfigFromEnv({
-            EMBED_BASE_URL: config.get('EMBED_BASE_URL', { infer: true }),
-            EMBED_API_KEY: config.get('EMBED_API_KEY', { infer: true }),
-            AI_EMBED_MODEL: config.get('AI_EMBED_MODEL', { infer: true }),
-            EMBED_DIM: config.get('EMBED_DIM', { infer: true }),
-            AI_EMBED_BATCH_SIZE: config.get('AI_EMBED_BATCH_SIZE', { infer: true }),
-            AI_SHARED_EMBED_TPD: config.get('AI_SHARED_EMBED_TPD', { infer: true }),
-            AI_SHARED_EMBED_RPM: config.get('AI_SHARED_EMBED_RPM', { infer: true }),
-          }),
-          gate,
-        ),
-    },
-    AiSourcesRepository,
-    TaskDraftsHandler,
-    QaHandler,
-    {
-      provide: AI_HANDLERS,
-      inject: [TaskDraftsHandler, QaHandler],
-      useFactory: (...handlers: AiHandler[]) => handlers,
-    },
-    AiRequestsRepository,
-    AiScopeAccess,
-    AiCancelBus,
-    AiGenerateProcessor,
-    // The model chain (UL-548): what the handlers call.
-    {
-      provide: AiModelBreaker,
-      inject: [ConfigService, SettingsService],
-      useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
-        new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
-    },
-    AiModelChainRepository,
-    AiModelChain,
-    // The search index (UL-387): a new source adds its handler to both places.
-    AiChunkRepository,
-    ChannelIndexHandler,
-    ChannelWindowsHandler,
-    {
-      provide: AI_INDEX_JOBS,
-      inject: [ChannelIndexHandler, ChannelWindowsHandler],
-      useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
-    },
-    AiIndexProcessor,
-    // The search over ai_chunks (UL-393), for the handlers of this module only.
-    AiRetrievalRepository,
-    AiRetrievalService,
-    // Messages as sources of a prompt (UL-946), for the handlers of this module only.
-    AiMessageSources,
-    aiTokenBudgetProvider,
-  ],
+  providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor],
   exports: [AiProvider, AiEmbedder],
 })
 export class AiWorkerModule {}
