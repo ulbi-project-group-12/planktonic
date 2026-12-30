@@ -113,8 +113,10 @@ export class RetentionSweepProcessor
     { batch, batches, pauseMs }: RetentionLimits,
   ): Promise<number> {
     let total = 0;
-    for (let done = 0; done < batches && !this.stopping; done += 1) {
+    for (let done = 0; done < batches; done += 1) {
       if (done > 0) await sleep(pauseMs);
+      // The worker may have begun to stop during the pause.
+      if (this.stopping) break;
       const deleted = await this.repository.deleteOld(table, before, batch);
       total += deleted;
       this.metrics.retentionDeleted.inc({ table }, deleted);

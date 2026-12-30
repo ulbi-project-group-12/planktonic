@@ -527,7 +527,8 @@ answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
   (UL-319);
 - **202** for new work; **200** for a redelivery of a delivery that is already queued or
   `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
-  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
+  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202). The row is kept
+  for 30 days after it was settled, and GitHub redelivers for 3 days;
 - **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
   failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
   row is always queued again under the same job id (a no-op while the job exists).
@@ -1018,7 +1019,7 @@ both. The Redis step that reserves the tokens counts the request too, in `ai:req
 by one limit leaves nothing counted in the other. Over it `POST /ai/requests` answers 429
 `ai.daily_requests_exhausted` or `ai.workspace_daily_requests_exhausted` with the same `resetAt`. Every
 request that was stored counts, in the day it was asked, also one that was cancelled or failed. A
-repeat of a `clientRequestId`, and a request that was refused or could not be stored, do not. It counts
+repeat of a `clientRequestId` whose request is still stored (30 days after its end), and a request that was refused or could not be stored, do not. It counts
 requests, not calls: a second attempt or another model of the chain is one more call to the provider.
 
 **The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the

@@ -101,6 +101,20 @@ describe('RetentionSweepProcessor', () => {
     expect(Logger.prototype.log).not.toHaveBeenCalled();
   });
 
+  it('starts no other batch when the worker stops during the pause', async () => {
+    const { processor, repository } = setup();
+    repository.deleteOld.mockImplementation(() => {
+      // After this batch has returned, so while the sweep waits.
+      setTimeout(() => {
+        processor.onModuleDestroy();
+      }, 0);
+      return Promise.resolve(3);
+    });
+    await processor.sweep({ ...LIMITS, pauseMs: 50 });
+    expect(repository.deleteOld).toHaveBeenCalledOnce();
+    expect(Logger.prototype.log).not.toHaveBeenCalled();
+  });
+
   it('schedules itself every hour, and again when Redis refuses', async () => {
     vi.useFakeTimers();
     const { processor, queue } = setup();

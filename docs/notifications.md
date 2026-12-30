@@ -233,7 +233,8 @@ linked sender have no actor. A test per source covers it.
 **A2. One row per `(user, dedupeKey)`.** Repeats are absorbed by the unique index, not by a check
 in code. External sends are absorbed by job ids: `notify.deliver` uses `jobId =
 notif:<notificationId>:<channel>`, `telegram.send` uses `jobId = tg:<notificationId>` (STACK §10).
-A digest is absorbed by BullMQ deduplication first and the unique index second.
+A digest is absorbed by BullMQ deduplication first and the unique index second. The index knows a key
+while its row is stored, 90 days (UL-910).
 
 **A3. The row is created even when nothing is sent outside.** Do not disturb, working hours, an
 unlinked Telegram or a closed tab change only the external delivery, never the row.

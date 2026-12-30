@@ -1,5 +1,7 @@
 /**
- * How many days a service row is kept (UL-910): the only place that says it. Counted from the end of
+ * How many days a service row is kept (UL-910): the only place that decides it. The texts that name a
+ * period are docs/architecture.md, docs/notifications.md, the api README and, for `clientRequestId` of
+ * an AI request, packages/contracts/src/ai.ts. Counted from the end of
  * a session, from the moment a delivery was settled or an AI request finished, and from the creation
  * of a notification, read or not.
  *
