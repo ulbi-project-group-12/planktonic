@@ -87,6 +87,25 @@ other engines). WebKit from Playwright is close to Safari but is not Safari: pas
 push notifications, and sign-out with notifications allowed (on a Mac and on an iPhone) are checked
 by hand.
 
+## Voice rooms (UL-740)
+
+`tests/voice-room.voice.spec.ts` covers a channel's voice room with two people: they see each other,
+a muted microphone and a leave reach the other one, and someone outside the channel cannot enter.
+It checks the lists, not the sound. It needs a LiveKit server, so it has a config of its own,
+`playwright.voice.config.ts` (a fake microphone, no permission prompt), and `pnpm e2e` leaves it
+out. Locally, start the media server as in "Voice (LiveKit)" of
+[docs/prod-compose.md](../docs/prod-compose.md) (the laptop override), give the four `LIVEKIT_*`
+variables of that server to the run (`LIVEKIT_URL=ws://127.0.0.1:7880`) and:
+
+```bash
+pnpm e2e:voice
+```
+
+In CI this is the workflow `e2e-voice` (`.github/workflows/e2e-voice.yml`): on every push to
+`main`, nightly and by hand, not on pull requests, and not a required check. It starts one
+`livekit-server --dev` with a test key pair. A failed run uploads `playwright-voice-artifacts`
+with the report, traces and the LiveKit log.
+
 ## Seed users
 
 The dev seed creates two users with obviously dev-only credentials. They exist only for local

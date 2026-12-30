@@ -54,8 +54,9 @@ export default defineConfig({
       dependencies: ['setup'],
       testMatch: /\.spec\.ts/,
       // Russian tests run in `chromium-ru`; multi-instance tests need the two-api stand and run
-      // only through playwright.multi.config.ts (`pnpm e2e:multi`).
-      testIgnore: [/\.ru\.spec\.ts/, /\.multi\.spec\.ts/],
+      // only through playwright.multi.config.ts (`pnpm e2e:multi`), and voice tests need a LiveKit
+      // server and run only through playwright.voice.config.ts (`pnpm e2e:voice`).
+      testIgnore: [/\.ru\.spec\.ts/, /\.multi\.spec\.ts/, /\.voice\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'playwright/.auth/user.json',
