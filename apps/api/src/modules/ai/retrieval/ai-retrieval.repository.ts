@@ -226,10 +226,11 @@ export class AiRetrievalRepository {
   }
 
   /**
-   * Fuses the branches by the places of their hits, as a distance and a text rank cannot be added
-   * up. It works on what the branches returned and never goes back to `ai_chunks`: that would be a
-   * read without the access rule. The first AI_LEADING_HITS of either branch lead; among them and among the
-   * rest the score decides, and of equal scores a match by words goes first.
+   * Fuses the branches by the places of their hits, as a distance and a text rank cannot be
+   * added up. It works on what the branches returned and never goes back to `ai_chunks`: that
+   * would be a read without the access rule. The first AI_LEADING_HITS of either branch lead;
+   * among them and among the rest the score decides, and of equal scores a match by words goes
+   * first.
    */
   private async find(branches: Prisma.Sql[]): Promise<AiRetrievalHit[]> {
     const rows = await this.prisma.$queryRaw<HitRow[]>`

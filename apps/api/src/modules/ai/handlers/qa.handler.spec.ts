@@ -274,6 +274,54 @@ describe('QaHandler: an answer', () => {
     expect(sent[0]!.length).toBeGreaterThan(AI_QA_MAX_CHARS * 0.8);
   });
 
+  /** Six hits of twenty messages, numbered through, with these in the place of some. */
+  const windowsOf = (text: string, special: Record<number, Row>) => ({
+    rows: Array.from({ length: 120 }, (_, n) => special[n + 1] ?? row(n + 1, text)),
+    hits: Array.from({ length: 6 }, (_, window) =>
+      hit(...Array.from({ length: 20 }, (_one, n) => window * 20 + n + 1)),
+    ),
+  });
+
+  it('keeps the best hit when its only message is longer than its share', async () => {
+    const long = { ...row(1, `BEST ${'<'.repeat(400)}`), forwardedBody: 'far '.repeat(600) };
+    const { rows, hits } = windowsOf('long talk about the thing '.repeat(24), { 1: long });
+    hits[0] = hit(1);
+    const { run, sent } = setup({ rows, hits });
+
+    await run();
+
+    expect(sent[0]).toContain('BEST');
+    // More than a sixth of the prompt, and the five others still have their messages.
+    expect(/<source id="1">.*<\/source>/.exec(sent[0]!)![0].length).toBeGreaterThan(
+      AI_QA_MAX_CHARS / 6,
+    );
+    expect(sent[0]!.match(/<source id/g)!.length).toBeGreaterThan(10);
+    expect(sent[0]!.length).toBeLessThanOrEqual(AI_QA_MAX_CHARS);
+  });
+
+  it('prefers the message with the key to one with the short words of the question', async () => {
+    // Long enough for one message in a share; "whatever" and "offer" hold the short words inside.
+    const talk = 'whatever they offer '.repeat(85);
+    const { rows, hits } = windowsOf(talk, {
+      5: row(5, `What of it for us ${talk}`),
+      20: row(20, `PLAT-123 is late ${talk}`),
+    });
+    const { run, sent } = setup({ rows, hits });
+
+    await run({ question: 'What of PLAT-123 for us?' });
+
+    expect(sent[0]).toContain('PLAT-123 is late');
+    expect(sent[0]).not.toContain('What of it for us');
+  });
+
+  it('goes on with the hits after the leading ones while there is room', async () => {
+    const rows = Array.from({ length: 7 }, (_, n) => row(n + 1, `text ${String(n + 1)}`));
+    const { run, sent } = setup({ rows, hits: rows.map((_row, n) => hit(n + 1)) });
+
+    await run();
+    expect(sent[0]).toContain('text 7');
+  });
+
   it('names the channels the texts came from', async () => {
     const { run } = setup({ rows: [row(1, 'a', 'c1'), row(2, 'b', 'c2'), row(3, 'c', 'c1')] });
     expect((await run()).readScope).toEqual({ channelIds: ['c1', 'c2'], projectIds: [] });

@@ -84,6 +84,8 @@ afterEach(() => {
 });
 
 interface ChunkOptions {
+  /** Only where equal chunks must come in a known order: two ids of one millisecond have none. */
+  id?: string;
   /** null: a chunk of the project itself, as tasks and decisions will have. */
   channelId: string | null;
   projectId?: string | null;
@@ -96,6 +98,7 @@ interface ChunkOptions {
 async function chunk(
   f: SearchFixture,
   {
+    id = randomUUIDv7(),
     channelId,
     projectId = f.projectId,
     model = storedModel(),
@@ -103,7 +106,6 @@ async function chunk(
     vector = fakeEmbedding(QUESTION),
   }: ChunkOptions,
 ): Promise<string> {
-  const id = randomUUIDv7();
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
                            channel_id, message_ids, content, content_hash, model,
@@ -665,21 +667,20 @@ describe('the two branches together (UL-394)', () => {
     const text = 'What is the status of the PLAT-123 release';
     // The nearest one holds no word of the question.
     const nearest = await chunk(f, { channelId: f.publicChannelId, content: 'other words' });
-    const common = [];
+    const common = Array.from({ length: AI_RETRIEVAL_LIMIT + 1 }, () => randomUUIDv7()).sort();
     // Between the third and the fourth of the common ones, in the vector branch only.
     const plain = await chunk(f, {
       channelId: f.publicChannelId,
       content: 'other words',
       vector: vectorAt(0.35),
     });
-    for (let step = 1; step <= AI_RETRIEVAL_LIMIT + 1; step += 1) {
-      common.push(
-        await chunk(f, {
-          channelId: f.publicChannelId,
-          content: 'status of the release: PLAT-77 is next, the status is good',
-          vector: vectorAt(step / 10),
-        }),
-      );
+    for (const [index, id] of common.entries()) {
+      await chunk(f, {
+        id,
+        channelId: f.publicChannelId,
+        content: 'status of the release: PLAT-77 is next, the status is good',
+        vector: vectorAt((index + 1) / 10),
+      });
     }
     const exact = await chunk(f, {
       channelId: f.publicChannelId,
@@ -714,7 +715,7 @@ describe('the two branches together (UL-394)', () => {
     const zebras = [
       await chunk(f, { ...open, content: 'a zebra' }),
       await chunk(f, { ...open, content: 'a zebra' }),
-    ];
+    ].sort();
     const exact = await chunk(f, { ...open, content: 'PLAT-123' });
     const text = 'PLAT-123 or a zebra?';
     const byText = (channelIds: string[]) =>
