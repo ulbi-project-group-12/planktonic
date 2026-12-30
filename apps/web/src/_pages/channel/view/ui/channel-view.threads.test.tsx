@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
+import { noteNavigation } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { closeThread, openThread } from '../model/thread';
@@ -178,5 +179,39 @@ describe('ChannelView: a thread link (UL-344)', () => {
     const notice = await panel.findByText(/^This message was not found/);
     expect(notice.closest('[role="log"]')).toBeNull();
     expect(panel.getByText('reply in A')).toBeInTheDocument();
+  });
+
+  /** What Next does at a press of a link to the open address. */
+  const pressAgain = () =>
+    act(async () => {
+      noteNavigation(window.location.href, 'push', window.location);
+      await Promise.resolve();
+    });
+
+  it('goes to the linked reply again when its link is pressed again (UL-1080)', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const toReply = () =>
+      scrolled.mock.contexts.filter(
+        (row) => (row as HTMLElement).dataset.messageId === replyOf(ROOT_A).id,
+      );
+    const panel = await openLinkedThread(replyOf(ROOT_A).id);
+    await waitFor(() => {
+      expect(toReply()).toHaveLength(1);
+    });
+    await pressAgain();
+    await waitFor(() => {
+      expect(toReply()).toHaveLength(2);
+    });
+    expect(panel.getByText('reply in A').closest('article')).toHaveClass('bg-brand-subtle');
+    scrolled.mockRestore();
+  });
+
+  it('says again that the linked reply is absent (UL-1080)', async () => {
+    const panel = await openLinkedThread(MISSING_REPLY);
+    await panel.findByText(/^This message was not found/);
+    await userEvent.click(panel.getByRole('button', { name: 'Dismiss' }));
+    expect(panel.queryByText(/^This message was not found/)).not.toBeInTheDocument();
+    await pressAgain();
+    expect(await panel.findByText(/^This message was not found/)).toBeInTheDocument();
   });
 });

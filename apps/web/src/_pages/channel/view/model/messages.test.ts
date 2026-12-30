@@ -237,6 +237,17 @@ describe('applyMessageNewEvent', () => {
       );
     }
 
+    it('says of each cut page but the first of the channel that older messages exist', () => {
+      const queryClient = createQueryClient({ retry: false });
+      const messages = seqs(1, 51).map((seq) => msg(seq));
+      queryClient.setQueryData(queryKey(), feedData({ messages, hasMore: false }));
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: true });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(52) }, OTHER_AUTHOR);
+      const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      expect(data?.pages.map((page) => page.hasMore)).toEqual([true, true, false]);
+      expect(data?.pageParams).toHaveLength(3);
+    });
+
     it('keeps every row of a page over the limit when it is read again', async () => {
       const queryClient = createQueryClient({ retry: false });
       const messages = [...seqs(1, 49), 51].map((seq) => msg(seq));

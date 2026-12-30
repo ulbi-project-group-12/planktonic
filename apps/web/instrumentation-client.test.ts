@@ -4,7 +4,7 @@ import { takeLinkToken } from '@/_pages/auth/email-link/model/link-token';
 import { takeLandingFragment } from '@/_pages/auth/github/model/landing-fragment';
 import { takeResetToken } from '@/_pages/auth/reset-password/model/reset-token';
 import { takeVerificationToken } from '@/_pages/verify-email/model/verification-token';
-import { takeAddressFragment } from '@/shared/config';
+import { onRepeatedLink, takeAddressFragment } from '@/shared/config';
 import { keepAddressFragment } from '@/shared/config/address-fragment';
 
 const init = vi.hoisted(() => vi.fn());
@@ -31,6 +31,18 @@ it('takes the fragment of a one-time link out of the address, before the error r
 
   expect(addressAtInit).toMatch(/\/reset-password$/);
   expect(takeAddressFragment(window.location)).toBe('token');
+});
+
+// The only thing that tells of a press of such a link: nothing else on the page changes (UL-1080).
+it('tells of a link to the message whose address is open', async () => {
+  window.history.replaceState(null, '', '/workspaces/team/channels/c1?message=m1');
+  const listener = vi.fn();
+  const stop = onRepeatedLink(listener);
+  const { onRouterTransitionStart } = await import('./instrumentation-client');
+  onRouterTransitionStart('/workspaces/team/channels/c1?message=m1', 'push');
+  await Promise.resolve();
+  stop();
+  expect(listener).toHaveBeenCalledOnce();
 });
 
 const TOKEN = 't'.repeat(43);

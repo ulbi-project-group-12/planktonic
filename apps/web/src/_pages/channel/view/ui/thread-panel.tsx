@@ -50,6 +50,7 @@ import {
 import { decodeMentions, keepPresentPicks } from '../model/mention-input';
 import { useCloseDeletedReplyEdit, useSaveReplyEdit } from '../model/reply-editing';
 import { useReadSince } from '../model/thread-read';
+import { useRepeatedLink } from '../model/repeated-link';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { leftEditClass, leftEditFieldsClass } from './message-editor';
@@ -627,6 +628,15 @@ function useReplyTarget({
     // `data`: on a fast answer the start and the end of a read reach React in one render, where
     // nothing but the new page tells that another one may be needed.
   }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
+  // The same link pressed again leads to its reply again, or says again that it is not there.
+  const presses = useRepeatedLink(() => pending && !missing);
+  const [seenPresses, setSeenPresses] = useState(presses);
+  if (seenPresses !== presses) {
+    setSeenPresses(presses);
+    setShownId(null);
+    setVerdict((previous) => ({ ...previous, dismissed: false }));
+  }
 
   useEffect(() => {
     if (!pending || !found) return undefined;

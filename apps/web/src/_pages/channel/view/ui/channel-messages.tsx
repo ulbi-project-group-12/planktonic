@@ -92,6 +92,7 @@ import { showStartOfTallRow } from './tall-row';
 import { createFeedFollow, isAtBottom, scrollToEnd, showsEndOf } from '../model/feed-follow';
 import { type JumpRequest, useFeedTarget } from '../model/feed-target';
 import { useLinkedMessage } from '../model/linked-message';
+import { useRepeatedLink } from '../model/repeated-link';
 import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
 import { useReaderScroll } from '../model/reader-scroll';
@@ -238,12 +239,16 @@ export function ChannelMessages({
     currentUserId,
     jumpToSeq,
   );
+  /** Whether the feed is still on its way to the message of the open address. */
+  const isOnItsWayRef = useRef<() => boolean>(() => false);
+  const presses = useRepeatedLink(() => isOnItsWayRef.current());
   /** A pin or the message of a `?message=` link, whichever was asked for last. */
-  const target = useFeedTarget({
+  const { target, hitRepeat } = useFeedTarget({
     channelId,
     linkedId: targetMessageId ?? null,
     hitSeq: jumpToSeq,
     request: jumpRequest,
+    presses,
   });
   const targetKey = target?.key ?? null;
   const targetId = target?.messageId;
@@ -295,7 +300,13 @@ export function ChannelMessages({
     inUnreadWindow && (unreadWindow.data !== undefined || liveShownRef.current !== channelId);
   // A window opened by a jump (UL-366, UL-861) rather than at the first unread message.
   const isPin = target?.isPin === true;
-  const jumpSeq = isPin ? (isTargetShown ? shownTarget.seq : link.seq) : (jumpToSeq ?? link.seq);
+  /** Asked for by a press, in a feed that is there: it goes to the message also in the open window. */
+  const isPressed = isPin || target?.isRepeated === true;
+  const jumpSeq = isPressed
+    ? isTargetShown
+      ? shownTarget.seq
+      : link.seq
+    : (jumpToSeq ?? link.seq);
   const inJumpWindow = jumpSeq !== null && windowSeq === jumpSeq;
   /** The pin that the list of the open window was mounted for; it stays there without the pin. */
   const windowId = `${String(windowSeq)}:${String(unreadTarget.revision)}`;
@@ -311,7 +322,7 @@ export function ChannelMessages({
   const highlightSeq = useJumpHighlight(
     jumpSeq,
     inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
-    isPin ? targetKey : null,
+    isPressed ? targetKey : hitRepeat === null ? null : `hit-${String(hitRepeat)}`,
   );
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
@@ -342,7 +353,7 @@ export function ChannelMessages({
     seq: string;
   } | null>(null);
   // Until then the reader can have gone on to another place, and the old row must not take it.
-  const askedPlace = `${channelId}:${targetKey ?? ''}:${jumpToSeq ?? ''}`;
+  const askedPlace = `${channelId}:${targetKey ?? ''}:${jumpToSeq ?? ''}:${String(hitRepeat)}`;
   const [focusPlace, setFocusPlace] = useState(askedPlace);
   if (focusPlace !== askedPlace) {
     setFocusPlace(askedPlace);
@@ -1302,8 +1313,9 @@ export function ChannelMessages({
   // once per link (`?message=`, UL-250) or press of a pin (UL-865). A list that is only being
   // mounted opens on it: the list's own first scroll comes some frames later and would undo any
   // other (UL-859). One that is still opening somewhere else, with the cached rows of an earlier
-  // visit, is mounted anew for it. A pin among the rows of the open window is shown there, unless
-  // the window has reached the live feed's end and would hand over to it just then.
+  // visit, is mounted anew for it. A pin, or a link pressed again (UL-1080), among the rows of the
+  // open window is shown there, unless the window has reached the live feed's end and would hand over
+  // to it just then.
   // Once the lookup has failed for good, only Retry goes to it: the reader may scroll there alone.
   const lookupFailed = link.notice === 'failed' && !link.retrying && !link.offline;
   // Changes when the list has to open anew: on the target, or at its end without it.
@@ -1318,7 +1330,7 @@ export function ChannelMessages({
   } else if (shownTarget === null && targetKey !== null && !link.done && !lookupFailed) {
     const isTarget = (message: MessageResponse) => message.id === targetId;
     const inFeed = confirmed.find(isTarget);
-    const keepsWindow = isPin && showWindow && (unreadWindow.hasNextPage || !inFeed);
+    const keepsWindow = isPressed && showWindow && (unreadWindow.hasNextPage || !inFeed);
     const inWindow = keepsWindow ? windowMessages?.find(isTarget) : undefined;
     const found = inWindow ?? inFeed;
     if (isPin && found) setFocusUnreadRequest({ channelId, seq: found.seq });
@@ -1350,7 +1362,8 @@ export function ChannelMessages({
     }
   }
   // A link stays in the address, and so does the mark on its message. That of a pin fades.
-  const highlightedId = shownTarget === null || isPin ? undefined : targetId;
+  const highlightedId =
+    shownTarget === null || shownTarget.place === 'window' || isPin ? undefined : targetId;
   // Not a new start: a message missing below a loaded one (42 came before 41) is still to come.
   const takeAsKnown = useCallback((loaded: readonly MessageResponse[]) => {
     const seen = seenLiveSeqsRef.current;
@@ -1425,6 +1438,25 @@ export function ChannelMessages({
     }
     linkRetriedRef.current = null;
   }, [channelId, isPin, linkChanges, linkFound, markLinkOpened, targetKey, withLinkReactions]);
+
+  isOnItsWayRef.current = () =>
+    !isPin &&
+    (link.isWaiting() ||
+      (isTargetShown && shownTarget.place === 'newList' && listOpeningRef.current));
+
+  // A search hit pressed again: its window opens anew, as it did for the address (UL-1080).
+  const { data: windowData, isError: windowIsError, refetch: refetchWindow } = unreadWindow;
+  const openHit = (seq: string) => {
+    // The refused channel has its own Retry, and shows nothing until that has succeeded.
+    if (accessDenied) return;
+    openWindowRef.current(seq);
+    if (windowSeq === seq && windowIsError && windowData === undefined) void refetchWindow();
+  };
+  const openHitRef = useRef(openHit);
+  openHitRef.current = openHit;
+  useLayoutEffect(() => {
+    if (hitRepeat !== null && jumpToSeq !== null) openHitRef.current(jumpToSeq);
+  }, [hitRepeat, jumpToSeq]);
 
   // A message taller than the feed is shown from its start, once per link as well: a list mounted
   // later opens somewhere else.
@@ -1545,7 +1577,8 @@ export function ChannelMessages({
           message={message}
           tabIndex={-1}
           className={
-            message.id === highlightedId
+            // Pressed again, it lights up like a pin first (`FeedRowFrame`).
+            message.id === highlightedId && message.seq !== highlightSeq
               ? 'bg-brand-subtle focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
               : 'focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
           }
