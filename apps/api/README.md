@@ -1377,14 +1377,15 @@ docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main
 
 **What a run costs.** `--retrieval`: 10 embedding calls. The whole path: 10 embedding calls and up to
 10 chat calls of about 7,000 prompt tokens at most each, more when the model chain tries another
-model. They count in the shared limits of the provider, and in the token and request budgets of the
-eval users and their workspace, as `POST /ai/requests` does; each of them may ask 10 times in 10
-minutes. A refused request shows its code in the table. Indexing the chat is about a dozen texts,
-once. Each run is written to the audit journal.
+model. Both count in the shared limits of the provider. Only the whole path also counts in the token
+and request budgets of the eval users and their workspace, as `POST /ai/requests` does; there each of
+them may ask 10 times in 10 minutes, and a refused request shows its code in the table. Indexing the
+chat is about a dozen texts, once. Each run is written to the audit journal.
 
-**How it runs.** Each question goes through the service of `POST /ai/requests` with the rights of
-its user, then through the worker's processor and QA handler inside the command: the queue is left
-out, so the command can note what was found. No message or answer text is printed.
+**How it runs.** On the whole path each question goes through the service of `POST /ai/requests` with
+the rights of its user, then through the worker's processor and QA handler inside the command: the
+queue is left out, so the command can note what was found. `--retrieval` calls the search alone, with
+the same rights. No message or answer text is printed.
 
 **The table.** Paste the output into the pull request that changes the prompt or a model.
 
