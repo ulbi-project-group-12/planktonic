@@ -125,7 +125,7 @@ export function AskAiForm({
             </p>
           ) : null}
           {/* Always mounted, so that a screen reader hears each change. */}
-          <p role="status" className="empty:hidden">
+          <p role="status" className="empty:-mt-1">
             {waitMessage}
           </p>
         </div>

@@ -100,7 +100,7 @@ export function AiRequestView({
   useEffect(() => {
     if (cancelError) cancelErrorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [cancelError]);
-  const retryFailureRef = useRef<HTMLParagraphElement>(null);
+  const retryFailureRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (retryError) retryFailureRef.current?.scrollIntoView({ block: 'nearest' });
   }, [retryError]);
@@ -113,7 +113,8 @@ export function AiRequestView({
         role="status"
         aria-live="polite"
         tabIndex={-1}
-        className="outline-none empty:hidden"
+        // Empty but still in the tree: it takes back the gap below it.
+        className="outline-none empty:-mb-3"
       >
         {requestId !== null && !request && !unreachable ? (
           <p className="flex items-center gap-2">
@@ -170,16 +171,22 @@ export function AiRequestView({
               {t('cancelNotSent')}
             </p>
           ) : null}
-          {retryable && failure.errorMessage ? (
-            <p ref={retryFailureRef} role="alert" className="text-danger">
-              {failure.errorMessage}
-            </p>
-          ) : null}
-          {/* Mounted before there is a wait to tell, so that a screen reader hears its first text. */}
+          {/*
+           * One block, so that the scroll shows the wait with its refusal. Mounted before there is
+           * one to tell, and never `display: none`, so that a screen reader hears its first text.
+           * Empty, it takes back the gap above it.
+           */}
           {retryable ? (
-            <p role="status" className="-mt-2 empty:hidden">
-              {failure.waitMessage}
-            </p>
+            <div ref={retryFailureRef} className={failure.errorMessage ? undefined : '-mt-3'}>
+              {failure.errorMessage ? (
+                <p role="alert" className="text-danger">
+                  {failure.errorMessage}
+                </p>
+              ) : null}
+              <p role="status" className="mt-1 empty:mt-0">
+                {failure.waitMessage}
+              </p>
+            </div>
           ) : null}
           {preview !== null ? (
             // Last, so that it grows away from what is above. Plain text, since half a Markdown

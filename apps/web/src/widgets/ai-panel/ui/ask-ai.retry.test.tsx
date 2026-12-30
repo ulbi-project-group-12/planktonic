@@ -413,9 +413,19 @@ describe('AskAi: asking a failed question again', () => {
     await open();
     const [, waitStatus] = screen.getAllByRole('status');
     expect(waitStatus).toBeEmptyDOMElement();
+    // `display: none` would take it out of the accessibility tree.
+    expect(waitStatus).not.toHaveClass('empty:hidden');
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent);
+    };
     await retry();
     await screen.findByRole('alert');
     expect(waitStatus).toHaveTextContent('You can ask again in 3 minutes.');
+    // The wait is scrolled into view with its refusal, not left below it.
+    expect(scrolled.at(-1)).toBe(
+      'You have asked too many questions.You can ask again in 3 minutes.',
+    );
   });
 
   it('leaves another workspace alone when the answer comes after a switch', async () => {
