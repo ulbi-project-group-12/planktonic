@@ -47,6 +47,19 @@ export function aiEvalRefusal(env: Settings, target: string | null): string | nu
     : 'the public addresses are not those of a staging stack; production is refused';
 }
 
+/**
+ * The guard of the seed, of `--remove` and of `ai eval`: the settings are judged after loading, so a
+ * value that only the env file holds cannot slip past.
+ */
+export function loadAndJudge(
+  target: string | null,
+  load: () => void = loadAiEvalEnv,
+  env: Settings = process.env,
+): string | null {
+  load();
+  return aiEvalRefusal(env, target);
+}
+
 /** `[--remove] [--target <host>]` of the seed. */
 export function parseSeedArgs(args: readonly string[]): { remove: boolean; target: string | null } {
   const rest = [...args];

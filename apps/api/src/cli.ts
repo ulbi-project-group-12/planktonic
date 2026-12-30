@@ -8,7 +8,7 @@
 // Nest application context (no HTTP, CliModule) runs the command and closes. docs/platform-admin.md
 // is the operator's guide.
 import { NestFactory } from '@nestjs/core';
-import { aiEvalRefusal, loadAiEvalEnv } from './cli/ai-eval/ai-eval-target.js';
+import { loadAndJudge } from './cli/ai-eval/ai-eval-target.js';
 import { AiIndexCommandService } from './cli/ai-index/ai-index-command.service.js';
 import { CliUsageError, parseCliArgs, USAGE } from './cli/cli-args.js';
 import { cliActor } from './cli/cli-actor.js';
@@ -65,8 +65,7 @@ async function runAiEval({
   target: string | null;
 }): Promise<number> {
   // Before Nest starts: the run writes requests and spends the provider's limits.
-  loadAiEvalEnv();
-  const refusal = aiEvalRefusal(process.env, target);
+  const refusal = loadAndJudge(target);
   if (refusal !== null) {
     output.err(`error: ai eval does not run here: ${refusal}`);
     return EXIT.failed;

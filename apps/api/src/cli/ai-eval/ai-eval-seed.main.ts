@@ -3,13 +3,12 @@
 
 import { EVAL_CHANNELS, EVAL_MESSAGES } from './ai-eval-data.js';
 import { EVAL_SLUG } from './ai-eval-ids.js';
-import { aiEvalRefusal, loadAiEvalEnv, parseSeedArgs } from './ai-eval-target.js';
+import { loadAndJudge, parseSeedArgs } from './ai-eval-target.js';
 import { openAiEvalDatabase, removeAiEval, seedAiEval } from './ai-eval-seed.repository.js';
 
 async function main(args: readonly string[]): Promise<void> {
   const { remove, target } = parseSeedArgs(args);
-  loadAiEvalEnv();
-  const refusal = aiEvalRefusal(process.env, target);
+  const refusal = loadAndJudge(target);
   if (refusal !== null) throw new Error(`The eval seed does not run here: ${refusal}`);
   const connectionString = process.env.DATABASE_URL;
   if (connectionString === undefined) throw new Error('DATABASE_URL is not set');

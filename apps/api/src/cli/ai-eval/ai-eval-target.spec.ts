@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiEvalRefusal, parseSeedArgs } from './ai-eval-target.js';
+import { aiEvalRefusal, loadAndJudge, parseSeedArgs } from './ai-eval-target.js';
 
 const local = {
   APP_PUBLIC_URL: 'http://localhost:3000',
@@ -60,6 +60,19 @@ describe('aiEvalRefusal (UL-400)', () => {
     expect(aiEvalRefusal(env, 'app.staging-tools.com')).not.toBeNull();
     expect(aiEvalRefusal({ APP_PUBLIC_URL: 'nonsense' }, null)).not.toBeNull();
     expect(aiEvalRefusal({ NODE_ENV: 'production' }, null)).not.toBeNull();
+  });
+});
+
+describe('loadAndJudge', () => {
+  it.each([
+    ['NODE_ENV', { NODE_ENV: 'production' }],
+    ['production addresses', { ...production, NODE_ENV: 'development' }],
+    ['SENTRY_ENVIRONMENT', { SENTRY_ENVIRONMENT: 'production' }],
+  ])('judges what only the env file brings: %s', (_case, fromFile) => {
+    const env: Record<string, string> = {};
+    expect(aiEvalRefusal(env, null)).toBeNull();
+    const load = () => void Object.assign(env, fromFile);
+    expect(loadAndJudge(null, load, env)).not.toBeNull();
   });
 });
 
