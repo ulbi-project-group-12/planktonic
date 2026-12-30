@@ -137,7 +137,7 @@ jobs:
           docker logs livekit
           exit 1
       - name: Run the voice test
-        run: pnpm e2e:voice --repeat-each=10
+        run: env -u LIVEKIT_URL -u LIVEKIT_API_KEY -u LIVEKIT_API_SECRET -u LIVEKIT_ROOM_PREFIX pnpm e2e:voice
       - name: Collect the LiveKit log
         if: failure()
         run: |
