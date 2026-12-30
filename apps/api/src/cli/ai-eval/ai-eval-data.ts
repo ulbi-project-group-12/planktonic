@@ -108,8 +108,8 @@ export function evalMessageLabel(id: string): string {
 /** The messages of the channels this user is not in: none may be found or cited for them. */
 export function closedMessageIds(user: EvalUser): ReadonlySet<string> {
   return new Set(
-    EVAL_CHANNELS.filter(
-      ({ type, members }) => type === 'PRIVATE' && !(members as readonly string[]).includes(user),
-    ).flatMap(({ messages }) => messages.map(({ id }) => id)),
+    EVAL_CHANNELS.filter(({ members }) => !(members as readonly string[]).includes(user)).flatMap(
+      ({ messages }) => messages.map(({ id }) => id),
+    ),
   );
 }

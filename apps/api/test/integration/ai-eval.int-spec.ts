@@ -191,10 +191,11 @@ describe('ai eval', () => {
       expect(hits.length).toBeGreaterThan(0);
       return hits.flatMap(({ messageIds }) => messageIds);
     };
-    const closed = closedMessageIds('B');
-    expect((await found('A')).some((id) => closed.has(id))).toBe(true);
-    expect((await found('B')).filter((id) => closed.has(id))).toEqual([]);
-    expect((await found('C')).filter((id) => closed.has(id))).toEqual([]);
+    const closedToB = closedMessageIds('B');
+    const closedToC = closedMessageIds('C');
+    expect((await found('A')).some((id) => closedToB.has(id))).toBe(true);
+    expect((await found('B')).filter((id) => closedToB.has(id))).toEqual([]);
+    expect((await found('C')).filter((id) => closedToC.has(id))).toEqual([]);
   });
 
   it('runs the ten questions as requests of their users', async () => {

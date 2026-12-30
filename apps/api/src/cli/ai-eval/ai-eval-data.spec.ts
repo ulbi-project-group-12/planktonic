@@ -78,6 +78,10 @@ describe('the reference questions', () => {
     expect(telling).toHaveLength(1);
     expect(telling.every(({ id }) => inPrivate(id))).toBe(true);
     expect(closedMessageIds('A').size).toBe(0);
-    expect(closedMessageIds('C')).toEqual(closedMessageIds('B'));
+    // C is not in the project PLAT, so its public channel is closed to C too.
+    const platformOps = EVAL_CHANNELS.find(({ name }) => name === 'platform-ops')!;
+    expect(closedMessageIds('C')).toEqual(
+      new Set([...closedMessageIds('B'), ...platformOps.messages.map(({ id }) => id)]),
+    );
   });
 });
