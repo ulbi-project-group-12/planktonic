@@ -52,7 +52,11 @@ const listed = (lastReadSeq: string, unreadCount: number) =>
 beforeEach(() => {
   window.sessionStorage.clear();
   dividerStore.setState({ channelId: undefined, firstUnreadSeq: undefined });
-  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
   Element.prototype.scrollIntoView = () => undefined;
   posts = [];
   server.use(
