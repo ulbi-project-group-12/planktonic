@@ -1,6 +1,6 @@
 // The hourly clean-up of old service rows against real Postgres (UL-910): what goes, what stays, and
-// the plans of the unread count and of the clean-up itself. The results of a commit's checks, which go
-// together, are in github-early-checks.int-spec.ts.
+// the plans of the unread count and of the clean-up itself. What a pull request shows
+// after the results of its commit are gone is in github-early-checks.int-spec.ts.
 import { randomUUID } from 'node:crypto';
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -13,11 +13,13 @@ import { ImpersonationRepository } from '../../src/modules/impersonation/imperso
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
 import { PushSubscriptionsRepository } from '../../src/modules/push/push-subscriptions.repository.js';
+import { RETENTION_DAYS, RETENTION_TABLES } from '../../src/modules/retention/retention.policy.js';
 import {
   RETENTION_LIMITS,
   RetentionSweepProcessor,
 } from '../../src/modules/retention/retention-sweep.processor.js';
 import {
+  deleteOldQuery,
   oldRowsQuery,
   RetentionRepository,
 } from '../../src/modules/retention/retention.repository.js';
@@ -142,6 +144,14 @@ describe('sessions', () => {
     expect(await lastActiveAt()).toEqual(before);
   });
 
+  it('leave one of two last ones that were used at the same moment', async () => {
+    const userId = await user();
+    const data = revoked(100);
+    const ids = [await session(userId, data), await session(userId, data)].sort();
+    expect(await sweep()).toMatchObject({ sessions: 1 });
+    expect(await sessionIds(...ids)).toEqual(new Set([ids[1]]));
+  });
+
   it('stay while they keep a browser that was signed out from getting push', async () => {
     const userId = await person();
     const createdAt = daysAgo(60);
@@ -229,25 +239,49 @@ describe('sessions', () => {
   });
 });
 
+type DeliveryData = Partial<Prisma.GithubDeliveryCreateInput>;
+/** A delivery settled `days` ago. */
+const delivery = (deliveryId: string, days: number, data: DeliveryData = {}) =>
+  stand.prisma.githubDelivery.create({
+    data: {
+      deliveryId,
+      event: 'pull_request',
+      payload: {},
+      receivedAt: daysAgo(60),
+      status: 'DONE',
+      processedAt: daysAgo(days),
+      ...data,
+    },
+  });
+/** A finished check of commit `sha`; the id starts with the commit. */
+const check = (sha: string, name: string, days: number, data: DeliveryData = {}) =>
+  delivery(`${sha}-${name}`, days, {
+    event: 'check_suite',
+    action: 'completed',
+    payload: { check_suite: { head_sha: sha } },
+    ...data,
+  });
+const deliveries = async () => {
+  const rows = await stand.prisma.githubDelivery.findMany({ select: { deliveryId: true } });
+  return rows.map(({ deliveryId }) => deliveryId).sort();
+};
+const ONE = { batch: 1, batches: 1, pauseMs: 0 };
+/** Statement after statement, each picking one row. */
+const ONE_BY_ONE = { batch: 1, batches: 50, pauseMs: 0 };
+
 describe('GitHub deliveries', () => {
   it('go 30 days after they were settled; one that is PENDING stays', async () => {
-    const add = (deliveryId: string, data: Partial<Prisma.GithubDeliveryCreateInput>) =>
-      stand.prisma.githubDelivery.create({
-        data: { deliveryId, event: 'pull_request', payload: {}, receivedAt: daysAgo(60), ...data },
-      });
     for (const status of ['DONE', 'IGNORED', 'FAILED'] as const) {
-      await add(`${status}-old`, { status, processedAt: daysAgo(31) });
-      await add(`${status}-recent`, { status, processedAt: daysAgo(29) });
+      await delivery(`${status}-old`, 31, { status });
+      await delivery(`${status}-recent`, 29, { status });
     }
-    await add('PENDING-new', { status: 'PENDING' });
+    await delivery('PENDING-new', 0, { status: 'PENDING', processedAt: null });
     // Failed long ago and sent again now.
-    await add('PENDING-again', { status: 'PENDING', processedAt: daysAgo(59) });
-    // A check_suite that is not `completed`, or names no commit, waits for nothing.
-    await add('suite', { event: 'check_suite', status: 'IGNORED', processedAt: daysAgo(31) });
+    await delivery('PENDING-again', 59, { status: 'PENDING' });
+    await check('no-commit', 'x', 31, { payload: {} });
 
     expect(await sweep()).toMatchObject({ github_deliveries: 4 });
-    const left = await stand.prisma.githubDelivery.findMany({ orderBy: { deliveryId: 'asc' } });
-    expect(left.map(({ deliveryId }) => deliveryId).sort()).toEqual([
+    expect(await deliveries()).toEqual([
       'DONE-recent',
       'FAILED-recent',
       'IGNORED-recent',
@@ -255,31 +289,110 @@ describe('GitHub deliveries', () => {
       'PENDING-new',
     ]);
   });
+
+  it('of the checks of one commit go in one statement, whatever the size of a batch', async () => {
+    for (const name of ['failure', 'success', 'other']) {
+      for (const sha of ['a1', 'b2', 'c3']) await check(sha, name, 31);
+    }
+    for (const left of [6, 3, 0]) {
+      expect(await sweep(ONE)).toMatchObject({ github_deliveries: 3 });
+      const ids = await deliveries();
+      expect(ids).toHaveLength(left);
+      // Whole commits only.
+      expect(new Set(ids.map((id) => id.slice(0, 2))).size).toBe(left / 3);
+    }
+  });
+
+  it('of a commit with a result that is not old stay, and do not stand in the way', async () => {
+    const keep = async (sha: string) => {
+      await check(sha, 'old', 31);
+      await check(sha, 'recent', 29);
+      await check(`${sha}p`, 'old', 31);
+      await check(`${sha}p`, 'pending', 0, { status: 'PENDING', processedAt: null });
+      await check(`${sha}q`, 'old', 31);
+      await check(`${sha}q`, 'reopened', 31, { status: 'PENDING' });
+    };
+    // On both sides of the rows that go, whichever way the table is read.
+    await keep('k1');
+    await check('a1', 'old', 31);
+    await delivery('plain', 31);
+    await keep('k2');
+
+    expect(await sweep(ONE_BY_ONE)).toMatchObject({ github_deliveries: 2 });
+    const ids = await deliveries();
+    expect(ids).toHaveLength(12);
+    expect(ids.every((id) => id.startsWith('k'))).toBe(true);
+  });
+
+  it('wait only for finished checks: another event of the commit is not a result', async () => {
+    await check('a1', 'old', 31);
+    await check('a1', 'requested', 1, { action: 'requested' });
+    expect(await sweep()).toMatchObject({ github_deliveries: 1 });
+    expect(await deliveries()).toEqual(['a1-requested']);
+  });
+
+  it.each([ONE_BY_ONE, RETENTION_LIMITS])(
+    'of a commit stay together while a request holds one of them (%o)',
+    async (limits) => {
+      await check('a1', 'failure', 31);
+      await check('a1', 'success', 31);
+      for (const held of ['a1-failure', 'a1-success']) {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`
+              SELECT 1 FROM github_deliveries WHERE delivery_id = ${held} FOR UPDATE`;
+            expect(await sweep(limits)).toMatchObject({ github_deliveries: 0 });
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
+        expect(await deliveries()).toEqual(['a1-failure', 'a1-success']);
+      }
+      expect(await sweep(limits)).toMatchObject({ github_deliveries: 2 });
+    },
+  );
+
+  it('of other commits go while one commit is held', async () => {
+    for (const sha of ['a1', 'b2']) {
+      await check(sha, 'failure', 31);
+      await check(sha, 'success', 31);
+    }
+    await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT 1 FROM github_deliveries WHERE delivery_id = 'a1-failure' FOR UPDATE`;
+        expect(await sweep()).toMatchObject({ github_deliveries: 2 });
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    expect(await deliveries()).toEqual(['a1-failure', 'a1-success']);
+  });
 });
+
+/** An AI request made 60 days ago. */
+const aiRequest = (question: string, data: Partial<Prisma.AiRequestUncheckedCreateInput>) =>
+  stand.prisma.aiRequest.create({
+    data: {
+      userId: DEFAULT_AUTHOR_ID,
+      workspaceId,
+      kind: 'QA',
+      scope: {},
+      question,
+      clientRequestId: randomUUID(),
+      priority: 1,
+      createdAt: daysAgo(60),
+      ...data,
+    },
+  });
 
 describe('AI requests', () => {
   it('go 30 days after they ended; an open one of any age stays', async () => {
-    const add = (question: string, data: Partial<Prisma.AiRequestUncheckedCreateInput>) =>
-      stand.prisma.aiRequest.create({
-        data: {
-          userId: DEFAULT_AUTHOR_ID,
-          workspaceId,
-          kind: 'QA',
-          scope: {},
-          question,
-          clientRequestId: randomUUID(),
-          priority: 1,
-          createdAt: daysAgo(60),
-          ...data,
-        },
-      });
     for (const status of ['DONE', 'ERROR', 'CANCELLED'] as const) {
-      await add(`${status} old`, { status, finishedAt: daysAgo(31) });
-      await add(`${status} recent`, { status, finishedAt: daysAgo(29) });
+      await aiRequest(`${status} old`, { status, finishedAt: daysAgo(31) });
+      await aiRequest(`${status} recent`, { status, finishedAt: daysAgo(29) });
     }
-    await add('without an end', { status: 'ERROR' });
-    await add('QUEUED', { status: 'QUEUED' });
-    await add('RUNNING', { status: 'RUNNING', startedAt: daysAgo(60) });
+    await aiRequest('without an end', { status: 'ERROR' });
+    await aiRequest('QUEUED', { status: 'QUEUED' });
+    await aiRequest('RUNNING', { status: 'RUNNING', startedAt: daysAgo(60) });
 
     expect(await sweep()).toMatchObject({ ai_requests: 4 });
     const left = await stand.prisma.aiRequest.findMany({ select: { question: true } });
@@ -345,18 +458,49 @@ describe('notifications', () => {
     expect(await stand.prisma.notification.count()).toBe(0);
   });
 
-  it('that a request holds are left to the next run, without waiting for it', async () => {
+  it('stay for 90 days by their time of creation, whatever the id says', async () => {
     const userId = await user();
-    await notifications(userId, 91, 2);
-    const held = await stand.prisma.notification.findFirstOrThrow();
+    await notifications(userId, 91, 1);
+    await stand.prisma.notification.updateMany({ data: { createdAt: daysAgo(89) } });
+    expect(await sweep()).toMatchObject({ notifications: 0 });
+  });
+});
+
+describe('a row that a request holds is left to the next run, without waiting for it', () => {
+  const addTwo = {
+    notifications: async () => notifications(await user(), 91, 2),
+    sessions: async () => {
+      const userId = await person();
+      await session(userId, revoked(31));
+      await session(userId, revoked(32));
+    },
+    ai_requests: async () => {
+      await aiRequest('one', { status: 'DONE', finishedAt: daysAgo(31) });
+      await aiRequest('two', { status: 'DONE', finishedAt: daysAgo(31) });
+    },
+    github_deliveries: async () => {
+      await delivery('one', 31);
+      await delivery('two', 31);
+    },
+  };
+  // One of the old rows of the table.
+  const hold = {
+    notifications: Prisma.sql`SELECT 1 FROM notifications LIMIT 1 FOR UPDATE`,
+    sessions: Prisma.sql`SELECT 1 FROM sessions WHERE revoked_at IS NOT NULL LIMIT 1 FOR UPDATE`,
+    ai_requests: Prisma.sql`SELECT 1 FROM ai_requests LIMIT 1 FOR UPDATE`,
+    github_deliveries: Prisma.sql`SELECT 1 FROM github_deliveries LIMIT 1 FOR UPDATE`,
+  };
+
+  it.each(RETENTION_TABLES)('%s', async (table) => {
+    await addTwo[table]();
     await stand.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT 1 FROM notifications WHERE id = ${held.id}::uuid FOR UPDATE`;
-        expect(await sweep()).toMatchObject({ notifications: 1 });
+        await tx.$queryRaw(hold[table]);
+        expect(await sweep()).toMatchObject({ [table]: 1 });
       },
       { timeout: LOCK_HOLD_TIMEOUT_MS },
     );
-    expect(await sweep()).toMatchObject({ notifications: 1 });
+    expect(await sweep()).toMatchObject({ [table]: 1 });
   });
 });
 
@@ -444,45 +588,48 @@ describe('query plans', () => {
       SELECT count(*) FROM (
         SELECT id FROM notifications WHERE user_id = ${userId}::uuid AND read_at IS NULL OFFSET 0
       ) AS sub`;
-    expect(await new NotificationsRepository(prisma()).countUnread(userId)).toBe(3);
-
-    expect(await explain(stand.prisma, 'Unread count', count)).toContain(
-      'notifications_user_id_unread_idx',
-    );
+    const withIndex = await explain(stand.prisma, 'Unread count', count);
+    let without = '';
     const rollback = new Error('rollback');
     await expect(
       stand.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`DROP INDEX notifications_user_id_unread_idx`;
-        const before = await explain(tx, 'Unread count without the index', count);
-        // It reads the 5000 read ones too, or even the 2000 of the other person.
-        expect(before).toMatch(/Rows Removed by Filter: [57]000/);
+        without = await explain(tx, 'Unread count without the index', count);
         throw rollback;
       }),
     ).rejects.toBe(rollback);
+
+    expect(await new NotificationsRepository(prisma()).countUnread(userId)).toBe(3);
+    expect(withIndex).toContain('notifications_user_id_unread_idx');
+    // It reads the 5000 read ones too, or even the 2000 of the other person.
+    expect(without).toMatch(/Rows Removed by Filter: [57]000/);
   });
 
-  it('old notifications are found by the primary key, stored results by their index', async () => {
+  it('the clean-up finds old notifications and the results of a commit by an index', async () => {
     const userId = await user();
     await notifications(userId, 91, 10);
     await notifications(userId, 1, 5_000);
     await stand.prisma.$executeRaw`ANALYZE notifications`;
-    const found = await explain(
-      stand.prisma,
-      'Old notifications',
-      oldRowsQuery.notifications(daysAgo(90), 1_000),
-    );
-    expect(found).toMatch(/notifications_pkey[^]*Index Cond: \(id </);
+    const old = oldRowsQuery.notifications(daysAgo(90), 1_000);
+    const found = await explain(stand.prisma, 'Old notifications', old);
 
-    await stand.prisma.$transaction(async (tx) => {
-      // On an empty table the planner would rather read it whole.
-      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
-      const before = daysAgo(30);
-      await explain(tx, 'Old sessions', oldRowsQuery.sessions(before, 1_000));
-      await explain(tx, 'Old AI requests', oldRowsQuery.ai_requests(before, 1_000));
-      const deliveries = oldRowsQuery.github_deliveries(before, 1_000);
-      expect(await explain(tx, 'Old deliveries', deliveries)).toContain(
-        'github_deliveries_check_suite_commit_idx',
-      );
-    });
+    const plans: Record<string, string> = {};
+    const rollback = new Error('rollback');
+    await expect(
+      stand.prisma.$transaction(async (tx) => {
+        // On an empty table the planner would rather read it whole.
+        await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+        for (const table of RETENTION_TABLES) {
+          const query = deleteOldQuery(table, daysAgo(RETENTION_DAYS[table]), 1_000);
+          plans[table] = await explain(tx, `Clean-up of ${table}`, query);
+        }
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+
+    // By the id, whichever index the planner takes for it: with few people two of them do.
+    expect(found).toMatch(/Index Cond: \(id </);
+    expect(found).not.toContain('Seq Scan');
+    expect(plans.github_deliveries).toContain('github_deliveries_check_suite_commit_idx');
   });
 });

@@ -130,7 +130,7 @@ the service tables. The periods are in one place, `RETENTION_DAYS` in `retention
   the platform admin), those of a support sign-in whose end is not recorded yet, and those of a person
   who still has a push subscription without a session ([push.md](push.md)). A deleted session takes
   its push rows with it; the journal of support sign-ins keeps its row.
-- The results of one commit's checks go together, once the newest of them is old.
+- The results of one commit's checks go in one statement, once all of them are old.
 - `task_events` is never deleted: it is the history of a task, which people read. How long `audit_log`
   is kept is not decided yet; nothing deletes it.
 

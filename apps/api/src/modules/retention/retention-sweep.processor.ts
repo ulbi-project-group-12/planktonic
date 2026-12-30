@@ -17,7 +17,7 @@ export const RETENTION_SWEEP_EVERY_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 export interface RetentionLimits {
-  /** Most rows one statement deletes. */
+  /** Most rows one statement picks. */
   batch: number;
   /** Most statements for one table in one run. */
   batches: number;
@@ -103,7 +103,10 @@ export class RetentionSweepProcessor
     return result;
   }
 
-  /** Batch after batch until one comes back short or the run has had its share. */
+  /**
+   * Batch after batch until one comes back short or the run has had its share. A commit whose check
+   * results are held by a request can make a batch short too: the rest then waits for the next run.
+   */
   private async sweepTable(
     table: RetentionTable,
     before: Date,
@@ -117,6 +120,7 @@ export class RetentionSweepProcessor
       this.metrics.retentionDeleted.inc({ table }, deleted);
       if (deleted < batch) return total;
     }
+    if (this.stopping) return total;
     this.logger.log(`${table}: ${String(total)} old rows deleted, the next run goes on`);
     return total;
   }

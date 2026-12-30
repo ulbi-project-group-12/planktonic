@@ -838,8 +838,8 @@ at its 100 suites reads them too, since its suite may have been cut with a later
   That suite stays: a later version that can parse the result still shows `NEUTRAL` until the head
   is a new commit.
 - Only what is stored counts. The deliveries of a commit are deleted 30 days after the newest of them
-  was settled (`retention.sweep`), together, so an old failure is not lost next to a newer pass (only
-  a run that ends at its cap can leave a part of them until the next hour).
+  was settled (`retention.sweep`), in one statement or not at all, so an
+  old failure is never lost next to a pass that is kept.
   After that a pull request opened on this commit shows no checks, or `SUCCESS` from a suite that
   runs later; a record keeps the results it has. The same for
   a delivery that never reached us, and for one that came through an earlier installation.
@@ -1189,8 +1189,9 @@ tick has already changed stays, and the next tick goes on.
 
 **Old service rows (UL-910).** Every hour `retention.sweep` deletes old notifications, ended sessions,
 finished AI requests and settled GitHub deliveries; what is kept how long, and which rows stay, is in
-[docs/architecture.md](../../docs/architecture.md#what-is-deleted-and-when). One statement takes at most
-1000 rows and skips locked ones, with 100 ms between two, and a run takes at most 50 000 rows of a
+[docs/architecture.md](../../docs/architecture.md#what-is-deleted-and-when). One statement picks at most
+1000 rows, adds the other check results of the commits among them, and skips locked rows (with a locked
+check result, its whole commit), with 100 ms between two, and a run takes at most 50 000 rows of a
 table: a table that is already large is emptied over several hours or days. A table that fails does not
 stop the others; the job then fails, and the next hour is its retry. Rows are counted in
 `retention_deleted_total{table}`.

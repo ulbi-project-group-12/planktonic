@@ -77,6 +77,9 @@ describe('RetentionSweepProcessor', () => {
     await expect(processor.sweep(LIMITS)).resolves.toMatchObject({ notifications: 6 });
     expect(calls('notifications')).toBe(LIMITS.batches);
     expect(calls('github_deliveries')).toBe(1);
+    expect(Logger.prototype.log).toHaveBeenCalledExactlyOnceWith(
+      'notifications: 6 old rows deleted, the next run goes on',
+    );
   });
 
   it('cleans the other tables when one fails, and then fails the job', async () => {
@@ -94,6 +97,8 @@ describe('RetentionSweepProcessor', () => {
     });
     await processor.sweep(LIMITS);
     expect(repository.deleteOld).toHaveBeenCalledOnce();
+    // Nothing about the tables that had no turn, nor about a next run that "goes on".
+    expect(Logger.prototype.log).not.toHaveBeenCalled();
   });
 
   it('schedules itself every hour, and again when Redis refuses', async () => {

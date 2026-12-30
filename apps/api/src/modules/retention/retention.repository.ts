@@ -8,7 +8,10 @@ import type { RetentionTable } from './retention.policy.js';
  * The ids of at most `limit` rows of each table that nobody needs since `before`, locked. SKIP LOCKED
  * leaves a row that a request or another sweep holds to the next run, so the sweep never waits for one.
  */
-export const oldRowsQuery: Record<RetentionTable, (before: Date, limit: number) => Prisma.Sql> = {
+export const oldRowsQuery: Record<
+  Exclude<RetentionTable, 'github_deliveries'>,
+  (before: Date, limit: number) => Prisma.Sql
+> = {
   // The id is a uuidv7 of the database, so the primary key bounds the scan and there is no index on
   // `created_at`; that column stays the exact filter.
   notifications: (before, limit) => Prisma.sql`
@@ -43,27 +46,69 @@ export const oldRowsQuery: Record<RetentionTable, (before: Date, limit: number) 
     WHERE r.status IN ('DONE', 'ERROR', 'CANCELLED')
       AND coalesce(r.finished_at, r.created_at) < ${before}
     ORDER BY r.id LIMIT ${limit} FOR UPDATE SKIP LOCKED`,
-
-  // The results of one commit's checks are read together (`storedResultsQuery`), so they go together:
-  // an old failure stays while a newer pass is kept, or the commit would look green. The conditions
-  // on `other` are those of `github_deliveries_check_suite_commit_idx`.
-  github_deliveries: (before, limit) => Prisma.sql`
-    SELECT d.delivery_id AS id FROM github_deliveries d
-    WHERE d.status <> 'PENDING' AND d.processed_at < ${before}
-      AND (d.event <> 'check_suite' OR NOT EXISTS (
-        SELECT 1 FROM github_deliveries other
-        WHERE other.event = 'check_suite' AND other.action = 'completed'
-          AND other.payload #>> '{check_suite,head_sha}' = d.payload #>> '{check_suite,head_sha}'
-          AND (other.status = 'PENDING' OR other.processed_at >= ${before})))
-    LIMIT ${limit} FOR UPDATE OF d SKIP LOCKED`,
 };
 
-const KEY: Record<RetentionTable, Prisma.Sql> = {
-  notifications: Prisma.sql`id`,
-  sessions: Prisma.sql`id`,
-  ai_requests: Prisma.sql`id`,
-  github_deliveries: Prisma.sql`delivery_id`,
-};
+/**
+ * The results of one commit's checks are read together (`storedResultsQuery`), so they go in one
+ * statement or not at all: without an old failure a kept pass makes the commit look green, and that is
+ * then saved in the pull request.
+ *
+ * - `picked`: up to `limit` old deliveries. A result waits while any result of its commit is not old.
+ * - `grouped`: every result of the commits among them, so a statement can delete more than `limit`.
+ * - `locked`: those of them that are ours to delete now. One that a request holds, or has changed since
+ *   the statement began, is missing here, and then its whole commit stays until the next run.
+ *
+ * A result stored while the statement runs is as one that comes after it: it stands alone. The
+ * conditions on the commit are those of `github_deliveries_check_suite_commit_idx`.
+ */
+function deleteDeliveries(before: Date, limit: number): Prisma.Sql {
+  return Prisma.sql`
+    WITH picked AS MATERIALIZED (
+      SELECT d.delivery_id AS id,
+        CASE WHEN d.event = 'check_suite' AND d.action = 'completed'
+          THEN d.payload #>> '{check_suite,head_sha}' END AS sha
+      FROM github_deliveries d
+      WHERE d.status <> 'PENDING' AND d.processed_at < ${before}
+        AND NOT EXISTS (
+          SELECT 1 FROM github_deliveries other
+          WHERE other.event = 'check_suite' AND other.action = 'completed'
+            AND other.payload #>> '{check_suite,head_sha}' =
+              CASE WHEN d.event = 'check_suite' AND d.action = 'completed'
+                THEN d.payload #>> '{check_suite,head_sha}' END
+            AND (other.status <> 'PENDING' AND other.processed_at < ${before}) IS NOT TRUE)
+      LIMIT ${limit} FOR UPDATE OF d SKIP LOCKED
+    ), grouped AS MATERIALIZED (
+      SELECT g.delivery_id AS id, g.payload #>> '{check_suite,head_sha}' AS sha
+      FROM github_deliveries g
+      WHERE g.event = 'check_suite' AND g.action = 'completed'
+        AND g.payload #>> '{check_suite,head_sha}' IN (SELECT p.sha FROM picked p)
+    ), locked AS MATERIALIZED (
+      SELECT d.delivery_id AS id FROM github_deliveries d
+      WHERE d.delivery_id IN (SELECT g.id FROM grouped g)
+        AND d.status <> 'PENDING' AND d.processed_at < ${before}
+      FOR UPDATE OF d SKIP LOCKED
+    ), waiting AS MATERIALIZED (
+      SELECT g.sha FROM grouped g
+      WHERE NOT EXISTS (SELECT 1 FROM locked l WHERE l.id = g.id)
+    ), old AS MATERIALIZED (
+      SELECT p.id FROM picked p WHERE p.sha IS NULL
+      UNION ALL
+      SELECT g.id FROM grouped g
+      WHERE NOT EXISTS (SELECT 1 FROM waiting w WHERE w.sha = g.sha)
+    )
+    DELETE FROM github_deliveries t USING old WHERE t.delivery_id = old.id`;
+}
+
+/**
+ * Deletes at most `limit` old rows (of deliveries, more: see `deleteDeliveries`). MATERIALIZED: the rows
+ * are picked once, whatever plan the join gets, so the limit holds.
+ */
+export function deleteOldQuery(table: RetentionTable, before: Date, limit: number): Prisma.Sql {
+  if (table === 'github_deliveries') return deleteDeliveries(before, limit);
+  return Prisma.sql`
+    WITH old AS MATERIALIZED (${oldRowsQuery[table](before, limit)})
+    DELETE FROM ${Prisma.raw(table)} t USING old WHERE t.id = old.id`;
+}
 
 /** Deletes old service rows (UL-910). What counts as old is in `retention.policy.ts`. */
 @Injectable()
@@ -76,13 +121,8 @@ export class RetentionRepository {
     return now;
   }
 
-  /**
-   * Deletes at most `limit` old rows in one short transaction and returns how many. MATERIALIZED: the
-   * rows are picked once, whatever plan the join gets, so the limit holds.
-   */
+  /** One batch, in a short transaction of its own; how many rows it deleted. */
   deleteOld(table: RetentionTable, before: Date, limit: number): Promise<number> {
-    return this.prisma.$executeRaw`
-      WITH old AS MATERIALIZED (${oldRowsQuery[table](before, limit)})
-      DELETE FROM ${Prisma.raw(table)} t USING old WHERE t.${KEY[table]} = old.id`;
+    return this.prisma.$executeRaw(deleteOldQuery(table, before, limit));
   }
 }

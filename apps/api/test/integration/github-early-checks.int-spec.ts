@@ -9,7 +9,10 @@ import { Prisma } from '../../src/generated/prisma/client.js';
 import { storedResultsQuery } from '../../src/modules/github/pull-requests/pull-request-status.repository.js';
 import { MAX_SUITES } from '../../src/modules/github/pull-requests/pull-request-status.js';
 import { MAX_STORED_RESULTS } from '../../src/modules/github/pull-requests/stored-results.js';
-import { RetentionSweepProcessor } from '../../src/modules/retention/retention-sweep.processor.js';
+import {
+  RETENTION_LIMITS,
+  RetentionSweepProcessor,
+} from '../../src/modules/retention/retention-sweep.processor.js';
 import { RetentionRepository } from '../../src/modules/retention/retention.repository.js';
 import {
   connectRepository,
@@ -210,12 +213,12 @@ describe('which stored deliveries count (UL-1033)', () => {
 });
 
 describe('the clean-up of old deliveries (UL-910)', () => {
-  const sweep = () =>
+  const sweep = (limits = RETENTION_LIMITS) =>
     new RetentionSweepProcessor(
       new RetentionRepository(stand.apps[0]!.get(PrismaService)),
       new MetricsService(),
       {} as Queue,
-    ).process();
+    ).sweep(limits);
   const settled = async (deliveryId: string, days: number) => {
     const processedAt = new Date(Date.now() - days * 24 * 60 * 60_000);
     await stand.prisma.githubDelivery.update({
@@ -241,5 +244,19 @@ describe('the clean-up of old deliveries (UL-910)', () => {
     expect(await sweep()).toMatchObject({ github_deliveries: 2 });
     await deliver('edited', { at: 2, pr: head('a1') });
     expect(await ciState()).toBe('FAILURE');
+  });
+
+  it('never leaves a pass without the failure next to it, wherever a run ends', async () => {
+    for (const sha of ['a1', 'b2']) {
+      await settled(await storeSuite(sha, 'failure', { id: 1, numbers: [] }), 32);
+      await settled(await storeSuite(sha, 'success', { id: 2, numbers: [] }), 31);
+    }
+    expect(await sweep({ batch: 1, batches: 1, pauseMs: 0 })).toMatchObject({
+      github_deliveries: 2,
+    });
+    await deliver('opened', { number: 2, pr: head('a1') });
+    await deliver('opened', { number: 3, pr: head('b2') });
+    // One commit is as before, the other has no results at all.
+    expect(new Set([await ciState(2), await ciState(3)])).toEqual(new Set(['FAILURE', null]));
   });
 });
