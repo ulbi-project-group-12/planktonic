@@ -4,6 +4,11 @@ import { defineConfig, devices } from '@playwright/test';
 // workflow visual. They shoot the built Storybook (apps/web/storybook-static), so they need no api
 // and no database. README.md, "Screenshot tests".
 const port = process.env.VISUAL_PORT ?? '6007';
+const linux = process.platform === 'linux';
+// The list reporter does not print why a test was skipped. Once: the workers load this file too.
+if (!linux && process.env.TEST_WORKER_INDEX === undefined) {
+  console.log('Screenshot tests are skipped: they run only on Linux (e2e/README.md).');
+}
 
 export default defineConfig({
   testDir: './visual',
@@ -29,9 +34,12 @@ export default defineConfig({
     launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] },
     trace: 'retain-on-failure',
   },
-  webServer: {
-    command: 'node visual/serve.mjs',
-    url: `http://127.0.0.1:${port}/index.json`,
-    env: { VISUAL_PORT: port },
-  },
+  // Skipped elsewhere, so nothing to serve and no Storybook build needed.
+  ...(linux && {
+    webServer: {
+      command: 'node visual/serve.mjs',
+      url: `http://127.0.0.1:${port}/index.json`,
+      env: { VISUAL_PORT: port },
+    },
+  }),
 });
