@@ -69,7 +69,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'B',
     question: 'Из-за чего падали деплои на staging в пятницу?',
     expect: ['deploy-root'],
-    allow: ['disk-alert-missed', 'disk-alert-why', 'disk-alert-ask', 'disk-alert-done'],
+    allow: ['disk-alert-why'],
     sufficient: true,
   },
   {

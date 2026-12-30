@@ -22,11 +22,18 @@ const isStaging = (host: string): boolean =>
 const hostOf = (address: string): string =>
   URL.canParse(address) ? new URL(address).hostname : address;
 
-/** The host a connection string leads to; its `host` parameter wins, as in the driver. */
+/**
+ * The host a connection string leads to; its last `host` parameter wins, as in the driver. Null when
+ * the address does not parse cleanly: an unencoded `#`, `/` or `?` in a password ends the address
+ * early, and what reads as the host is then the user name or a piece of the password.
+ */
 function databaseHost(url: string): string | null {
   if (!URL.canParse(url)) return null;
-  const { hostname, searchParams } = new URL(url);
-  return (searchParams.get('host') ?? hostname).toLowerCase() || null;
+  const { hostname, pathname, search, searchParams, hash } = new URL(url);
+  if (hash !== '' || `${pathname}${search}`.includes('@')) return null;
+  const given = searchParams.getAll('host').at(-1) ?? '';
+  const host = given === '' ? hostname : given;
+  return host === '' ? null : host.toLowerCase();
 }
 
 /** This machine (a socket path too) or the database service of compose.yaml. */
@@ -55,7 +62,7 @@ export function aiEvalRefusal(env: Settings, target: string | null): string | nu
     if (url === '') return null;
     const host = databaseHost(url);
     if (host !== null && isLocalDatabase(host)) return null;
-    return `the database is not a local one (DATABASE_URL host: ${host ?? 'unreadable'})`;
+    return `the database is not a local one (DATABASE_URL host: ${host ?? 'unreadable address'})`;
   }
   if (!hosts.includes(target.toLowerCase())) {
     return `--target ${target} is no public address of this configuration (APP_PUBLIC_URL, S3_PUBLIC_ENDPOINT)`;

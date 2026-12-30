@@ -38,12 +38,22 @@ describe('aiEvalRefusal (UL-400)', () => {
   it.each([
     ['postgresql://app:s3cret@db.example.com:5432/app', 'db.example.com'],
     ['postgresql://app:s3cret@localhost/app?host=10.0.0.5', '10.0.0.5'],
-    ['postgresql:///app', 'unreadable'],
-    ['not a url s3cret', 'unreadable'],
+    ['postgresql://app:s3cret@db/app?host=localhost&host=db.example.com', 'db.example.com'],
+    ['postgresql:///app', 'unreadable address'],
+    ['not a url s3cret', 'unreadable address'],
+    ['postgresql://owner:12#s3cret@localhost/app', 'unreadable address'],
+    ['postgresql://owner:12/s3cret@localhost/app', 'unreadable address'],
+    ['postgresql://owner:12?s3cret@localhost/app', 'unreadable address'],
   ])('refuses the database of %s without a target, telling the host only', (url, host) => {
     const refusal = aiEvalRefusal({ ...local, DATABASE_URL: url }, null);
     expect(refusal).toContain(`DATABASE_URL host: ${host})`);
     expect(refusal).not.toContain('s3cret');
+    expect(refusal).not.toContain('owner');
+  });
+
+  it('takes a socket path as local', () => {
+    const DATABASE_URL = 'postgresql:///app?host=/var/run/postgresql';
+    expect(aiEvalRefusal({ ...local, DATABASE_URL }, null)).toBeNull();
   });
 
   it('runs on staging only when the target names it, whatever NODE_ENV says', () => {
