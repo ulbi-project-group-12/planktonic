@@ -1200,8 +1200,8 @@ other kind is accepted and ends `ai.generation_failed`. A handler reads through 
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
-without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read. An
-author who can no longer read the scope gets the request with `result: null`, and so does one who
+without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read (see
+"A stored answer is checked on every read" below). An author who can no longer read the scope gets the request with `result: null`, and so does one who
 can no longer read a channel (or project) that any source of the prompt came from, cited or not: a
 handler names them in `readScope`, stored beside the answer in `result` (`ai-stored-answer.ts`) and
 never sent. An answer without it is shown only for the scope of one channel. A handler passes
@@ -1209,6 +1209,17 @@ never sent. An answer without it is shown only for the scope of one channel. A h
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted. It
 passes on all the chain returned about the cost, `unmetered` included (`AiTokens`).
+
+**A stored answer is checked on every read (UL-399).** `AiRequestsService.view` reads the cited
+sources first and the reader's rights last, so a right lost in between hides what was read; the other
+way round, a text written after the loss could be shown. The rights are one list of readable channels
+and one of projects whose content is readable, both of the request's workspace, for `readScope` and
+the citations alike: the number of queries does not grow with the citations. A `MESSAGE` and a
+`STANDUP_ANSWER` (its id is the message's) need the channel, a `TASK` and a `DECISION` the project's
+content. A tombstone, or a row that is gone, is `DELETED`; a source of an unreadable place, or of
+another workspace, is `NO_ACCESS`. Both carry the number and the type only, no `sourceId`. A new source
+type needs an entry in `AiCitationAccess.load`; without one it stays `NO_ACCESS`. The text of the answer
+stays when a cited message is deleted, although it may repeat it.
 
 **Sources and citations (UL-946).** `modules/ai/sources` is what handlers share; it knows nothing of
 what they ask. `numberSources` turns sources into `<source id="n">` lines, as JSON without a single

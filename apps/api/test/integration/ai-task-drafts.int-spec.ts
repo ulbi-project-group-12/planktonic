@@ -33,6 +33,7 @@ import { TaskDraftsHandler } from '../../src/modules/ai/handlers/task-drafts.han
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { exactAiRequest } from './support/ai-request.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { waitFor } from './support/wait.js';
@@ -243,7 +244,7 @@ async function create(scope: object, kind = 'TASKS'): Promise<string> {
 }
 
 async function read(requestId: string): Promise<AiRequest> {
-  return AiRequest.parse((await call('GET', `/${requestId}`, DEFAULT_AUTHOR_ID)).body);
+  return exactAiRequest((await call('GET', `/${requestId}`, DEFAULT_AUTHOR_ID)).body);
 }
 
 /** `take` takes the right to read away and returns what gives it back. */
