@@ -1206,9 +1206,9 @@ access; a handler that reads the rows of its hits in another way calls
 **The time limit of that search (UL-1082).** Both branches are one statement, run in a transaction with
 `SET LOCAL statement_timeout` (`AI_SEARCH_TIMEOUT_MS`, 5 s). A search that is cut off sends nothing to
 a model: the request ends `ai.generation_failed` without a second attempt of its job, and its author
-asks again. Over 50,000 readable chunks of about 800 characters, one search at a time, the slowest
-search took 1.4 s on a GitHub runner, not the server; the time grows with the rows that match, and
-real chunks may be longer (`pnpm --filter @app/api ai-search:measure`, after `pnpm db:seed`).
+asks again. The worst case measured over 50,000 readable chunks is 3.2 s: chunks of ~3,700 characters,
+four long questions at once, GitHub runner, not the server; the time grows with the rows that match
+(`pnpm --filter @app/api ai-search:measure`, after `pnpm db:seed`).
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS`, `QA` and `CATCHUP` have one: a request of any

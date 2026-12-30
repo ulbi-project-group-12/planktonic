@@ -8,11 +8,12 @@ import { PROJECT_ID, TEST_CHANNEL_ID, WORKSPACE_ID } from './seed-ids.js';
 
 // Speed of the AI source search (UL-1082): `pnpm --filter @app/api ai-search:measure` after
 // `pnpm db:seed`, on a local database only. It writes AI_SEARCH_ROWS chunks (default 50 000) of
-// about AI_SEARCH_CHUNK_CHARS characters (default 800) under a model name no embedder has, so the app never finds them, and runs the searches of the real `AiRetrievalRepository`
-// without its time limit: first with every chunk readable, then with one in a hundred, the slowest
-// questions also four at a time. It prints a
-// table of times and indexes, then the `EXPLAIN (ANALYZE, BUFFERS)` of each row, and deletes the
-// chunks. Random vectors and made-up words: the plans and the times matter, not the hits.
+// about AI_SEARCH_CHUNK_CHARS characters (default 800) under a model name no embedder has, so the
+// app never finds them, and runs the searches of the real `AiRetrievalRepository` without its time
+// limit: first with every chunk readable, then with one in a hundred, the slowest questions also
+// four at a time. It prints a table of times and indexes, then the `EXPLAIN (ANALYZE, BUFFERS)` of
+// each row, and deletes the chunks. Random vectors and made-up words: the plans and the times
+// matter, not the hits.
 
 if (!['', 'development', 'test'].includes(process.env.NODE_ENV ?? '')) {
   throw new Error('The AI search measurement must not run in production');
