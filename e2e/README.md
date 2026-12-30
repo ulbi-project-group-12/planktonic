@@ -70,8 +70,11 @@ pnpm e2e:browsers --project=webkit                              # one of them
 ```
 
 Each engine signs the seeded member in with its own `setup-webkit` / `setup-firefox` project. The
-stand differs from `pnpm e2e` in one way: Google sign-in is off, because the flag that keeps the
-page from loading Google's script (`--host-resolver-rules`) exists only in Chromium.
+stand differs from `pnpm e2e` in two ways. Google sign-in is off, because the flag that keeps the
+page from loading Google's script (`--host-resolver-rules`) exists only in Chromium. Service
+workers are blocked (`serviceWorkers: 'block'`), because in WebKit the requests of a page that a
+worker controls pass by `page.route`; a test that drops a request therefore also checks that its
+route took one.
 
 In CI this is the workflow `e2e-browsers` (`.github/workflows/e2e-browsers.yml`): on every push to
 `main`, nightly and by hand, not on pull requests. It is not a required check, and it is apart from

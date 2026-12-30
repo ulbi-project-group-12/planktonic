@@ -133,12 +133,14 @@ test('a send whose answer is lost after the server stored it is confirmed, not f
   // The POST reaches the API (the message is stored and broadcast), then the connection drops
   // before the browser sees the 201: the client cannot know the outcome from the request alone.
   const routePattern = `**${MESSAGES_URL}*`;
+  let dropped = 0;
   await page.route(routePattern, async (route) => {
     if (route.request().method() !== 'POST') {
       await route.continue().catch(() => undefined);
       return;
     }
     await route.fetch().catch(() => undefined);
+    dropped += 1;
     await route.abort('failed').catch(() => undefined);
   });
 
@@ -159,6 +161,8 @@ test('a send whose answer is lost after the server stored it is confirmed, not f
     await expect(row.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
     await expect(row.getByRole('button', { name: t('chat.feed.hide') })).toHaveCount(0);
     await expect(list.getByText(marker)).toHaveCount(1);
+    // The route took the POST: without this the test passes on an ordinary send.
+    expect(dropped).toBeGreaterThan(0);
   } finally {
     await page.unroute(routePattern);
   }
@@ -172,9 +176,12 @@ test('a send that never reached the server is only hidden, and focus returns to 
   // The connection fails before the API sees the POST. To the browser this looks exactly like a
   // lost answer, so the row offers Hide (the outcome is unknown), not Delete.
   const routePattern = `**${MESSAGES_URL}*`;
+  let dropped = 0;
   await page.route(routePattern, async (route) => {
-    if (route.request().method() === 'POST') await route.abort('failed');
-    else await route.continue().catch(() => undefined);
+    if (route.request().method() === 'POST') {
+      dropped += 1;
+      await route.abort('failed');
+    } else await route.continue().catch(() => undefined);
   });
 
   try {
@@ -185,6 +192,7 @@ test('a send that never reached the server is only hidden, and focus returns to 
     await page.getByRole('button', { name: t('chat.composer.send') }).click();
 
     const row = list.getByRole('article').filter({ hasText: marker });
+    await expect.poll(() => dropped, 'the route took the POST').toBeGreaterThan(0);
     await expect(row).toContainText(
       t('chat.feed.notSent', { reason: t('chat.feed.failure.network') }),
     );
