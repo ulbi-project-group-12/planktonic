@@ -11,7 +11,10 @@ import { seedUsers } from './seed-users.js';
 export const STANDUP_PROJECT_KEY = 'WEB';
 
 /** Signs in through the api: an authorized client for the preparation. */
-async function clientOf(request: APIRequestContext, user: { email: string; password: string }) {
+export async function clientOf(
+  request: APIRequestContext,
+  user: { email: string; password: string },
+) {
   const login = await request.post('/api/auth/login', {
     data: { email: user.email, password: user.password },
   });
@@ -23,7 +26,7 @@ async function clientOf(request: APIRequestContext, user: { email: string; passw
     expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(true);
     return (await response.json()) as T;
   };
-  return { send };
+  return { send, headers };
 }
 
 /**
