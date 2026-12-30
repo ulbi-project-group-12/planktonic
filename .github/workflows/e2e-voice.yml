@@ -9,6 +9,9 @@ name: e2e-voice
 on:
   push:
     branches: [main]
+  # Temporary (UL-740): ten runs on the pull request, before the file is on main. Removed again.
+  pull_request:
+    paths: ['.github/workflows/e2e-voice.yml']
   schedule:
     # Nightly, away from the full hour and from e2e-browsers.
     - cron: '47 8 * * *'
@@ -134,7 +137,7 @@ jobs:
           docker logs livekit
           exit 1
       - name: Run the voice test
-        run: pnpm e2e:voice
+        run: pnpm e2e:voice --repeat-each=10
       - name: Collect the LiveKit log
         if: failure()
         run: |
