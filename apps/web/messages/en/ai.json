@@ -65,8 +65,7 @@
     "noAccess": "You can’t open this source"
   },
   "catchUp": {
-    "title": "What you missed",
-    "titleIn": "What you missed in #{channel}",
+    "title": "What you missed in the channel",
     "sending": "Sending the request",
     "partial": "Based on {covered} of {missed} missed messages. The rest did not fit or have no text.",
     "noText": "You missed {missed, plural, one {# message} other {# messages}}, but there is no text to summarize."

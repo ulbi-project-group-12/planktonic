@@ -416,7 +416,6 @@ export function useAiQuestion(workspaceSlug: string) {
     requestId,
     /** The catch-up that has no request yet: on its way, or refused. */
     catchUp: catchUp && {
-      channelId: catchUp.channelId,
       sending: draft.sending && isOf(catchUpPosition(catchUp)),
       error: refusalOf(catchUpPosition(catchUp)),
       retry: () => {

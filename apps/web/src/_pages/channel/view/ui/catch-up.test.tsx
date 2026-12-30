@@ -11,6 +11,7 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AiPanel } from '@/widgets/ai-panel';
 import { dividerStore } from '../model/new-divider';
+import { CatchUpButton } from './catch-up-button';
 import { ChannelView } from './channel-view';
 
 vi.mock('next/navigation', () => ({
@@ -124,6 +125,20 @@ describe('"Catch me up" in the channel header (UL-947)', () => {
     await waitFor(() => {
       expect(catchUpButton()).toHaveFocus();
     });
+  });
+
+  it('never takes the position of another channel', async () => {
+    dividerStore.setState({ channelId: AUTHOR, firstUnreadSeq: '8' });
+    renderWithApi(
+      <>
+        <AiPanel workspaceSlug={SLUG} />
+        <CatchUpButton workspaceSlug={SLUG} channelId={CHANNEL_ID} openRef={{ current: null }} />
+      </>,
+    );
+    expect(catchUpButton()).toHaveAccessibleDescription('Unread messages not loaded yet');
+    await userEvent.click(catchUpButton());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toEqual([]);
   });
 
   it('counts from the start of a channel that was never read', async () => {

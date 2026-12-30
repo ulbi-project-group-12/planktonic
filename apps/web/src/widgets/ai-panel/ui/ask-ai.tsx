@@ -40,8 +40,6 @@ export function AskAi({
       />
       {ai.requestId === null && ai.catchUp ? (
         <CatchUpSend
-          workspaceSlug={workspaceSlug}
-          channelId={ai.catchUp.channelId}
           sending={ai.catchUp.sending}
           error={ai.catchUp.error}
           wait={ai.wait}

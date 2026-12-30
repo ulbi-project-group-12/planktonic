@@ -57,8 +57,9 @@ const accepted = () => {
 const refused = (status: number, code: string, more = {}) =>
   HttpResponse.json({ statusCode: status, code, message: 'no', ...more }, { status });
 
-const channels = (name = 'general') =>
-  [{ id: CHANNEL, name, type: 'PRIVATE' }] as unknown as ListChannelsResponse;
+const NAME = 'secret-launch';
+const channels = () =>
+  [{ id: CHANNEL, name: NAME, type: 'PRIVATE' }] as unknown as ListChannelsResponse;
 
 function Page({ slug = SLUG }: { slug?: string }) {
   useChannelAccessEvents();
@@ -85,7 +86,20 @@ const press = (afterSeq = '120') => {
 const button = (name: string) => screen.getByRole('button', { name });
 const click = (name: string) => userEvent.click(button(name));
 const summary = () => screen.findByText(/Запуск перенесли/);
-const heading = () => screen.queryByRole('heading', { level: 3, name: /What you missed/ });
+const heading = () =>
+  screen.queryByRole('heading', { level: 3, name: 'What you missed in the channel' });
+/** Nowhere: not in a text, and not in a label. */
+const expectNoName = () => {
+  expect(heading()).toBeInTheDocument();
+  expect(document.documentElement.outerHTML).not.toContain(NAME);
+};
+const lose = () => {
+  act(() => {
+    listeners.get(CHANNEL_REMOVED_EVENT)?.forEach((listener) => {
+      listener({ channelIds: [CHANNEL] });
+    });
+  });
+};
 const close = async () => {
   await userEvent.keyboard('{Escape}');
   await waitFor(() => {
@@ -270,7 +284,7 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     expect(screen.getByText('Sending the request').closest('[tabindex="-1"]')).toHaveFocus();
     held.answer();
     expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn’t send/);
-    expect(heading()).toHaveTextContent('What you missed in #general');
+    expect(heading()).toBeInTheDocument();
     expect(screen.getByRole('alert').parentElement).toHaveFocus();
     await click('Retry');
     await waitFor(() => {
@@ -308,14 +322,6 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
-  it('does not name a channel the api has refused', async () => {
-    respond = () => refused(404, 'channel.not_found');
-    open();
-    press();
-    await screen.findByRole('alert');
-    expect(heading()).toHaveTextContent(/^What you missed$/);
-  });
-
   it.each([
     ['catch-up', null],
     [
@@ -330,45 +336,30 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     const text = await screen.findByText(
       state === 'nothing-missed' ? 'Вы ничего не пропустили.' : /Запуск перенесли/,
     );
-    const shown = within(screen.getByRole('region', { name: 'What you missed' })).queryByText(
-      /missed messages|no text/,
-    );
+    const shown = within(
+      screen.getByRole('region', { name: 'What you missed in the channel' }),
+    ).queryByText(/missed messages|no text/);
     expect(shown?.textContent ?? null).toBe(line);
     // Above the points, so that it moves none of their links.
     if (shown) expect(shown.compareDocumentPosition(text)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it.each([
-    ['en', 'You missed 3 messages, but there is no text to summarize.'],
-    ['ru', 'Вы пропустили 3 сообщения, но в них нет текста для пересказа.'],
-  ] as const)('says that what was missed has no text (%s)', async (locale, line) => {
+    ['en', 1, 'You missed 1 message, but there is no text to summarize.'],
+    ['en', 3, 'You missed 3 messages, but there is no text to summarize.'],
+    ['ru', 1, 'Вы пропустили 1 сообщение, но в нём нет текста для пересказа.'],
+    ['ru', 3, 'Вы пропустили 3 сообщения, но в них нет текста для пересказа.'],
+    ['ru', 5, 'Вы пропустили 5 сообщений, но в них нет текста для пересказа.'],
+    ['ru', 21, 'Вы пропустили 21 сообщение, но в них нет текста для пересказа.'],
+  ] as const)('says that what was missed has no text (%s, %i)', async (locale, missed, line) => {
     open({ locale });
     respond = () => {
       const response = accepted();
-      Object.assign(requests[id(1)]!.result!.catchup!, { missed: 3, covered: 0 });
+      Object.assign(requests[id(1)]!.result!.catchup!, { missed, covered: 0 });
       return response;
     };
     press();
     expect(await screen.findByText(line)).toBeInTheDocument();
-  });
-
-  it('names the channel only while the lists of the reader have it', async () => {
-    const { queryClient } = open();
-    press();
-    await summary();
-    expect(heading()).toHaveTextContent('What you missed in #general');
-    act(() => {
-      queryClient.setQueryData(LIST, channels('renamed'));
-    });
-    await waitFor(() => {
-      expect(heading()).toHaveTextContent('What you missed in #renamed');
-    });
-    act(() => {
-      queryClient.setQueryData(LIST, []);
-    });
-    await waitFor(() => {
-      expect(heading()).toHaveTextContent(/^What you missed$/);
-    });
   });
 
   it('takes the summary away at once when the channel is lost', async () => {
@@ -381,16 +372,85 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     server.use(
       http.get('*/api/workspaces/team/projects/WEB/channels', () => HttpResponse.json(channels())),
     );
-    act(() => {
-      listeners.get(CHANNEL_REMOVED_EVENT)?.forEach((listener) => {
-        listener({ channelIds: [CHANNEL] });
-      });
-    });
+    lose();
     await waitFor(() => {
       expect(screen.queryByText(/Запуск перенесли/)).not.toBeInTheDocument();
     });
     expect(await screen.findByText(/The answer is hidden/)).toBeInTheDocument();
-    expect(heading()).toHaveTextContent(/^What you missed$/);
+    expectNoName();
+  });
+
+  // The cached list still has the channel: it is not read again, or that read fails.
+  describe('names no lost channel anywhere', () => {
+    const notFound = () => refused(404, 'channel.not_found');
+
+    it('when a refused catch-up is asked again, by Retry or by another press', async () => {
+      respond = notFound;
+      open();
+      press();
+      await screen.findByRole('alert');
+      expectNoName();
+      const retried = holdAnswer(notFound);
+      respond = retried.handler;
+      await click('Retry');
+      await retried.asked;
+      expectNoName();
+      retried.answer();
+      await screen.findByRole('alert');
+      await click('New question');
+      await close();
+      const pressed = holdAnswer(notFound);
+      respond = pressed.handler;
+      press();
+      await pressed.asked;
+      expectNoName();
+      pressed.answer();
+      await screen.findByRole('alert');
+    });
+
+    it('when it is lost before there is a request', async () => {
+      const held = holdAnswer(() => HttpResponse.error());
+      respond = held.handler;
+      open();
+      press();
+      await held.asked;
+      lose();
+      expectNoName();
+      held.answer();
+      await screen.findByRole('alert');
+      expectNoName();
+    });
+
+    it.each([
+      ['running', 'Cancel'],
+      ['error', 'Retry'],
+      ['cancelled', 'New question'],
+    ] as const)('when it is lost with the request %s', async (state, action) => {
+      outcome = state;
+      open();
+      press();
+      await screen.findByRole('button', { name: action });
+      await waitFor(expectNoName);
+      lose();
+      await waitFor(expectNoName);
+    });
+
+    it('when a hidden summary is let go of and asked for again', async () => {
+      outcome = 'hidden';
+      open();
+      press();
+      await screen.findByText(/The answer is hidden/);
+      expectNoName();
+      await click('New question');
+      await close();
+      const held = holdAnswer(accepted);
+      respond = held.handler;
+      press();
+      await held.asked;
+      expectNoName();
+      held.answer();
+      await screen.findByText(/The answer is hidden/);
+    });
   });
 
   it('gives the focus back to what was pressed', async () => {

@@ -64,8 +64,8 @@ export function AiRequestView({
   const waiting = status === 'QUEUED' || status === 'RUNNING';
   const retryable = isRetryable(request);
   const failure = useSendFailure(retryError, retryable ? wait : null);
-  const scope = request?.kind === 'CATCHUP' ? request.scope : undefined;
-  const label = scope
+  const isCatchUp = request?.kind === 'CATCHUP';
+  const label = isCatchUp
     ? tCatchUp('title')
     : answer || preview !== null
       ? t('content')
@@ -164,13 +164,7 @@ export function AiRequestView({
       ) : null}
       {requestId !== null ? (
         <PanelScroll label={request ? label : undefined}>
-          {scope?.type === 'CHANNEL' ? (
-            <CatchUpHeading
-              workspaceSlug={scope.workspaceSlug}
-              channelId={scope.channelId}
-              refused={answer === null}
-            />
-          ) : null}
+          {isCatchUp ? <CatchUpHeading /> : null}
           {request?.question ? (
             <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
               {request.question}

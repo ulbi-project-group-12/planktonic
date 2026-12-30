@@ -3,30 +3,19 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import type { AiCatchup } from '@app/contracts';
-import { useListedChannelName } from '@/entities/channel';
-import { hasApiStatus } from '@/shared/api';
 import { Button, Spinner } from '@/shared/ui';
 import { focusIfLost } from '../model/focus-if-lost';
 import type { RateLimitWait } from '../model/rate-limit-wait';
 import { PanelScroll } from './panel-scroll';
 import { useSendFailure } from './use-send-failure';
 
-interface CatchUpHeadingProps {
-  workspaceSlug: string;
-  channelId: string;
-  /** The api has just refused the channel: its name goes before the lists have heard of it. */
-  refused: boolean;
-}
-
-/** Stands where a question would. It names the channel only while the reader's lists have it. */
-export function CatchUpHeading({ workspaceSlug, channelId, refused }: CatchUpHeadingProps) {
+/**
+ * Stands where a question would. It does not name the channel: a name from a cached list could
+ * outlive the reader's access to it.
+ */
+export function CatchUpHeading() {
   const t = useTranslations('ai.catchUp');
-  const channel = useListedChannelName(workspaceSlug, channelId);
-  return (
-    <h3 className="font-bold break-words text-fg-primary">
-      {channel === undefined || refused ? t('title') : t('titleIn', { channel })}
-    </h3>
-  );
+  return <h3 className="font-bold text-fg-primary">{t('title')}</h3>;
 }
 
 /** Says when the summary is not of everything that was missed. */
@@ -37,8 +26,6 @@ export function CatchUpCoverage({ missed, covered }: AiCatchup) {
 }
 
 interface CatchUpSendProps {
-  workspaceSlug: string;
-  channelId: string;
   sending: boolean;
   /** Why it was refused. */
   error: unknown;
@@ -49,15 +36,7 @@ interface CatchUpSendProps {
 }
 
 /** A catch-up the server has not taken yet: on its way, or refused. */
-export function CatchUpSend({
-  workspaceSlug,
-  channelId,
-  sending,
-  error,
-  wait,
-  onRetry,
-  onDismiss,
-}: CatchUpSendProps) {
+export function CatchUpSend({ sending, error, wait, onRetry, onDismiss }: CatchUpSendProps) {
   const t = useTranslations('ai');
   const { errorMessage, waitMessage, waiting } = useSendFailure(error, wait);
 
@@ -71,11 +50,7 @@ export function CatchUpSend({
   return (
     <>
       <PanelScroll>
-        <CatchUpHeading
-          workspaceSlug={workspaceSlug}
-          channelId={channelId}
-          refused={hasApiStatus(error, 404)}
-        />
+        <CatchUpHeading />
         <div ref={statusRef} tabIndex={-1} className="flex flex-col gap-1 outline-none">
           <div role="status">
             {sending ? (
