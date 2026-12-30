@@ -52,7 +52,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     asUser: 'A',
     question: 'Когда делаются резервные копии базы и сколько они хранятся?',
     expect: ['backup'],
-    allow: ['backup-restored', 'backup-quarterly'],
+    allow: ['backup-restored'],
     sufficient: true,
   },
   {
