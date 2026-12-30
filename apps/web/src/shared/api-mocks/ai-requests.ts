@@ -101,13 +101,11 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
         {
           n: 2,
           sourceType: 'TASK',
-          sourceId: '019a8f00-0000-7000-8000-000000000b02',
           state: 'NO_ACCESS',
         },
         {
           n: 3,
           sourceType: 'MESSAGE',
-          sourceId: '019a8f00-0000-7000-8000-000000000303',
           state: 'DELETED',
         },
       ],
