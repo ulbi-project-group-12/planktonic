@@ -43,6 +43,14 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('parses ai eval and ai eval --retrieval (UL-400)', () => {
+    expect(parseCliArgs(['ai', 'eval'])).toEqual({ kind: 'ai.eval', retrievalOnly: false });
+    expect(parseCliArgs(['ai', 'eval', '--retrieval'])).toEqual({
+      kind: 'ai.eval',
+      retrievalOnly: true,
+    });
+  });
+
   it('parses list', () => {
     expect(parseCliArgs(['platform-admin', 'list'])).toEqual({ kind: 'platform-admin.list' });
   });
@@ -61,6 +69,8 @@ describe('parseCliArgs', () => {
     [['platform-admin', 'list', 'a@b.c']],
     [['ai']],
     [['ai', 'reindex']],
+    [['ai', 'eval', '--all']],
+    [['ai', 'eval', '--retrieval', '--retrieval']],
     [['ai', 'reindex-channel']],
     [['ai', 'reindex-channel', 'general']],
     [['ai', 'reindex-channel', '0198c1a2-0000-7000-8000-00000000000a', '--all']],

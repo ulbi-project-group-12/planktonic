@@ -1329,6 +1329,71 @@ curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
 
+## Checking answer quality
+
+One command asks ten reference questions about an invented team chat and prints how they were
+answered, so that a change of the prompt, the chat model or the embedding model can be compared with
+the run before it (UL-400). It needs live providers and costs their limits; CI only proves that it
+runs, with fake ones.
+
+- The chat: `src/cli/ai-eval/fixtures/ai-eval-messages.ts`, a workspace `ai-eval` of its own. The
+  users cannot sign in. `db:seed` does not load it.
+- The questions, each with the user who asks, the expected messages and whether the data answers:
+  `fixtures/ai-eval-questions.ts`. After an edit of the chat, remove the workspace and seed it again:
+  a second seed only adds what is missing.
+
+Locally, with the worker running and `OPENAI_*` and `EMBED_*` set in `.env`:
+
+```bash
+pnpm --filter @app/api db:seed:ai-eval          # prints one `ai reindex-channel` per channel
+pnpm --filter @app/api build
+pnpm --filter @app/api cli ai reindex-channel <channel id>   # four times
+pnpm --filter @app/api cli ai eval --retrieval  # the search only
+pnpm --filter @app/api cli ai eval              # the whole path
+```
+
+On staging, in `/opt/app/staging`. The containers run with `NODE_ENV=production`, which the seed and
+`ai eval` refuse, so each of these two is started in a one-off container that says otherwise. **Never
+do this in `/opt/app/prod`.**
+
+```bash
+docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli/ai-eval/ai-eval-seed.main.js
+for n in 1 2 3 4; do
+  docker compose exec api node dist/cli.js ai reindex-channel e7a10400-0000-7000-8000-04000000000$n --reason "UL-400: eval"
+done
+# Wait for the four `channel …: DONE` lines of `docker compose logs worker`.
+docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli.js ai eval --retrieval
+docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli.js ai eval
+# Clean up: removes the workspace, its users, index rows and requests.
+docker compose run --rm --no-deps -e NODE_ENV=development worker node dist/cli/ai-eval/ai-eval-seed.main.js --remove
+```
+
+**What a run costs.** `--retrieval`: 10 embedding calls. The whole path: 10 embedding calls and up to
+10 chat calls of about 7,000 prompt tokens at most each, more when the model chain tries another
+model. They count in the shared limits of the provider, and in the token and request budgets of the
+eval users and their workspace, as `POST /ai/requests` does; each of them may ask 10 times in 10
+minutes. A refused request shows its code in the table. Indexing the chat is about a dozen texts,
+once. Each run is written to the audit journal.
+
+**How it runs.** Each question goes through the service of `POST /ai/requests` with the rights of
+its user, then through the worker's processor and QA handler inside the command: the queue is left
+out, so the command can note what was found. No message or answer text is printed.
+
+**The table.** Paste the output into the pull request that changes the prompt or a model.
+
+| Column                 | Meaning                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| source found           | every expected message is among those the search gave the handler                   |
+| rank                   | the place of the last expected one in that list; a far one may miss the prompt      |
+| cited                  | an expected message is cited, nothing but allowed ones; none where none is expected |
+| sufficient as expected | the answer says "not enough" exactly where the question says so                     |
+| unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |
+| LEAK                   | a message of a channel closed to the user was found or cited: fails the run         |
+
+The whole path passes with 8 of 10 questions right in every column; the command exits with 1 below
+that, on a leak or on a failed request. The chat is small (about a dozen index windows, the search
+returns up to 30), so "source found" can fail only by the distance threshold: watch the rank.
+
 ## Files (object storage)
 
 `core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
@@ -1619,6 +1684,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `db:new`                | `db:new <name>`: an empty `<UTC stamp>_<name>/migration.sql`    |
 | `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:ai-eval`       | the eval workspace (UL-400); `--remove` takes it away           |
 | `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
 | `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
 | `two-factor:reencrypt`  | re-encrypt stored TOTP secrets under the current 2FA key        |

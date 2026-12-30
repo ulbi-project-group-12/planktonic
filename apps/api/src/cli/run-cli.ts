@@ -45,7 +45,7 @@ function table(admins: readonly PlatformAdminRow[]): string[] {
 
 /** The `ai` commands; refusals and exit codes as in {@link runCommand}. */
 export async function runAiCommand(
-  command: Extract<CliCommand, { kind: `ai.${string}` }>,
+  command: Extract<CliCommand, { kind: 'ai.reindex-channel' }>,
   service: AiIndexCommandService,
   actor: CliActor,
   output: CliOutput,
