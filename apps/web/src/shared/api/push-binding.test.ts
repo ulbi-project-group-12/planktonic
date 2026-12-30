@@ -358,12 +358,14 @@ it('on sign-out sends the logout and the deletion at once, then drops the subscr
       body: { endpoint: ENDPOINT },
     },
   ]);
-  // The local session was cleared before the browser was asked, and both requests outlive the tab.
+  // The local session was cleared before the browser was asked.
   expect(push.tokenWhenAsked).toBeUndefined();
-  for (const url of ['/api/auth/logout', '/api/push/unsubscribe']) {
-    const call = vi.mocked(globalThis.fetch).mock.calls.find(([input]) => input === url);
-    expect(call?.[1]).toMatchObject({ keepalive: true });
-  }
+  // Only the deletion outlives the tab: a late logout answer could clear a newer sign-in's cookie.
+  const optionsOf = (url: string) =>
+    vi.mocked(globalThis.fetch).mock.calls.find(([input]) => input === url)?.[1];
+  expect(optionsOf('/api/push/unsubscribe')).toMatchObject({ keepalive: true });
+  expect(optionsOf('/api/auth/logout')).toBeDefined();
+  expect(optionsOf('/api/auth/logout')).not.toHaveProperty('keepalive');
 });
 
 it('signs out without waiting for a push service that never answers', async () => {

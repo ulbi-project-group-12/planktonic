@@ -708,11 +708,11 @@ export async function signOut(): Promise<void> {
     }, LOGOUT_TIMEOUT_MS);
     try {
       // Logout uses the refresh cookie. A 401 here must not trigger a token refresh.
-      // `keepalive`: the browser finishes the request even if the tab is closed or reloaded.
+      // No `keepalive`: the answer clears the refresh cookie, and one that outlives a reload could
+      // clear the cookie of a sign-in made since.
       const request = fetch(getAuthLogoutUrl(), {
         method: 'POST',
         credentials: 'same-origin',
-        keepalive: true,
         signal: controller.signal,
       });
       markLogoutSent();
