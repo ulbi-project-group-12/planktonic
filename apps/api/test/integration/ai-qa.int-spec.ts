@@ -140,11 +140,12 @@ const run = (requestId: string) =>
     moveToDelayed,
   } as unknown as Job<AiGenerateJob>);
 
-/** A window of these messages of the channel; by default an exact match of QUESTION. */
+/** A window of these messages of the channel; by default a vector equal to that of QUESTION. */
 async function index(
   channelId: string,
   messageIds: string[],
   vector = fakeEmbedding(QUESTION),
+  content = 'old words of the index',
 ): Promise<void> {
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
@@ -152,7 +153,7 @@ async function index(
                            source_updated_at, embedding)
     VALUES (${randomUUIDv7()}::uuid, 'CHANNEL_WINDOW'::ai_chunk_source, ${channelId}::uuid, 0,
             ${f.workspaceId}::uuid, ${f.projectId}::uuid, ${channelId}::uuid,
-            ${messageIds}::uuid[], 'old words of the index', 'hash',
+            ${messageIds}::uuid[], ${content}, 'hash',
             ${storedModelName({ model: EMBED_MODEL, baseURL: embeddings.baseUrl })}, now(),
             ${`[${vector.join(',')}]`}::vector)`;
 }
@@ -281,6 +282,25 @@ describe('a QA request (UL-397)', () => {
     expect(await run(both)).toBe('DONE');
     expect(model.bodies[0]).toContain('near words');
     expect(model.bodies[0]).not.toContain('far words');
+  });
+
+  it('sends a far chunk that holds a word of the question, to a reader of its channel only', async () => {
+    const text = 'what about PLAT-123?';
+    // The opposite direction: past the threshold.
+    const far = fakeEmbedding(text).map((value) => -value);
+    const [insider, outsider] = [await member(f), await member(f)];
+    const channelId = await privateChannel(f, [insider]);
+    const { id } = await send(channelId, 'PLAT-123 waits for the vendor');
+    await index(channelId, [id], far, 'PLAT-123 waits for the vendor');
+
+    const theirs = await ask(outsider, text);
+    expect(await run(theirs)).toBe('DONE');
+    expect(model.bodies).toHaveLength(0);
+    expect((await read(theirs, outsider)).result).toEqual(NOT_ENOUGH);
+
+    const allowed = await ask(insider, text);
+    expect(await run(allowed)).toBe('DONE');
+    expect(model.bodies[0]).toContain('PLAT-123 waits for the vendor');
   });
 
   it("says in the author's language that the sources do not answer, without the model's text", async () => {

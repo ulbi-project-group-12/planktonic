@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { FakeEmbeddings } from '../../../../test/fixtures/fake-embeddings.js';
 import type { AccessService } from '../../../core/access/access.service.js';
 import type { SettingsService } from '../../../core/settings/settings.service.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import {
   AiAccessLostError,
@@ -32,6 +33,8 @@ const HIT: AiRetrievalHit = {
   projectId: 'project',
   messageIds: ['message'],
   distance: 0.25,
+  matchesText: true,
+  score: 0.03,
 };
 
 describe('AiRetrievalService', () => {
@@ -39,14 +42,14 @@ describe('AiRetrievalService', () => {
   const embed = vi.fn<AiEmbedder['embed']>();
   const listReadableChannelIds = vi.fn<AccessService['listReadableChannelIds']>();
   const listContentReadableProjectIds = vi.fn<AccessService['listContentReadableProjectIds']>();
-  const findNearest = vi.fn<AiRetrievalRepository['findNearest']>();
+  const findHybrid = vi.fn<AiRetrievalRepository['findHybrid']>();
 
   const confirmSend = vi.fn<() => Promise<void>>();
 
   function service(configured = true) {
     return new AiRetrievalService(
       { listReadableChannelIds, listContentReadableProjectIds } as unknown as AccessService,
-      { findNearest } as unknown as AiRetrievalRepository,
+      { findHybrid } as unknown as AiRetrievalRepository,
       { configured, embed } as unknown as AiEmbedder,
     );
   }
@@ -73,7 +76,7 @@ describe('AiRetrievalService', () => {
       calls.push('access');
       return Promise.resolve(['project']);
     });
-    findNearest.mockReset().mockImplementation(() => {
+    findHybrid.mockReset().mockImplementation(() => {
       calls.push('query');
       return Promise.resolve([HIT]);
     });
@@ -86,10 +89,11 @@ describe('AiRetrievalService', () => {
     await expect(search()).resolves.toEqual([HIT]);
 
     expect(calls).toEqual(['embed', 'access', 'access', 'query']);
-    expect(findNearest).toHaveBeenCalledWith({
+    expect(findHybrid).toHaveBeenCalledWith({
       workspaceId: 'workspace',
       model: 'model',
       vector: [1, 2],
+      text: 'why?',
       channelIds: ['channel', 'other'],
       projectIds: ['project'],
     });
@@ -103,7 +107,7 @@ describe('AiRetrievalService', () => {
     listContentReadableProjectIds.mockResolvedValue([]);
     await one.search(request);
 
-    expect(findNearest).toHaveBeenLastCalledWith(
+    expect(findHybrid).toHaveBeenLastCalledWith(
       expect.objectContaining({ channelIds: ['other'], projectIds: [] }),
     );
   });
@@ -113,7 +117,7 @@ describe('AiRetrievalService', () => {
     listContentReadableProjectIds.mockResolvedValue([]);
 
     await expect(search()).resolves.toEqual([]);
-    expect(findNearest).not.toHaveBeenCalled();
+    expect(findHybrid).not.toHaveBeenCalled();
   });
 
   it('narrows both lists to the project of the scope', async () => {
@@ -126,7 +130,7 @@ describe('AiRetrievalService', () => {
   it('keeps the one channel of the scope, without the content of its project', async () => {
     await search('why?', { projectId: 'project', channelId: 'channel' });
 
-    expect(findNearest).toHaveBeenCalledWith(
+    expect(findHybrid).toHaveBeenCalledWith(
       expect.objectContaining({ channelIds: ['channel'], projectIds: [] }),
     );
   });
@@ -135,7 +139,7 @@ describe('AiRetrievalService', () => {
     await expect(search('why?', { projectId: 'project', channelId: 'closed' })).resolves.toEqual(
       [],
     );
-    expect(findNearest).not.toHaveBeenCalled();
+    expect(findHybrid).not.toHaveBeenCalled();
   });
 
   it('answers an empty question without any call', async () => {
@@ -161,9 +165,10 @@ describe('AiRetrievalService', () => {
     ['one letter more', 'a'.repeat(4001), 'a'.repeat(4000)],
     ['a pair across the limit', `${'a'.repeat(3999)}😀b`, 'a'.repeat(3999)],
     ['a pair that just fits', `${'a'.repeat(3998)}😀b`, `${'a'.repeat(3998)}😀`],
-  ])('cuts a long question: %s', async (_, question, sent) => {
+  ])('cuts a long question, for both branches: %s', async (_, question, sent) => {
     await search(question);
     expect(embed.mock.calls[0]?.[0].inputs).toEqual([sent]);
+    expect(findHybrid.mock.calls[0]?.[0].text).toBe(sent);
   });
 
   it('does not scan for a request that was cancelled meanwhile', async () => {
@@ -183,7 +188,7 @@ describe('AiRetrievalService', () => {
         signal,
       }),
     ).rejects.toThrow('cancelled');
-    expect(findNearest).not.toHaveBeenCalled();
+    expect(findHybrid).not.toHaveBeenCalled();
   });
 
   describe('the last check before the question leaves', () => {
@@ -217,7 +222,7 @@ describe('AiRetrievalService', () => {
       const stub = { isFresh: () => settings.fresh, get: () => settings.enabled };
       return new AiRetrievalService(
         { listReadableChannelIds, listContentReadableProjectIds } as unknown as AccessService,
-        { findNearest } as unknown as AiRetrievalRepository,
+        { findHybrid } as unknown as AiRetrievalRepository,
         embedder,
       ).search({
         userId: user.id,
@@ -317,13 +322,50 @@ describe('isReadableHit', () => {
   });
 });
 
-it.each([Number.NaN, Infinity, 1e39])('sends no query for a vector with %d', async (value) => {
-  const $queryRaw = vi.fn();
-  const repository = new AiRetrievalRepository({ $queryRaw } as never);
-  const search = { workspaceId: 'w', model: 'm', channelIds: ['c'], projectIds: [] };
+describe('AiRetrievalRepository', () => {
+  const lists = { workspaceId: 'w', model: 'm', channelIds: ['open-channel'], projectIds: ['p'] };
 
-  await expect(repository.findNearest({ ...search, vector: [1, value] })).rejects.toThrow(
-    RangeError,
+  it.each([Number.NaN, Infinity, 1e39])('sends no query for a vector with %d', async (value) => {
+    const $queryRaw = vi.fn();
+    const repository = new AiRetrievalRepository({ $queryRaw } as never);
+    const search = { ...lists, vector: [1, value], text: 'why' };
+
+    await expect(repository.findNearest(search)).rejects.toThrow(RangeError);
+    await expect(repository.findHybrid(search)).rejects.toThrow(RangeError);
+    expect($queryRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['findNearest', 1],
+    ['findByText', 1],
+    ['findHybrid', 2],
+  ] as const)(
+    '%s starts the filter of every read of the table with access',
+    async (method, reads) => {
+      const statements: Prisma.Sql[] = [];
+      const $queryRaw = (strings: TemplateStringsArray, ...values: unknown[]) => {
+        statements.push(Prisma.sql(strings, ...values));
+        return Promise.resolve([]);
+      };
+      const repository = new AiRetrievalRepository({ $queryRaw } as never);
+
+      await repository[method]({ ...lists, vector: [1], text: 'marker-question' });
+
+      expect(statements).toHaveLength(1);
+      const { sql, values } = statements[0]!;
+      // Each read is cut out up to its own WHERE, so a filter of another one does not count for it.
+      const filters = sql.split('FROM ai_chunks').slice(1);
+      expect(filters).toHaveLength(reads);
+      for (const filter of filters) {
+        expect(filter.slice(filter.indexOf('WHERE'))).toMatch(
+          /^WHERE workspace_id = \?::uuid\s+AND model = \?\s+AND \(channel_id = ANY\(\?::uuid\[\]\)\s+OR \(channel_id IS NULL AND project_id = ANY\(\?::uuid\[\]\)\)\)/,
+        );
+      }
+      expect(sql).not.toMatch(/\bJOIN\b/i);
+      expect(sql).not.toContain('marker-question');
+      expect(
+        values.filter((value) => Array.isArray(value) && value[0] === 'open-channel'),
+      ).toHaveLength(reads);
+    },
   );
-  expect($queryRaw).not.toHaveBeenCalled();
 });

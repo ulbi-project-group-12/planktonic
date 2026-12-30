@@ -66,6 +66,21 @@ it('gives a vector back as it was stored', async () => {
   });
 });
 
+it('makes the words of a chunk from its text, on every write (UL-394)', async () => {
+  const scope = await channel();
+  const words = async () =>
+    (
+      await stand.prisma.$queryRaw<{ words: string }[]>`
+        SELECT search_tsv::text AS words FROM ai_chunks`
+    ).map((row) => row.words);
+  // An INSERT that does not name the column, as the version before it sends.
+  await insert(scope);
+  expect(await words()).toEqual(["'text':1"]);
+
+  await stand.prisma.$executeRaw`UPDATE ai_chunks SET content = 'libraries'`;
+  expect(await words()).toEqual(["'librari':1"]);
+});
+
 it('holds one row per source, window and part', async () => {
   const scope = await channel();
   await insert(scope);

@@ -15,8 +15,8 @@ import { AiMessageSources, type AiSourceDoc } from '../sources/ai-message-source
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_NOT_ENOUGH_TEXT,
-  AI_QA_MAX_DISTANCE,
   buildQaPrompt,
+  isQaCandidate,
   type QaAnswer,
   qaAnswerSchema,
 } from './qa.prompt.js';
@@ -100,7 +100,7 @@ export class QaHandler implements AiHandler {
     }
   }
 
-  /** The messages nearest to the question, the nearest first. */
+  /** The messages of the hits that may become sources, the best first. */
   private async search(
     question: string,
     { request, signal, confirmAccess }: AiHandlerContext,
@@ -116,10 +116,7 @@ export class QaHandler implements AiHandler {
           signal,
         }),
       );
-      // Written so that a hit found by its words only, with no distance, stays.
-      return hits
-        .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
-        .flatMap(({ messageIds }) => messageIds);
+      return hits.filter(isQaCandidate).flatMap(({ messageIds }) => messageIds);
     } catch (error) {
       if (error instanceof AiEmbedNotConfiguredError) {
         this.logger.warn(`AI request ${request.id}: questions need the EMBED_* variables`);

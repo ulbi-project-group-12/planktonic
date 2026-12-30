@@ -45,11 +45,13 @@ const row = (n: number, bodyText: string, channelId = 'c1'): Row => ({
   author: { name: 'Anna' },
   channel: { name: 'general', projectId: 'p1' },
 });
+/** Of the vector branch; without a distance, of the text branch alone. */
 const hitAt = (distance: number | null, ...numbers: number[]) =>
   ({
     sourceType: 'CHANNEL_WINDOW',
     messageIds: numbers.map(id),
     distance,
+    matchesText: distance === null,
   }) as unknown as AiRetrievalHit;
 const hit = (...numbers: number[]) => hitAt(0.5, ...numbers);
 
@@ -317,6 +319,14 @@ describe('QaHandler: not enough', () => {
     ['a text-only hit, which has no distance', null],
   ])('keeps %s among farther ones', async (_name, distance) => {
     const { run, sent } = setup({ hits: [hitAt(2, 1), hitAt(distance, 2)] });
+
+    await run();
+    expect(sent[0]).toContain('And fast');
+    expect(sent[0]).not.toContain('It is small');
+  });
+
+  it('keeps a far hit that holds a word of the question', async () => {
+    const { run, sent } = setup({ hits: [hitAt(2, 1), { ...hitAt(2, 2), matchesText: true }] });
 
     await run();
     expect(sent[0]).toContain('And fast');

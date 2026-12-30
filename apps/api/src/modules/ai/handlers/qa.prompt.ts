@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AiChatMessage } from '../ai-provider.js';
+import type { AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
 import type { AiSourceDoc } from '../sources/ai-message-sources.js';
 import { asData, clipData, numberSources } from '../sources/ai-source-prompt.js';
 import { notEnoughEn } from './messages/en/qa.js';
@@ -22,9 +23,21 @@ export const AI_NOT_ENOUGH_TEXT = { en: notEnoughEn, ru: notEnoughRu } as const;
 
 /**
  * A chunk farther than this cosine distance from the question (orthogonal or worse) does not go to
- * the model. A first value: UL-400 measures the real one.
+ * the model, unless it holds a word of the question. A first value: UL-400 measures the real one.
  */
 export const AI_QA_MAX_DISTANCE = 1;
+
+/**
+ * Whether a hit may become a source; whether it answers is for the model to say. A match by words is
+ * enough at any distance, known or not: in a small workspace every chunk is among the nearest, and
+ * the distance must not take away there what the text branch is for.
+ */
+export function isQaCandidate({
+  matchesText,
+  distance,
+}: Pick<AiRetrievalHit, 'matchesText' | 'distance'>): boolean {
+  return matchesText || (distance !== null && distance <= AI_QA_MAX_DISTANCE);
+}
 
 /**
  * What the model is asked to return. Loose on purpose: some models send `"3"` for 3, and one odd

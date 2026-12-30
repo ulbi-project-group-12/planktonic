@@ -103,8 +103,8 @@ describe('scoreQuestion (UL-400)', () => {
 
   it('keeps a leak of the first attempt, and the hits of the second', async () => {
     const answers = [
-      [{ distance: 0.2, messageIds: [secret] }],
-      [{ distance: 0.2, messageIds: [other] }],
+      [{ distance: 0.2, matchesText: false, messageIds: [secret] }],
+      [{ distance: 0.2, matchesText: false, messageIds: [other] }],
     ];
     const seen = { hits: [], returned: [] };
     const search = listenedSearch(() => Promise.resolve(answers.shift()!), seen);
@@ -116,12 +116,20 @@ describe('scoreQuestion (UL-400)', () => {
 
   it('sees a leak in a hit the handler drops as too far', () => {
     const seen = seenHits([
-      { distance: 0.2, messageIds: [other] },
-      { distance: 1.1, messageIds: [secret] },
+      { distance: 0.2, matchesText: false, messageIds: [other] },
+      { distance: 1.1, matchesText: false, messageIds: [secret] },
     ]);
     expect(seen.hits).toEqual([[other]]);
     const row = scoreQuestion(nothing, { ...observed([]), ...seen }, false);
     expect(row.leak).toBe(true);
+  });
+
+  it('counts a hit of the text branch, without a distance or a far one, as the handler does', () => {
+    const { hits } = seenHits([
+      { distance: null, matchesText: true, messageIds: [right] },
+      { distance: 1.1, matchesText: true, messageIds: [other] },
+    ]);
+    expect(hits).toEqual([[right], [other]]);
   });
 });
 
