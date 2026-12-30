@@ -1,4 +1,4 @@
-// UL-390: threads in the search index, on a small in-memory stand-in for the tables and a fake
+// UL-390, UL-1089: threads in the search index, on a small in-memory stand-in for the tables and a fake
 // embeddings server. The changes write their events and take their rows out with the real code. The
 // locks and the SQL run in test/integration/ai-index-threads.int-spec.ts.
 import { Logger } from '@nestjs/common';
@@ -26,8 +26,10 @@ import {
 } from './ai-chunk.repository.js';
 import { type AiIndexResult, AiIndexUnsettledError } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
+import { AI_INDEX_PAGE_WINDOWS, ChannelIndexHandler } from './channel-index.handler.js';
 import { ChannelWindowsHandler } from './channel-windows.handler.js';
 import { windowSeqs } from './channel-windows.js';
+import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './source-indexer.js';
 import { ThreadIndexHandler } from './thread-index.handler.js';
 import { threadBlockOf } from './thread-chunks.js';
 
@@ -126,13 +128,22 @@ function database(inTransaction: boolean) {
         ),
     },
     message: {
-      findFirst: async ({ where }: { where: { id: string; channelId: string } }) => {
+      // The root of a job, or the next one with replies: the messages are in the order of `seq`.
+      findFirst: async ({
+        where,
+      }: {
+        where: { id?: string; channelId: string; seq?: { gte: bigint }; replyCount?: object };
+      }) => {
         await read();
         const found = messages.find(
-          ({ id, channelId, parentId }) =>
-            id === where.id && channelId === where.channelId && parentId === null,
+          ({ id, channelId, parentId, seq, replyCount }) =>
+            (where.id === undefined || id === where.id) &&
+            channelId === where.channelId &&
+            parentId === null &&
+            (where.seq === undefined || seq! >= where.seq.gte) &&
+            (where.replyCount === undefined || replyCount > 0),
         );
-        return found ? { replyCount: found.replyCount } : null;
+        return found ? { id: found.id, seq: found.seq, replyCount: found.replyCount } : null;
       },
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
         await read();
@@ -174,6 +185,15 @@ function database(inTransaction: boolean) {
             where.windowSeq.in.includes(windowSeq),
         );
       },
+      groupBy: ({ where }: { where: { channelId: string; sourceType: { in: string[] } } }) => {
+        const found = [...rows.values()].filter(
+          ({ channelId, sourceType }) =>
+            channelId === where.channelId && where.sourceType.in.includes(sourceType),
+        );
+        return Promise.resolve(
+          [...new Set(found.map(({ model }) => model))].map((model) => ({ model })),
+        );
+      },
       deleteMany: ({ where }: { where: { OR?: Partial<Row>[] } & Partial<Row> }) => {
         const any = where.OR ?? [where];
         const hit = [...rows].filter(([, row]) =>
@@ -201,14 +221,26 @@ let updateData: ((data: Record<string, string>) => Promise<void>) | undefined;
 
 function run(
   { type, payload }: Event,
-  { batchSize = 10, configured = true, enabled = true } = {},
+  {
+    batchSize = 10,
+    configured = true,
+    enabled = true,
+    model = 'bge-m3',
+    save,
+  }: {
+    batchSize?: number;
+    configured?: boolean;
+    enabled?: boolean | (() => boolean);
+    model?: string;
+    save?: typeof updateData;
+  } = {},
 ): Promise<AiIndexResult> {
   const embedder = new AiEmbedder(
     configured
       ? {
           baseURL: fake.baseUrl,
           apiKey: 'unit-key',
-          model: 'bge-m3',
+          model,
           batchSize,
           limits: { rpm: 100, rpd: 1_000_000, backgroundShare: 0.8 },
         }
@@ -216,16 +248,22 @@ function run(
     gate as unknown as ProviderGate,
   );
   const repository = new AiChunkRepository(prisma());
+  const settings = settingsStub({ 'ai.enabled': typeof enabled === 'function' || enabled });
+  if (typeof enabled === 'function') vi.spyOn(settings, 'get').mockImplementation(enabled);
   const processor = new AiIndexProcessor(
-    [new ChannelWindowsHandler(repository, embedder), new ThreadIndexHandler(repository, embedder)],
+    [
+      new ChannelIndexHandler(repository, embedder),
+      new ChannelWindowsHandler(repository, embedder),
+      new ThreadIndexHandler(repository, embedder),
+    ],
     embedder,
-    settingsStub({ 'ai.enabled': enabled }),
+    settings,
     new MetricsService(),
   );
   const job = {
     name: OUTBOX_EVENTS[type].job,
     data: payload,
-    updateData: (data: Record<string, string>) => updateData?.(data) ?? Promise.resolve(),
+    updateData: (data: Record<string, string>) => (save ?? updateData)?.(data) ?? Promise.resolve(),
     moveToDelayed: () => Promise.resolve(),
   };
   return processor.process(job as unknown as Job<Record<string, string>>, 'token');
@@ -634,10 +672,312 @@ describe('ai.index reindex-thread', () => {
   });
 });
 
+describe('ai.index reindex-channel', () => {
+  const COMMAND: Event = { type: 'ai.index.channel', payload: { channelId: CHANNEL } };
+  /** Runs a job of the command, a new one unless it goes on with `data`, and what it sent. */
+  let data: Record<string, string>;
+  async function reindex(options?: Parameters<typeof run>[1], from = COMMAND.payload) {
+    fake.requests.length = 0;
+    data = from;
+    const save = (next: Record<string, string>) => {
+      data = next;
+      return Promise.resolve();
+    };
+    const result = await run({ type: COMMAND.type, payload: from }, { save, ...options });
+    return { result, sent: fake.inputs.flat() };
+  }
+  const logged = () => vi.mocked(Logger.prototype.log).mock.calls.join('\n');
+  const heldIds = () => threadRows().flatMap(({ messageIds }) => messageIds);
+
+  it('indexes every thread no event told of, and sends nothing a second time', async () => {
+    const plain = await thread(3);
+    const long = await thread(250);
+    const headless = await thread(2);
+    Object.assign(byId(headless.rootId), { bodyText: '', deletedAt: new Date() });
+    const standup = await thread(0, { kind: 'STANDUP' });
+    const comment = await send('a comment.', { rootId: standup.rootId });
+    const emptied = await thread(1);
+    Object.assign(byId(emptied.ids[0]!), { bodyText: '', deletedAt: new Date() });
+
+    const { result, sent } = await reindex();
+
+    expect(result).toMatchObject({ outcome: 'DONE', threads: 5, upToSeq: '5' });
+    expect(logged()).toMatch(/DONE upToSeq=5 threads=5 /);
+    // One window, and the blocks of 3, 250, 2 and 1 replies.
+    expect(sent).toHaveLength(1 + 1 + 13 + 1 + 1);
+    const blocks = threadRows().filter(({ sourceId }) => sourceId === long.rootId);
+    expect(blocks.map(({ windowSeq }) => windowSeq)).toEqual(
+      Array.from({ length: 13 }, (_, at) => BigInt(at * 20 + 1)),
+    );
+    expect(
+      heldIds()
+        .filter((id) => id !== plain.rootId && id !== long.rootId)
+        .sort(),
+    ).toEqual([...plain.ids, ...long.ids, ...headless.ids, comment].sort());
+    expect(gate.acquire.mock.calls.every(([, priority]) => priority === AI_PRIORITY.BULK)).toBe(
+      true,
+    );
+
+    expect(await reindex()).toMatchObject({ result: { outcome: 'DONE', threads: 5 }, sent: [] });
+  });
+
+  it('reads at most a page of replies and sends at most a batch at a time', async () => {
+    await thread(450);
+    const sizes: number[] = [];
+    const { findMany } = database(false).message;
+    const client = { ...database(false), message: { ...database(false).message } };
+    client.message.findMany = async (query) => {
+      const found = await findMany(query);
+      sizes.push(found.length);
+      return found;
+    };
+    vi.spyOn(AiChunkRepository.prototype, 'currentChunks').mockImplementation(
+      async (source, pieces, model) =>
+        (await source.read(client as never, pieces, model))?.chunks ?? null,
+    );
+
+    await reindex({ batchSize: 4 });
+
+    expect(heldIds().filter((id) => byId(id).parentId !== null)).toHaveLength(450);
+    // 200 replies and the root.
+    expect(Math.max(...sizes)).toBe(201);
+    expect(Math.max(...fake.inputs.map((inputs) => inputs.length))).toBe(4);
+  });
+
+  it('replaces what an old api or another model left, and removes what is gone', async () => {
+    const edited = await thread(45);
+    const emptied = await thread(2);
+    const refused = await thread(1);
+    await reindex({ model: 'former' });
+    const former = threadRows()[0]!.model;
+    // As an api without UL-389 does it: the rows stay, and there is no event.
+    Object.assign(byId(edited.ids[4]!), { bodyText: 'edited.' });
+    for (const id of [...edited.ids.slice(20, 40), ...emptied.ids]) {
+      Object.assign(byId(id), { bodyText: '', deletedAt: new Date() });
+    }
+    Object.assign(byId(refused.ids[0]!), { bodyText: 'unusable.' });
+    fake.answer = { zeroFor: 'unusable.' };
+
+    const { result } = await reindex();
+
+    expect(result).toMatchObject({ outcome: 'PARTIAL', threads: 3, counts: { refused: 1 } });
+    expect(logged()).toMatch(/PARTIAL upToSeq=3 threads=3 .*refused=1/);
+    expect(threadRows().map(({ sourceId, windowSeq }) => [sourceId, windowSeq])).toEqual([
+      [edited.rootId, 1n],
+      [edited.rootId, 41n],
+    ]);
+    expect(
+      threadRows()
+        .map(({ content }) => content)
+        .join(),
+    ).not.toContain('reply 5.');
+    expect([...rows.values()].some(({ model }) => model === former)).toBe(false);
+  });
+
+  it('does not say DONE while a row of a thread is of another model', async () => {
+    await thread(1);
+    await thread(1);
+    await reindex({ model: 'former' });
+    const late = threadRows()[0]!;
+    fake.whileOpen = () => {
+      // The old worker writes over a thread the job has passed.
+      if (fake.requests.length === 3) rows.set(late.id, late);
+    };
+    expect((await reindex()).result).toMatchObject({ outcome: 'PARTIAL', threads: 2 });
+    fake.whileOpen = undefined;
+    expect(await reindex()).toMatchObject({
+      result: { outcome: 'DONE' },
+      sent: [expect.any(String)],
+    });
+  });
+
+  it('goes on in the middle of a long thread, whatever got its first reply meanwhile', async () => {
+    const early = await send('no reply yet.');
+    const { ids } = await thread(250);
+    gate.acquire
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+    await expect(reindex()).rejects.toBeInstanceOf(DelayedError);
+    expect(data).toMatchObject({ threadFrom: '2', repliesDone: '200', threads: '0' });
+    // Its own job builds it; here it must not take the place of the thread in work.
+    await send('the first reply.', { rootId: early });
+
+    const { result, sent } = await reindex({}, data);
+
+    expect(result).toMatchObject({ outcome: 'DONE', threads: 1 });
+    expect(sent).toHaveLength(3);
+    expect(heldIds()).toEqual(expect.arrayContaining(ids));
+  });
+
+  it('starts from the beginning when the model changed while it waited', async () => {
+    await thread(1);
+    await thread(1);
+    gate.acquire
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+    await expect(reindex()).rejects.toBeInstanceOf(DelayedError);
+    expect(data).toMatchObject({ threadFrom: '2', threads: '1' });
+
+    const { result, sent } = await reindex({ model: 'next' }, data);
+    expect(result).toMatchObject({ outcome: 'DONE', threads: 2 });
+    expect(sent).toHaveLength(3);
+  });
+
+  it('gives its slot back between threads, and counts them over the whole job', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let n = 0; n < 3; n += 1) await thread(1);
+      fake.whileOpen = () => {
+        vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+      };
+      await expect(reindex()).rejects.toBeInstanceOf(DelayedError);
+      for (const threads of ['1', '2', '3']) {
+        await expect(reindex({}, data)).rejects.toBeInstanceOf(DelayedError);
+        expect(data.threads).toBe(threads);
+      }
+      expect(await reindex({}, data)).toMatchObject({
+        result: { outcome: 'DONE', threads: 3 },
+        sent: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['the provider fails', () => (fake.failures = [null, null, { status: 500 }]), undefined],
+    ['AI is switched off', () => undefined, 'DISABLED'],
+  ])(
+    'leaves no wrong text when %s in the middle, and a new run does the rest',
+    async (_, arrange, outcome) => {
+      for (let n = 0; n < 3; n += 1) await thread(1);
+      arrange();
+      const enabled = () => outcome === undefined || fake.requests.length < 2;
+
+      const stopped = await reindex({ enabled }).catch((error: unknown) => error);
+
+      if (outcome === undefined) expect(stopped).toBeInstanceOf(Error);
+      else {
+        expect(stopped).toMatchObject({ result: { outcome, threads: 1 } });
+        expect(logged()).toMatch(/DISABLED threads=1 /);
+      }
+      expect(threadRows()).toHaveLength(1);
+      expect(await reindex()).toMatchObject({ result: { outcome: 'DONE', threads: 3 } });
+      expect(fake.inputs.flat()).toHaveLength(2);
+      expect(threadRows()).toHaveLength(3);
+    },
+  );
+
+  it('stops after a page of refusals, however many threads they are spread over', async () => {
+    for (let n = 0; n < 30; n += 1) await thread(1);
+    await reindex();
+    rows = new Map([...rows].filter(([, { sourceType }]) => sourceType !== 'THREAD'));
+    fake.answer = { failFor: 'reply 1.' };
+
+    await expect(reindex()).rejects.toThrow(/BadRequestError/);
+
+    expect(fake.requests).toHaveLength(AI_INDEX_MAX_REFUSED);
+  });
+
+  it('counts refusals page by page, so a channel with a few on each is indexed', async () => {
+    const bad = AI_INDEX_MAX_REFUSED - 1;
+    for (let n = 0; n < 2 * AI_INDEX_PAGE_WINDOWS; n += 1) {
+      const rootId = await send('the root.');
+      await send(n % AI_INDEX_PAGE_WINDOWS < bad ? 'unusable.' : 'fine.', { rootId });
+    }
+    fake.answer = { zeroFor: 'unusable.' };
+
+    expect((await reindex()).result).toMatchObject({
+      outcome: 'PARTIAL',
+      threads: 2 * AI_INDEX_PAGE_WINDOWS,
+      counts: { refused: 2 * bad },
+    });
+  });
+
+  it('indexes the threads of a channel whose own messages are all refused', async () => {
+    const { ids } = await thread(1, { kind: 'STANDUP' });
+    await send('unusable.');
+    fake.answer = { failFor: 'unusable.' };
+    expect((await reindex()).result).toMatchObject({ outcome: 'PARTIAL', threads: 1 });
+    expect(heldIds()).toEqual(ids);
+  });
+
+  it('ends SKIPPED when the channel goes while it waits among the threads', async () => {
+    await thread(1);
+    await thread(1);
+    gate.acquire
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+    await expect(reindex()).rejects.toBeInstanceOf(DelayedError);
+    expect(data.threadFrom).toBe('2');
+    channels.delete(CHANNEL);
+    messages = [];
+    expect((await reindex({}, data)).result).toMatchObject({ outcome: 'SKIPPED' });
+  });
+
+  it('sends nothing of a direct conversation, nor text forwarded from one', async () => {
+    await thread(2, { channelId: DIRECT });
+    expect((await reindex({}, { channelId: DIRECT })).result.outcome).toBe('SKIPPED');
+    expect(fake.requests).toHaveLength(0);
+
+    const forwarded = { forwardedBody: 'forwarded words', forwardedChannelId: DIRECT };
+    const { rootId } = await thread(1, forwarded);
+    await send('a note.', { rootId, ...forwarded });
+    const { sent } = await reindex();
+    expect(sent.join()).toContain('a note.');
+    expect(sent.join()).not.toContain('forwarded words');
+  });
+
+  it.each([
+    ['waits for its slot', 'wait'],
+    ['is at the provider', 'call'],
+  ])(
+    'stores no older text over a newer one when a reply changes while its block %s',
+    async (_, during) => {
+      const { ids } = await thread(2);
+      const change = async () => {
+        await edit(ids[0]!, 'newer.');
+        await remove(ids[1]!);
+        // The live job of the change comes first.
+        const event = events.findLast(({ type }) => type === 'ai.index.thread')!;
+        await run(event);
+      };
+      let calls = 0;
+      if (during === 'wait') {
+        gate.acquire.mockImplementation(async () => {
+          if ((calls += 1) === 2) await change();
+          return { allowed: true, day: 1 };
+        });
+      } else {
+        fake.whileOpen = async () => {
+          if ((calls += 1) === 2) await change();
+        };
+      }
+      const { result, sent } = await reindex();
+
+      expect(result.outcome).toBe('DONE');
+      expect(threadRows()).toMatchObject([
+        { messageIds: expect.not.arrayContaining([ids[1]]) as unknown },
+      ]);
+      expect(threadRows()[0]!.content).toContain('newer.');
+      // The window, the block (never its old text after the change) and the live job's.
+      expect(sent.filter((content) => content.includes('reply 1.'))).toHaveLength(
+        during === 'wait' ? 0 : 1,
+      );
+    },
+  );
+});
+
 // Replies, edits, deletions and moves of the channel at every point where a job reads or waits, with
 // the queue's rule for events of one job. The seeds are fixed, so a failure names a run to repeat.
-it('never holds or sends an old text, and ends up to date, in any order of events', async () => {
+// With the command the threads and the rows are older than UL-390 or made by an old api: no event tells
+// of them, and old text stands in some rows until the command has ended.
+async function inAnyOrder(command: boolean): Promise<void> {
   const seen = { during: 0, dropped: 0, again: 0, delayed: 0, unsettled: 0, late: 0, moved: 0 };
+  const seenByCommand = { planted: 0, beside: 0, waited: 0, partial: 0 };
   for (let seed = 1; seed <= 150; seed += 1) {
     let state = seed * 7919;
     const random = (below: number) => {
@@ -646,6 +986,7 @@ it('never holds or sends an old text, and ends up to date, in any order of event
     };
     const pick = <T>(list: readonly T[]) => list[random(list.length)]!;
     beforeRead = undefined;
+    updateData = undefined;
     onEvent = undefined;
     fake.reset();
     channels.set(CHANNEL, { type: 'PUBLIC', name: 'general', lastSeq: 0n });
@@ -666,11 +1007,25 @@ it('never holds or sends an old text, and ends up to date, in any order of event
       if (bodyText !== '') texts.set(bodyText, false);
       if (withForwarded && forwardedBody !== null) texts.set(forwardedBody, false);
     };
+    /** Old words an old api left in the rows. */
+    const planted = new Set<string>();
     const holdsNoOld = (contents: readonly string[], what: string) => {
       const old = contents.flatMap((content) =>
-        (content.match(/\bt\d+\./g) ?? []).filter((word) => texts.get(word) !== true),
+        (content.match(/\bt\d+\./g) ?? []).filter(
+          (word) => texts.get(word) !== true && !(what === 'a row' && planted.has(word)),
+        ),
       );
       expect(old, `${what}, seed ${String(seed)}`).toEqual([]);
+    };
+    /** What a job of the command says when it ends, and what then holds. */
+    const ended = (event: Event, { outcome, counts }: AiIndexResult) => {
+      const isCommand = event.type === 'ai.index.channel';
+      const leftOut = isCommand && counts!.unsettled > 0;
+      expect(outcome, `seed ${String(seed)}`).toBe(leftOut ? 'PARTIAL' : 'DONE');
+      if (!isCommand) return;
+      if (leftOut) seenByCommand.partial += 1;
+      seenByCommand.planted += planted.size;
+      planted.clear();
     };
 
     // The queue: an event is dropped while its job waits, and kept for later while it runs.
@@ -686,8 +1041,29 @@ it('never holds or sends an old text, and ends up to date, in any order of event
     };
 
     let changing = false;
+    /** The other slot of the queue takes a job, from its start to its end or its next wait. */
+    const beside = async () => {
+      const [id, event] = pick([...waiting]);
+      waiting.delete(id);
+      let payload = event.payload;
+      const save = (next: Record<string, string>) => {
+        payload = next;
+        return Promise.resolve();
+      };
+      try {
+        ended(event, await run({ type: event.type, payload }, { save }));
+        seenByCommand.beside += 1;
+      } catch (error) {
+        if (!(error instanceof DelayedError)) throw error;
+        waiting.set(id, { type: event.type, payload });
+      }
+    };
     const change = async () => {
       if (active !== undefined) seen.during += 1;
+      if (command && active !== undefined && waiting.size > 0 && random(4) === 0) {
+        await beside();
+        return;
+      }
       const roots = messages.filter(({ parentId }) => parentId === null);
       const live = messages.filter(({ deletedAt, kind }) => deletedAt === null && kind === 'USER');
       const kind = random(12);
@@ -730,9 +1106,38 @@ it('never holds or sends an old text, and ends up to date, in any order of event
       changing = false;
     };
 
+    const queued = onEvent;
+    if (command) onEvent = undefined;
     await send(text());
     await send(text(false), { kind: 'STANDUP' });
+    if (command && seed % 10 === 0) {
+      for (let n = 0; n < 230; n += 1) await send(text(), { rootId: messages[0]!.id });
+    }
     for (let n = 0; n < 8; n += 1) await change();
+    if (command) {
+      gate.acquire.mockResolvedValue({ allowed: true, day: 1 });
+      const payload = { channelId: CHANNEL };
+      const model = random(3) === 0 ? 'former' : 'bge-m3';
+      await run({ type: 'ai.index.channel', payload }, { model });
+      for (const [key] of rows) if (random(4) === 0) rows.delete(key);
+      for (const message of messages) {
+        if (message.deletedAt !== null || message.kind !== 'USER' || random(5) > 0) continue;
+        // As an api without UL-389: the rows stay, and nobody is told.
+        for (const word of [message.bodyText, message.forwardedBody ?? '']) {
+          texts.set(word, false);
+          planted.add(word);
+        }
+        const isDeleted = random(2) === 0;
+        Object.assign(message, { forwardedBody: null, forwardedChannelId: null });
+        Object.assign(message, { bodyText: isDeleted ? '' : text() });
+        if (isDeleted) message.deletedAt = new Date();
+      }
+      for (let n = 0; n <= random(2); n += 1) {
+        waiting.set(`command ${String(n)}`, { type: 'ai.index.channel', payload });
+      }
+      fake.reset();
+    }
+    onEvent = queued;
 
     beforeRead = () => maybe(6);
     updateData = () => maybe(4);
@@ -752,7 +1157,7 @@ it('never holds or sends an old text, and ends up to date, in any order of event
       }
       await maybe(2);
     };
-    budget = 25;
+    budget = command ? 80 : 25;
     for (let jobs = 0; waiting.size > 0; jobs += 1) {
       expect(jobs, `the queue never ends, seed ${String(seed)}`).toBeLessThan(500);
       const [id, event] = pick([...waiting]);
@@ -768,13 +1173,14 @@ it('never holds or sends an old text, and ends up to date, in any order of event
         active = id;
         try {
           const batchSize = 1 + random(4);
-          const { outcome } = await run({ type: event.type, payload: data }, { batchSize });
-          expect(outcome, `seed ${String(seed)}`).toBe('DONE');
+          ended(event, await run({ type: event.type, payload: data }, { batchSize }));
           done = true;
         } catch (error) {
           if (error instanceof AiIndexUnsettledError) seen.unsettled += 1;
-          else if (error instanceof DelayedError) seen.delayed += 1;
-          else throw leak ?? error;
+          else if (error instanceof DelayedError) {
+            seen.delayed += 1;
+            if (event.type === 'ai.index.channel') seenByCommand.waited += 1;
+          } else throw leak ?? error;
         }
         if (leak) throw leak;
         active = undefined;
@@ -832,5 +1238,18 @@ it('never holds or sends an old text, and ends up to date, in any order of event
     ).toEqual([]);
   }
   // The runs above did meet what they are for.
-  for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(10);
-}, 60_000);
+  const met = command ? { ...seen, ...seenByCommand } : seen;
+  for (const [what, count] of Object.entries(met)) {
+    // A text that changes under three tries is rare next to so much other work.
+    const isRare = command && (what === 'unsettled' || what === 'partial');
+    expect(count, what).toBeGreaterThan(isRare ? 0 : 10);
+  }
+}
+it.each([
+  ['the events alone', false],
+  ['`ai reindex-channel` beside them', true],
+])(
+  'never holds or sends an old text, and ends up to date, with %s',
+  (_, command) => inAnyOrder(command),
+  60_000,
+);

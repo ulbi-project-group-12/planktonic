@@ -165,7 +165,9 @@ describe('indexing a channel', () => {
 
     expect(await sentBy(channelId)).toEqual([]);
 
+    // A reply is in no window; its thread is a text of its own (UL-1089).
     await postReply(app(), channelId, ids[0]!, 'a reply');
+    expect(await sentBy(channelId)).toEqual([expect.stringMatching(/\na reply$/)]);
     expect(await sentBy(channelId)).toEqual([]);
 
     await post(channelId, 'one more');

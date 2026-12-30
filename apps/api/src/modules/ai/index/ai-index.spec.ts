@@ -100,6 +100,8 @@ const prisma = {
     },
   },
   message: {
+    // No threads here: thread-index.spec.ts has them.
+    findFirst: () => Promise.resolve(null),
     findMany: ({ where }: { where: { OR: { seq: { gte: bigint; lte: bigint } }[] } }) =>
       Promise.resolve(
         rows
@@ -280,6 +282,7 @@ describe('ai.index reindex-channel', () => {
         refused: 0,
         unsettled: 0,
       },
+      threads: 0,
       upToSeq: '25',
     });
 

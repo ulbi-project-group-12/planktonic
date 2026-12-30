@@ -1,7 +1,7 @@
-// UL-390: a thread is in the AI search index as chunks of its own. The routes write the events, a
+// UL-390, UL-1089: a thread is in the AI search index as chunks of its own. The routes write the events, a
 // changed or deleted text leaves in its own transaction, and only readers of the channel find the
-// thread. Real Postgres and Redis, a fake embeddings server. No worker runs here: a job runs only
-// where a test calls `rebuild`.
+// thread. `ai reindex-channel` indexes the threads no event told of. Real Postgres and Redis, a fake
+// embeddings server. No worker runs here: a job runs only where a test calls `rebuild` or `reindex`.
 import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -14,10 +14,12 @@ import { AiEmbedder } from '../../src/modules/ai/ai-embedder.js';
 import { AiChunkRepository, threadSource } from '../../src/modules/ai/index/ai-chunk.repository.js';
 import type { AiIndexResult } from '../../src/modules/ai/index/ai-index-job.js';
 import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
+import { ChannelIndexHandler } from '../../src/modules/ai/index/channel-index.handler.js';
 import { ThreadIndexHandler } from '../../src/modules/ai/index/thread-index.handler.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FakeEmbeddings, fakeEmbedding } from '../fixtures/fake-embeddings.js';
 import { deleteMessage, deleteReply, patchMessage, patchReply, postReply } from './support/http.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
@@ -67,14 +69,15 @@ afterEach(() => {
 type Data = Record<string, string>;
 
 /** One job from start to end, without BullMQ. */
-function job(data: Data): Promise<AiIndexResult> {
+function job(data: Data, name = 'reindex-thread'): Promise<AiIndexResult> {
+  const repository = new AiChunkRepository(prisma());
   const processor = new AiIndexProcessor(
-    [new ThreadIndexHandler(new AiChunkRepository(prisma()), embedder)],
+    [new ThreadIndexHandler(repository, embedder), new ChannelIndexHandler(repository, embedder)],
     embedder,
     settingsStub(),
     new MetricsService(),
   );
-  const fakeJob = { name: 'reindex-thread', data, updateData: () => Promise.resolve() };
+  const fakeJob = { name, data, updateData: () => Promise.resolve() };
   return processor.process(fakeJob as unknown as Job<Data>);
 }
 
@@ -124,6 +127,17 @@ const someoneWaitsFor = (pid: number) =>
       SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
     expect(waiting).toHaveLength(1);
   });
+
+/** What a question of this user finds. */
+function searchHits(userId: string) {
+  const repository = new AiRetrievalRepository(prisma());
+  return new AiRetrievalService(app().get(AccessService), repository, embedder).search({
+    userId,
+    scope: { workspaceId: f.workspaceId, projectId: null, channelId: null },
+    question: 'reply',
+    confirmSend: () => Promise.resolve(),
+  });
+}
 
 describe('a reply', () => {
   it('has its thread indexed as one row with the scope of the channel', async () => {
@@ -283,18 +297,168 @@ describe('the root', () => {
   });
 });
 
-describe('the search', () => {
-  const search = async (userId: string) => {
-    const access = app().get(AccessService);
-    const repository = new AiRetrievalRepository(prisma());
-    const hits = await new AiRetrievalService(access, repository, embedder).search({
-      userId,
-      scope: { workspaceId: f.workspaceId, projectId: null, channelId: null },
-      question: 'reply',
-      confirmSend: () => Promise.resolve(),
+describe('ai reindex-channel', () => {
+  const uuid = (n: number) => `0198c1a2-0000-7000-8000-${String(n).padStart(12, '0')}`;
+  const at = (n: number) => new Date(Date.UTC(2026, 10, 1) + n * 1000);
+  /** A thread older than UL-390: its replies are in the table, and no event tells of them. */
+  async function oldThread(count: number, { channelId = f.publicChannelId, first = 1000 } = {}) {
+    const { id: rootId } = await send(channelId, `${SECRET} root.`);
+    const ids = Array.from({ length: count }, (_, index) => uuid(first + index));
+    await stand.prisma.message.createMany({
+      data: ids.map((id, index) => ({
+        id,
+        channelId,
+        parentId: rootId,
+        threadSeq: index + 1,
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: id,
+        body: textOf(index + 1),
+        bodyText: textOf(index + 1),
+        createdAt: at(index),
+      })),
     });
-    return hits.map(({ sourceType, sourceId }) => ({ sourceType, sourceId }));
-  };
+    await stand.prisma.message.update({
+      where: { id: rootId },
+      data: { replyCount: count, lastReplyAt: at(count) },
+    });
+    await stand.prisma.outbox.deleteMany();
+    return { channelId, rootId, ids };
+  }
+  async function reindex(channelId = f.publicChannelId) {
+    fake.requests.length = 0;
+    const result = await job({ channelId }, 'reindex-channel');
+    return { result, sent: fake.inputs.flat() };
+  }
+  const threadRows = async (sourceId: string) =>
+    (await chunks()).filter((row) => row.sourceType === 'THREAD' && row.sourceId === sourceId);
+  const repliesIn = async (rootId: string) =>
+    (await threadRows(rootId)).flatMap(({ messageIds }) =>
+      messageIds.filter((id) => id !== rootId),
+    );
+
+  it('indexes every block of threads no event told of, and sends nothing again', async () => {
+    const long = await oldThread(230);
+    const headless = await oldThread(2, { first: 2000 });
+    const change = { body: '', bodyText: '', deletedAt: at(9000) };
+    await stand.prisma.message.update({ where: { id: headless.rootId }, data: change });
+    await send(f.publicChannelId, 'no replies');
+
+    const { result } = await reindex();
+
+    expect(result).toMatchObject({ outcome: 'DONE', threads: 2, upToSeq: '3' });
+    expect((await threadRows(long.rootId)).map(({ windowSeq }) => windowSeq)).toEqual(
+      Array.from({ length: 12 }, (_, block) => BigInt(block * 20 + 1)),
+    );
+    expect(await repliesIn(long.rootId)).toEqual(long.ids);
+    expect((await threadRows(headless.rootId)).map(({ messageIds }) => messageIds)).toEqual([
+      headless.ids,
+    ]);
+    expect(await reindex()).toMatchObject({ result: { outcome: 'DONE', threads: 2 }, sent: [] });
+
+    // Fewer rows than one search returns, so a reader finds each reply of the long thread.
+    const hits = (await searchHits(await member(f))).filter(
+      ({ sourceId }) => sourceId === long.rootId,
+    );
+    expect(new Set(hits.flatMap(({ messageIds }) => messageIds))).toEqual(
+      new Set([long.rootId, ...long.ids]),
+    );
+  });
+
+  it('takes out what an old api left and replaces the rows of another model', async () => {
+    const { rootId, ids } = await oldThread(45);
+    const emptied = await oldThread(1, { first: 2000 });
+    await reindex();
+    // Not through the routes: those remove the rows themselves (UL-389).
+    await stand.prisma.message.update({ where: { id: ids[4]! }, data: { bodyText: 'edited' } });
+    await stand.prisma.message.updateMany({
+      where: { id: { in: [...ids.slice(20, 40), ...emptied.ids] } },
+      data: { body: '', bodyText: '', deletedAt: at(9000) },
+    });
+    const block = { sourceId: rootId, windowSeq: 41n };
+    await stand.prisma.aiChunk.updateMany({
+      where: block,
+      data: { model: 'former', contentHash: 'f'.repeat(64) },
+    });
+
+    const { result, sent } = await reindex();
+
+    expect(result).toMatchObject({ outcome: 'DONE', threads: 2, counts: { deleted: 2 } });
+    expect(sent).toHaveLength(2);
+    const rows = await threadRows(rootId);
+    expect(rows.map(({ windowSeq }) => windowSeq)).toEqual([1n, 41n]);
+    expect(rows[0]!.content).toContain('\nedited\n');
+    expect(rows[0]!.content).not.toContain(textOf(5));
+    expect(await stand.prisma.aiChunk.count({ where: { model: 'former' } })).toBe(0);
+    expect(await threadRows(emptied.rootId)).toEqual([]);
+  });
+
+  it('beside changes through the routes and a second run keeps one current row per block', async () => {
+    const { channelId, rootId, ids } = await oldThread(45);
+    let later = '';
+    fake.whileOpen = async ({ body }) => {
+      // The first call that takes the thread, of either run.
+      if (!body.input.join().includes(textOf(1))) return;
+      fake.whileOpen = undefined;
+      const edited = await patchReply(app(), channelId, rootId, ids[0]!, 'edited', 1);
+      expect(edited.status).toBe(200);
+      expect((await deleteReply(app(), channelId, rootId, ids[21]!)).status).toBe(200);
+      later = await reply(channelId, rootId, 'later');
+    };
+
+    const both = await Promise.all([
+      job({ channelId }, 'reindex-channel'),
+      job({ channelId }, 'reindex-channel'),
+    ]);
+
+    expect(both.map(({ outcome }) => outcome)).toEqual(['DONE', 'DONE']);
+    expect(later).not.toBe('');
+    const rows = await threadRows(rootId);
+    const content = rows.map((row) => row.content).join('\n');
+    expect(content).not.toContain(textOf(1));
+    expect(content).not.toContain(textOf(22));
+    // Whatever these two did not see has a job of its own.
+    for (const event of await events()) await job(event);
+    expect((await threadRows(rootId)).map(({ windowSeq }) => windowSeq)).toEqual([1n, 21n, 41n]);
+    expect(await repliesIn(rootId)).toEqual([...ids.filter((id) => id !== ids[21]), later]);
+    expect((await reindex()).sent).toEqual([]);
+  });
+
+  it('leaves no row of a channel that is deleted while its thread is at the provider', async () => {
+    const { channelId, rootId } = await oldThread(2);
+    let calls = 0;
+    fake.whileOpen = async () => {
+      calls += 1;
+      if (calls !== 2) return;
+      await stand.prisma.message.deleteMany({ where: { parentId: rootId } });
+      await stand.prisma.message.deleteMany({ where: { channelId } });
+      await stand.prisma.channel.delete({ where: { id: channelId } });
+    };
+
+    expect((await reindex()).result).toMatchObject({ outcome: 'SKIPPED', threads: 0 });
+    expect(calls).toBe(2);
+    expect(await chunks()).toEqual([]);
+  });
+
+  it('indexes the threads of a private channel, and none of a direct or group conversation', async () => {
+    const closed = await privateChannel(f);
+    const { rootId, ids } = await oldThread(1, { channelId: closed });
+    expect((await reindex(closed)).result).toMatchObject({ outcome: 'DONE', threads: 1 });
+    expect(await repliesIn(rootId)).toEqual(ids);
+
+    for (const [n, type] of (['DM', 'GROUP'] as const).entries()) {
+      const channelId = await conversation(f, type, [await member(f)]);
+      const direct = await oldThread(1, { channelId, first: 3000 + n });
+      const { result, sent } = await reindex(channelId);
+      expect(result).toMatchObject({ outcome: 'SKIPPED' });
+      expect(sent).toEqual([]);
+      expect(await threadRows(direct.rootId)).toEqual([]);
+    }
+  });
+});
+
+describe('the search', () => {
+  const search = async (userId: string) =>
+    (await searchHits(userId)).map(({ sourceType, sourceId }) => ({ sourceType, sourceId }));
 
   it('finds a thread of a private channel for its members only', async () => {
     const [insider, outsider] = [await member(f), await member(f)];

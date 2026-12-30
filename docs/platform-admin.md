@@ -91,7 +91,8 @@ UL-389. An older api leaves the text of a deleted or edited message in the index
 can drop the job that builds the windows around it again. See
 [after a rollback](#after-a-rollback-to-a-version-without-ul-389) if the versions did mix.
 
-The same CLI queues the indexing of one public or private channel (UL-387):
+The same CLI queues the indexing of one public or private channel, its messages (UL-387) and all replies
+in its threads (UL-1089):
 
 ```bash
 docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reason "UL-600: pilot"
@@ -99,28 +100,31 @@ docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reaso
 
 The command writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in
 `target_id`) in one transaction. The worker does the work in the background, sends message text to the
-embedding provider and logs how the job ended, with its counts unless it failed:
+embedding provider and logs how the job ended, with its counts unless it failed. `threads=N` is the number
+of threads the job has done, each with all its replies:
 
-- `DONE`: every message up to `upToSeq=N` was checked and is indexed. Newer ones may be in the index
-  too, so N is no upper bound of what was sent. When a message the job had already passed was edited or
-  deleted meanwhile, its old text is gone from the index, but the windows around it may still wait for
-  a job of their own. A message longer than 2000 characters is cut to that length, and the rest of it
-  is not in the index. An empty index is normal for a channel without text.
+- `DONE`: every message up to `upToSeq=N`, and every reply a thread had when the job came to it, was checked
+  and is indexed. Newer ones may be in the index too, so N is no upper bound of what was sent. When a
+  message the job had already passed was edited or deleted meanwhile, its old text is gone from the index,
+  but the windows around it may still wait for a job of their own. A message longer than 2000 characters is
+  cut to that length, and the rest of it is not in the index. An empty index is normal for a channel without
+  text.
 - `PARTIAL`: `refused=N` pieces of text got no usable answer, or `unsettled=N` changed at every try, or
   a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again. Every
   run sends the refused pieces again, and they count against the daily limit (`AI_SHARED_EMBED_TPD`)
   each time, so do not repeat it when the log shows the same pieces refused for the same reason.
 - failed: pieces were refused and nothing of the channel is indexed with the current model, or 20 were
-  refused on one page of 50 windows. Look at the worker's log first: the lines with
-  `no usable vector for the chunks` name the pieces and the reason: the HTTP status when the request
-  failed, or what was wrong with the answer, such as `no_direction` for a vector of zeros. The same
-  reason for all of them points to `AI_EMBED_MODEL` or the provider; otherwise the texts
-  themselves may be at fault. Run the command again once the cause is gone.
+  refused on one page of 50 windows or about 50 blocks of threads. Look at the worker's log first: the lines
+  with `no usable vector for the chunks` name the pieces and the reason: the HTTP status when the request
+  failed, or what was wrong with the answer, such as `no_direction` for a vector of zeros. The same reason
+  for all of them points to `AI_EMBED_MODEL` or the provider; otherwise the texts themselves may be at
+  fault. Run the command again once the cause is gone.
 - `SKIPPED`: the channel was deleted meanwhile.
 - `DISABLED`: the worker saw AI switched off (`ai.enabled`) while the job ran. It makes no more calls;
-  text that earlier calls sent stays sent. When it had seen that before the job started, or the
-  `EMBED_*` variables are missing, nothing is sent and no line with counts is logged. Run the command
-  again later.
+  text that earlier calls sent stays sent. When it had seen that before the job started, or before it went on
+  after a wait, or the `EMBED_*` variables are missing, nothing is sent and no line with counts is logged.
+  Run the command again later.
+- `PAUSED`: not the end. The job gives other jobs their turn about every 20 seconds and goes on by itself.
 
 Switching AI off normally reaches the worker within 2 seconds, through Redis. If that notice is lost,
 the worker can go on sending for up to 60 seconds: its copy of the system settings counts for that long
@@ -131,17 +135,14 @@ A deleted message, or the old text of an edited one, leaves the index at once. T
 windows around a new, edited or deleted message by itself, half a minute later or more (UL-388). If AI
 was off then, run the command for the channel once it is on.
 
-The command does not index the replies in threads (UL-390). The worker does that by itself after a reply is
-sent, edited or deleted, but only for a part of the thread:
+The worker also builds the part of a thread around a new, edited or deleted reply by itself (UL-390). Threads
+from before that version, and all of them after a change of the model, get into the index whole only with the
+command. Run it once for every indexed channel after the update to a version with UL-1089. A line without
+`threads=` comes from an older worker, which leaves the threads out: run the command again once every worker
+has the newer version.
 
-- a change among the first 200 replies, or of the message the thread hangs on, builds the first 200 replies;
-- a change of reply 201 or a later one builds only its own block of 20 replies.
-
-So an older thread of up to 200 replies gets into the index whole with its next change. In a longer one,
-the blocks that no change builds stay out of the search until the command covers threads (UL-1089). The
-same holds for every thread after a change of the model.
-
-Running the command twice is safe: windows that did not change are not sent again.
+Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
+it stopped half-way, run it again: it sends only what is missing.
 
 After a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL` everything has to be sent, and paid for, again;
 until then the search does not find the old rows. Stop every worker with the old settings first, then
@@ -169,23 +170,15 @@ UNION
 SELECT target_id FROM audit_log WHERE action = 'ai_index.reindex_channel';
 ```
 
-The run compares every window with the live messages. It deletes the rows whose text is gone, replaces
-the changed ones and builds what a dropped job left out; what did not change is not sent again. The
-old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a changed row stays until
-its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so run it again.
+The run compares every window, and every block of 20 replies of a thread, with the live messages. It deletes
+the rows whose text is gone, replaces the changed ones and builds what a dropped job left out; what did not
+change is not sent again. The old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a
+changed row stays until its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so
+run it again.
 
-All of that is about the windows of a channel. The command never touches the rows of threads (UL-390), so
-an old text can stay in them. After you have taken the list above, and also once only the newer version
-runs, delete them for all channels: nothing in a row tells whether an old api left it behind.
-
-```sql
-DELETE FROM ai_chunks WHERE source_type = 'THREAD';
-```
-
-The search does not find the threads until they are built again. A thread of up to 200 replies comes back
-whole with its next reply, edit or deletion. In a longer one, a change among the first 200 replies or of
-the message the thread hangs on brings back those 200, and a later reply only its own block of 20. All the
-rest comes back only by the command, once it covers threads (UL-1089).
+The rows of threads need no step of their own any more. Only when the version you run now is older than
+UL-1089 (its log line has no `threads=`), the command leaves them out: delete them with
+`DELETE FROM ai_chunks WHERE source_type = 'THREAD';`, and run the command once the version is newer.
 
 ## Locally
 

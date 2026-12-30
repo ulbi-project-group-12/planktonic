@@ -17,8 +17,8 @@ import { AI_CHUNK_TEXT_VERSION, type SourceChunk } from './chunk-text.js';
 export const AI_INDEX_SLICE_MS = 20_000;
 
 /**
- * This many refused texts on one page are the provider's fault, not the texts': the job fails
- * instead of paying for the rest of the channel.
+ * This many refused texts on one page, 50 windows or about 50 blocks of threads, are the provider's
+ * fault, not the texts': the job fails instead of paying for the rest of the channel.
  */
 export const AI_INDEX_MAX_REFUSED = 20;
 
@@ -60,6 +60,8 @@ export const indexBasis = (model: string): string => `${String(AI_CHUNK_TEXT_VER
 /** The state of the windows in work, and the counts of the job. */
 export class WindowProgress {
   refused: string[];
+  /** Refused on this page before the windows in work, for AI_INDEX_MAX_REFUSED. */
+  refusedBefore = 0;
   single: boolean;
   readonly tries: Map<string, number>;
   readonly counts: AiIndexCounts;
@@ -290,7 +292,7 @@ export class SourceIndexer {
           );
           const usable = error instanceof AiEmbedResponseInvalidError ? error.usable : undefined;
           await this.store(source, model, batch, (at) => usable?.get(at), counts, bad);
-          if (state.refused.length >= AI_INDEX_MAX_REFUSED) throw error;
+          if (state.refusedBefore + state.refused.length >= AI_INDEX_MAX_REFUSED) throw error;
         }
         await save();
       }

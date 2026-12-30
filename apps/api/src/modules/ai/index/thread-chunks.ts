@@ -48,6 +48,14 @@ export function threadBlocks(threadSeq: bigint, replyCount: bigint): bigint[] {
   return blocks;
 }
 
+/** The blocks of a thread after its first `done` replies, `count` at most (UL-1089). */
+export function threadBlocksAfter(done: bigint, replyCount: bigint, count: number): bigint[] {
+  const blocks: bigint[] = [];
+  let at = threadBlockOf(done + 1n);
+  for (; at <= replyCount && blocks.length < count; at += AI_THREAD_BLOCK) blocks.push(at);
+  return blocks;
+}
+
 /**
  * The chunks of these blocks; a block without the text of a reply has none, as the root alone is in
  * a window of its channel. `root` is null when it may not be in the index or is deleted. `replies`
