@@ -13,6 +13,13 @@ export const AI_RETRIEVAL_LIMIT = 30;
 export const AI_RRF_K = 60;
 
 /**
+ * The text branch looks for this many different words of a question at most: every matching row is
+ * compared with each of them. Of a longer question it keeps those with a digit (task keys, versions),
+ * then the longest, as the common words of a language are short.
+ */
+export const AI_TEXT_MAX_WORDS = 50;
+
+/**
  * A found chunk: where its text lives, never the text itself. A message may be edited or deleted
  * after the query, and names in `content` can be old (UL-389), so whoever needs the text reads the
  * live rows by id, with their own access filter. `messageIds` may name a message deleted since.
@@ -99,7 +106,7 @@ export class AiRetrievalRepository {
     return this.find([this.nearest(search.vector, this.accessible(search))]);
   }
 
-  /** The AI_RETRIEVAL_LIMIT readable chunks that hold most of the words of `text`, best first. */
+  /** The AI_RETRIEVAL_LIMIT readable chunks that hold the rarest words of `text`, best first. */
   async findByText(search: AiTextSearch): Promise<AiRetrievalHit[]> {
     return this.find([this.matching(search.text, this.accessible(search))]);
   }
@@ -151,36 +158,69 @@ export class AiRetrievalRepository {
   }
 
   /**
-   * The text branch. Any word of the question is enough: with the `&` that `plainto_tsquery` puts
-   * between them a whole question matches nothing. Its output is normalized words in quotes, none
-   * with a space inside, so the replacement changes operators only and the text stays data. A
-   * question of stop words gives an empty query, which matches nothing.
+   * The text branch. Any word of the question is enough: with "and" a whole question matches nothing.
+   * The words are lexemes that `array_to_tsvector` quotes, so the text stays data. A question of stop
+   * words has none, and matches nothing.
    *
-   * `ts_rank`, not the `ts_rank_cd` of the message search: with "or" it prefers a chunk with more of
-   * the words to one that repeats a single word. It also looks each word up once, while the other
-   * tries the whole query at every position, too much for a question of hundreds of words.
+   * A chunk scores the sum of the weights of the words it holds, and a word weighs the more, the fewer
+   * rows hold it (the inverse document frequency of BM25). So the one chunk with a task key comes
+   * before many with "status" and "release", and a word that all of them hold weighs next to nothing.
+   * `PLAT-123` is two words here, `plat` and `-123`: another key of the project shares the first only.
+   *
+   * The rows are counted in `matched`, the only read of the table: a count over rows the reader may
+   * not read would show in the order. `held` is the row's vector cut down to the words of the question,
+   * made in one pass (`OFFSET 0` keeps the planner from computing it again for `words`). The weights
+   * are looked up row by row, at most AI_TEXT_MAX_WORDS of them, and `matched` is never joined to
+   * itself: the planner cannot tell how many rows match, and could take a nested loop over all pairs.
+   * They are `numeric`, so that the same words give the same sum and `ts_rank` decides.
    */
   private matching(text: string, accessible: Prisma.Sql): Prisma.Sql {
     return Prisma.sql`
       SELECT ${POINTERS}, NULL::float8 AS distance, true AS matches_text,
-             row_number() OVER (ORDER BY text_rank DESC, id) AS place
+             row_number() OVER (ORDER BY rarity DESC, text_rank DESC, id) AS place
       FROM (
-        SELECT ${POINTERS}, ts_rank(search_tsv, words.query) AS text_rank
-        FROM ai_chunks, (
-          SELECT replace(plainto_tsquery('russian'::regconfig, ${text}::text)::text,
-                         ' & ', ' | ')::tsquery AS query
-        ) words
-        WHERE ${accessible}
-          AND search_tsv @@ words.query
-        ORDER BY text_rank DESC, id
+        WITH asked AS MATERIALIZED (
+          SELECT array_agg(lexeme) AS lexemes,
+                 string_agg(array_to_tsvector(ARRAY[lexeme])::text, ' | ')::tsquery AS query
+          FROM (
+            SELECT lexeme
+            FROM unnest(tsvector_to_array(to_tsvector('russian'::regconfig, ${text}::text))) AS lexeme
+            ORDER BY (lexeme ~ '[0-9]') DESC, length(lexeme) DESC, lexeme
+            LIMIT ${AI_TEXT_MAX_WORDS}
+          ) kept
+        ),
+        matched AS MATERIALIZED (
+          SELECT ${POINTERS}, held, tsvector_to_array(held) AS words
+          FROM (
+            SELECT ${POINTERS},
+                   ts_filter(setweight(search_tsv, 'A'::"char", asked.lexemes), '{a}'::"char"[]) AS held
+            FROM ai_chunks, asked
+            WHERE ${accessible}
+              AND search_tsv @@ asked.query
+            OFFSET 0
+          ) readable
+        ),
+        weights AS MATERIALIZED (
+          SELECT word, round(ln(1 + (total - holding + 0.5) / (holding + 0.5)), 9) AS weight
+          FROM (
+            SELECT word, count(*) AS holding
+            FROM matched, unnest(words) AS word
+            GROUP BY word
+          ) counted, (SELECT count(*) AS total FROM matched) everything
+        )
+        SELECT ${POINTERS}, ts_rank(held, asked.query) AS text_rank,
+               (SELECT sum(weight) FROM weights WHERE word = ANY(matched.words)) AS rarity
+        FROM matched, asked
+        ORDER BY rarity DESC, text_rank DESC, id
         LIMIT ${AI_RETRIEVAL_LIMIT}
-      ) matched`;
+      ) best`;
   }
 
   /**
    * Fuses the branches by the places of their hits, as a distance and a text rank cannot be added
    * up. It works on what the branches returned and never goes back to `ai_chunks`: that would be a
-   * read without the access rule.
+   * read without the access rule. Of equal scores a match by words goes first: only chunks of both
+   * branches, 29 at most, can then stand before the best match by words, so it is always returned.
    */
   private async find(branches: Prisma.Sql[]): Promise<AiRetrievalHit[]> {
     const rows = await this.prisma.$queryRaw<HitRow[]>`
@@ -188,7 +228,7 @@ export class AiRetrievalRepository {
              sum(1.0 / (${AI_RRF_K}::int + place))::float8 AS score
       FROM (${Prisma.join(branches, ' UNION ALL ')}) hit
       GROUP BY ${POINTERS}
-      ORDER BY score DESC, id
+      ORDER BY score DESC, matches_text DESC, id
       LIMIT ${AI_RETRIEVAL_LIMIT}
     `;
     return rows.map((row) => ({

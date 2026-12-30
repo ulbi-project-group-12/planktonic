@@ -1191,7 +1191,9 @@ channel. The lists are read after the question is embedded and never kept. A hit
 a distance), never text: read the live rows, as a message may be edited or deleted after the query.
 The query is hybrid (UL-394): the 30 nearest vectors and the 30 best matches of the question's words
 (any of them; the generated column `search_tsv`, configuration `russian`), fused by reciprocal rank
-(`AI_RRF_K`). Both branches get the same access filter, a value built once, and the fusion never reads
+(`AI_RRF_K`). A word weighs the more, the fewer of the matching chunks hold it, counted only over
+chunks the reader may read; a question gives at most `AI_TEXT_MAX_WORDS` words, those with a digit
+first, then the longest. Both branches get the same access filter, a value built once, and the fusion never reads
 the table again. A hit of the text branch alone has `distance: null`. Direct and group conversations,
 text forwarded from them and messages about pull requests are in neither branch because the indexer
 never writes them (`isIndexed` for the channel, `readWindowMessages` for the messages); the search

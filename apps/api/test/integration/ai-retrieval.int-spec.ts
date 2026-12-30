@@ -23,6 +23,7 @@ import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-g
 import {
   AI_RETRIEVAL_LIMIT,
   AI_RRF_K,
+  AI_TEXT_MAX_WORDS,
   AiRetrievalRepository,
   type AiTextSearch,
   type AiVectorSearch,
@@ -634,8 +635,8 @@ describe('the two branches together (UL-394)', () => {
     const hits = await repository.findHybrid({ ...lists(f), text });
 
     expect(hits).toHaveLength(AI_RETRIEVAL_LIMIT);
-    // Second in both branches beats first in one; the two first ones are equal and go by id.
-    expect(ids(hits).slice(0, 3)).toEqual([near[1], ...[near[0]!, exact].sort()]);
+    // Second in both branches beats first in one; of the two first ones the match by words leads.
+    expect(ids(hits).slice(0, 3)).toEqual([near[1], exact, near[0]]);
     const [both, ...ones] = hits;
     expect(both).toMatchObject({ matchesText: true, distance: expect.any(Number) as number });
     expect(both!.score).toBeCloseTo(2 / (AI_RRF_K + 2), 10);
@@ -657,6 +658,76 @@ describe('the two branches together (UL-394)', () => {
     });
 
     expect(await foundBy(method)(f, await member(f))).toEqual([open]);
+  });
+
+  it('put the only chunk with the exact key before many with the common words', async () => {
+    const f = await fixture();
+    const text = 'What is the status of the PLAT-123 release';
+    // The nearest and the oldest, without a word: it ties with the best match by words.
+    const nearest = await chunk(f, { channelId: f.publicChannelId, content: 'other words' });
+    const common = [];
+    for (let step = 1; step <= AI_RETRIEVAL_LIMIT + 1; step += 1) {
+      common.push(
+        await chunk(f, {
+          channelId: f.publicChannelId,
+          content: 'status of the release: PLAT-77 is next, the status is good',
+          vector: vectorAt(step / 10),
+        }),
+      );
+    }
+    const exact = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'PLAT-123',
+      vector: fakeEmbedding(QUESTION).map((value) => -value),
+    });
+    const both = common.slice(0, AI_RETRIEVAL_LIMIT - 1);
+
+    expect(ids(await repository.findByText({ ...lists(f), text }))).toEqual([exact, ...both]);
+    expect(ids(await repository.findNearest(lists(f)))).toEqual([nearest, ...both]);
+    // The worst case of the fusion: 29 chunks of both branches come first, and it is still there.
+    expect(ids(await repository.findHybrid({ ...lists(f), text }))).toEqual([...both, exact]);
+  });
+
+  it('weigh a word by the chunks its reader may read, not by the closed ones', async () => {
+    const [f, foreign] = [await fixture(), await fixture()];
+    const closed = await privateChannel(f);
+    const open = { channelId: f.publicChannelId };
+    const zebras = [
+      await chunk(f, { ...open, content: 'a zebra' }),
+      await chunk(f, { ...open, content: 'a zebra' }),
+    ];
+    const exact = await chunk(f, { ...open, content: 'PLAT-123' });
+    const text = 'PLAT-123 or a zebra?';
+    const byText = (channelIds: string[]) =>
+      repository.findByText({ ...lists(f), channelIds, text });
+    const before = await byText([f.publicChannelId]);
+    expect(ids(before)).toEqual([exact, ...zebras]);
+
+    for (let i = 0; i < 10; i += 1) {
+      await chunk(f, { channelId: closed, content: 'PLAT-123' });
+      await chunk(foreign, { channelId: foreign.publicChannelId, content: 'PLAT-123' });
+    }
+
+    expect(await byText([f.publicChannelId])).toEqual(before);
+    // For one who reads the closed channel the key is the common word: the counts do matter.
+    expect(ids(await byText([f.publicChannelId, closed])).slice(0, 2)).toEqual(zebras);
+  });
+
+  it('look for 50 words of a longer question: those with a digit, then the longest', async () => {
+    const f = await fixture();
+    const letter = (n: number) => String.fromCodePoint(97 + n);
+    const long = Array.from(
+      { length: AI_TEXT_MAX_WORDS + 10 },
+      (_, i) => `zq${letter(Math.floor(i / 26))}${letter(i % 26)}zqk`,
+    );
+    const open = { channelId: f.publicChannelId };
+    const all = await chunk(f, { ...open, content: long.join(' ') });
+    const key = await chunk(f, { ...open, content: 'PLAT-123' });
+    const short = await chunk(f, { ...open, content: 'an ox' });
+    const byText = async (text: string) => ids(await repository.findByText({ ...lists(f), text }));
+
+    expect(await byText('ox')).toEqual([short]);
+    expect((await byText(`ox ${long.join(' ')} PLAT-123`)).sort()).toEqual([all, key].sort());
   });
 
   it('match words in another form, in Russian and in English', async () => {
