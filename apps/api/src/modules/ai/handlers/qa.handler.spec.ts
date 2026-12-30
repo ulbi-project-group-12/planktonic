@@ -253,6 +253,27 @@ describe('QaHandler: an answer', () => {
     expect(sent[0]!.match(/<source id/g)).toHaveLength(AI_QA_MAX_SOURCES);
   });
 
+  it('gives each of the six leading hits room for its message with the exact word', async () => {
+    const talk = 'long talk about the thing '.repeat(24);
+    // Six windows of twenty; two or three of them fill a prompt. The key is in the very last message.
+    const rows = Array.from({ length: 120 }, (_, n) =>
+      row(n + 1, `#${String(n + 1)}# ${n === 119 ? `PLAT-123 is late, ${talk}` : talk}`),
+    );
+    const hits = Array.from({ length: 6 }, (_, window) =>
+      hit(...Array.from({ length: 20 }, (_one, n) => window * 20 + n + 1)),
+    );
+    const { run, sent } = setup({ rows, hits });
+
+    await run({ question: 'What is the status of the plat-123 thing?' });
+
+    expect(sent[0]).toContain('PLAT-123 is late');
+    const shown = [...sent[0]!.matchAll(/#(\d+)#/g)].map((match) => Number(match[1]));
+    expect(new Set(shown.map((n) => Math.ceil(n / 20)))).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+    // The order of the search stays, and the room is used up.
+    expect(shown).toEqual(shown.toSorted((a, b) => a - b));
+    expect(sent[0]!.length).toBeGreaterThan(AI_QA_MAX_CHARS * 0.8);
+  });
+
   it('names the channels the texts came from', async () => {
     const { run } = setup({ rows: [row(1, 'a', 'c1'), row(2, 'b', 'c2'), row(3, 'c', 'c1')] });
     expect((await run()).readScope).toEqual({ channelIds: ['c1', 'c2'], projectIds: [] });

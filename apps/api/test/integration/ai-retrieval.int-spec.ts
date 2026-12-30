@@ -663,9 +663,15 @@ describe('the two branches together (UL-394)', () => {
   it('put the only chunk with the exact key before many with the common words', async () => {
     const f = await fixture();
     const text = 'What is the status of the PLAT-123 release';
-    // The nearest and the oldest, without a word: it ties with the best match by words.
+    // The nearest one holds no word of the question.
     const nearest = await chunk(f, { channelId: f.publicChannelId, content: 'other words' });
     const common = [];
+    // Between the third and the fourth of the common ones, in the vector branch only.
+    const plain = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'other words',
+      vector: vectorAt(0.35),
+    });
     for (let step = 1; step <= AI_RETRIEVAL_LIMIT + 1; step += 1) {
       common.push(
         await chunk(f, {
@@ -680,12 +686,25 @@ describe('the two branches together (UL-394)', () => {
       content: 'PLAT-123',
       vector: fakeEmbedding(QUESTION).map((value) => -value),
     });
-    const both = common.slice(0, AI_RETRIEVAL_LIMIT - 1);
 
-    expect(ids(await repository.findByText({ ...lists(f), text }))).toEqual([exact, ...both]);
-    expect(ids(await repository.findNearest(lists(f)))).toEqual([nearest, ...both]);
-    // The worst case of the fusion: 29 chunks of both branches come first, and it is still there.
-    expect(ids(await repository.findHybrid({ ...lists(f), text }))).toEqual([...both, exact]);
+    expect(ids(await repository.findByText({ ...lists(f), text }))).toEqual([
+      exact,
+      ...common.slice(0, 29),
+    ]);
+    expect(ids(await repository.findNearest(lists(f)))).toEqual([
+      nearest,
+      ...common.slice(0, 3),
+      plain,
+      ...common.slice(3, 28),
+    ]);
+    // The first three of either branch lead: the best of each, after those of both. In the rest,
+    // too, both beats one: `plain`, the fifth nearest, comes after all of them and is cut off.
+    expect(ids(await repository.findHybrid({ ...lists(f), text }))).toEqual([
+      ...common.slice(0, 2),
+      exact,
+      nearest,
+      ...common.slice(2, 28),
+    ]);
   });
 
   it('weigh a word by the chunks its reader may read, not by the closed ones', async () => {

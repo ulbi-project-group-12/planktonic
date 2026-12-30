@@ -13,6 +13,12 @@ export const AI_RETRIEVAL_LIMIT = 30;
 export const AI_RRF_K = 60;
 
 /**
+ * The first hits of each branch come before all others, six chunks at most: by the fused score alone
+ * a chunk that one branch found can stand behind 29 that both found, too far down for a prompt.
+ */
+export const AI_LEADING_HITS = 3;
+
+/**
  * The text branch looks for this many different words of a question at most: every matching row is
  * compared with each of them. Of a longer question it keeps those with a digit (task keys, versions),
  * then the longest, as the common words of a language are short.
@@ -40,7 +46,10 @@ export interface AiRetrievalHit {
   distance: number | null;
   /** The text branch found it: it holds a word of the question. */
   matchesText: boolean;
-  /** Its places in the branches, fused: the higher, the better. Compares hits of one search only. */
+  /**
+   * Its places in the branches, fused: the higher, the better. Orders the hits of one search, after
+   * those that lead a branch ({@link AI_LEADING_HITS}).
+   */
   score: number;
 }
 
@@ -219,8 +228,8 @@ export class AiRetrievalRepository {
   /**
    * Fuses the branches by the places of their hits, as a distance and a text rank cannot be added
    * up. It works on what the branches returned and never goes back to `ai_chunks`: that would be a
-   * read without the access rule. Of equal scores a match by words goes first: only chunks of both
-   * branches, 29 at most, can then stand before the best match by words, so it is always returned.
+   * read without the access rule. The first AI_LEADING_HITS of either branch lead; among them and among the
+   * rest the score decides, and of equal scores a match by words goes first.
    */
   private async find(branches: Prisma.Sql[]): Promise<AiRetrievalHit[]> {
     const rows = await this.prisma.$queryRaw<HitRow[]>`
@@ -228,7 +237,7 @@ export class AiRetrievalRepository {
              sum(1.0 / (${AI_RRF_K}::int + place))::float8 AS score
       FROM (${Prisma.join(branches, ' UNION ALL ')}) hit
       GROUP BY ${POINTERS}
-      ORDER BY score DESC, matches_text DESC, id
+      ORDER BY (min(place) <= ${AI_LEADING_HITS}::int) DESC, score DESC, matches_text DESC, id
       LIMIT ${AI_RETRIEVAL_LIMIT}
     `;
     return rows.map((row) => ({

@@ -1193,7 +1193,7 @@ The query is hybrid (UL-394): the 30 nearest vectors and the 30 best matches of 
 (any of them; the generated column `search_tsv`, configuration `russian`), fused by reciprocal rank
 (`AI_RRF_K`). A word weighs the more, the fewer of the matching chunks hold it, counted only over
 chunks the reader may read; a question gives at most `AI_TEXT_MAX_WORDS` words, those with a digit
-first, then the longest. Both branches get the same access filter, a value built once, and the fusion never reads
+first, then the longest. The first `AI_LEADING_HITS` of either branch lead the fused list. Both branches get the same access filter, a value built once, and the fusion never reads
 the table again. A hit of the text branch alone has `distance: null`. Direct and group conversations,
 text forwarded from them and messages about pull requests are in neither branch because the indexer
 never writes them (`isIndexed` for the channel, `readWindowMessages` for the messages); the search
@@ -1254,7 +1254,8 @@ such block of a deeply nested answer. A client that draws the markers must leave
 **Questions (`QA`, UL-397).** The question is embedded, the search gives the best windows of
 messages, and at most 120 messages go to the model, the best first, cut to 2 000 characters each:
 the whole prompt stays under 20 000 characters, and the sources take what the rules and the question
-leave (`qa.prompt.ts`). The messages are read right before each model is asked. A `THREAD` is searched
+leave (`qa.prompt.ts`). Each of the six leading hits first gets an equal share of that room, its
+messages with the rarest words of the question first. The messages are read right before each model is asked. A `THREAD` is searched
 as its whole channel, as the index knows no threads yet.
 Between that read and the send `confirmReadable` asks for every source of the prompt again. An
 embedding provider that is down (5xx, 408, no answer) costs an attempt, and the job tries once more; one

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AiChatMessage } from '../ai-provider.js';
-import type { AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
+import { AI_LEADING_HITS, type AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
 import type { AiSourceDoc } from '../sources/ai-message-sources.js';
 import { asData, clipData, numberSources } from '../sources/ai-source-prompt.js';
 import { notEnoughEn } from './messages/en/qa.js';
@@ -62,27 +62,90 @@ Rules:
 - citations: the ids of all the sources the answer uses.
 - sufficient: false when the sources do not answer the question; leave answer and citations empty then.`;
 
-/** The prompt of one question and what its answer may refer to. */
-export function buildQaPrompt(question: string, docs: readonly AiSourceDoc[]) {
+/** What the number of a source may add to it as one of a list: two more digits and a line break. */
+const NUMBERED_CHARS = 3;
+
+/**
+ * The prompt of one question and what its answer may refer to. `docs` are the messages of `hits`, in
+ * that order, and stay in it.
+ */
+export function buildQaPrompt(
+  question: string,
+  docs: readonly AiSourceDoc[],
+  hits: readonly (readonly string[])[],
+) {
   const asked = `<question>${asData(question)}</question>`;
+  const clipped = docs.map((doc) => ({
+    ...doc,
+    data: Object.fromEntries(
+      Object.entries(doc.data).map(([key, value]) => [
+        key,
+        typeof value === 'string' ? clipData(value, AI_QA_MAX_TEXT_CHARS) : value,
+      ]),
+    ),
+  }));
+  const limits = {
+    maxSources: AI_QA_MAX_SOURCES,
+    maxChars: AI_QA_MAX_CHARS - SYSTEM_PROMPT.length - asked.length - 1,
+  };
   const numbered = numberSources(
-    docs.map((doc) => ({
-      ...doc,
-      data: Object.fromEntries(
-        Object.entries(doc.data).map(([key, value]) => [
-          key,
-          typeof value === 'string' ? clipData(value, AI_QA_MAX_TEXT_CHARS) : value,
-        ]),
-      ),
-    })),
-    {
-      maxSources: AI_QA_MAX_SOURCES,
-      maxChars: AI_QA_MAX_CHARS - SYSTEM_PROMPT.length - asked.length - 1,
-    },
+    withRoomForLeaders(question, clipped, hits, limits.maxChars),
+    limits,
   );
   const messages: AiChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: `${asked}\n${numbered.block}` },
   ];
   return { ...numbered, messages };
+}
+
+/**
+ * The sources that fit, in their order. Two or three windows of long messages fill a prompt, so each of the
+ * hits that lead the search first gets an equal share of the room, and what one leaves goes to the
+ * next. The rest is filled in order. Within its share a hit gives the messages with the rarest words
+ * of the question first: the one with the exact word may be the last of twenty.
+ */
+function withRoomForLeaders(
+  question: string,
+  docs: readonly AiSourceDoc[],
+  hits: readonly (readonly string[])[],
+  maxChars: number,
+): AiSourceDoc[] {
+  const byId = new Map(docs.map((doc) => [doc.ref.id, doc]));
+  // By either branch, so twice the constant.
+  const leaders = hits
+    .slice(0, 2 * AI_LEADING_HITS)
+    .map((ids) => ids.flatMap((id) => byId.get(id) ?? []));
+  const weigh = wordWeights(question, [...new Set(leaders.flat())]);
+  const taken = new Set<AiSourceDoc>();
+  let length = 0;
+  const take = (doc: AiSourceDoc, room: number) => {
+    if (taken.has(doc) || taken.size >= AI_QA_MAX_SOURCES) return;
+    const longer = length + numberSources([doc]).block.length + NUMBERED_CHARS;
+    if (longer > room) return;
+    length = longer;
+    taken.add(doc);
+  };
+  for (const [index, leader] of leaders.entries()) {
+    const room = (maxChars * (index + 1)) / leaders.length;
+    for (const doc of leader.toSorted((a, b) => weigh(b) - weigh(a))) take(doc, room);
+  }
+  for (const doc of docs) take(doc, maxChars);
+  return docs.filter((doc) => taken.has(doc));
+}
+
+/** The words as they are written, `PLAT-123` as one; a word counts the more, the fewer docs hold it. */
+function wordWeights(question: string, docs: readonly AiSourceDoc[]): (doc: AiSourceDoc) => number {
+  const words = question.toLowerCase().match(/[\p{L}\p{N}]+(?:[-_./][\p{L}\p{N}]+)*/gu) ?? [];
+  const scored = docs.map((doc) => ({
+    doc,
+    text: asData([doc.data.text ?? '', doc.data.forwarded ?? '']).toLowerCase(),
+    weight: 0,
+  }));
+  for (const word of new Set(words)) {
+    const holding = scored.filter(({ text }) => text.includes(word));
+    for (const one of holding) one.weight += 1 / holding.length;
+  }
+  const weights = new Map(scored.map(({ doc, weight }) => [doc, weight]));
+  return (doc) => weights.get(doc) ?? 0;
 }
