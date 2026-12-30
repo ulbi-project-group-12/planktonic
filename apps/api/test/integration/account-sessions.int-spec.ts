@@ -12,13 +12,20 @@ import { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io-client';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
+import { keptByRecheck } from './support/recheck.js';
 import { useStand } from './support/stand.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
   .mockResolvedValue(false);
+// The timer could close the socket that one test below leaves open with an ended session.
+const sessionCheck = vi
+  .spyOn(RealtimeService.prototype, 'startSessionCheck')
+  .mockReturnValue(undefined);
 afterAll(() => {
   passwordBreach.mockRestore();
+  sessionCheck.mockRestore();
 });
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -265,6 +272,7 @@ describe('DELETE /api/auth/sessions', () => {
     const laptop = await signIn('ada@example.com');
     const phone = await signIn('ada@example.com');
     const phoneSocket = await stand.connect(stand.apps[1]!, 'phone', { token: phone.accessToken });
+    await keptByRecheck(stand.apps[1]!, phoneSocket);
     // What a crash between the commit and the disconnects leaves: the row revoked, the socket open.
     await stand.prisma.session.update({
       where: { id: phone.sid },

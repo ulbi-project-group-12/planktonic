@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../src/core/config/env.js';
 import type { Socket } from 'socket.io-client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
@@ -44,11 +44,20 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
 import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
+import { keptByRecheck } from './support/recheck.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 import { waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
+
+// The timer could close the socket that one test below leaves open with an ended session.
+const sessionCheck = vi
+  .spyOn(RealtimeService.prototype, 'startSessionCheck')
+  .mockReturnValue(undefined);
+afterAll(() => {
+  sessionCheck.mockRestore();
+});
 
 interface Listener {
   client: Socket;
@@ -794,6 +803,7 @@ describe('message:new after commit, across instances', () => {
     const revokedSocket = await stand.connect(apps[1]!, 'member, revoked', {
       token: session.token,
     });
+    await keptByRecheck(apps[1]!, revokedSocket);
     const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
     const events = recordEvents(revokedSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
 

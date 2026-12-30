@@ -26,6 +26,7 @@ import { RealtimeService } from '../../src/modules/realtime/realtime.service.js'
 import { recordEvents } from './support/events.js';
 import { accessToken, authorization, createChannel } from './support/http.js';
 import { createMailbox } from './support/mail.js';
+import { keptByRecheck } from './support/recheck.js';
 import { useStand } from './support/stand.js';
 import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
@@ -391,6 +392,7 @@ describe('personal events of an ended session whose disconnect was lost', () => 
         await stand.connect(two!, 'ended, tab B', { token }),
       ];
       const other = await stand.connect(two!, 'other session');
+      for (const tab of [tabA, tabB]) await keptByRecheck(two!, tab);
       const events = [tabA, tabB, other].map((socket) =>
         recordEvents(socket, READ_UPDATED_EVENT, ReadUpdatedEvent.parse),
       );
