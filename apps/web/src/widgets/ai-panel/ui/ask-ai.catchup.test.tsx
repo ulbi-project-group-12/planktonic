@@ -22,9 +22,14 @@ import { server } from '@/shared/api-mocks-node';
 import type { Locale } from '@/shared/i18n';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { getAskDraft, resetAskDrafts, updateAskDraft } from '../model/ask-drafts';
-import { readStoredRequestId, storeRequestId } from '../model/stored-request';
+import { readStoredRequestId, rememberCatchUp, storeRequestId } from '../model/stored-request';
 import { AiPanel } from './ai-panel';
 
+const nav = vi.hoisted(() => ({ pathname: '/channel' }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<object>()),
+  usePathname: () => nav.pathname,
+}));
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
 const SLUG = 'team';
@@ -77,6 +82,7 @@ function open({ locale }: { locale?: Locale } = {}) {
   return renderWithApi(<Page />, { queryClient, locale });
 }
 
+type View = ReturnType<typeof open>;
 const opener = () => screen.getByRole('button', { name: 'Opener', hidden: true });
 const press = (afterSeq = '120') => {
   act(() => {
@@ -131,6 +137,7 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     Element.prototype.scrollIntoView = () => undefined;
     requests = {};
     posts = [];
+    nav.pathname = '/channel';
     respond = accepted;
     outcome = 'catch-up';
     server.use(
@@ -378,6 +385,238 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     });
     expect(await screen.findByText(/The answer is hidden/)).toBeInTheDocument();
     expectNoName();
+  });
+
+  describe('with a stored request whose state is not known', () => {
+    /** The answers to the reads, one by one; the last one stays. */
+    let reads: (() => Response | Promise<Response>)[];
+    let readCount: number;
+    const state = (name: Parameters<typeof aiRequestMock>[0]) => () => {
+      const scope = { type: 'CHANNEL', workspaceSlug: SLUG, channelId: CHANNEL };
+      const old = { id: OLD, kind: 'CATCHUP', scope, afterSeq: '120', question: null };
+      return HttpResponse.json({ ...aiRequestMock(name), ...old });
+    };
+    const OLD = id(50);
+
+    beforeEach(() => {
+      storeRequestId(SLUG, OLD);
+      rememberCatchUp(SLUG, `${CHANNEL}:120`, OLD);
+      readCount = 0;
+      server.use(
+        http.get(`*/api/ai/requests/${OLD}`, () => {
+          readCount += 1;
+          return (reads.length > 1 ? reads.shift()! : reads[0]!)();
+        }),
+      );
+    });
+
+    it.each([
+      ['failed', state('error')],
+      ['cancelled', state('cancelled')],
+      ['gone', () => new HttpResponse(null, { status: 404 })],
+    ] as const)('asks anew within the press when it is %s', async (_name, read) => {
+      const held = holdAnswer(read);
+      reads = [held.handler];
+      open();
+      press();
+      await held.asked;
+      // A second press in between is the same one.
+      press();
+      expect(posts).toEqual([]);
+      held.answer();
+      await summary();
+      expect(posts).toHaveLength(1);
+      expect(readStoredRequestId(SLUG)).toBe(id(1));
+      // The old one is not kept as an earlier question.
+      await click('New question');
+      expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
+    });
+
+    it.each(['catch-up', 'hidden', 'queued', 'running'] as const)(
+      'opens it without a new one when it is %s',
+      async (name) => {
+        reads = [state(name)];
+        open();
+        press();
+        await waitFor(() => {
+          expect(heading()).toBeInTheDocument();
+        });
+        expect(readStoredRequestId(SLUG)).toBe(OLD);
+        expect(posts).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['no network', () => HttpResponse.error()],
+      ['403', () => refused(403, 'auth.forbidden')],
+      ['429', () => refused(429, 'request.rate_limited', { retryAfterMs: 50 })],
+      ['503', () => refused(503, 'server.unavailable')],
+    ] as const)(
+      'sends nothing blindly after a failed read (%s)',
+      async (_name, failure) => {
+        reads = [failure, state('error')];
+        open();
+        press();
+        await waitFor(() => {
+          expect(readCount).toBe(1);
+        });
+        await act(() => new Promise((done) => setTimeout(done, 100)));
+        expect(posts).toEqual([]);
+        expect(button('New question')).toBeEnabled();
+        // The next read is the usual one, and only it decides.
+        await waitFor(
+          () => {
+            expect(readCount).toBe(2);
+          },
+          { timeout: 5000 },
+        );
+        await summary();
+        expect(posts).toHaveLength(1);
+      },
+      10_000,
+    );
+
+    it('asks anew when it failed since the panel last looked, but not when it fails later', async () => {
+      reads = [state('running')];
+      const { queryClient } = open();
+      press();
+      await screen.findByRole('button', { name: 'Cancel' });
+      act(() => {
+        queryClient.setQueryData(getAiRequestGetQueryKey(OLD), {
+          ...aiRequestMock('error'),
+          id: OLD,
+        });
+      });
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(posts).toEqual([]);
+
+      act(() => {
+        queryClient.setQueryData(getAiRequestGetQueryKey(OLD), {
+          ...aiRequestMock('running'),
+          id: OLD,
+        });
+      });
+      await close();
+      reads = [state('error')];
+      press();
+      await summary();
+      expect(posts).toHaveLength(1);
+    });
+
+    it('does not ask anew for one that the person cancels meanwhile', async () => {
+      const held = holdAnswer(state('cancelled'));
+      reads = [held.handler];
+      server.use(http.post(`*/api/ai/requests/${OLD}/cancel`, state('cancelled')));
+      const { queryClient } = open();
+      queryClient.setQueryData(getAiRequestGetQueryKey(OLD), {
+        ...aiRequestMock('running'),
+        id: OLD,
+      });
+      press();
+      await held.asked;
+      await click('Cancel');
+      expect(await screen.findByText(/was cancelled/)).toBeInTheDocument();
+      held.answer();
+      expect(posts).toEqual([]);
+    });
+
+    it.each([
+      [
+        'another workspace',
+        (view: View) => {
+          view.rerender(<Page slug="other-team" />);
+        },
+      ],
+      [
+        'another channel',
+        (view: View) => {
+          nav.pathname = '/other';
+          view.rerender(<Page />);
+        },
+      ],
+      [
+        'the end of the session',
+        async () => {
+          await signOut().catch(() => undefined);
+        },
+      ],
+      ['"New question"', () => click('New question')],
+      ['the panel closed', () => close()],
+    ] as const)('drops the late state after %s', async (_name, leave) => {
+      const held = holdAnswer(state('error'));
+      reads = [held.handler];
+      server.use(http.post('*/api/auth/logout', () => new HttpResponse(null, { status: 204 })));
+      const view = open();
+      press();
+      await held.asked;
+      await act(async () => {
+        await leave(view);
+      });
+      held.answer();
+      await act(() => new Promise((done) => setTimeout(done, 50)));
+      expect(posts).toEqual([]);
+    });
+
+    it('does not ask anew when the person comes back to it', async () => {
+      const held = holdAnswer(state('error'));
+      reads = [held.handler, state('error')];
+      open();
+      press();
+      await held.asked;
+      await click('New question');
+      await click('Back to the earlier question');
+      held.answer();
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(posts).toEqual([]);
+    });
+
+    it('does not take the failure of a newer one for its own', async () => {
+      const held = holdAnswer(state('error'));
+      reads = [held.handler];
+      outcome = 'error';
+      open();
+      press();
+      await held.asked;
+      press('130');
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(readStoredRequestId(SLUG)).toBe(id(1));
+      expect(posts.map(({ afterSeq }) => afterSeq)).toEqual(['130']);
+      held.answer();
+    });
+
+    it('drops the late state after a press for another position', async () => {
+      const held = holdAnswer(state('error'));
+      reads = [held.handler];
+      open();
+      press();
+      await held.asked;
+      press('130');
+      await summary();
+      held.answer();
+      await act(() => new Promise((done) => setTimeout(done, 50)));
+      expect(posts.map(({ afterSeq }) => afterSeq)).toEqual(['130']);
+      expect(readStoredRequestId(SLUG)).toBe(id(1));
+    });
+  });
+
+  it('asks under a new key after "New question", which waits for the answer to come', async () => {
+    const held = holdAnswer(() => HttpResponse.error());
+    respond = held.handler;
+    open();
+    press();
+    await held.asked;
+    // So no answer can come after it and bring the key or the request back.
+    expect(button('New question')).toBeDisabled();
+    held.answer();
+    await screen.findByRole('alert');
+    await click('New question');
+    expect(getAskDraft(SLUG).retryKeys).toEqual({});
+    await close();
+    respond = accepted;
+    press();
+    await summary();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.clientRequestId).not.toBe(posts[0]?.clientRequestId);
   });
 
   // The cached list still has the channel: it is not read again, or that read fails.

@@ -15,6 +15,7 @@ import { CatchUpButton } from './catch-up-button';
 import { ChannelView } from './channel-view';
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/channel',
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
