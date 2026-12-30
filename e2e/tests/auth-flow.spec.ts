@@ -91,6 +91,8 @@ test('registration, sign-in, protected page and sign-out', async ({ page }) => {
   await userMenu(page, user.name).click();
   await page.getByRole('menuitem', { name: t('layout.header.userMenu.signOut') }).click();
   await expect(page).toHaveURL(/\/login/);
+  // The browser alone shows this page too. That the server ended the session: nothing to refresh.
+  expect((await page.request.post('/api/auth/refresh')).status()).toBe(401);
 
   await page.goto('/workspaces');
   await expect(page).toHaveURL(/\/login/);
