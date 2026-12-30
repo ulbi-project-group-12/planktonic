@@ -22,7 +22,9 @@ export default defineConfig({
   reporter: process.env.CI
     ? [['github'], ['html', { open: 'never', outputFolder: 'playwright-report/visual' }]]
     : [['list']],
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002 } },
+  // Tight on purpose: with the defaults (threshold 0.2) and a share of the picture, all avatars,
+  // all input borders or a light tint could disappear unnoticed.
+  expect: { toHaveScreenshot: { maxDiffPixels: 30, threshold: 0.05 } },
   use: {
     ...devices['Desktop Chrome'],
     baseURL: `http://127.0.0.1:${port}`,

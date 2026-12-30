@@ -43,9 +43,12 @@ const ThemeDecorator: Decorator = (Story, context) => {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
+    // As the app does (features/theme-switch): native controls follow the theme.
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     document.body.style.backgroundColor = dark ? 'var(--bg-app)' : '';
     return () => {
       document.documentElement.classList.remove('dark');
+      document.documentElement.style.colorScheme = '';
       document.body.style.backgroundColor = '';
     };
   }, [dark]);

@@ -16,8 +16,15 @@ const types = {
 };
 
 createServer((request, response) => {
-  const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-  const file = normalize(join(root, decodeURIComponent(pathname)));
+  let file;
+  try {
+    const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+    file = normalize(join(root, decodeURIComponent(pathname)));
+  } catch {
+    // A malformed address or escape (`/%zz`).
+    response.writeHead(400).end();
+    return;
+  }
   if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
     response.writeHead(404).end();
     return;

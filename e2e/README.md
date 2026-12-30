@@ -114,9 +114,9 @@ row, the sidebar, the board, a board card, sign-in and the task card. They need 
 database: every answer comes from the story's mocks. The list of screens is in the spec, by hand.
 
 In CI this is the workflow `visual`, run by pull requests that touch `apps/web`, `packages/config`,
-`packages/contracts`, the lockfile or the tests themselves. It is **not a required check**: a red
-run does not block a merge, but look before you merge. The artifact `visual-diff` has the expected
-picture, the actual one and the difference.
+`packages/contracts`, the lockfile or the tests themselves, and by pushes to `main` that touch the
+same paths. It is **not a required check**: a red run does not block a merge, but look before you
+merge. The artifact `visual-diff` has the expected picture, the actual one and the difference.
 
 The tests run on Linux only and are skipped elsewhere, because other systems draw fonts
 differently. So baselines are never made on your machine:
@@ -126,9 +126,13 @@ differently. So baselines are never made on your machine:
 3. Copy the ones that changed into `e2e/visual/__screenshots__/` and commit them in the same pull
    request. The workflow itself commits nothing.
 
-Update them when a change is meant to alter a screen, or after a Playwright upgrade. The author
-looks at every changed picture (right screen and theme, no error or skeleton, the app's font, no
-real person's data), and so does the reviewer: GitHub shows old and new side by side.
+A picture differs when more than 30 pixels do (`threshold: 0.05`): do not raise the limit for all
+pictures because one of them is noisy, find the reason.
+
+Update them when a change is meant to alter a screen, after a Playwright upgrade, or after a change
+of the runner image (monospace text uses a system font). The author looks at every changed picture
+(right screen and theme, no error or skeleton, the app's font, no real person's data), and so does
+the reviewer: GitHub shows old and new side by side.
 
 On Linux, after `pnpm --filter @app/web build-storybook`: `pnpm --filter @app/e2e test:visual`.
 

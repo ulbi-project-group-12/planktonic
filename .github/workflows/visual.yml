@@ -11,8 +11,29 @@ on:
       - 'packages/contracts/**'
       - 'e2e/visual/**'
       - 'e2e/playwright.visual.config.ts'
-      - 'pnpm-lock.yaml'
+      - 'e2e/package.json'
+      - 'scripts/e2e-playwright-install.sh'
+      - '.github/actions/**'
       - '.github/workflows/visual.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+  # Two pull requests that are each green can still leave the baselines stale together.
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/config/**'
+      - 'packages/contracts/**'
+      - 'e2e/visual/**'
+      - 'e2e/playwright.visual.config.ts'
+      - 'e2e/package.json'
+      - 'scripts/e2e-playwright-install.sh'
+      - '.github/actions/**'
+      - '.github/workflows/visual.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
   workflow_dispatch:
     inputs:
       update:
@@ -23,8 +44,9 @@ on:
 permissions:
   contents: read
 
+# On main every commit has its own group: no run is cancelled, a waiting one included.
 concurrency:
-  group: visual-${{ github.event.pull_request.number || github.ref }}
+  group: visual-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
