@@ -1188,8 +1188,11 @@ request. A thread without a live reply of a person has no row. Threads of direct
 write no event, and the job skips them.
 
 `ai reindex-channel` builds the channel windows only, not the threads (UL-1089 will add them). A thread that is not in the index
-(older than UL-390, made by another model, or left out by a job that failed or found AI off) gets there
-with the next reply, edit or deletion in it: its first 200 replies then, later ones block by block. Rows
+(older than UL-390, made by another model, or left out by a job that failed or found AI off) comes back only
+in the parts that a later change builds. A new, edited or deleted reply among the first 200, or a change of
+the root, builds the first 200 replies. One from reply 201 on builds only its own block of 20: a new reply
+201 does not bring back the 200 before it. So a thread of up to 200 replies comes back whole with any
+change; in a longer one, the blocks that no change builds stay out of the search until UL-1089. Rows
 with an old text do not come of this: the change that made it old has removed them.
 
 A next source (a task, a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
@@ -1199,7 +1202,7 @@ All of this needs every api and every worker to run a version with UL-389, so se
 variables only then. An older api accepts an edit or a deletion and leaves the old text in
 `ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
 and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
-`reindex-thread` job, and that thread waits for its next change. A later start of the newer version repairs neither. After a rollback, or a deploy that
+`reindex-thread` job, and the blocks of that job wait for the next change that builds them (see above). A later start of the newer version repairs neither. After a rollback, or a deploy that
 mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
 once only the newer version runs, and delete the rows of threads, which that command does not check
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).

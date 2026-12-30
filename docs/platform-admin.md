@@ -132,8 +132,14 @@ windows around a new, edited or deleted message by itself, half a minute later o
 was off then, run the command for the channel once it is on.
 
 The command does not index the replies in threads (UL-390). The worker does that by itself after a reply is
-sent, edited or deleted, and an older thread gets into the index with its next change. After a change of
-the model the threads leave the search in the same way until then. UL-1089 will add them to the command.
+sent, edited or deleted, but only for a part of the thread:
+
+- a change among the first 200 replies, or of the message the thread hangs on, builds the first 200 replies;
+- a change of reply 201 or a later one builds only its own block of 20 replies.
+
+So an older thread of up to 200 replies gets into the index whole with its next change. In a longer one,
+the blocks that no change builds stay out of the search until the command covers threads (UL-1089). The
+same holds for every thread after a change of the model.
 
 Running the command twice is safe: windows that did not change are not sent again.
 
@@ -176,8 +182,10 @@ runs, delete them for all channels: nothing in a row tells whether an old api le
 DELETE FROM ai_chunks WHERE source_type = 'THREAD';
 ```
 
-The search does not find the threads until they are built again: each with its next reply, edit or
-deletion, or all of them by the command once it covers threads (UL-1089).
+The search does not find the threads until they are built again. A thread of up to 200 replies comes back
+whole with its next reply, edit or deletion. In a longer one, a change among the first 200 replies or of
+the message the thread hangs on brings back those 200, and a later reply only its own block of 20. All the
+rest comes back only by the command, once it covers threads (UL-1089).
 
 ## Locally
 
