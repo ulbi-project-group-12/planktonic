@@ -2,11 +2,14 @@
 
 import dynamic from 'next/dynamic';
 import { useParams, usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useState, type ReactNode } from 'react';
 import { WorkspaceSlug } from '@app/contracts';
+import { takeCatchUp, useCatchUpIntent } from '@/entities/ai-request';
 import { ConnectionBanner } from '@/features/connection-status';
 import { IosInstallHint } from '@/features/install-hint';
 import { routes } from '@/shared/config';
+import { toast } from '@/shared/ui/toast';
 import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
 import { NotificationCenter } from '@/widgets/notification-center';
@@ -19,13 +22,24 @@ function AiPanelSlot() {
   );
 }
 
+/** The same place once its code could not be loaded. "Catch me up" on a channel page says so. */
+function AiPanelMissing({ workspaceSlug }: { workspaceSlug: string }) {
+  const t = useTranslations('ai.panel.loadFailed');
+  const intent = useCatchUpIntent(workspaceSlug);
+  useEffect(() => {
+    if (!intent || !takeCatchUp(workspaceSlug)) return;
+    toast({ palette: 'danger', title: t('title'), description: t('hint') });
+  }, [intent, workspaceSlug, t]);
+  return <AiPanelSlot />;
+}
+
 // Loaded only where the deployment offers the panel. The rest of the app works without it, so a
 // failed load leaves the place empty instead of breaking the page.
 const AiPanel = dynamic<{ workspaceSlug: string }>(
   () =>
     import('@/widgets/ai-panel').then(
       (panel) => panel.AiPanel,
-      () => AiPanelSlot,
+      () => AiPanelMissing,
     ),
   { ssr: false, loading: AiPanelSlot },
 );

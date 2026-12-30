@@ -3,6 +3,7 @@
 import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import { takeCatchUp, useCatchUpIntent } from '@/entities/ai-request';
 import { Button, Modal } from '@/shared/ui';
 import { AskAi } from './ask-ai';
 
@@ -13,10 +14,28 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
 
+  // "Catch me up" on a channel page opens the panel, and `AskAi` takes it from there.
+  const intent = useCatchUpIntent(workspaceSlug);
+  if (intent && !isOpen) setIsOpen(true);
+  const openedFromRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (intent) openedFromRef.current = intent.openedFrom;
+    // One left by another workspace or session must not open this panel later.
+    else takeCatchUp(workspaceSlug);
+  }, [intent, workspaceSlug]);
+
   // The dialog has no trigger of its own to give focus back to.
   useEffect(() => {
-    // Without scrolling: a source opened from the panel is being scrolled to at that moment.
-    if (!isOpen && wasOpenRef.current) buttonRef.current?.focus({ preventScroll: true });
+    if (!isOpen && wasOpenRef.current) {
+      const openedFrom = openedFromRef.current;
+      openedFromRef.current = null;
+      // Without scrolling: a source opened from the panel is being scrolled to at that moment.
+      openedFrom?.focus({ preventScroll: true });
+      // It may be gone, or hidden by the layout.
+      if (!openedFrom || document.activeElement !== openedFrom) {
+        buttonRef.current?.focus({ preventScroll: true });
+      }
+    }
     wasOpenRef.current = isOpen;
   }, [isOpen]);
 

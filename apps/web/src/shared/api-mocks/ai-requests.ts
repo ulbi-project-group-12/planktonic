@@ -9,6 +9,7 @@ import {
   getAiRequestGetMockHandler200,
 } from '../api/generated/api.msw';
 import type {
+  AiCitation,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel409,
@@ -25,6 +26,9 @@ import type {
  * | `running`         | `201` queued        | `RUNNING`, a partial wait             | `CANCELLED`   |
  * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
  * | `hidden`          | `201` queued        | `DONE`, the reader may not see it     | `409`         |
+ * | `catch-up`        | `201` queued        | `DONE`, points on all that was missed | `409`         |
+ * | `catch-up-capped` | `201` queued        | `DONE`, on 60 of 340 missed           | `409`         |
+ * | `nothing-missed`  | `201` queued        | `DONE`, no answer and no sources      | `409`         |
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
  * | `error-final`     | `201` queued        | `ERROR` `ai.disabled`, not retried    | `409`         |
  * | `queued-long`     | `201` queued        | `QUEUED`, about 4 minutes             | `CANCELLED`   |
@@ -44,6 +48,9 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'running',
   'done',
   'hidden',
+  'catch-up',
+  'catch-up-capped',
+  'nothing-missed',
   'error',
   'error-final',
   'queued-long',
@@ -64,9 +71,9 @@ const FINISHED_AT = '2026-12-09T10:00:42.000Z';
 
 const base: AiRequest = {
   id: AI_REQUEST_MOCK_ID,
-  kind: 'CATCHUP',
-  scope: { type: 'CHANNEL', workspaceSlug: 'alpha-team', channelId: CHANNEL_ID },
-  question: null,
+  kind: 'QA',
+  scope: { type: 'WORKSPACE', workspaceSlug: 'alpha-team' },
+  question: 'Когда запуск?',
   status: 'QUEUED',
   position: null,
   result: null,
@@ -74,6 +81,42 @@ const base: AiRequest = {
   createdAt: CREATED_AT,
   finishedAt: null,
 };
+
+/** A finished catch-up (UL-405): `missed` messages after the position, `covered` of them read. */
+function caughtUp(missed: number, covered: number): AiRequest {
+  const source = (n: number, text: string): AiCitation => ({
+    n,
+    sourceType: 'MESSAGE',
+    sourceId: `019a8f00-0000-7000-8000-00000000030${String(n)}`,
+    state: 'AVAILABLE',
+    url: `/workspaces/alpha-team/channels/${CHANNEL_ID}?message=019a8f00-0000-7000-8000-00000000030${String(n)}`,
+    text,
+  });
+  return {
+    ...base,
+    kind: 'CATCHUP',
+    scope: { type: 'CHANNEL', workspaceSlug: 'alpha-team', channelId: CHANNEL_ID },
+    question: null,
+    afterSeq: '120',
+    status: 'DONE',
+    finishedAt: FINISHED_AT,
+    result: {
+      text:
+        covered > 0
+          ? '- Запуск перенесли на пятницу [1]\n- Ревью миграции взяла Мария [2]'
+          : 'Вы ничего не пропустили.',
+      sufficient: covered > 0,
+      citations:
+        covered > 0
+          ? [
+              source(1, 'Переносим запуск на пятницу, ждём ревью.'),
+              source(2, 'Возьму ревью миграции на себя.'),
+            ]
+          : [],
+      catchup: { afterSeq: '120', toSeq: String(120 + missed), missed, covered },
+    },
+  };
+}
 
 const REQUESTS: Record<AiRequestMockState, AiRequest> = {
   queued: { ...base, position: 3, etaMs: 45_000 },
@@ -112,6 +155,9 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
     },
   },
   hidden: { ...base, status: 'DONE', finishedAt: FINISHED_AT },
+  'catch-up': caughtUp(12, 12),
+  'catch-up-capped': caughtUp(340, 60),
+  'nothing-missed': caughtUp(0, 0),
   error: {
     ...base,
     status: 'ERROR',
@@ -175,7 +221,7 @@ const switchedOff: AiRequestCreate503 = {
 
 /**
  * The handlers of one scenario, for `withApiMocks(...)` in a story or `server.use(...)` in a test.
- * The created request echoes the body's kind, scope and question.
+ * The created request echoes the body's kind, scope, question and position.
  */
 export function aiRequestHandlers(
   scenario: AiRequestMockScenario,
@@ -193,13 +239,22 @@ export function aiRequestHandlers(
   const finished =
     scenario === 'done' ||
     scenario === 'hidden' ||
+    scenario === 'catch-up' ||
+    scenario === 'catch-up-capped' ||
+    scenario === 'nothing-missed' ||
     scenario === 'error' ||
     scenario === 'error-final' ||
     scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {
-      const { kind, scope, question } = await request.json();
-      return { ...aiRequestMock('queued'), kind, scope, question: question ?? null };
+      const { kind, scope, question, afterSeq } = await request.json();
+      return {
+        ...aiRequestMock('queued'),
+        kind,
+        scope,
+        question: question ?? null,
+        ...(afterSeq == null ? {} : { afterSeq }),
+      };
     }),
     getAiRequestGetMockHandler200(({ params }) => stored(scenario, params.requestId)),
     finished

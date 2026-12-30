@@ -128,12 +128,24 @@ describe('AskAi: when to ask again, and how long the queue is', () => {
           HttpResponse.json(aiQuotaExhaustedMock(), { status: 429 }),
         ),
       );
+      const added = vi.spyOn(document, 'addEventListener');
+      const removed = vi.spyOn(document, 'removeEventListener');
+      const listeners = (calls: unknown[][]) =>
+        calls.filter(([event]) => event === 'visibilitychange').map(([, listener]) => listener);
       const view = render();
+      added.mockClear();
+      removed.mockClear();
       await userEvent.type(screen.getByRole('textbox'), 'Why?{Control>}{Enter}{/Control}');
       await screen.findByRole('alert');
       expect(vi.getTimerCount()).toBe(1);
+      const ticking = listeners(added.mock.calls);
+      expect(ticking).toHaveLength(1);
+      expect(listeners(removed.mock.calls)).toEqual([]);
       view.unmount();
       expect(vi.getTimerCount()).toBe(0);
+      expect(listeners(removed.mock.calls)).toContain(ticking[0]);
+      added.mockRestore();
+      removed.mockRestore();
     });
 
     it.each([undefined, 'soon'])('keeps the plain text when resetAt is %s', async (resetAt) => {

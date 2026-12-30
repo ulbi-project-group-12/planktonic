@@ -1,9 +1,17 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
-import { dropUnconfirmedAnswer } from '@/entities/ai-request';
+import { dropUnconfirmedAnswer, takeCatchUp, useCatchUpIntent } from '@/entities/ai-request';
 import {
   aiRequestGet,
   getApiErrorCode,
@@ -16,18 +24,29 @@ import {
   useAiRequestGet,
   useConnectionStore,
   type AiRequest,
+  type AiRequestCreateBody,
 } from '@/shared/api';
 import { keepAnswerPreview, restartAnswerPreview, useAnswerPreview } from './answer-preview';
-import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import {
+  type CatchUp,
+  catchUpPosition,
+  getAskDraft,
+  updateAskDraft,
+  useAskDraft,
+} from './ask-drafts';
 import { useAiLiveRequest } from './live-request';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import { isRetryable } from './retryable';
 import {
   clearStoredRequestId,
   countEarlierRequests,
+  dropStoredRequest,
+  findStoredCatchUp,
   readStoredRequestId,
+  rememberCatchUp,
   returnToEarlierRequest,
   setStoredRequestAside,
+  showStoredRequest,
   storeRequestId,
   subscribeStoredRequestId,
 } from './stored-request';
@@ -58,6 +77,11 @@ const AI_POLL_FAILURES_SHOWN = 3;
 /** The id is gone, or was never ours: another account, or a value the api cannot read. */
 function isLost(error: unknown): boolean {
   return hasApiStatus(error, 404) || hasApiStatus(error, 400);
+}
+
+/** It has ended without an answer: a press of "Catch me up" asks anew. */
+function hasFailed(request: AiRequest | undefined): boolean {
+  return request?.status === 'ERROR' || request?.status === 'CANCELLED';
 }
 
 /** How long a `429` asks to wait; `0` for any other failure. */
@@ -176,7 +200,7 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
-  // A mutation of its own: whatever a retry does, the text typed in the form stays as it is.
+  // A retry, or a catch-up. A mutation of its own: whatever it does, the text typed in the form stays.
   const resend = useAiRequestCreate({
     mutation: {
       networkMode: 'always',
@@ -190,10 +214,16 @@ export function useAiQuestion(workspaceSlug: string) {
             Object.entries(retryKeys).filter(([failedId]) => failedId !== retrying),
           ),
           retrying: null,
+          catchUp: null,
           sending: false,
         });
         put(created);
         storeRequestId(slug, created.id);
+        const { scope, afterSeq } = data;
+        if (data.kind === 'CATCHUP' && scope.type === 'CHANNEL' && afterSeq != null) {
+          const position = catchUpPosition({ channelId: scope.channelId, afterSeq });
+          rememberCatchUp(slug, position, created.id);
+        }
       },
       onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
@@ -335,8 +365,126 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
+  /** Asks as a new request, unless something is on its way or has to wait. */
+  const askAgain = (of: string, body: Omit<AiRequestCreateBody, 'clientRequestId'>) => {
+    const current = getAskDraft(workspaceSlug);
+    if (current.sending) return;
+    if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
+    const clientRequestId = current.retryKeys[of] ?? crypto.randomUUID();
+    updateAskDraft(workspaceSlug, {
+      retryKeys: { ...current.retryKeys, [of]: clientRequestId },
+      retrying: of,
+      sending: true,
+      retryError: null,
+      wait: null,
+    });
+    resend.mutate({ data: { ...body, clientRequestId } });
+  };
+  const sendCatchUp = (catchUp: CatchUp) => {
+    const { channelId, afterSeq } = catchUp;
+    askAgain(catchUpPosition(catchUp), {
+      kind: 'CATCHUP',
+      scope: { type: 'CHANNEL', workspaceSlug, channelId },
+      afterSeq,
+    });
+  };
+
+  const askCatchUpAnew = (catchUp: CatchUp) => {
+    setStoredRequestAside(workspaceSlug);
+    updateAskDraft(workspaceSlug, { catchUp });
+    sendCatchUp(catchUp);
+  };
+
+  const pathname = usePathname();
+  /**
+   * A press that has opened a request whose state now is not known: after a reload, or one that was
+   * under way when the panel last looked. The usual reads of the request on screen tell. It lasts
+   * no longer than the panel, the page behind it and that request on screen.
+   */
+  const unsettledRef = useRef<{
+    requestId: string;
+    catchUp: CatchUp;
+    pathname: string | null;
+    /** How often the cache had heard of the request at the press. */
+    heard: number;
+  } | null>(null);
+  const timesHeard = (id: string) =>
+    queryClient.getQueryState(getAiRequestGetQueryKey(id))?.dataUpdateCount ?? 0;
+  // Before the paint, so that the old failure is never seen. After every render: it does nothing
+  // but for such a press.
+  useLayoutEffect(() => {
+    const unsettled = unsettledRef.current;
+    if (unsettled === null) return;
+    if (unsettled.requestId !== requestId || unsettled.pathname !== pathname) {
+      unsettledRef.current = null;
+      return;
+    }
+    // A failed read tells nothing, and the next one follows by itself.
+    if (!lost && timesHeard(requestId) === unsettled.heard) return;
+    unsettledRef.current = null;
+    if (!lost && !hasFailed(request.data)) return;
+    dropStoredRequest(workspaceSlug, requestId);
+    askCatchUpAnew(unsettled.catchUp);
+  });
+
+  /** A press of "Catch me up": the summary of this position the panel has, or else a new one. */
+  const startCatchUp = ({ channelId, afterSeq }: CatchUp) => {
+    // The answer to what is on its way takes the screen over.
+    if (getAskDraft(workspaceSlug).sending) return;
+    const catchUp = { channelId, afterSeq };
+    const known = findStoredCatchUp(workspaceSlug, catchUpPosition(catchUp));
+    if (known !== null) {
+      const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(known));
+      if (!hasFailed(cached)) {
+        updateAskDraft(workspaceSlug, { catchUp: null });
+        if (known !== requestId) noteReads(NO_READS);
+        showStoredRequest(workspaceSlug, known);
+        if (cached?.status !== 'DONE') {
+          unsettledRef.current = { requestId: known, catchUp, pathname, heard: timesHeard(known) };
+        }
+        return;
+      }
+      dropStoredRequest(workspaceSlug, known);
+    }
+    askCatchUpAnew(catchUp);
+  };
+  const startCatchUpRef = useRef(startCatchUp);
+  useEffect(() => {
+    startCatchUpRef.current = startCatchUp;
+  });
+  const intent = useCatchUpIntent(workspaceSlug);
+  useEffect(() => {
+    // Taken from the store, so that an effect that runs twice asks once.
+    const taken = intent && takeCatchUp(workspaceSlug);
+    if (taken) startCatchUpRef.current(taken);
+  }, [intent, workspaceSlug]);
+
+  const { catchUp } = draft;
+  const isOf = (id: string | null) => draft.retrying !== null && draft.retrying === id;
+  const refusalOf = (id: string | null) =>
+    draft.retryError?.requestId === id ? draft.retryError.error : null;
+
   return {
     requestId,
+    /** The catch-up that has no request yet: on its way, or refused. */
+    catchUp: catchUp && {
+      sending: draft.sending && isOf(catchUpPosition(catchUp)),
+      error: refusalOf(catchUpPosition(catchUp)),
+      retry: () => {
+        sendCatchUp(catchUp);
+      },
+      dismiss: () => {
+        // Without its key: the server may have taken the attempt and failed it since, and would
+        // answer the next press with that failure.
+        const position = catchUpPosition(catchUp);
+        updateAskDraft(workspaceSlug, {
+          catchUp: null,
+          retryKeys: Object.fromEntries(
+            Object.entries(getAskDraft(workspaceSlug).retryKeys).filter(([of]) => of !== position),
+          ),
+        });
+      },
+    },
     request: requestId === null ? undefined : request.data,
     /** The answer so far, while it is being written. */
     preview,
@@ -348,27 +496,16 @@ export function useAiQuestion(workspaceSlug: string) {
     sending: draft.sending,
     sendError: draft.error,
     wait: draft.wait,
-    retrying: draft.sending && draft.retrying !== null && draft.retrying === requestId,
-    retryError: draft.retryError?.requestId === requestId ? draft.retryError.error : null,
+    retrying: draft.sending && isOf(requestId),
+    retryError: refusalOf(requestId),
     /** Asks the failed question on screen again, as a new request. */
     retry: () => {
       const failed = request.data;
       // Gone by now: replaced by another question, or the session has ended.
       if (failed?.id !== readStoredRequestId(workspaceSlug)) return;
       if (!isRetryable(failed)) return;
-      const current = getAskDraft(workspaceSlug);
-      if (current.sending) return;
-      if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
-      const clientRequestId = current.retryKeys[failed.id] ?? crypto.randomUUID();
-      updateAskDraft(workspaceSlug, {
-        retryKeys: { ...current.retryKeys, [failed.id]: clientRequestId },
-        retrying: failed.id,
-        sending: true,
-        retryError: null,
-        wait: null,
-      });
       const { kind, scope, question, afterSeq } = failed;
-      resend.mutate({ data: { kind, scope, question, afterSeq, clientRequestId } });
+      askAgain(failed.id, { kind, scope, question, afterSeq });
     },
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.
@@ -395,6 +532,8 @@ export function useAiQuestion(workspaceSlug: string) {
         ? cancel.error
         : null,
     cancel: () => {
+      // The person wants no summary now, so its end by this is no reason to ask for one.
+      unsettledRef.current = null;
       if (requestId !== null) cancel.mutate({ requestId });
     },
     startNew: () => {

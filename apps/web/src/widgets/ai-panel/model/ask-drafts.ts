@@ -16,6 +16,11 @@ export interface AskDraft {
   error: unknown;
   /** Set while the rate limit is the error: how long until the next question may go. */
   wait: RateLimitWait | null;
+  /**
+   * The catch-up on its way or refused. It is sent as a retry is, with its position
+   * (`catchUpPosition`) in place of the id of a failed request.
+   */
+  catchUp: CatchUp | null;
   /** The failed request being asked again; `sending` is set with it. */
   retrying: string | null;
   /**
@@ -27,12 +32,21 @@ export interface AskDraft {
   retryError: { requestId: string; error: unknown } | null;
 }
 
+/** What to summarize: the messages of a channel after a position. */
+export interface CatchUp {
+  channelId: string;
+  afterSeq: string;
+}
+
+export const catchUpPosition = ({ channelId, afterSeq }: CatchUp) => `${channelId}:${afterSeq}`;
+
 const EMPTY: AskDraft = {
   text: '',
   attempt: null,
   sending: false,
   error: null,
   wait: null,
+  catchUp: null,
   retrying: null,
   retryKeys: {},
   retryError: null,

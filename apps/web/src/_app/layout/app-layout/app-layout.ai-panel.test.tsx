@@ -1,6 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { askCatchUp } from '@/entities/ai-request';
 import { renderWithApi } from '@/shared/lib/testing';
+import { Toaster } from '@/shared/ui/toast';
 import { AppShell } from './app-layout';
 
 // What a browser does when the panel's code cannot be fetched: offline, or a deploy meanwhile.
@@ -29,6 +31,7 @@ describe('AppShell without the code of the AI panel', () => {
     renderWithApi(
       <AppShell aiPanel>
         <main>content</main>
+        <Toaster />
       </AppShell>,
     );
     const slot = () => document.querySelector('[data-slot="ai-panel-slot"]');
@@ -41,5 +44,12 @@ describe('AppShell without the code of the AI panel', () => {
     });
     expect(slot()).toBeInTheDocument();
     expect(screen.getByText('content')).toBeInTheDocument();
+
+    // "Catch me up" on a channel page does not end in silence.
+    act(() => {
+      const channelId = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+      askCatchUp({ workspaceSlug: 'my-team', channelId, afterSeq: '1', openedFrom: null });
+    });
+    expect(await screen.findByText('Couldn’t open the AI assistant')).toBeInTheDocument();
   });
 });

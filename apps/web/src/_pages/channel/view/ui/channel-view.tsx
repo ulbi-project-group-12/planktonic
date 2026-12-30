@@ -14,6 +14,7 @@ import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { CallSummary } from './call-summary';
+import { CatchUpButton } from './catch-up-button';
 import { ChannelActionsMenu } from './channel-actions-menu';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
@@ -84,6 +85,7 @@ export function ChannelView({
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
   // The `⋯` menu opens the dialogs that are mounted next to their own buttons (UL-853).
+  const catchUpRef = useRef<DialogOpener | null>(null);
   const membersRef = useRef<DialogOpener | null>(null);
   const settingsRef = useRef<DialogOpener | null>(null);
   const leaveRef = useRef<DialogOpener | null>(null);
@@ -225,6 +227,14 @@ export function ChannelView({
             </div>
             {isProjectChannel ? (
               <div className={actionsClass}>
+                {aiAssistant ? (
+                  <CatchUpButton
+                    workspaceSlug={workspaceSlug}
+                    channelId={channelId}
+                    openRef={catchUpRef}
+                    className={inMenuClass}
+                  />
+                ) : null}
                 <div className={voiceClass}>
                   <VoiceRoomControls
                     workspaceSlug={workspaceSlug}
@@ -307,6 +317,7 @@ export function ChannelView({
               channelId={channelId}
               channelName={title}
               withNotificationLevel={isProjectChannel}
+              catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
               membersRef={isProjectChannel ? membersRef : undefined}
               settingsRef={canOpenSettings ? settingsRef : undefined}
               leave={

@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { AiAnswer } from '@/entities/ai-request';
 import { useApiErrorText, type AiRequest } from '@/shared/api';
 import { Button, Spinner } from '@/shared/ui';
+import { CatchUpCoverage, CatchUpHeading } from './catch-up';
 import { PanelScroll } from './panel-scroll';
 import { useSendFailure } from './use-send-failure';
 import { focusIfLost } from '../model/focus-if-lost';
@@ -56,12 +57,19 @@ export function AiRequestView({
   onOpenSource,
 }: AiRequestViewProps) {
   const t = useTranslations('ai.request');
+  const tCatchUp = useTranslations('ai.catchUp');
   const errorText = useApiErrorText();
   const status = request?.status;
   const answer = status === 'DONE' ? request?.result : undefined;
   const waiting = status === 'QUEUED' || status === 'RUNNING';
   const retryable = isRetryable(request);
   const failure = useSendFailure(retryError, retryable ? wait : null);
+  const isCatchUp = request?.kind === 'CATCHUP';
+  const label = isCatchUp
+    ? tCatchUp('title')
+    : answer || preview !== null
+      ? t('content')
+      : t('question');
   const eta = status === 'QUEUED' ? etaText(t, request?.etaMs) : undefined;
 
   // The form is gone once the question is accepted, Cancel is disabled while it is loading and gone
@@ -155,14 +163,14 @@ export function AiRequestView({
         </p>
       ) : null}
       {requestId !== null ? (
-        <PanelScroll
-          label={request ? (answer || preview !== null ? t('content') : t('question')) : undefined}
-        >
+        <PanelScroll label={request ? label : undefined}>
+          {isCatchUp ? <CatchUpHeading /> : null}
           {request?.question ? (
             <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
               {request.question}
             </p>
           ) : null}
+          {answer?.catchup ? <CatchUpCoverage {...answer.catchup} /> : null}
           {answer ? (
             <AiAnswer result={answer} onNavigate={onOpenSource} className="text-fg-primary" />
           ) : null}

@@ -1,7 +1,11 @@
 {
   "panel": {
     "open": "AI assistant",
-    "title": "AI assistant"
+    "title": "AI assistant",
+    "loadFailed": {
+      "title": "Couldn’t open the AI assistant",
+      "hint": "Check the connection and reload the page."
+    }
   },
   "form": {
     "hint": "Ask a question about this workspace.",
@@ -59,5 +63,11 @@
     "markNoAccess": "no access",
     "deleted": "The source was deleted",
     "noAccess": "You can’t open this source"
+  },
+  "catchUp": {
+    "title": "What you missed in the channel",
+    "sending": "Sending the request",
+    "partial": "Based on {covered} of {missed} missed messages. The rest did not fit or have no text.",
+    "noText": "You missed {missed, plural, one {# message} other {# messages}}, but there is no text to summarize."
   }
 }
