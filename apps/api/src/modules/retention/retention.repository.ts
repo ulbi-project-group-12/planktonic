@@ -55,8 +55,9 @@ export const oldRowsQuery: Record<
  *
  * - `picked`: up to `limit` old deliveries. A result waits while any result of its commit is not old.
  * - `grouped`: every result of the commits among them, so a statement can delete more than `limit`.
- * - `locked`: those of them that are ours to delete now. One that a request holds, or has changed since
- *   the statement began, is missing here, and then its whole commit stays until the next run.
+ * - `locked`: those of them that are ours to delete now. One that a request holds is skipped. One that
+ *   was changed and committed before the lock is checked again as it is now: reopened, it drops out;
+ *   still old, it is deleted. While one is missing here, its whole commit stays until the next run.
  *
  * A result stored while the statement runs is as one that comes after it: it stands alone. The
  * conditions on the commit are those of `github_deliveries_check_suite_commit_idx`.

@@ -605,7 +605,7 @@ describe('query plans', () => {
     expect(without).toMatch(/Rows Removed by Filter: [57]000/);
   });
 
-  it('the clean-up finds old notifications and the results of a commit by an index', async () => {
+  it('the clean-up finds old notifications by their id, and its plan for deliveries names the index of the check results', async () => {
     const userId = await user();
     await notifications(userId, 91, 10);
     await notifications(userId, 1, 5_000);

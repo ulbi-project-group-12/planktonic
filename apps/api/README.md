@@ -1191,8 +1191,8 @@ tick has already changed stays, and the next tick goes on.
 finished AI requests and settled GitHub deliveries; what is kept how long, and which rows stay, is in
 [docs/architecture.md](../../docs/architecture.md#what-is-deleted-and-when). One statement picks at most
 1000 rows, adds the other check results of the commits among them, and skips locked rows (with a locked
-check result, its whole commit), with 100 ms between two, and a run takes at most 50 000 rows of a
-table: a table that is already large is emptied over several hours or days. A table that fails does not
+check result, its whole commit), with 100 ms between two, and a run picks at most 50 000 rows of a
+table (of deliveries it deletes these and the rest of their commits): a table that is already large is emptied over several hours or days. A table that fails does not
 stop the others; the job then fails, and the next hour is its retry. Rows are counted in
 `retention_deleted_total{table}`.
 
