@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { PushSubscriptionRequest } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { mayTakePushAddress } from './push-address.repository.js';
 
 export interface StoredPushSubscription {
   id: string;
@@ -34,6 +35,10 @@ export class PushSubscriptionsRepository {
    * from it (new keys after a resubscribe, a new sign-in, or another user on a shared computer)
    * updates the row instead of adding one, so a browser never gets one notification twice.
    *
+   * A request that arrives late from an older sign-in changes nothing while the newer one that
+   * holds the endpoint is live (`mayTakePushAddress`). That is `true` as well: the browser is
+   * subscribed, and the 401 for `false` would make it refresh its session for nothing.
+   *
    * The session row is locked as in PushDevicesRepository.register: a concurrent revoke waits and
    * then drops the row through the push_subscriptions_drop_on_session_revoke trigger, and a revoke
    * that committed first leaves nothing to insert. The user row is locked before it, in the order
@@ -48,10 +53,10 @@ export class PushSubscriptionsRepository {
     userAgent: string | null,
   ): Promise<boolean> {
     const now = new Date();
-    const saved = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${userId}::uuid FOR KEY SHARE`;
       await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR NO KEY UPDATE`;
-      return tx.$executeRaw`
+      const count = await tx.$executeRaw`
         INSERT INTO push_subscriptions
           (user_id, session_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
         SELECT s.user_id, s.id, ${endpoint}, ${keys.p256dh}, ${keys.auth}, ${userAgent}, ${now}, ${now}
@@ -64,9 +69,18 @@ export class PushSubscriptionsRepository {
           p256dh = EXCLUDED.p256dh,
           auth = EXCLUDED.auth,
           user_agent = EXCLUDED.user_agent,
-          updated_at = EXCLUDED.updated_at`;
+          updated_at = EXCLUDED.updated_at
+        WHERE push_subscriptions.session_id IS NULL
+          OR ${mayTakePushAddress(Prisma.sql`push_subscriptions.session_id`, sessionId)}`;
+      if (count > 0) return 'saved';
+      // Nothing written: a newer sign-in holds the endpoint, or this session is over.
+      const live = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM sessions
+        WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
+          AND revoked_at IS NULL AND expires_at > clock_timestamp()`;
+      return live.length > 0 ? 'held' : 'ended';
     });
-    if (saved === 0) return false;
+    if (outcome !== 'saved') return outcome === 'held';
     // An expired session fires no trigger, and nothing is sent to its row any more.
     await this.deleteUnlocked(Prisma.sql`p.user_id = ${userId}::uuid AND EXISTS (
       SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at <= ${now})`);
