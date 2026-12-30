@@ -15,8 +15,8 @@ import { AiMessageSources, type AiSourceDoc } from '../sources/ai-message-source
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_NOT_ENOUGH_TEXT,
-  AI_QA_MAX_DISTANCE,
   buildQaPrompt,
+  isQaCandidate,
   type QaAnswer,
   qaAnswerSchema,
 } from './qa.prompt.js';
@@ -57,13 +57,14 @@ export class QaHandler implements AiHandler {
     // Read first: a failure here costs no paid answer.
     const locale = await untilAborted(signal, this.repository.findUserLocale(userId));
     const language = languageOf(locale, question);
-    const messageIds = await this.search(question, context);
+    const hits = await this.search(question, context);
+    const messageIds = hits.flat();
     if (messageIds.length === 0) return notEnough(language);
 
     let prompt: QaPrompt | undefined;
     const prepare = async () => {
       const docs = await this.sources.read({ userId, workspaceId }, messageIds);
-      prompt = buildQaPrompt(question, docs);
+      prompt = buildQaPrompt(question, docs, hits);
       // Access may have been lost while the messages were read.
       await this.retrieval.confirmReadable(userId, workspaceId, prompt.used);
       // The last, as it ends with the switch from memory: nothing waits between it and the send.
@@ -100,11 +101,11 @@ export class QaHandler implements AiHandler {
     }
   }
 
-  /** The messages nearest to the question, the nearest first. */
+  /** The messages of each hit that may become a source, the best hit first. */
   private async search(
     question: string,
     { request, signal, confirmAccess }: AiHandlerContext,
-  ): Promise<string[]> {
+  ): Promise<string[][]> {
     try {
       const hits = await untilAborted(
         signal,
@@ -116,10 +117,7 @@ export class QaHandler implements AiHandler {
           signal,
         }),
       );
-      // Written so that a hit found by its words only, with no distance, stays.
-      return hits
-        .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
-        .flatMap(({ messageIds }) => messageIds);
+      return hits.filter(isQaCandidate).map(({ messageIds }) => messageIds);
     } catch (error) {
       if (error instanceof AiEmbedNotConfiguredError) {
         this.logger.warn(`AI request ${request.id}: questions need the EMBED_* variables`);

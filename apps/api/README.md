@@ -1160,7 +1160,7 @@ one busy person can use up the day's share of the indexing, and what is left wai
 day.
 
 The price: until that job has run, the other messages of those windows (up to 19 in each) are not
-found by the vector search, except through a neighbouring window. That takes half a minute, or up to a
+found by the search, except through a neighbouring window. That takes half a minute, or up to a
 day when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
 stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
 indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
@@ -1189,6 +1189,15 @@ the index for a person. The access rule is in its `WHERE`: a chunk of a channel 
 `listReadableChannelIds`, and a project (`listContentReadableProjectIds`) opens only a chunk without a
 channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
 a distance), never text: read the live rows, as a message may be edited or deleted after the query.
+The query is hybrid (UL-394): the 30 nearest vectors and the 30 best matches of the question's words
+(any of them; the generated column `search_tsv`, configuration `russian`), fused by reciprocal rank
+(`AI_RRF_K`). The first `AI_LEADING_HITS` of either branch lead the fused list. A word weighs the more,
+the fewer of the matching chunks hold it, counted only over chunks the reader may read; a question gives
+at most `AI_TEXT_MAX_WORDS` words, those with a digit first, then the longest. Both branches get the same
+access filter, a value built once, and the fusion never reads the table again. A hit of the text branch
+alone has `distance: null`. Direct and group conversations, text forwarded from them and messages about
+pull requests are in neither branch because the indexer never writes them (`isIndexed` for the channel,
+`readWindowMessages` for the messages); the search itself has no rule for them.
 `search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
 out: a handler passes its `confirmAccess`. Texts read through `AiMessageSources` come with a check of
 access; a handler that reads the rows of its hits in another way calls
@@ -1242,11 +1251,13 @@ block is. The parser blocks the worker while it reads, so it is given the first 
 answer only: a block in that part is kept by the same rule, one after it is cleaned as text. So is every
 such block of a deeply nested answer. A client that draws the markers must leave code alone too.
 
-**Questions (`QA`, UL-397).** The question is embedded, the search gives the nearest windows of
-messages, and at most 120 messages go to the model, the nearest first, cut to 2 000 characters each:
+**Questions (`QA`, UL-397).** The question is embedded, the search gives the best windows of
+messages, and at most 120 messages go to the model, the best first, cut to 2 000 characters each:
 the whole prompt stays under 20 000 characters, and the sources take what the rules and the question
-leave (`qa.prompt.ts`). The messages are read right before each model is asked. A `THREAD` is searched
-as its whole channel, as the index knows no threads yet.
+leave (`qa.prompt.ts`). Each of the six leading hits first gets an equal share of that room, its
+messages with the rarest words of the question first; only its first message may be longer than the
+share. The messages are read right before each model is asked. A `THREAD` is searched as its whole
+channel, as the index knows no threads yet.
 Between that read and the send `confirmReadable` asks for every source of the prompt again. An
 embedding provider that is down (5xx, 408, no answer) costs an attempt, and the job tries once more; one
 that asks to slow down puts the request back into the queue; anything else it refuses, or a worker without
@@ -1274,10 +1285,10 @@ deploy is over.
 enough information in the data available to you" (`handlers/messages`, the language of the author's
 account; without one, Russian for a question with a Cyrillic letter and English otherwise),
 `sufficient: false`, no citations. It is stored when the search finds nothing or nothing of it can be
-read any more; when every hit is farther than `AI_QA_MAX_DISTANCE` (1, a first value until UL-400; a
-hit without a distance stays), and then no model is asked; when the model says the sources do not
-answer (its text is dropped); and when its answer names no source of the prompt. So a question about a
-closed channel reads like a question about nothing.
+read any more; when every hit is farther than `AI_QA_MAX_DISTANCE` (1, a first value until UL-400) and
+holds no word of the question (`isQaCandidate`), and then no model is asked; when the model says the
+sources do not answer (its text is dropped); and when its answer names no source of the prompt. So a
+question about a closed channel reads like a question about nothing.
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends
@@ -1409,7 +1420,7 @@ the same rights. No message or answer text is printed.
 | Column                 | Meaning                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------- |
 | source found           | every expected message is among the first 5 hits of the search (`AI_EVAL_TOP_HITS`) |
-| rank                   | the hit that brings the last expected message, however far; 1 is the nearest        |
+| rank                   | the hit that brings the last expected message, however far; 1 is the best           |
 | cited                  | an expected message is cited, nothing but allowed ones; none where none is expected |
 | sufficient as expected | the answer says "not enough" exactly where the question says so                     |
 | unread citations       | the model cited as `【1】`, `[source 1]` or `"[1]"`, which the server drops         |

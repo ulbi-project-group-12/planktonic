@@ -2,7 +2,8 @@
 // only, so no text of a message or an answer can reach the output.
 
 import { spentTokens } from '../../modules/ai/ai-failure.js';
-import { AI_QA_MAX_DISTANCE } from '../../modules/ai/handlers/qa.prompt.js';
+import { isQaCandidate } from '../../modules/ai/handlers/qa.prompt.js';
+import type { AiRetrievalHit } from '../../modules/ai/retrieval/ai-retrieval.repository.js';
 import { evalMessageId, evalMessageLabel, closedMessageIds } from './ai-eval-data.js';
 import type { EvalQuestion } from './fixtures/ai-eval-questions.js';
 
@@ -16,7 +17,7 @@ export const AI_EVAL_PASS = 8;
 export const AI_EVAL_TOP_HITS = 5;
 
 export interface EvalObserved {
-  /** The hits the search gave the handler, the nearest first: the messages of each. */
+  /** The hits the search gave the handler, the best first: the messages of each. */
   hits: readonly (readonly string[])[];
   /** Every message the search returned, those the handler drops as too far included. */
   returned: readonly string[];
@@ -47,12 +48,10 @@ export interface EvalRow {
 
 /** What a search showed: the hits `QaHandler` takes, by its rule, and all that came back. */
 export function seenHits(
-  hits: readonly { distance: number; messageIds: string[] }[],
+  hits: readonly Pick<AiRetrievalHit, 'distance' | 'matchesText' | 'messageIds'>[],
 ): Pick<EvalObserved, 'hits' | 'returned'> {
   return {
-    hits: hits
-      .filter(({ distance }) => !(distance > AI_QA_MAX_DISTANCE))
-      .map(({ messageIds }) => messageIds),
+    hits: hits.filter(isQaCandidate).map(({ messageIds }) => messageIds),
     returned: hits.flatMap(({ messageIds }) => messageIds),
   };
 }

@@ -28,8 +28,8 @@ export interface AiRetrievalRequest {
 }
 
 /**
- * Finds the chunks nearest to a question among those its author may read right now (UL-393). The
- * worker's only: the api has no embedding client.
+ * Finds the chunks nearest to a question or with its words (UL-394), the best first, among those its
+ * author may read right now (UL-393). The worker's only: the api has no embedding client.
  *
  * Access is read again on every call and kept nowhere: not here, not in Redis, not in a job. The
  * hits must not outlive it either, so a caller that has built a prompt from them asks
@@ -71,11 +71,12 @@ export class AiRetrievalService {
     const nothing = readable.channelIds.length === 0 && readable.projectIds.length === 0;
     const hits = nothing
       ? []
-      : await this.repository.findNearest({
+      : await this.repository.findHybrid({
           ...readable,
           workspaceId: scope.workspaceId,
           model,
           vector: vectors[0] ?? [],
+          text: input,
         });
     this.logger.log(
       `search user=${userId} workspace=${scope.workspaceId} channels=${String(readable.channelIds.length)} projects=${String(readable.projectIds.length)} hits=${String(hits.length)} durationMs=${String(Math.round(performance.now() - startedAt))}`,

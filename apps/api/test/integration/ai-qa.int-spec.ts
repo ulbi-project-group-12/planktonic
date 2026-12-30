@@ -140,19 +140,21 @@ const run = (requestId: string) =>
     moveToDelayed,
   } as unknown as Job<AiGenerateJob>);
 
-/** A window of these messages of the channel; by default an exact match of QUESTION. */
+/** A window of these messages of the channel; by default a vector equal to that of QUESTION. */
 async function index(
   channelId: string,
   messageIds: string[],
   vector = fakeEmbedding(QUESTION),
+  content = 'old words of the index',
+  windowSeq = 0,
 ): Promise<void> {
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
                            channel_id, message_ids, content, content_hash, model,
                            source_updated_at, embedding)
-    VALUES (${randomUUIDv7()}::uuid, 'CHANNEL_WINDOW'::ai_chunk_source, ${channelId}::uuid, 0,
+    VALUES (${randomUUIDv7()}::uuid, 'CHANNEL_WINDOW'::ai_chunk_source, ${channelId}::uuid, ${windowSeq},
             ${f.workspaceId}::uuid, ${f.projectId}::uuid, ${channelId}::uuid,
-            ${messageIds}::uuid[], 'old words of the index', 'hash',
+            ${messageIds}::uuid[], ${content}, 'hash',
             ${storedModelName({ model: EMBED_MODEL, baseURL: embeddings.baseUrl })}, now(),
             ${`[${vector.join(',')}]`}::vector)`;
 }
@@ -281,6 +283,48 @@ describe('a QA request (UL-397)', () => {
     expect(await run(both)).toBe('DONE');
     expect(model.bodies[0]).toContain('near words');
     expect(model.bodies[0]).not.toContain('far words');
+  });
+
+  it('sends a far chunk that holds a word of the question, to a reader of its channel only', async () => {
+    const text = 'what about PLAT-123?';
+    // The opposite direction: past the threshold.
+    const far = fakeEmbedding(text).map((value) => -value);
+    const [insider, outsider] = [await member(f), await member(f)];
+    const channelId = await privateChannel(f, [insider]);
+    const { id } = await send(channelId, 'PLAT-123 waits for the vendor');
+    await index(channelId, [id], far, 'PLAT-123 waits for the vendor');
+
+    const theirs = await ask(outsider, text);
+    expect(await run(theirs)).toBe('DONE');
+    expect(model.bodies).toHaveLength(0);
+    expect((await read(theirs, outsider)).result).toEqual(NOT_ENOUGH);
+
+    const allowed = await ask(insider, text);
+    expect(await run(allowed)).toBe('DONE');
+    expect(model.bodies[0]).toContain('PLAT-123 waits for the vendor');
+  });
+
+  it('sends the one message with the exact key from behind a crowd of near chunks', async () => {
+    const text = 'What is the status of the PLAT-123 release';
+    const near = fakeEmbedding(text);
+    const talk = 'the status of the PLAT-77 release is good, '.repeat(15);
+    // 31 near windows of two messages, then a far one of twenty, whose last message has the key.
+    const bodies = [...Array<string>(81).fill(talk), 'PLAT-123 waits for the vendor'];
+    const messages = bodies.map((body, n) => ({
+      ...{ id: randomUUIDv7(), channelId: f.publicChannelId, authorId: DEFAULT_AUTHOR_ID },
+      ...{ clientMsgId: randomUUID(), seq: BigInt(n + 1), body, bodyText: body },
+    }));
+    await stand.prisma.message.createMany({ data: messages });
+    const ids = messages.map(({ id }) => id);
+    for (let n = 0; n < 31; n += 1) {
+      await index(f.publicChannelId, ids.slice(n * 2, n * 2 + 2), near, talk, n + 1);
+    }
+    const far = near.map((value) => -value);
+    await index(f.publicChannelId, ids.slice(62), far, 'PLAT-123 waits for the vendor', 32);
+
+    expect(await run(await ask(DEFAULT_AUTHOR_ID, text))).toBe('DONE');
+    expect(model.bodies[0]).toContain('PLAT-123 waits for the vendor');
+    expect(model.bodies[0]).toContain('PLAT-77');
   });
 
   it("says in the author's language that the sources do not answer, without the model's text", async () => {

@@ -1,4 +1,6 @@
-// UL-393: the vector search over `ai_chunks` never finds what its author may not read right now.
+// UL-393, UL-394: the search over `ai_chunks` never finds what its author may not read right now, by
+// vector or by words. The cases of access run on each branch alone too, where one that lost its
+// filter cannot hide behind the other.
 // Every denied case first proves that someone allowed finds that very chunk with the same question,
 // so an empty answer can only come from the access rule. Chunks are written with raw SQL.
 import { randomUUIDv7 } from 'node:crypto';
@@ -20,7 +22,11 @@ import { ChannelWindowsHandler } from '../../src/modules/ai/index/channel-window
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import {
   AI_RETRIEVAL_LIMIT,
+  AI_RRF_K,
+  AI_TEXT_MAX_WORDS,
   AiRetrievalRepository,
+  type AiTextSearch,
+  type AiVectorSearch,
   isReadableHit,
 } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
@@ -78,6 +84,8 @@ afterEach(() => {
 });
 
 interface ChunkOptions {
+  /** Only where equal chunks must come in a known order: two ids of one millisecond have none. */
+  id?: string;
   /** null: a chunk of the project itself, as tasks and decisions will have. */
   channelId: string | null;
   projectId?: string | null;
@@ -86,10 +94,11 @@ interface ChunkOptions {
   vector?: number[];
 }
 
-/** A chunk that is an exact match of QUESTION unless told otherwise; its id. */
+/** A chunk that is an exact match of QUESTION, by vector and by words, unless told otherwise; its id. */
 async function chunk(
   f: SearchFixture,
   {
+    id = randomUUIDv7(),
     channelId,
     projectId = f.projectId,
     model = storedModel(),
@@ -97,7 +106,6 @@ async function chunk(
     vector = fakeEmbedding(QUESTION),
   }: ChunkOptions,
 ): Promise<string> {
-  const id = randomUUIDv7();
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
                            channel_id, message_ids, content, content_hash, model,
@@ -115,16 +123,41 @@ const everywhere = (f: SearchFixture) => ({
   channelId: null as string | null,
 });
 
-const search = (f: SearchFixture, userId: string, scope = {}) =>
-  retrieval.search({
+const search = (f: SearchFixture, userId: string, scope = {}, service = retrieval) =>
+  service.search({
     userId,
     scope: { ...everywhere(f), ...scope },
     question: QUESTION,
     confirmSend,
   });
 
-const found = async (f: SearchFixture, userId: string, scope = {}) =>
-  (await search(f, userId, scope)).map((hit) => hit.chunkId);
+const found = async (f: SearchFixture, userId: string, scope = {}, service = retrieval) =>
+  (await search(f, userId, scope, service)).map((hit) => hit.chunkId);
+
+/** What a user gets, and each half of it alone. */
+const SEARCHES = [
+  ['both branches', 'findHybrid'],
+  ['the vector branch', 'findNearest'],
+  ['the text branch', 'findByText'],
+] as const;
+type SearchMethod = (typeof SEARCHES)[number][1];
+
+/** `found` through the real service and its access lists, with this query in the place of the hybrid. */
+const foundBy =
+  (method: SearchMethod) =>
+  (f: SearchFixture, userId: string, scope = {}) =>
+    found(
+      f,
+      userId,
+      scope,
+      new AiRetrievalService(
+        stand.apps[0]!.get(AccessService),
+        {
+          findHybrid: (one: AiVectorSearch & AiTextSearch) => repository[method](one),
+        } as unknown as AiRetrievalRepository,
+        embedder,
+      ),
+    );
 
 async function setWorkspaceRole(f: SearchFixture, userId: string, role: 'ADMIN' | 'OWNER') {
   await stand.prisma.workspaceMember.update({
@@ -155,6 +188,12 @@ async function secondProject(f: SearchFixture, memberIds: string[]): Promise<Sea
   return { ...f, projectId: project.id, publicChannelId: channel.id };
 }
 
+/** The vector of QUESTION, turned away from it: the larger the step, the farther. */
+const vectorAt = (step: number) => {
+  const noise = fakeEmbedding('noise');
+  return fakeEmbedding(QUESTION).map((value, i) => value + noise[i]! * step);
+};
+
 const leaveChannel = (channelId: string, userId: string) =>
   stand.prisma.channelMember.delete({ where: { channelId_userId: { channelId, userId } } });
 const leaveProject = (projectId: string, userId: string) =>
@@ -164,7 +203,9 @@ const leaveWorkspace = (workspaceId: string, userId: string) =>
 const deactivate = (id: string) =>
   stand.prisma.user.update({ where: { id }, data: { deactivatedAt: new Date() } });
 
-describe('someone who never had access', () => {
+describe.each(SEARCHES)('someone who never had access, by %s', (_branch, method) => {
+  const found = foundBy(method);
+
   it('a project member not invited to a private channel, whose chunk names the project', async () => {
     const f = await fixture();
     const insider = await member(f);
@@ -357,7 +398,9 @@ describe('found hits, right before their use', () => {
   });
 });
 
-describe('the scope only narrows', () => {
+describe.each(SEARCHES)('the scope only narrows, by %s', (_branch, method) => {
+  const found = foundBy(method);
+
   it('to one of the readable projects', async () => {
     const f = await fixture();
     const reader = await member(f);
@@ -409,9 +452,10 @@ describe('the query', () => {
     ].sort();
 
     expect(await found(f, DEFAULT_AUTHOR_ID)).toEqual(far);
+    expect(await foundBy('findByText')(f, DEFAULT_AUTHOR_ID)).toEqual(far);
   });
 
-  it('stays in its workspace even with the ids of another one in the lists', async () => {
+  it.each(SEARCHES)('stays in its workspace with the ids of another one: %s', async (_, method) => {
     const [f, foreign] = [await fixture(), await fixture()];
     const own = [
       await chunk(f, { channelId: f.publicChannelId }),
@@ -421,19 +465,20 @@ describe('the query', () => {
       await chunk(foreign, { channelId: foreign.publicChannelId }),
       await chunk(foreign, { channelId: null }),
     ].sort();
-    const nearestIn = async (workspaceId: string) =>
+    const foundIn = async (workspaceId: string) =>
       (
-        await repository.findNearest({
+        await repository[method]({
           workspaceId,
           model: storedModel(),
           vector: fakeEmbedding(QUESTION),
+          text: QUESTION,
           channelIds: [f.publicChannelId, foreign.publicChannelId],
           projectIds: [f.projectId, foreign.projectId],
         })
       ).map((hit) => hit.chunkId);
 
-    expect(await nearestIn(f.workspaceId)).toEqual(own);
-    expect(await nearestIn(foreign.workspaceId)).toEqual(others);
+    expect(await foundIn(f.workspaceId)).toEqual(own);
+    expect(await foundIn(foreign.workspaceId)).toEqual(others);
   });
 
   it('measures the angle, not the length: a longer vector of the same direction is at 0', async () => {
@@ -453,25 +498,24 @@ describe('the query', () => {
     const closed = await privateChannel(f);
     // Nearer than everything readable: a filter after the LIMIT would leave the reader with none.
     for (let i = 0; i < AI_RETRIEVAL_LIMIT; i += 1) await chunk(f, { channelId: closed });
-    const question = fakeEmbedding(QUESTION);
-    const noise = fakeEmbedding('noise');
-    const vectorAt = (step: number) => question.map((value, i) => value + noise[i]! * step);
+    // No word of the question in the readable ones: the order is of the distances alone.
+    const content = 'other words';
     // Written from the farthest to the nearest, so the order is not the order of insertion.
     const byStep = new Map<number, string>();
     for (let step = 33; step >= 1; step -= 1) {
       const vector = vectorAt(step / 10);
-      byStep.set(step, await chunk(f, { channelId: f.publicChannelId, vector }));
+      byStep.set(step, await chunk(f, { channelId: f.publicChannelId, content, vector }));
     }
     const twins = [
-      await chunk(f, { channelId: f.publicChannelId }),
-      await chunk(f, { channelId: f.publicChannelId }),
+      await chunk(f, { channelId: f.publicChannelId, content }),
+      await chunk(f, { channelId: f.publicChannelId, content }),
     ].sort();
 
     const hits = await search(f, outsider);
 
     const nearest = Array.from({ length: AI_RETRIEVAL_LIMIT - 2 }, (_, i) => byStep.get(i + 1));
     expect(hits.map((hit) => hit.chunkId)).toEqual([...twins, ...nearest]);
-    const distances = hits.map((hit) => hit.distance);
+    const distances = hits.map((hit) => hit.distance!);
     expect(distances).toEqual([...distances].sort((a, b) => a - b));
     expect(distances[0]).toBeCloseTo(0, 5);
   });
@@ -499,6 +543,8 @@ describe('the query', () => {
         projectId: f.projectId,
         messageIds: [id],
         distance: expect.any(Number) as number,
+        matchesText: false,
+        score: expect.closeTo(1 / (AI_RRF_K + 1), 10) as number,
       },
     ]);
     const logged = lines.map(String).join('\n');
@@ -507,7 +553,7 @@ describe('the query', () => {
     expect(logged).not.toContain(QUESTION);
   });
 
-  it('answers as isReadableHit does for every mix of a channel and a project', async () => {
+  it.each(SEARCHES)('answers as isReadableHit does for every mix: %s', async (_, method) => {
     const f = await fixture();
     const two = await secondProject(f, []);
     const closed = await privateChannel(f);
@@ -521,15 +567,16 @@ describe('the query', () => {
     ] as const) {
       await chunk(f, { channelId, projectId });
     }
-    const nearest = (channelIds: string[], projectIds: string[]) =>
-      repository.findNearest({
+    const hitsOf = (channelIds: string[], projectIds: string[]) =>
+      repository[method]({
         workspaceId: f.workspaceId,
         model: storedModel(),
         vector: fakeEmbedding(QUESTION),
+        text: QUESTION,
         channelIds,
         projectIds,
       });
-    const all = await nearest(
+    const all = await hitsOf(
       [f.publicChannelId, closed, two.publicChannelId],
       [f.projectId, two.projectId],
     );
@@ -542,10 +589,211 @@ describe('the query', () => {
       [[f.publicChannelId], [f.projectId], 2],
       [[closed], [two.projectId], 3],
     ] as [string[], string[], number][]) {
-      const hits = await nearest(channelIds, projectIds);
+      const hits = await hitsOf(channelIds, projectIds);
       expect(hits).toHaveLength(count);
-      expect(hits).toEqual(all.filter((hit) => isReadableHit(hit, { channelIds, projectIds })));
+      // Without the scores: the places change with what is left out.
+      expect(hits.map(({ chunkId }) => chunkId)).toEqual(
+        all
+          .filter((hit) => isReadableHit(hit, { channelIds, projectIds }))
+          .map(({ chunkId }) => chunkId),
+      );
     }
+  });
+});
+
+describe('the two branches together (UL-394)', () => {
+  const lists = (f: SearchFixture) => ({
+    workspaceId: f.workspaceId,
+    model: storedModel(),
+    vector: fakeEmbedding(QUESTION),
+    channelIds: [f.publicChannelId],
+    projectIds: [f.projectId],
+  });
+  const ids = (hits: { chunkId: string }[]) => hits.map(({ chunkId }) => chunkId);
+
+  it('find an exact word the vectors miss, and put a chunk of both branches first', async () => {
+    const f = await fixture();
+    const text = 'when is the rollout of PLAT-123';
+    const near: string[] = [];
+    for (let step = 1; step <= AI_RETRIEVAL_LIMIT; step += 1) {
+      near.push(
+        await chunk(f, {
+          channelId: f.publicChannelId,
+          content: step === 2 ? 'notes of a rollout' : 'other words',
+          vector: vectorAt(step / 10),
+        }),
+      );
+    }
+    const exact = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'PLAT-123: the rollout is on Monday',
+      vector: fakeEmbedding(QUESTION).map((value) => -value),
+    });
+
+    expect(ids(await repository.findNearest(lists(f)))).toEqual(near);
+    // The better match by words first, not the older chunk.
+    expect(ids(await repository.findByText({ ...lists(f), text }))).toEqual([exact, near[1]]);
+
+    const hits = await repository.findHybrid({ ...lists(f), text });
+
+    expect(hits).toHaveLength(AI_RETRIEVAL_LIMIT);
+    // Second in both branches beats first in one; of the two first ones the match by words leads.
+    expect(ids(hits).slice(0, 3)).toEqual([near[1], exact, near[0]]);
+    const [both, ...ones] = hits;
+    expect(both).toMatchObject({ matchesText: true, distance: expect.any(Number) as number });
+    expect(both!.score).toBeCloseTo(2 / (AI_RRF_K + 2), 10);
+    const byText = ones.find(({ chunkId }) => chunkId === exact);
+    expect(byText).toMatchObject({ matchesText: true, distance: null });
+    expect(byText!.score).toBeCloseTo(1 / (AI_RRF_K + 1), 10);
+    expect(ones.find(({ chunkId }) => chunkId === near[0])).toMatchObject({ matchesText: false });
+  });
+
+  it.each(SEARCHES)('let no closed chunk take a place of the 30: %s', async (_, method) => {
+    const f = await fixture();
+    const closed = await privateChannel(f);
+    for (let i = 0; i < AI_RETRIEVAL_LIMIT; i += 1) await chunk(f, { channelId: closed });
+    // Worse than all of the closed ones, by vector and by words.
+    const open = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'a library',
+      vector: fakeEmbedding('far'),
+    });
+
+    expect(await foundBy(method)(f, await member(f))).toEqual([open]);
+  });
+
+  it('put the only chunk with the exact key before many with the common words', async () => {
+    const f = await fixture();
+    const text = 'What is the status of the PLAT-123 release';
+    // The nearest one holds no word of the question.
+    const nearest = await chunk(f, { channelId: f.publicChannelId, content: 'other words' });
+    const common = Array.from({ length: AI_RETRIEVAL_LIMIT + 1 }, () => randomUUIDv7()).sort();
+    // Between the third and the fourth of the common ones, in the vector branch only.
+    const plain = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'other words',
+      vector: vectorAt(0.35),
+    });
+    for (const [index, id] of common.entries()) {
+      await chunk(f, {
+        id,
+        channelId: f.publicChannelId,
+        content: 'status of the release: PLAT-77 is next, the status is good',
+        vector: vectorAt((index + 1) / 10),
+      });
+    }
+    const exact = await chunk(f, {
+      channelId: f.publicChannelId,
+      content: 'PLAT-123',
+      vector: fakeEmbedding(QUESTION).map((value) => -value),
+    });
+
+    expect(ids(await repository.findByText({ ...lists(f), text }))).toEqual([
+      exact,
+      ...common.slice(0, 29),
+    ]);
+    expect(ids(await repository.findNearest(lists(f)))).toEqual([
+      nearest,
+      ...common.slice(0, 3),
+      plain,
+      ...common.slice(3, 28),
+    ]);
+    // The first three of either branch lead: the best of each, after those of both. In the rest,
+    // too, both beats one: `plain`, the fifth nearest, comes after all of them and is cut off.
+    expect(ids(await repository.findHybrid({ ...lists(f), text }))).toEqual([
+      ...common.slice(0, 2),
+      exact,
+      nearest,
+      ...common.slice(2, 28),
+    ]);
+  });
+
+  it('weigh a word by the chunks its reader may read, not by the closed ones', async () => {
+    const [f, foreign] = [await fixture(), await fixture()];
+    const closed = await privateChannel(f);
+    const open = { channelId: f.publicChannelId };
+    const zebras = [
+      await chunk(f, { ...open, content: 'a zebra' }),
+      await chunk(f, { ...open, content: 'a zebra' }),
+    ].sort();
+    const exact = await chunk(f, { ...open, content: 'PLAT-123' });
+    const text = 'PLAT-123 or a zebra?';
+    const byText = (channelIds: string[]) =>
+      repository.findByText({ ...lists(f), channelIds, text });
+    const before = await byText([f.publicChannelId]);
+    expect(ids(before)).toEqual([exact, ...zebras]);
+
+    for (let i = 0; i < 10; i += 1) {
+      await chunk(f, { channelId: closed, content: 'PLAT-123' });
+      await chunk(foreign, { channelId: foreign.publicChannelId, content: 'PLAT-123' });
+    }
+
+    expect(await byText([f.publicChannelId])).toEqual(before);
+    // For one who reads the closed channel the key is the common word: the counts do matter.
+    expect(ids(await byText([f.publicChannelId, closed])).slice(0, 2)).toEqual(zebras);
+  });
+
+  it('look for 50 words of a longer question: those with a digit, then the longest', async () => {
+    const f = await fixture();
+    const letter = (n: number) => String.fromCodePoint(97 + n);
+    const long = Array.from(
+      { length: AI_TEXT_MAX_WORDS + 10 },
+      (_, i) => `zq${letter(Math.floor(i / 26))}${letter(i % 26)}zqk`,
+    );
+    const open = { channelId: f.publicChannelId };
+    const all = await chunk(f, { ...open, content: long.join(' ') });
+    const key = await chunk(f, { ...open, content: 'PLAT-123' });
+    const short = await chunk(f, { ...open, content: 'an ox' });
+    const byText = async (text: string) => ids(await repository.findByText({ ...lists(f), text }));
+
+    expect(await byText('ox')).toEqual([short]);
+    expect((await byText(`ox ${long.join(' ')} PLAT-123`)).sort()).toEqual([all, key].sort());
+  });
+
+  it('match words in another form, in Russian and in English', async () => {
+    const f = await fixture();
+    const russian = await chunk(f, { channelId: f.publicChannelId, content: 'выбрали библиотеку' });
+    const english = await chunk(f, { channelId: f.publicChannelId, content: 'two libraries' });
+    const byText = async (text: string) => ids(await repository.findByText({ ...lists(f), text }));
+
+    expect(await byText('почему эта библиотека?')).toEqual([russian]);
+    expect(await byText('which library?')).toEqual([english]);
+  });
+
+  it('leave a question of stop words to the vectors', async () => {
+    const f = await fixture();
+    const id = await chunk(f, { channelId: f.publicChannelId, content: 'what is it, и что там' });
+    const question = { ...lists(f), text: 'what is it? и что там?' };
+
+    expect(await repository.findByText(question)).toEqual([]);
+    expect(await repository.findHybrid(question)).toMatchObject([
+      { chunkId: id, matchesText: false },
+    ]);
+  });
+
+  it('take any question as data, not as a query', async () => {
+    const f = await fixture();
+    const questions = [
+      `it's a:b & 'zebra' | c \\ <-> !x:* ('`,
+      'https://a.example.test/c?x=1&y=2',
+      'zebra & | ! <2> yak',
+      // The longest a question can be, in several hundred words.
+      Array.from({ length: 700 }, (_, i) => `w${String(i)}`)
+        .join(' ')
+        .slice(0, 2_000),
+    ];
+    for (const text of questions) {
+      const id = await chunk(f, { channelId: f.publicChannelId, content: text });
+      const hits = await repository.findHybrid({ ...lists(f), text });
+      expect(hits.find(({ chunkId }) => chunkId === id)).toMatchObject({ matchesText: true });
+    }
+    const byText = (text: string) => repository.findByText({ ...lists(f), text });
+    // No negation: it would find the chunks without the word. No prefix either.
+    expect(await byText('!unknownword')).toEqual([]);
+    expect(await byText('zeb:*')).toEqual([]);
+    expect(await byText(`' | 'zebraa`)).toEqual([]);
+    // A single word too long for the index is skipped, as in the text of a chunk.
+    expect(await byText('a'.repeat(4_000))).toEqual([]);
   });
 });
 
