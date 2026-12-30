@@ -1,6 +1,7 @@
 # Browser e2e tests
 
-This package runs the real Next.js app and NestJS api in Chromium against Postgres and Redis.
+This package runs the real Next.js app and NestJS api in Chromium against Postgres and Redis (the
+main scenarios also in WebKit and Firefox, see "Other engines").
 Keep e2e checks few and user-centered; narrower checks belong in the package that owns them.
 
 ## Run locally
@@ -55,6 +56,36 @@ for a shared or production database: the run refuses a non-loopback Postgres or 
 Playwright 1.65 supports current Linux distributions. On an old distribution that its Chromium
 build no longer supports, run the tests on a supported development machine or in the CI job rather
 than pinning a different Playwright version.
+
+## Other engines: WebKit and Firefox (UL-743)
+
+`playwright.browsers.config.ts` runs three specs, and only these, in WebKit and in Firefox:
+`auth-flow.spec.ts` (sign-in), `message-send.spec.ts` and `task-card.spec.ts`. A new spec joins
+only when it is added to the list in that file.
+
+```bash
+pnpm --filter @app/e2e exec playwright install webkit firefox   # once per machine
+pnpm e2e:browsers                                               # both engines
+pnpm e2e:browsers --project=webkit                              # one of them
+```
+
+Each engine signs the seeded member in with its own `setup-webkit` / `setup-firefox` project. The
+stand differs from `pnpm e2e` in one way: Google sign-in is off, because the flag that keeps the
+page from loading Google's script (`--host-resolver-rules`) exists only in Chromium. The service
+worker runs as it does for users, except in the two tests of `message-send.spec.ts` that drop a
+request with `page.route`: in WebKit the requests of a page that a worker controls pass by it, so
+those two block the worker there, and check that their route took the request. Not tested, then: a
+send that fails while the worker controls the page in WebKit.
+
+In CI this is the workflow `e2e-browsers` (`.github/workflows/e2e-browsers.yml`): on every push to
+`main`, nightly and by hand, not on pull requests. It is not a required check, and it is apart from
+`ci.yml` so that a red or slow run holds up neither a merge nor the deploy to staging. A failed leg
+uploads `playwright-browsers-artifacts-webkit` or `-firefox`.
+
+Not covered: the CPU-throttled time budget of `message-send.spec.ts` (Chromium only, skipped in the
+other engines). WebKit from Playwright is close to Safari but is not Safari: passkey sign-in,
+push notifications, and sign-out with notifications allowed (on a Mac and on an iPhone) are checked
+by hand.
 
 ## Seed users
 

@@ -17,16 +17,25 @@ import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/
 import { subscribeBrowser, unsubscribeBrowser } from '../model/browser-push';
 
 const browser = vi.hoisted(
-  (): { support: 'supported' | 'install' | 'unsupported'; subscribed: boolean } => ({
+  (): {
+    support: 'supported' | 'install' | 'unsupported';
+    subscribed: boolean;
+    revoked: boolean;
+    asked: number;
+  } => ({
     support: 'supported',
     subscribed: false,
+    revoked: false,
+    asked: 0,
   }),
 );
 
 vi.mock('../model/browser-push', () => ({
   pushSupport: () => browser.support,
-  currentBrowserSubscription: () =>
-    Promise.resolve(browser.subscribed ? { endpoint: 'https://push.example/abc' } : null),
+  currentBrowserSubscription: () => {
+    browser.asked += 1;
+    return Promise.resolve(browser.subscribed ? { endpoint: 'https://push.example/abc' } : null);
+  },
   subscribeBrowser: vi.fn(() => {
     browser.subscribed = true;
     return Promise.resolve({
@@ -57,10 +66,18 @@ function renderSection(locale: 'en' | 'ru' = 'en') {
 beforeEach(() => {
   browser.support = 'supported';
   browser.subscribed = false;
+  browser.revoked = false;
+  browser.asked = 0;
   calls.length = 0;
   requestPermission.mockReset().mockResolvedValue('granted');
   Object.defineProperty(window, 'Notification', {
-    value: { permission: 'default', requestPermission },
+    value: {
+      // A browser holds a subscription only while notifications are allowed.
+      get permission() {
+        return browser.subscribed && !browser.revoked ? 'granted' : 'default';
+      },
+      requestPermission,
+    },
     configurable: true,
   });
   const record = async ({ request }: { request: Request }) => {
@@ -117,6 +134,16 @@ describe('PushSettingsSection', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
 
     await screen.findByText('The browser did not allow notifications');
+    expect(calls).toEqual([]);
+  });
+
+  it('does not ask the push service without the permission', async () => {
+    browser.subscribed = true;
+    browser.revoked = true;
+    renderSection();
+
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeEnabled();
+    expect(browser.asked).toBe(0);
     expect(calls).toEqual([]);
   });
 

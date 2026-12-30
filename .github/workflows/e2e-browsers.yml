@@ -1,0 +1,138 @@
+# The main browser scenarios (sign-in, sending a message, the task card) in WebKit and Firefox
+# (UL-743): e2e/playwright.browsers.config.ts. On every push to main and nightly, not on pull
+# requests.
+#
+# Not a required check, and a workflow of its own on purpose: staging.yml deploys when the whole
+# `ci` run of a push succeeded, so a red or slow job there would block or delay the deploy.
+# Nothing waits for this one. Keep the job's name apart from `e2e` and `e2e-shard`, which
+# scripts/staging-green.mjs judges a commit by.
+name: e2e-browsers
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Nightly, away from the full hour, when GitHub delays scheduled runs.
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: '0'
+  TURBO_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  e2e-browsers:
+    strategy:
+      # A failed engine must not hide what the other one finds.
+      fail-fast: false
+      matrix:
+        browser: [webkit, firefox]
+    runs-on: ubuntu-24.04
+    # Three specs, but the stand is built and started as for the whole suite, and a browser that is
+    # not cached yet brings many system packages.
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
+        env:
+          POSTGRES_DB: app_e2e
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -p 5432 -U app -d app_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 10s
+      redis:
+        image: redis:8.10.2@sha256:97ec88159e6d7cfb5ddef9015386087d58a912de80112f06ebdfa78fa5989901
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping | grep -q PONG"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 5s
+      # The e2e api is pinned to smtp against this box (scripts/e2e.mjs): letters never leave the
+      # runner, and the tests read them back through the HTTP API on 58025.
+      mailpit:
+        image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+        ports:
+          - 51025:1025
+          - 58025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 5s
+    env:
+      E2E_DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_e2e
+      E2E_REDIS_URL: redis://127.0.0.1:6379/2
+      # The tests run the built web app, so no page is compiled on its first visit (UL-932).
+      E2E_WEB: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The browser download is cached per Playwright version and engine (a new version needs a
+      # new browser build); the system libraries it needs are not in the cache, so a hit still
+      # installs those.
+      - id: playwright
+        name: Read the Playwright version
+        run: |
+          version=$(pnpm --filter @app/e2e exec playwright --version | awk '/^Version / {print $2}')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: scripts/e2e-playwright-install.sh install --with-deps ${{ matrix.browser }}
+      - name: Install the browser's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: scripts/e2e-playwright-install.sh install-deps ${{ matrix.browser }}
+      # Object storage (UL-273): the api does not start without it. The same as in ci.yml's
+      # `e2e-shard`; keep the two in step.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 58333:8333 \
+            -e AWS_ACCESS_KEY_ID=dev-access-key -e AWS_SECRET_ACCESS_KEY=dev-secret-key \
+            chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 \
+            server -s3 -dir=/data -ip.bind=0.0.0.0
+      # `weed shell` exits 0 even when a command fails, so the bucket is listed again afterwards,
+      # compared literally as compose.yaml's s3-init does.
+      - name: Wait for SeaweedFS and create the bucket
+        run: |
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:58333/healthz; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs seaweedfs; exit 1; fi
+          has_bucket() {
+            docker exec seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=localhost:9333' \
+              2>/dev/null | awk '{ print $1 }' | grep -Fxq -- app-dev
+          }
+          for _ in $(seq 1 10); do
+            has_bucket && exit 0
+            docker exec seaweedfs sh -c \
+              'echo "s3.bucket.create -name app-dev" | weed shell -master=localhost:9333' || true
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
+      - name: Run browser tests
+        run: pnpm e2e:browsers --project=${{ matrix.browser }}
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-browsers-artifacts-${{ matrix.browser }}
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 7

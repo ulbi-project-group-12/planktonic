@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetPushSavesForTests } from './push-binding';
+import { forgetPushSubscription, resetPushSavesForTests } from './push-binding';
 import { setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
@@ -316,3 +316,57 @@ it('still signs out when the push service or the api does not answer', async () 
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
 });
+
+it.each(['default', 'denied', undefined] as const)(
+  'on sign-out does not ask the push service when the permission is %s',
+  async (permission) => {
+    stubBrowser('granted');
+    stubApi();
+    if (permission) vi.stubGlobal('Notification', { permission });
+    else vi.stubGlobal('Notification', undefined);
+    const getSubscription = vi.fn(() => Promise.resolve(null));
+    const getRegistration = vi.fn(() => Promise.resolve({ pushManager: { getSubscription } }));
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration },
+    });
+    sessionStore.setState({ accessToken: 'token-a' });
+
+    expect(forgetPushSubscription()).toBeUndefined();
+    await signOut();
+
+    expect(getRegistration).not.toHaveBeenCalled();
+    expect(getSubscription).not.toHaveBeenCalled();
+    expect(events).toEqual(['POST /api/auth/logout']);
+  },
+);
+
+it.each(['default', 'denied', 'granted'] as const)(
+  'does not send a waiting save after a sign-out with the permission %s',
+  async (permission) => {
+    stubBrowser('granted');
+    stubApi();
+    const saves = holdSaves();
+    sessionStore.setState({ accessToken: token('session-1', 1) });
+    ensurePushBinding();
+    await vi.waitFor(() => {
+      expect(pushCalls()).toHaveLength(1);
+    });
+    // Sent at once, and once more after the slow one: that second one waits.
+    sessionStore.setState({ accessToken: token('session-2', 1) });
+    await vi.waitFor(() => {
+      expect(pushCalls()).toHaveLength(2);
+    });
+
+    vi.stubGlobal('Notification', { permission });
+    const forgotten = forgetPushSubscription();
+    // Allowed again before the waiting save runs: only the sign-out keeps it back.
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    saves.release();
+    saves.release();
+    await forgotten;
+    await settle();
+
+    expect(pushCalls().filter(({ method }) => method === 'PUT')).toHaveLength(2);
+  },
+);
