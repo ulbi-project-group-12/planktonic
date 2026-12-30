@@ -80,6 +80,23 @@ interface SeenRequest {
   authorization: string | null;
 }
 
+/**
+ * A request GitHub never answers. It ends as `fetch` does: at once when the signal has aborted before
+ * the call, which a short deadline can on a slow machine, since signing the JWT comes first. It
+ * listens on the caller's signal: one derived by a `Request` made here could be collected.
+ */
+function neverAnswers(init: RequestInit | undefined): Promise<never> {
+  const signal = init?.signal;
+  if (!signal) throw new Error('The request has no deadline');
+  return new Promise((_, reject) => {
+    const abort = () => {
+      reject(signal.reason as Error);
+    };
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
 /** A stand-in for api.github.com: answers the App endpoints and records every request. */
 function stubGithub(handler?: (request: SeenRequest) => Response | undefined) {
   const seen: SeenRequest[] = [];
@@ -288,15 +305,12 @@ describe('GithubAppService', () => {
         stubGithub(listing([repository]));
         const answer = globalThis.fetch;
         vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
-          const { url, signal } = new Request(input, init);
-          if (!url.endsWith(path)) return answer(input, init);
-          return new Promise((_, reject) => {
-            signal.addEventListener('abort', () => {
-              reject(signal.reason as Error);
-            });
-          });
+          if (!new Request(input, init).url.endsWith(path)) return answer(input, init);
+          return neverAnswers(init);
         });
         await expect(find(1, AbortSignal.timeout(50))).rejects.toMatchObject({ status: 502 });
+        // A deadline that passed before the request was made.
+        await expect(find(1, AbortSignal.abort())).rejects.toMatchObject({ status: 502 });
       },
     );
   });
@@ -356,13 +370,8 @@ describe('GithubAppService', () => {
       stubGithub(github());
       const answer = globalThis.fetch;
       vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
-        const { url, signal } = new Request(input, init);
-        if (!url.includes('/pulls/')) return answer(input, init);
-        return new Promise((_, reject) => {
-          signal.addEventListener('abort', () => {
-            reject(signal.reason as Error);
-          });
-        });
+        if (!new Request(input, init).url.includes('/pulls/')) return answer(input, init);
+        return neverAnswers(init);
       });
       await expect(find(AbortSignal.timeout(50))).rejects.toMatchObject({ status: 502 });
     });
