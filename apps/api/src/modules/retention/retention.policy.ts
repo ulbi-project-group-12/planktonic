@@ -1,7 +1,8 @@
 /**
  * How many days a service row is kept (UL-910): the only place that decides it. The texts that name a
- * period are docs/architecture.md, docs/notifications.md, the api README and, for `clientRequestId` of
- * an AI request, packages/contracts/src/ai.ts. Counted from the end of
+ * period are docs/architecture.md, docs/notifications.md, the api README, for `clientRequestId` of an
+ * AI request packages/contracts/src/ai.ts, and for the outbox core/outbox/outbox.repository.ts,
+ * core/outbox/outbox.service.ts and docs/adr/0010-voice-access-revocation.md. Counted from the end of
  * a session, from the moment a delivery was settled, an AI request finished or the relay queued an
  * outbox event, and from the creation of a notification, read or not.
  *
