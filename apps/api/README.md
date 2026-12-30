@@ -1189,7 +1189,8 @@ ends `ai.generation_failed` and never runs again. A Redis error stops the rest o
 tick has already changed stays, and the next tick goes on.
 
 **Old service rows (UL-910).** Every hour `retention.sweep` deletes old notifications, ended sessions,
-finished AI requests and settled GitHub deliveries; what is kept how long, and which rows stay, is in
+finished AI requests, settled GitHub deliveries and relayed outbox events (UL-901); what is kept how
+long, and which rows stay, is in
 [docs/architecture.md](../../docs/architecture.md#what-is-deleted-and-when). One statement picks at most
 1000 rows, adds the other check results of the commits among them, and skips locked rows (with a locked
 check result, its whole commit), with 100 ms between two, and a run picks at most 50 000 rows of a
@@ -1352,6 +1353,8 @@ workers never relay the same row. One row gives one job, except on a route with 
 rows of one id share the job that waits (`ai.index.windows`); the job itself can still run twice
 (UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
 effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
+Never by the row: `retention.sweep` deletes it 7 days after `processed_at`. A row that still waits is
+never deleted, whatever its age.
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
