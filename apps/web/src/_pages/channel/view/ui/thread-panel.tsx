@@ -644,10 +644,19 @@ function useReplyTarget({
   useEffect(() => {
     if (repeatedRef.current === presses) return;
     repeatedRef.current = presses;
-    if (found || missing) return;
+    if (targetId === null || found || missing) return;
     if (!hasNextPage) void refetch();
     else if (isFetchNextPageError) void fetchNextPage();
-  }, [presses, found, missing, hasNextPage, isFetchNextPageError, refetch, fetchNextPage]);
+  }, [
+    presses,
+    targetId,
+    found,
+    missing,
+    hasNextPage,
+    isFetchNextPageError,
+    refetch,
+    fetchNextPage,
+  ]);
 
   useEffect(() => {
     if (!pending || !found) return undefined;

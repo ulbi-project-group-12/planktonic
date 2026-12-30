@@ -321,7 +321,8 @@ export function ChannelMessages({
   // the row has loaded, in whichever feed shows it.
   const highlightSeq = useJumpHighlight(
     jumpSeq,
-    inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
+    !accessDenied &&
+      (inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined),
     isPressed ? targetKey : hitRepeat === null ? null : `hit-${String(hitRepeat)}`,
   );
   const windowMessages = unreadWindow.data?.messages;
@@ -359,9 +360,12 @@ export function ChannelMessages({
     setFocusPlace(askedPlace);
     setFocusUnreadRequest(null);
   }
+  /** A search hit pressed again (UL-1080) whose window is still to be opened. */
+  const waitingHitRef = useRef<string | null>(null);
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
       if (newestSeq === undefined) {
+        waitingHitRef.current = null;
         giveUpLink();
         setFocusUnreadRequest(null);
       }
@@ -1017,6 +1021,7 @@ export function ChannelMessages({
     );
     if (seq === null) return;
     giveUpLink();
+    waitingHitRef.current = null;
     setFocusUnreadRequest({ channelId, seq });
     const index = rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === seq);
     if (index < 0) {
@@ -1447,16 +1452,23 @@ export function ChannelMessages({
   // A search hit pressed again: its window opens anew, as it did for the address (UL-1080).
   const { data: windowData, isError: windowIsError, refetch: refetchWindow } = unreadWindow;
   const openHit = (seq: string) => {
-    // The refused channel has its own Retry, and shows nothing until that has succeeded.
-    if (accessDenied) return;
     openWindowRef.current(seq);
     if (windowSeq === seq && windowIsError && windowData === undefined) void refetchWindow();
   };
   const openHitRef = useRef(openHit);
   openHitRef.current = openHit;
+  // Another address or a pin leaves no press to answer.
   useLayoutEffect(() => {
-    if (hitRepeat !== null && jumpToSeq !== null) openHitRef.current(jumpToSeq);
+    waitingHitRef.current = hitRepeat === null ? null : jumpToSeq;
   }, [hitRepeat, jumpToSeq]);
+  // Once for a press. A refused channel has its own Retry and shows nothing until that has
+  // succeeded: the press waits for it.
+  useLayoutEffect(() => {
+    const seq = waitingHitRef.current;
+    if (seq === null || accessDenied) return;
+    waitingHitRef.current = null;
+    openHitRef.current(seq);
+  }, [hitRepeat, jumpToSeq, accessDenied]);
 
   // A message taller than the feed is shown from its start, once per link as well: a list mounted
   // later opens somewhere else.

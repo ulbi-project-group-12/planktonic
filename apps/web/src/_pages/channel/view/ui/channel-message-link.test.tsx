@@ -34,8 +34,14 @@ import { ChannelMessages } from './channel-messages';
 const ROW = 50;
 const VIEWPORT = 300;
 
-/** After how many frames the mocked list makes its opening scroll. */
-const opening = vi.hoisted(() => ({ frames: 12 }));
+/**
+ * After how many frames the mocked list makes its opening scroll, and what it tells of its end, which
+ * it cannot find out without a layout.
+ */
+const opening = vi.hoisted(() => ({
+  frames: 12,
+  atBottom: undefined as ((atBottom: boolean) => void) | undefined,
+}));
 
 // jsdom has no layout, so the mocked list moves its element as the real one does in a browser: to
 // the place it opens at only some frames after it was mounted, and to any other place at once.
@@ -61,6 +67,7 @@ vi.mock('react-virtuoso', async (importOriginal) => {
     const innerRef = useRef<VirtuosoHandle>(null);
     const measuredRef = useRef(props.totalListHeightChanged);
     measuredRef.current = props.totalListHeightChanged;
+    opening.atBottom = props.atBottomStateChange;
     const openingRef = useRef(props.initialTopMostItemIndex as Location);
     useEffect(() => {
       // Like the real list it keeps its rows hidden, not itself, until it has opened.
@@ -1938,6 +1945,134 @@ describe('a link to a message of the channel (UL-859)', () => {
       await settle();
       expect(screen.queryByText('foreign 8')).not.toBeInTheDocument();
       expect(asked.around).toEqual(['8']);
+    });
+
+    describe('at a search hit whose window was closed, while the channel is refused', () => {
+      /** The reader is back at the newest messages when the next refresh is refused. */
+      async function refusedAfterHit(lastReadSeq = 80) {
+        const served = await serveChannel({ ...long, lastReadSeq });
+        const { channelId, latest, window } = served;
+        window.next = new Promise(() => {});
+        const view = showHit(channelId, 8);
+        await expectJumpTo(8);
+        fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+        await screen.findByText('foreign 80');
+        await expectAt(END);
+        const read = async (status: number) => {
+          latest.status = status;
+          await act(async () => {
+            await view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+          });
+        };
+        const refuse = async () => {
+          await read(403);
+          await screen.findByRole('button', { name: 'Retry' });
+        };
+        await refuse();
+        return {
+          ...served,
+          view,
+          read,
+          refuse,
+          retry: async () => {
+            latest.status = 200;
+            // Busy, it takes no press: a window may still be read.
+            await waitFor(() => {
+              expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            await waitFor(() => {
+              expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+            });
+          },
+        };
+      }
+      const expectAtLatest = async () => {
+        await screen.findByText('foreign 80');
+        await settle();
+        expect(screen.getByText('foreign 80')).toBeInTheDocument();
+        expect(screen.queryByText('foreign 8')).not.toBeInTheDocument();
+      };
+
+      it('opens it once the channel can be read again, and only once', async () => {
+        const { channelId, asked, read, refuse, retry, window } = await refusedAfterHit();
+        const { promise: next, resolve: readOn } = Promise.withResolvers<number>();
+        window.next = next;
+        await pressHit(channelId, 8);
+        await pressHit(channelId, 8);
+        // Longer than a highlight lasts.
+        await settle();
+        await settle();
+        await read(403);
+        expect(screen.queryByText(/^foreign/)).not.toBeInTheDocument();
+        expect(asked.around).toEqual(['8']);
+
+        await retry();
+        await expectJumpTo(8);
+        await expectAt(middleOf(7));
+        expect(asked.around).toEqual(['8', '8']);
+
+        // The reader scrolls on to the end of the history, where the live feed takes over. The press
+        // is answered: the end of a later refusal does not repeat it.
+        readOn(200);
+        await waitFor(() => {
+          opening.atBottom?.(true);
+          // The window's own button.
+          expect(
+            screen.queryByRole('button', { name: 'Back to latest messages' }),
+          ).not.toBeInTheDocument();
+        });
+        await screen.findByText('foreign 80');
+        await refuse();
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8', '8']);
+      });
+
+      it('leaves the reader at the newest messages without a press', async () => {
+        const { asked, retry } = await refusedAfterHit();
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8']);
+      });
+
+      it.each<[string, { target?: number; pin?: number; sendCount?: number }]>([
+        ['another address', { target: 60 }],
+        ['a pin', { pin: 60 }],
+        ['an own message', { sendCount: 1 }],
+      ])('drops the press for %s', async (_, { target, pin, sendCount }) => {
+        const { channelId, asked, retry, view } = await refusedAfterHit();
+        await pressHit(channelId, 8);
+        const request = pin === undefined ? null : { channelId, messageId: idOf(pin), nonce: 1 };
+        view.rerender(
+          subject(channelId, target, sendCount, request, target === undefined ? '8' : null),
+        );
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8']);
+      });
+
+      it('drops the press when the reader leaves the channel', async () => {
+        const { channelId, asked, retry, view } = await refusedAfterHit();
+        await pressHit(channelId, 8);
+        const other = await serveChannel();
+        view.rerender(subject(other.channelId));
+        await screen.findByText('foreign 40');
+        view.rerender(subject(channelId));
+        await screen.findByRole('button', { name: 'Retry' });
+        await retry();
+        await settle();
+        expect(asked.around.filter((seq) => seq === '8')).toHaveLength(1);
+      });
+
+      it('drops the press for the first unread message', async () => {
+        const { channelId, asked, retry } = await refusedAfterHit(2);
+        await pressHit(channelId, 8);
+        fireEvent.click(screen.getByRole('button', { name: 'Go to first unread' }));
+        await retry();
+        await settle();
+        expect(asked.around.filter((seq) => seq === '8')).toHaveLength(1);
+      });
     });
   });
 

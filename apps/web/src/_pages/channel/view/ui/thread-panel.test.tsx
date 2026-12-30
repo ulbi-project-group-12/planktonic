@@ -961,6 +961,34 @@ describe('ThreadPanel: the open link pressed again (UL-1080)', () => {
     thread.release();
   });
 
+  it('reads nothing for a link that names no reply of the thread', async () => {
+    const { reads } = answerReads(() => HttpResponse.json(threadPage([1])));
+    renderWithApi(panel(null));
+    await screen.findByText('reply 1');
+
+    await pressAgain();
+    await pressAgain();
+    expect(reads).toEqual([0]);
+  });
+
+  it('sends one read for each press in a refused thread, and shows nothing until one succeeds', async () => {
+    let lost = true;
+    const { reads } = answerReads(() => (lost ? refusal() : HttpResponse.json(threadPage([1, 2]))));
+    renderWithApi(panel(replyId(2)));
+    await screen.findByText(NOT_AVAILABLE);
+
+    await pressAgain();
+    expect(reads).toEqual([0, 0]);
+    expect(screen.getByText(NOT_AVAILABLE)).toBeInTheDocument();
+
+    lost = false;
+    await pressAgain();
+    await waitFor(() => {
+      expect(rowOf('reply 2')).toHaveClass('bg-brand-subtle');
+    });
+    expect(reads).toEqual([0, 0, 0]);
+  });
+
   it('scrolls once to a reply it is just about to show', async () => {
     const frames: FrameRequestCallback[] = [];
     const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
