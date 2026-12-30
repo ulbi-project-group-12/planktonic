@@ -10,6 +10,7 @@ import {
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import type { AiPriority } from './ai-priority.js';
+import { catchupAfterSeq } from './ai-request-params.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
 import { AI_CHAT_GATE_KEY, type ProviderGate } from './provider-gate.js';
@@ -46,11 +47,13 @@ function requestError(code: string | null): AiRequest['error'] {
  * citations are returned as stored: the service checks them against the reader.
  */
 export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null): AiRequest {
+  const afterSeq = catchupAfterSeq(row);
   return {
     id: row.id,
     kind: row.kind,
     scope: AiScope.parse(row.scope),
     question: row.question,
+    ...(afterSeq === null ? {} : { afterSeq }),
     status: row.status,
     position: null,
     ...(row.status === 'QUEUED' ? place : null),

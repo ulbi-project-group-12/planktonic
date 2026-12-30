@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
+  type AiScope,
   AiTokenBudgetExhaustedResponse,
   CreateAiRequestSchema,
 } from '@app/contracts';
@@ -54,6 +55,7 @@ const repository = {
   cancel: vi.fn(),
   findOwn: vi.fn(),
   findSpent: vi.fn(),
+  findLastReadSeq: vi.fn().mockResolvedValue(0n),
 };
 const cancelBus = { publish: vi.fn() };
 const gate = { peek: vi.fn<ProviderGate['peek']>() };
@@ -65,7 +67,11 @@ const build = () =>
   new AiRequestsService(
     repository as unknown as AiRequestsRepository,
     {
-      resolve: () => Promise.resolve({ workspaceId: 'w', projectId: 'p', rootMessageId: 'm' }),
+      resolve: (_userId: string, { type }: AiScope) =>
+        Promise.resolve({
+          ...{ workspaceId: 'w', projectId: 'p', channelId: 'c', channelType: 'PUBLIC' },
+          rootMessageId: type === 'THREAD' ? 'm' : null,
+        }),
     } as unknown as AiScopeAccess,
     { publish: () => undefined } as unknown as RealtimePublisher,
     cancelBus as unknown as AiCancelBus,

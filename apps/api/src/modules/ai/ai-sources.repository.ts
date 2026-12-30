@@ -29,6 +29,13 @@ export interface ProjectMember {
   name: string;
 }
 
+/** A message after a reader's position: which one, never its text. */
+export interface MissedMessage {
+  id: string;
+  seq: bigint;
+  replyCount: number;
+}
+
 /**
  * What the assistant's handlers read (UL-409). Reads only: the assistant changes nothing in the
  * product, it hands the user a draft. The ids come from the stored request, whose scope the
@@ -126,6 +133,32 @@ export class AiSourcesRepository {
       forwardedBody:
         forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
     }));
+  }
+
+  /**
+   * The channel messages after `afterSeq` (UL-405): how many are not deleted, and the newest `take` of
+   * those that may be a source, newest first. Thread replies have no place in the channel and do not
+   * count. Ids only: `AiMessageSources.read` reads the texts, and access with them.
+   */
+  async findMissedMessages(
+    channelId: string,
+    afterSeq: bigint,
+    take: number,
+  ): Promise<{ total: number; newest: MissedMessage[] }> {
+    const missed = { channelId, seq: { gt: afterSeq }, deletedAt: null };
+    const [total, rows] = await Promise.all([
+      this.prisma.message.count({ where: missed }),
+      this.prisma.message.findMany({
+        where: { ...missed, kind: { in: ['USER', 'STANDUP'] } },
+        orderBy: { seq: 'desc' },
+        take,
+        select: { id: true, seq: true, replyCount: true },
+      }),
+    ]);
+    return {
+      total,
+      newest: rows.flatMap(({ seq, ...row }) => (seq === null ? [] : [{ ...row, seq }])),
+    };
   }
 
   /** Cited messages with what a link to them needs, tombstones included. */

@@ -1195,7 +1195,7 @@ access; a handler that reads the rows of its hits in another way calls
 `AiRetrievalService.confirmReadable` right before it sends the prompt.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
-`AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS` and `QA` have one: a request of any
+`AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS`, `QA` and `CATCHUP` have one: a request of any
 other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
@@ -1252,6 +1252,20 @@ embedding provider that is down (5xx, 408, no answer) costs an attempt, and the 
 that asks to slow down puts the request back into the queue; anything else it refuses, or a worker without
 the `EMBED_*` variables, ends `ai.generation_failed`. The search query has no time limit of its own in the worker: a slow one ends with the run (`AI_GENERATION_TIMEOUT_MS`,
 `ai.provider_timeout`), and Postgres still finishes the statement.
+
+**What was missed in a channel (`CATCHUP`, UL-405).** The scope is one public or private channel; a direct
+or group conversation answers 400, as the index leaves them out too. The request may carry `afterSeq`, the
+position the channel was opened with: the reader's own pointer moves on as soon as the messages are on
+screen. Without it the pointer counts, as it is at `POST`. Either is stored in `ai_requests.params`
+(`ai-request-params.ts`) and comes back as `afterSeq`; it opens nothing, as access is to the whole channel.
+The newest messages after it go to the model, at most 200, cut to 2 000 characters each, as many as fit under the
+ceiling of a prompt; not the replies in threads (only their number), files or reactions. The server writes the list itself:
+a point keeps the sources that were in the prompt, one without any is dropped, and links, addresses and
+markers of the model are removed from its text. `result.catchup` says how many messages were missed and how many
+of them the summary covers. With nothing to read no model is asked, and the reserved tokens go back.
+A row without a position (stored by an api from before UL-405, which drops the field) ends
+`ai.generation_failed`, as every `CATCHUP` does on a worker from before it: asking again helps once the
+deploy is over.
 
 **When the assistant says it does not know (UL-398).** There is one result for it: the sentence "not
 enough information in the data available to you" (`handlers/messages`, the language of the author's

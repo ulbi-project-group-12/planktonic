@@ -32,3 +32,31 @@ it('keeps a forwarded text only of a public or private channel of the workspace'
     select: { id: true },
   });
 });
+
+it('counts what was not deleted after a position, and lists the newest that may be a source (UL-405)', async () => {
+  const count = vi.fn().mockResolvedValue(3);
+  const findMany = vi.fn().mockResolvedValue([
+    { id: 'b', seq: 9n, replyCount: 1 },
+    { id: 'a', seq: 7n, replyCount: 0 },
+  ]);
+  const repository = new AiSourcesRepository({
+    message: { count, findMany },
+  } as unknown as PrismaService);
+
+  expect(await repository.findMissedMessages('c', 5n, 2)).toEqual({
+    total: 3,
+    newest: [
+      { id: 'b', seq: 9n, replyCount: 1 },
+      { id: 'a', seq: 7n, replyCount: 0 },
+    ],
+  });
+  const missed = { channelId: 'c', seq: { gt: 5n }, deletedAt: null };
+  expect(count).toHaveBeenCalledExactlyOnceWith({ where: missed });
+  expect(findMany).toHaveBeenCalledExactlyOnceWith({
+    where: { ...missed, kind: { in: ['USER', 'STANDUP'] } },
+    orderBy: { seq: 'desc' },
+    take: 2,
+    // Never a text: it would be older than the check of access.
+    select: { id: true, seq: true, replyCount: true },
+  });
+});

@@ -22,6 +22,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 import { aiTokenBudgetProvider } from './ai-token-budget.provider.js';
+import { CatchupHandler } from './handlers/catchup.handler.js';
 import { QaHandler } from './handlers/qa.handler.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { AiChunkRepository } from './index/ai-chunk.repository.js';
@@ -101,9 +102,10 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   AiSourcesRepository,
   TaskDraftsHandler,
   QaHandler,
+  CatchupHandler,
   {
     provide: AI_HANDLERS,
-    inject: [TaskDraftsHandler, QaHandler],
+    inject: [TaskDraftsHandler, QaHandler, CatchupHandler],
     useFactory: (...handlers: AiHandler[]) => handlers,
   },
   AiRequestsRepository,

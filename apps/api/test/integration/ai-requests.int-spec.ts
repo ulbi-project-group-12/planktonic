@@ -31,6 +31,7 @@ import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { EVENT_TIMEOUT_MS } from './support/events.js';
+import { exactAiRequest } from './support/ai-request.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -411,7 +412,7 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
       tokensOut: 30,
       model: 'stub-model',
     });
-    const read = AiRequest.parse((await call('GET', `/${request.id}`, DEFAULT_AUTHOR_ID)).body);
+    const read = exactAiRequest((await call('GET', `/${request.id}`, DEFAULT_AUTHOR_ID)).body);
     expect(read).toMatchObject({ status: 'DONE', result: ANSWER, error: null });
   });
 

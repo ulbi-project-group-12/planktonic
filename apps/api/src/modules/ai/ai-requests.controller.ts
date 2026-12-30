@@ -44,7 +44,7 @@ export class AiRequestsController {
   )
   @ApiZodResponse(
     400,
-    'Invalid kind, scope or question, or a scope this kind does not take',
+    'Invalid kind, scope, question or afterSeq, or a scope this kind does not take',
     ValidationErrorResponse,
   )
   @ApiZodResponse(401, 'Authentication required', Unauthorized)

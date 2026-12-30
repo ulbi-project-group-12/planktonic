@@ -34,13 +34,14 @@ import {
   aiGenerateJobOptions,
   type AiPriority,
 } from './ai-priority.js';
+import { catchupParams } from './ai-request-params.js';
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
 import {
   type AiRequestRow,
   AiRequestsRepository,
   type NewAiRequest,
 } from './ai-requests.repository.js';
-import { AiScopeAccess, canReadSources, type ResolvedAiScope } from './ai-scope-access.js';
+import { AiScopeAccess, type AskedAiScope, canReadSources } from './ai-scope-access.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
 import { type AiBudgetDecision, AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
@@ -76,7 +77,11 @@ export class AiRequestsService {
       // Here and not in the database: the budget is reserved under it before the row exists.
       id: randomUUIDv7(),
       userId,
-      ...scope,
+      // By name: the type of the channel has no column.
+      workspaceId: scope.workspaceId,
+      projectId: scope.projectId,
+      channelId: scope.channelId,
+      rootMessageId: scope.rootMessageId,
       kind: body.kind,
       scope: body.scope,
       question: body.question ?? null,
@@ -88,6 +93,12 @@ export class AiRequestsService {
       // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
       if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
       assertKindAcceptsScope(body.kind, scope);
+      // Before the budget is reserved: a read that fails after it would leave the reservation behind.
+      if (body.kind === 'CATCHUP' && scope.channelId !== null) {
+        const afterSeq =
+          body.afterSeq ?? (await this.repository.findLastReadSeq(userId, scope.channelId));
+        input.params = catchupParams(String(afterSeq));
+      }
       // The spent days first: a request they refuse must not count against the limit of ten minutes,
       // and their wait is the longer one. The shared day before the caller's own (UL-1074): it holds
       // for everybody and counts nothing.
@@ -322,10 +333,20 @@ function spentDay(
 
 /**
  * Which scope a kind takes. Task drafts read one thread, and only of a project's channel: a direct
- * message has no project whose members could take the tasks.
+ * message has no project whose members could take the tasks. A catch-up reads one channel; like the
+ * search index, it sends no direct or group conversation to an outside provider (UL-405).
  */
-function assertKindAcceptsScope(kind: CreateAiRequest['kind'], scope: ResolvedAiScope): void {
-  if (kind !== 'TASKS' || (scope.rootMessageId !== null && scope.projectId !== null)) return;
+function kindAcceptsScope(kind: CreateAiRequest['kind'], scope: AskedAiScope): boolean {
+  const { projectId, rootMessageId, channelType } = scope;
+  if (kind === 'TASKS') return rootMessageId !== null && projectId !== null;
+  if (kind === 'CATCHUP') {
+    return rootMessageId === null && (channelType === 'PUBLIC' || channelType === 'PRIVATE');
+  }
+  return true;
+}
+
+function assertKindAcceptsScope(kind: CreateAiRequest['kind'], scope: AskedAiScope): void {
+  if (kindAcceptsScope(kind, scope)) return;
   const response: ValidationErrorResponse = {
     statusCode: 400,
     code: 'validation.failed',
