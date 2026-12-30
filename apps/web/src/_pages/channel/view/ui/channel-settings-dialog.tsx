@@ -19,7 +19,8 @@ interface ChannelSettingsDialogProps {
   channelId: string;
   initialValues: ChannelFormValues;
   openRef?: RefObject<DialogOpener | null>;
-  triggerClassName?: string;
+  /** False where only the `⋯` menu opens the dialog (UL-1081). */
+  withTrigger?: boolean;
 }
 
 /**
@@ -31,7 +32,7 @@ export function ChannelSettingsDialog({
   channelId,
   initialValues,
   openRef,
-  triggerClassName,
+  withTrigger = true,
 }: ChannelSettingsDialogProps) {
   const t = useTranslations('channel.settings');
   const tCommon = useTranslations('common');
@@ -129,9 +130,11 @@ export function ChannelSettingsDialog({
 
   return (
     <>
-      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
-        {t('open')}
-      </Button>
+      {withTrigger ? (
+        <Button type="button" variant="secondary" onClick={show}>
+          {t('open')}
+        </Button>
+      ) : null}
       <Modal
         isShown={isOpen}
         onClose={close}

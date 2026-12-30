@@ -35,7 +35,7 @@ beforeEach(() => {
   );
 });
 
-function open(channel: Record<string, unknown> = {}) {
+function open(channel: Record<string, unknown> = {}, aiAssistant = false) {
   server.use(
     http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
       HttpResponse.json({
@@ -52,7 +52,7 @@ function open(channel: Record<string, unknown> = {}) {
   );
   const { queryClient } = renderWithApi(
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
-      <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} />
+      <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} aiAssistant={aiAssistant} />
     </VirtuosoMockContext>,
   );
   return Object.assign(userEvent.setup(), { queryClient });
@@ -67,6 +67,77 @@ async function openMenu(user: UserEvent) {
 
 const names = (menu: HTMLElement) =>
   [...menu.querySelectorAll('[role^=menuitem]')].map((item) => item.textContent);
+
+// jsdom has no CSS: what `desktop-s:hidden` takes out of the wide layout is told by the class.
+const onWide = (element: Element) => element.closest('.desktop-s\\:hidden') === null;
+
+/** The group of the header's buttons, next to the title. */
+async function headerActions() {
+  return (await more()).parentElement!;
+}
+
+const wideRow = (group: HTMLElement) =>
+  [...group.querySelectorAll('button')]
+    .filter(onWide)
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+const PINNED = 'PinnedPinned';
+const ROW = [
+  'Catch me up',
+  'Join voice',
+  PINNED,
+  'Channel notifications: All',
+  'More channel actions',
+];
+
+describe('ChannelView header on a wide screen (UL-1081)', () => {
+  it.each([
+    ['the manager of a public channel', {}, ['Members', 'Settings']],
+    ['a member of a public channel', { canManageChannel: false }, ['Members']],
+    [
+      'the manager of a private channel',
+      { type: 'PRIVATE' },
+      ['Members', 'Settings', 'Leave channel'],
+    ],
+    [
+      'a member of a private channel',
+      { type: 'PRIVATE', canManageChannel: false },
+      ['Members', 'Leave channel'],
+    ],
+  ])('shows %s the frequent actions, the rare ones in the menu', async (_c, channel, menu) => {
+    const user = open(channel, true);
+    const group = await headerActions();
+    await screen.findByRole('button', { name: 'Channel notifications: All' });
+    expect(wideRow(group)).toEqual(ROW);
+    // The group sits beside the title, which gives way; jsdom has no layout, so classes tell.
+    expect(screen.getByRole('heading', { level: 1 }).parentElement?.nextElementSibling).toBe(group);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass(
+      'desktop-s:flex-1',
+      'desktop-s:min-w-32',
+      'desktop-s:line-clamp-2',
+    );
+
+    await openMenu(user);
+    const items = () => [...screen.getByRole('menu').querySelectorAll('[role^=menuitem]')];
+    await waitFor(() => {
+      expect(items().length).toBeGreaterThan(menu.length);
+    });
+    expect(
+      items()
+        .filter(onWide)
+        .map((item) => item.textContent),
+    ).toEqual(menu);
+    // One line, before Leave; the one of the notification level is gone with it.
+    expect(
+      [...screen.getByRole('menu').querySelectorAll('[role=separator]')].filter(onWide),
+    ).toHaveLength(menu.includes('Leave channel') ? 1 : 0);
+  });
+
+  it('keeps Leave group in the row of a group, with no menu button', async () => {
+    open({ type: 'GROUP', name: '', canManageChannel: false });
+    expect(wideRow(await headerActions())).toEqual([PINNED, 'Leave group']);
+  });
+});
 
 describe('ChannelActionsMenu (UL-853)', () => {
   it.each([
@@ -283,6 +354,6 @@ describe('ChannelActionsMenu (UL-853)', () => {
       'max-desktop-s:line-clamp-2',
       'max-desktop-s:leading-5.5',
     );
-    expect(await more()).toHaveClass('size-11');
+    expect(await more()).toHaveClass('max-desktop-s:size-11');
   });
 });

@@ -15,6 +15,8 @@ interface ChannelLeaveDialogProps {
   /** A PRIVATE channel (UL-463) or a group conversation (UL-475): only the wording differs. */
   kind?: 'channel' | 'group';
   openRef?: RefObject<DialogOpener | null>;
+  /** False where only the `⋯` menu opens the dialog (UL-1081). */
+  withTrigger?: boolean;
   triggerClassName?: string;
 }
 
@@ -28,6 +30,7 @@ export function ChannelLeaveDialog({
   channelId,
   kind = 'channel',
   openRef,
+  withTrigger = true,
   triggerClassName,
 }: ChannelLeaveDialogProps) {
   const t = useTranslations(kind === 'group' ? 'channel.leaveGroup' : 'channel.leave');
@@ -58,9 +61,11 @@ export function ChannelLeaveDialog({
 
   return (
     <>
-      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
-        {t('button')}
-      </Button>
+      {withTrigger ? (
+        <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
+          {t('button')}
+        </Button>
+      ) : null}
       <Modal
         isShown={open}
         onClose={close}

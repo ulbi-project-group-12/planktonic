@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import { chooseChannelAction } from '../support/channel-scenario.js';
 import { openOnDistinctInstances, type BoundBrowser } from '../support/instances.js';
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
@@ -131,7 +132,7 @@ test.describe('demo 1 on two api instances', () => {
     });
 
     await test.step('the owner invites the member, the member accepts', async () => {
-      await owner.getByRole('button', { name: t('channel.members'), exact: true }).click();
+      await chooseChannelAction(owner, t('channel.members'));
       const dialog = membersDialog(owner);
       await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: t('channel.selectRecipient'), exact: true }).click();
@@ -164,7 +165,7 @@ test.describe('demo 1 on two api instances', () => {
     });
 
     await test.step('the removed member stops receiving the channel', async () => {
-      await owner.getByRole('button', { name: t('channel.members'), exact: true }).click();
+      await chooseChannelAction(owner, t('channel.members'));
       const dialog = membersDialog(owner);
       await dialog
         .getByRole('button', {

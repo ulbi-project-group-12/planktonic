@@ -3,6 +3,7 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Ellipsis, LogOut, Settings, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { cn } from '@/shared/lib';
 import {
   Button,
   Dropdown,
@@ -17,6 +18,8 @@ import { NotificationLevelItems, useNotificationLevelControl } from './notificat
 import { type DialogOpener, isShown, returnFocus } from './use-external-open';
 
 const ITEM_CLASS = 'h-11 text-body-s';
+// From `desktop-s` up the header has a button for it.
+const HAS_BUTTON_CLASS = 'desktop-s:hidden';
 
 interface ChannelActionsMenuProps {
   channelId: string;
@@ -30,8 +33,9 @@ interface ChannelActionsMenuProps {
 }
 
 /**
- * The channel actions that do not fit the one-row header of a narrow screen (UL-853). Hidden from
- * `desktop-s` up, where each action has its own button. Key it by `channelId`.
+ * The channel actions that do not fit the one-row header. On a narrow screen: all but the call and
+ * the pins (UL-853). From `desktop-s` up only the rarer ones, Members, Settings and Leave channel
+ * (UL-1081), and no `⋯` for a group, which has none of them there. Key it by `channelId`.
  */
 export function ChannelActionsMenu({
   channelId,
@@ -48,7 +52,10 @@ export function ChannelActionsMenu({
   const chosenRef = useRef<RefObject<DialogOpener | null>>(null);
   const [open, setOpen] = useState(false);
 
-  // A window that grows past the breakpoint hides `⋯`: its menu goes with it.
+  // From `desktop-s` up: a group keeps its Leave button, so its menu would be empty.
+  const wide = Boolean(membersRef ?? settingsRef);
+
+  // A window that grows past the breakpoint may hide `⋯`: its menu goes with it.
   useEffect(() => {
     if (!open) return undefined;
     const closeIfHidden = () => {
@@ -74,7 +81,7 @@ export function ChannelActionsMenu({
           type="button"
           variant="secondary"
           size="icon"
-          className="size-11 desktop-s:hidden"
+          className={cn('max-desktop-s:size-11', !wide && HAS_BUTTON_CLASS)}
           aria-label={t('view.more')}
         >
           <Ellipsis className="size-5" aria-hidden />
@@ -96,7 +103,11 @@ export function ChannelActionsMenu({
         }}
       >
         {catchUpRef ? (
-          <CatchUpItem channelId={channelId} className={ITEM_CLASS} onSelect={choose(catchUpRef)} />
+          <CatchUpItem
+            channelId={channelId}
+            className={cn(ITEM_CLASS, HAS_BUTTON_CLASS)}
+            onSelect={choose(catchUpRef)}
+          />
         ) : null}
         {membersRef ? (
           <DropdownItem className={ITEM_CLASS} onSelect={choose(membersRef)}>
@@ -135,10 +146,10 @@ function LevelSection({ channelId, channelName }: { channelId: string; channelNa
   if (!control.available) return null;
 
   return (
-    <>
+    <div className={HAS_BUTTON_CLASS}>
       <DropdownSeparator />
       <DropdownLabel>{t('title')}</DropdownLabel>
       <NotificationLevelItems control={control} itemClassName={ITEM_CLASS} />
-    </>
+    </div>
   );
 }

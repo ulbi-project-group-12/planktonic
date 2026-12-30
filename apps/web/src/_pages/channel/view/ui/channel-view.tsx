@@ -46,11 +46,12 @@ interface ChannelViewProps {
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
   'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 phone-short:gap-1 phone-short:py-1 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
-// The narrow header has these actions in its `⋯` menu (UL-853).
+// The narrow header has these actions in its `⋯` menu (UL-853). Members, Settings and Leave channel
+// are in that menu at every width (UL-1081).
 const inMenuClass = 'max-desktop-s:hidden';
 // On a narrow screen the header's buttons are items of the title row itself, so that the call
 // controls can take a row of their own under it.
-const actionsClass = 'ml-auto flex flex-wrap justify-end gap-2 max-desktop-s:contents';
+const actionsClass = 'ml-auto flex min-w-0 flex-wrap justify-end gap-2 max-desktop-s:contents';
 // Idle: Join sits in the title row. `data-voice-row` (a call, its error, a summary draft): a
 // full-width row under it.
 const voiceClass =
@@ -199,6 +200,9 @@ export function ChannelView({
     <div className="flex h-full min-h-0">
       <main className={chatColumnClass}>
         <header className="flex shrink-0 flex-col gap-1">
+          {/* From `desktop-s` up the title has no basis of its own: a long name takes a second line
+              instead of pushing the buttons down. A column too narrow for both (a thread open, a
+              call) still moves the whole group under the title (UL-1081). */}
           <div className="flex flex-wrap items-center gap-2">
             <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
             <div className="contents max-desktop-s:flex max-desktop-s:min-w-24 max-desktop-s:flex-1 max-desktop-s:items-center max-desktop-s:gap-1">
@@ -209,9 +213,11 @@ export function ChannelView({
                 tabIndex={-1}
                 // Two narrow lines are as high as the buttons beside them (44 px): a name that
                 // wraps when the muted mark appears moves nothing.
+                // A wide screen cuts a long name to two lines too: the title gives way to the buttons.
+                title={title}
                 // The padding, taken back by the margin, keeps the marks of capitals like U+0419 and
                 // U+0401 inside the clipped box.
-                className="wrap-anywhere max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
+                className="wrap-anywhere desktop-s:-mt-0.5 desktop-s:line-clamp-2 desktop-s:min-w-32 desktop-s:flex-1 desktop-s:pt-0.5 max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
               >
                 {title}
               </Typography>
@@ -225,107 +231,103 @@ export function ChannelView({
                 </span>
               ) : null}
             </div>
-            {isProjectChannel ? (
-              <div className={actionsClass}>
-                {aiAssistant ? (
-                  <CatchUpButton
+            {/* One group, so that no button wraps away from the others (UL-1081). */}
+            <div className={actionsClass}>
+              {isProjectChannel ? (
+                <>
+                  {aiAssistant ? (
+                    <CatchUpButton
+                      workspaceSlug={workspaceSlug}
+                      channelId={channelId}
+                      openRef={catchUpRef}
+                      className={inMenuClass}
+                    />
+                  ) : null}
+                  <div className={voiceClass}>
+                    <VoiceRoomControls
+                      workspaceSlug={workspaceSlug}
+                      channelId={channelId}
+                      disabled={isArchived}
+                    />
+                    {/* Keyed: an open form never follows to another channel; its text is kept there. */}
+                    <CallSummary
+                      key={`call-${channelId}`}
+                      channelId={channelId}
+                      disabled={isArchived}
+                      onSend={() => {
+                        setSendCount((count) => count + 1);
+                      }}
+                    />
+                  </div>
+                </>
+              ) : null}
+              {pinnedMessages}
+              {isProjectChannel ? (
+                <>
+                  <ChannelMembers
+                    key={`members-${channelId}`}
                     workspaceSlug={workspaceSlug}
                     channelId={channelId}
-                    openRef={catchUpRef}
-                    className={inMenuClass}
+                    canManagePublicChannel={
+                      channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
+                    }
+                    openRef={membersRef}
                   />
-                ) : null}
-                <div className={voiceClass}>
-                  <VoiceRoomControls
-                    workspaceSlug={workspaceSlug}
+                  <NotificationLevelMenu
+                    key={`level-${channelId}`}
                     channelId={channelId}
-                    disabled={isArchived}
-                  />
-                  {/* Keyed: an open form never follows to another channel; its text is kept there. */}
-                  <CallSummary
-                    key={`call-${channelId}`}
-                    channelId={channelId}
-                    disabled={isArchived}
-                    onSend={() => {
-                      setSendCount((count) => count + 1);
-                    }}
-                  />
-                </div>
-                {pinnedMessages}
-                <ChannelMembers
-                  key={`members-${channelId}`}
-                  workspaceSlug={workspaceSlug}
-                  channelId={channelId}
-                  canManagePublicChannel={
-                    channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
-                  }
-                  openRef={membersRef}
-                  triggerClassName={inMenuClass}
-                />
-                <NotificationLevelMenu
-                  key={`level-${channelId}`}
-                  channelId={channelId}
-                  channelName={title}
-                  triggerClassName={inMenuClass}
-                />
-                {isPrivate ? (
-                  <ChannelLeaveDialog
-                    key={`leave-${channelId}`}
-                    workspaceSlug={workspaceSlug}
-                    channelId={channelId}
-                    openRef={leaveRef}
+                    channelName={title}
                     triggerClassName={inMenuClass}
                   />
-                ) : null}
-              </div>
-            ) : null}
-            {isDirectMessage ? <div className={actionsClass}>{pinnedMessages}</div> : null}
-            {isGroup ? (
-              <div className={actionsClass}>
-                {pinnedMessages}
+                </>
+              ) : null}
+              {isPrivate || isGroup ? (
                 <ChannelLeaveDialog
                   key={`leave-${channelId}`}
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
-                  kind="group"
+                  kind={isGroup ? 'group' : 'channel'}
                   openRef={leaveRef}
+                  withTrigger={isGroup}
                   triggerClassName={inMenuClass}
                 />
-              </div>
-            ) : null}
+              ) : null}
+              {canOpenSettings ? (
+                <ChannelSettingsDialog
+                  workspaceSlug={workspaceSlug}
+                  channelId={channelId}
+                  initialValues={{
+                    name: channel.data.name,
+                    description: channel.data.description,
+                  }}
+                  openRef={settingsRef}
+                  withTrigger={false}
+                />
+              ) : null}
+              {/* Last in the row, so nothing that loads later moves it. */}
+              {isDirectMessage ? null : (
+                <ChannelActionsMenu
+                  key={`actions-${channelId}`}
+                  channelId={channelId}
+                  channelName={title}
+                  withNotificationLevel={isProjectChannel}
+                  catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
+                  membersRef={isProjectChannel ? membersRef : undefined}
+                  settingsRef={canOpenSettings ? settingsRef : undefined}
+                  leave={
+                    isPrivate || isGroup
+                      ? { openRef: leaveRef, kind: isGroup ? 'group' : 'channel' }
+                      : undefined
+                  }
+                />
+              )}
+            </div>
             {isArchived ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
                 <Archive className="size-3.5" aria-hidden />
                 {t('archived')}
               </span>
             ) : null}
-            {canOpenSettings ? (
-              <ChannelSettingsDialog
-                workspaceSlug={workspaceSlug}
-                channelId={channelId}
-                initialValues={{
-                  name: channel.data.name,
-                  description: channel.data.description,
-                }}
-                openRef={settingsRef}
-                triggerClassName={inMenuClass}
-              />
-            ) : null}
-            {/* Last in the row, so nothing that loads later moves it. */}
-            <ChannelActionsMenu
-              key={`actions-${channelId}`}
-              channelId={channelId}
-              channelName={title}
-              withNotificationLevel={isProjectChannel}
-              catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
-              membersRef={isProjectChannel ? membersRef : undefined}
-              settingsRef={canOpenSettings ? settingsRef : undefined}
-              leave={
-                isPrivate || isGroup
-                  ? { openRef: leaveRef, kind: isGroup ? 'group' : 'channel' }
-                  : undefined
-              }
-            />
           </div>
           <Typography size="caption" color="text-secondary" className="max-desktop-s:hidden">
             {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}

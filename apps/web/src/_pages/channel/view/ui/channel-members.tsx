@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { type RefObject, useState } from 'react';
-import { ChevronDown, Users } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import {
   useChannelMembers,
   useRemoveChannelMember,
@@ -28,8 +28,8 @@ interface ChannelMembersProps {
   workspaceSlug: string;
   channelId: string;
   canManagePublicChannel: boolean;
-  openRef?: RefObject<DialogOpener | null>;
-  triggerClassName?: string;
+  /** The header's `⋯` menu opens the roster (UL-1081). */
+  openRef: RefObject<DialogOpener | null>;
 }
 
 export function ChannelMembers({
@@ -37,7 +37,6 @@ export function ChannelMembers({
   channelId,
   canManagePublicChannel,
   openRef,
-  triggerClassName,
 }: ChannelMembersProps) {
   const t = useTranslations('channel');
   const tCommon = useTranslations('common');
@@ -59,10 +58,6 @@ export function ChannelMembers({
 
   return (
     <>
-      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
-        <Users className="size-4" aria-hidden />
-        {t('members')}
-      </Button>
       <Modal
         isShown={open}
         onClose={() => {
