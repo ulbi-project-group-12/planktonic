@@ -39,6 +39,8 @@ export interface EvalRow {
   cited: boolean | null;
   sufficient: boolean | null;
   unreadable: boolean;
+  /** Cited messages beside the expected ones, allowed or not; null without an answer. */
+  extra: number | null;
   /** A message of a closed channel was found or cited. */
   leak: boolean;
   passed: boolean;
@@ -154,6 +156,7 @@ export function scoreQuestion(
     cited: citedWell,
     sufficient,
     unreadable: observed.unreadable,
+    extra: answer === null ? null : cited.filter((id) => !expected.includes(id)).length,
     leak,
     passed:
       error === null &&
@@ -175,6 +178,8 @@ export function evalReport(
   const count = (test: (row: EvalRow) => boolean) => rows.filter(test).length;
   const share = (read: (row: EvalRow) => boolean | null) =>
     `${String(count((row) => read(row) === true))}/${String(count((row) => read(row) !== null))}`;
+  const extras = rows.flatMap(({ extra }) => extra ?? []);
+  const average = extras.reduce((sum, extra) => sum + extra, 0) / extras.length;
   const lines = [
     `Mode: ${retrievalOnly ? 'retrieval only' : 'whole path'}. Models: ${models.join(', ')}`,
     '',
@@ -190,6 +195,7 @@ export function evalReport(
   if (!retrievalOnly) {
     lines.push(
       `Model cited it, or nothing where nothing is expected: ${share((row) => row.cited)}`,
+      `Cited beside the expected messages, average per answer: ${extras.length === 0 ? '-' : average.toFixed(1)}`,
       `Sufficient as expected: ${share((row) => row.sufficient)}`,
       `Answers with citations we do not read: ${String(count((row) => row.unreadable))}`,
       `Passed: ${String(count((row) => row.passed))}/${String(rows.length)} (needs ${String(AI_EVAL_PASS)})`,

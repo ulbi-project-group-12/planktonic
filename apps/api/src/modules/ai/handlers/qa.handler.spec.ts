@@ -257,6 +257,14 @@ describe('QaHandler: an answer', () => {
     expect(sent[0]!.match(/<source id/g)!.length).toBeGreaterThan(1);
   });
 
+  it('asks for an answer to the question alone (UL-1088)', async () => {
+    const { run, chat } = setup({ rows: [row(1, 'a')] });
+    await run();
+    const { messages } = chat.mock.calls[0]![0];
+    const [system] = typeof messages === 'function' ? messages() : messages;
+    expect(system!.content).toContain('Answer only what was asked, without neighbouring facts.');
+  });
+
   it('reads at most the limit of messages', async () => {
     const { run, sent } = setup({ rows: Array.from({ length: 200 }, (_, n) => row(n + 1, 'a')) });
     await run();
