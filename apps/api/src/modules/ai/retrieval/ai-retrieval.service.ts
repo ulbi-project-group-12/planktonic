@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AccessService } from '../../../core/access/access.service.js';
 import { AI_EMBED_MAX_INPUT_CHARS, AiEmbedder } from '../ai-embedder.js';
-import { AiAccessLostError, AiEmbedNotConfiguredError } from '../ai-errors.js';
+import {
+  AiAccessLostError,
+  AiEmbedNotConfiguredError,
+  AiSearchTimeoutError,
+} from '../ai-errors.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import type { ResolvedAiScope } from '../ai-scope-access.js';
 import {
@@ -71,13 +75,22 @@ export class AiRetrievalService {
     const nothing = readable.channelIds.length === 0 && readable.projectIds.length === 0;
     const hits = nothing
       ? []
-      : await this.repository.findHybrid({
-          ...readable,
-          workspaceId: scope.workspaceId,
-          model,
-          vector: vectors[0] ?? [],
-          text: input,
-        });
+      : await this.repository
+          .findHybrid({
+            ...readable,
+            workspaceId: scope.workspaceId,
+            model,
+            vector: vectors[0] ?? [],
+            text: input,
+          })
+          .catch((error: unknown) => {
+            if (error instanceof AiSearchTimeoutError) {
+              this.logger.warn(
+                `search timed out user=${userId} workspace=${scope.workspaceId} channels=${String(readable.channelIds.length)} projects=${String(readable.projectIds.length)}`,
+              );
+            }
+            throw error;
+          });
     this.logger.log(
       `search user=${userId} workspace=${scope.workspaceId} channels=${String(readable.channelIds.length)} projects=${String(readable.projectIds.length)} hits=${String(hits.length)} durationMs=${String(Math.round(performance.now() - startedAt))}`,
     );

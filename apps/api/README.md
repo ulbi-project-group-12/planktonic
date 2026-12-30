@@ -1203,6 +1203,12 @@ out: a handler passes its `confirmAccess`. Texts read through `AiMessageSources`
 access; a handler that reads the rows of its hits in another way calls
 `AiRetrievalService.confirmReadable` right before it sends the prompt.
 
+**The time limit of that search (UL-1082).** Both branches are one statement, run in a transaction with
+`SET LOCAL statement_timeout` (`AI_SEARCH_TIMEOUT_MS`, 5 s). A search that is cut off sends nothing to
+a model: the request ends `ai.generation_failed` without a second attempt of its job, and its author
+asks again. `pnpm --filter @app/api ai-search:measure` (after `pnpm db:seed`) times the branches over
+50,000 chunks.
+
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS`, `QA` and `CATCHUP` have one: a request of any
 other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats

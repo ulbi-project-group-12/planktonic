@@ -9,6 +9,7 @@ import {
   AiAccessLostError,
   AiEmbedNotConfiguredError,
   AiEmbedResponseInvalidError,
+  AiSearchTimeoutError,
 } from '../ai-errors.js';
 import { classifyAiFailure } from '../ai-failure.js';
 import { AI_PRIORITY } from '../ai-priority.js';
@@ -280,6 +281,18 @@ describe('AiRetrievalService', () => {
     expect(classifyAiFailure(refused)).toEqual({ code: 'ai.generation_failed', retryable: false });
   });
 
+  it('logs a timed out search without the question (UL-1082)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const timeout = new AiSearchTimeoutError();
+    findHybrid.mockRejectedValue(timeout);
+
+    await expect(search('marker-question')).rejects.toBe(timeout);
+
+    expect(warn.mock.calls).toEqual([
+      ['search timed out user=user workspace=workspace channels=2 projects=1'],
+    ]);
+  });
+
   it('logs counts, never the question', async () => {
     const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     await search('marker-question');
@@ -326,13 +339,13 @@ describe('AiRetrievalRepository', () => {
   const lists = { workspaceId: 'w', model: 'm', channelIds: ['open-channel'], projectIds: ['p'] };
 
   it.each([Number.NaN, Infinity, 1e39])('sends no query for a vector with %d', async (value) => {
-    const $queryRaw = vi.fn();
-    const repository = new AiRetrievalRepository({ $queryRaw } as never);
+    const $transaction = vi.fn();
+    const repository = new AiRetrievalRepository({ $transaction } as never);
     const search = { ...lists, vector: [1, value], text: 'why' };
 
     await expect(repository.findNearest(search)).rejects.toThrow(RangeError);
     await expect(repository.findHybrid(search)).rejects.toThrow(RangeError);
-    expect($queryRaw).not.toHaveBeenCalled();
+    expect($transaction).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -343,11 +356,13 @@ describe('AiRetrievalRepository', () => {
     '%s starts the filter of every read of the table with access',
     async (method, reads) => {
       const statements: Prisma.Sql[] = [];
-      const $queryRaw = (strings: TemplateStringsArray, ...values: unknown[]) => {
-        statements.push(Prisma.sql(strings, ...values));
+      // The limit comes as a template, the search as the `Prisma.sql` it was built as.
+      const $queryRaw = (query: TemplateStringsArray | Prisma.Sql) => {
+        if ('sql' in query) statements.push(query);
         return Promise.resolve([]);
       };
-      const repository = new AiRetrievalRepository({ $queryRaw } as never);
+      const $transaction = (run: (tx: object) => unknown) => run({ $queryRaw });
+      const repository = new AiRetrievalRepository({ $transaction } as never);
 
       await repository[method]({ ...lists, vector: [1], text: 'marker-question' });
 

@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { isQueryTimeout } from '../../../core/prisma/query-limits.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import type { AiChunkSource } from '../../../generated/prisma/enums.js';
+import { AiSearchTimeoutError } from '../ai-errors.js';
 
 /** How many chunks a search returns (STACK §7.3). */
 export const AI_RETRIEVAL_LIMIT = 30;
@@ -24,6 +26,21 @@ export const AI_LEADING_HITS = 3;
  * then the longest, as the common words of a language are short.
  */
 export const AI_TEXT_MAX_WORDS = 50;
+
+/**
+ * The time one search may take in the database (UL-1082), both branches together: they are one
+ * statement. Chosen, not measured (`ai-search:measure`).
+ */
+export const AI_SEARCH_TIMEOUT_MS = 5000;
+
+/** DI token of the limit. Nothing provides it: a test builds the repository with its own. */
+export const AI_SEARCH_TIMEOUT_TOKEN = Symbol('AI_SEARCH_TIMEOUT_MS');
+
+/** Prisma's own limit of the transaction is only a backstop, so it ends this much later. */
+const BACKSTOP_MS = 1000;
+
+/** How long a search waits for a connection: what every other query of the app waits. */
+const CONNECTION_WAIT_MS = 5000;
 
 /**
  * A found chunk: where its text lives, never the text itself. A message may be edited or deleted
@@ -108,7 +125,12 @@ export function isReadableHit(
 /** The only reads of `ai_chunks` on behalf of a user (UL-393, UL-394). */
 @Injectable()
 export class AiRetrievalRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(AI_SEARCH_TIMEOUT_TOKEN)
+    private readonly timeoutMs: number = AI_SEARCH_TIMEOUT_MS,
+  ) {}
 
   /** The AI_RETRIEVAL_LIMIT readable chunks nearest to `vector`, nearest first. */
   async findNearest(search: AiVectorSearch): Promise<AiRetrievalHit[]> {
@@ -231,9 +253,13 @@ export class AiRetrievalRepository {
    * would be a read without the access rule. The first AI_LEADING_HITS of either branch lead;
    * among them and among the rest the score decides, and of equal scores a match by words goes
    * first.
+   *
+   * Postgres cuts the statement off after the time limit and the transaction is rolled back, so the
+   * connection goes back at once and without the limit. It is one statement: a slow branch ends the
+   * whole search, never with the hits of the other (`AiSearchTimeoutError`).
    */
   private async find(branches: Prisma.Sql[]): Promise<AiRetrievalHit[]> {
-    const rows = await this.prisma.$queryRaw<HitRow[]>`
+    const query = Prisma.sql`
       SELECT ${POINTERS}, min(distance) AS distance, bool_or(matches_text) AS matches_text,
              sum(1.0 / (${AI_RRF_K}::int + place))::float8 AS score
       FROM (${Prisma.join(branches, ' UNION ALL ')}) hit
@@ -241,6 +267,7 @@ export class AiRetrievalRepository {
       ORDER BY (min(place) <= ${AI_LEADING_HITS}::int) DESC, score DESC, matches_text DESC, id
       LIMIT ${AI_RETRIEVAL_LIMIT}
     `;
+    const rows = await this.bounded<HitRow[]>(query);
     return rows.map((row) => ({
       chunkId: row.id,
       sourceType: row.source_type,
@@ -254,5 +281,22 @@ export class AiRetrievalRepository {
       matchesText: row.matches_text,
       score: row.score,
     }));
+  }
+
+  /** Runs `query` under the time limit, which is local to its transaction. */
+  private async bounded<T>(query: Prisma.Sql): Promise<T> {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(this.timeoutMs)}, true)`;
+          return tx.$queryRaw<T>(query);
+        },
+        { maxWait: CONNECTION_WAIT_MS, timeout: this.timeoutMs + BACKSTOP_MS },
+      );
+    } catch (error) {
+      // A new error without `cause`: the query's parameters hold the question.
+      if (isQueryTimeout(error)) throw new AiSearchTimeoutError();
+      throw error;
+    }
   }
 }
