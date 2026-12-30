@@ -124,3 +124,40 @@ test('a pin leads to its message, also an old one and from there back to a new o
   }
   await lookup;
 });
+
+/**
+ * UL-1080: the address does not change at the second press, so only the router's own signal tells of
+ * it, which unit tests can but imitate. One original is among the loaded messages, the other is not.
+ */
+test('a link in the feed leads to its message again after the reader has scrolled away', async ({
+  page,
+  baseURL,
+}) => {
+  const channel = await createChannel(baseURL!);
+  await channel.fillTo(70);
+  await channel.forward(40);
+  await channel.forward(3);
+
+  await page.goto(channel.path);
+  // By the number: a copy has the text of its original.
+  const row = (seq: number) => page.locator(`[data-message-seq="${String(seq)}"]`);
+  const toLatest = page.getByRole('button', { name: t('chat.feed.backToLatest') });
+  for (const { target, copy } of [
+    { target: 40, copy: 71 },
+    { target: 3, copy: 72 },
+  ]) {
+    for (let press = 1; press <= 2; press += 1) {
+      await toLatest.click();
+      await row(copy)
+        .getByRole('link', { name: t('chat.feed.forwardedOpen') })
+        .click();
+      await expect(page).toHaveURL(channel.linkTo(target));
+      await expect(row(target)).toBeInViewport({ ratio: 1 });
+    }
+  }
+
+  // The second press has left nothing in the browser's history.
+  await page.goBack();
+  await expect(page).toHaveURL(channel.linkTo(40));
+  await expect(row(40)).toBeInViewport({ ratio: 1 });
+});

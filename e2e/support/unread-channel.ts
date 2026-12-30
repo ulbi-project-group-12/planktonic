@@ -33,6 +33,8 @@ export interface UnreadChannel {
   linkTo: (seq: number) => string;
   /** The owner pins message number `seq`. */
   pin: (seq: number) => Promise<void>;
+  /** The owner forwards message number `seq` into the same channel: the copy links to it. */
+  forward: (seq: number) => Promise<void>;
 }
 
 /**
@@ -151,6 +153,16 @@ export async function createChannel(
     pin: async (seq) => {
       const response = await owner.put(`/api/channels/${id}/pins/${idOf(seq)}`, { headers });
       expect(response.ok(), await response.text()).toBe(true);
+    },
+    forward: async (seq) => {
+      await resetMessageSendQuota();
+      const response = await owner.post(`/api/channels/${id}/messages/${idOf(seq)}/forward`, {
+        headers,
+        data: { targetChannelId: id, clientMsgId: newClientMsgId() },
+      });
+      expect(response.status(), await response.text()).toBe(201);
+      messageIds.push(((await response.json()) as { id: string }).id);
+      sent += 1;
     },
     fillTo: async (last) => {
       for (let inBatch = 0; sent < last; inBatch += 1) {

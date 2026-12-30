@@ -196,6 +196,8 @@ export function useLinkedMessage({
     /** Changes with every press of Retry. */
     retries: current.retries,
     close,
+    /** The answer is still to come, by itself: nobody has to ask again. */
+    isWaiting: useCallback(() => waitingRef.current, []),
     /**
      * The reader went on to something else in the feed: a late answer must not take them away.
      * Nothing to give up once every attempt has failed: the notice stays, and its Retry works.

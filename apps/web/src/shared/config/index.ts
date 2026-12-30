@@ -1,5 +1,6 @@
 export { routes } from './routes';
 export { takeAddressFragment } from './address-fragment';
+export { noteNavigation, onRepeatedLink } from './repeated-link';
 export {
   saveVerificationContinuation,
   readVerificationContinuation,

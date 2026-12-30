@@ -1296,6 +1296,26 @@ describe('ChannelMessages scroll (UL-830)', () => {
         }
       });
 
+      it('keeps the page under a finger also when it is to go once let go of', async () => {
+        const { view, loaded, arrive, store } = await openFullPage();
+        try {
+          fireEvent.wheel(view.feed, { deltaY: -400 });
+          view.scrollTo(2300);
+          await arrive(51);
+          act(() => {
+            store.setState({ returnsOnceFree: true });
+          });
+          fireEvent.touchStart(view.feed, touch(100));
+          await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+          expect(loaded()).toEqual(seqs(50));
+          expect(store.getState().returnsOnceFree).toBe(true);
+          fireEvent.touchEnd(view.feed, NO_TOUCH);
+          expect(store.getState().returnsOnceFree).toBe(false);
+        } finally {
+          view.restore();
+        }
+      });
+
       it('does not leave a page of history at a tap', async () => {
         const { view, loaded, arrive } = await openFullPage();
         try {

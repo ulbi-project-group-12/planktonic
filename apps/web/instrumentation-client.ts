@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 // Not the barrel: this runs before hydration, and the barrel would bring the api client along.
 import { keepAddressFragment } from '@/shared/config/address-fragment';
+import { noteNavigation } from '@/shared/config/repeated-link';
 import {
   baseInitOptions,
   parseSentryConfig,
@@ -10,6 +11,11 @@ import {
 
 // Before the router reads the address (UL-932).
 keepAddressFragment(window.location, window.history);
+
+/** Next calls it at the start of every navigation of its router. */
+export function onRouterTransitionStart(href: string, type: 'push' | 'replace' | 'traverse'): void {
+  noteNavigation(href, type, window.location);
+}
 
 /**
  * Browser-side Sentry (UL-177). Runs before hydration, once the HTML is parsed, so the root

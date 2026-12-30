@@ -2,13 +2,14 @@ import { act, configure, fireEvent, screen, waitFor, within } from '@testing-lib
 import userEvent from '@testing-library/user-event';
 import type { MessageResponse } from '@app/contracts';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
-import type { Ref } from 'react';
+import { type Ref, StrictMode } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyChannelRemoved } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
+import { noteNavigation } from '@/shared/config';
 import { uuidv7 } from '@/shared/lib';
 import {
   holdAnswer,
@@ -33,8 +34,14 @@ import { ChannelMessages } from './channel-messages';
 const ROW = 50;
 const VIEWPORT = 300;
 
-/** After how many frames the mocked list makes its opening scroll. */
-const opening = vi.hoisted(() => ({ frames: 12 }));
+/**
+ * After how many frames the mocked list makes its opening scroll, and what it tells of its end, which
+ * it cannot find out without a layout.
+ */
+const opening = vi.hoisted(() => ({
+  frames: 12,
+  atBottom: undefined as ((atBottom: boolean) => void) | undefined,
+}));
 
 // jsdom has no layout, so the mocked list moves its element as the real one does in a browser: to
 // the place it opens at only some frames after it was mounted, and to any other place at once.
@@ -60,6 +67,7 @@ vi.mock('react-virtuoso', async (importOriginal) => {
     const innerRef = useRef<VirtuosoHandle>(null);
     const measuredRef = useRef(props.totalListHeightChanged);
     measuredRef.current = props.totalListHeightChanged;
+    opening.atBottom = props.atBottomStateChange;
     const openingRef = useRef(props.initialTopMostItemIndex as Location);
     useEffect(() => {
       // Like the real list it keeps its rows hidden, not itself, until it has opened.
@@ -386,6 +394,7 @@ describe('a link to a message of the channel (UL-859)', () => {
     return {
       queryClient,
       leave: view.unmount,
+      rerender: view.rerender,
       go: (to?: number, sendCount?: number) => {
         view.rerender(subject(channelId, to, sendCount));
       },
@@ -1643,6 +1652,430 @@ describe('a link to a message of the channel (UL-859)', () => {
       expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
     });
   });
+  describe('pressed again while its address is open (UL-1080)', () => {
+    /** What Next does at a press of a link, whatever kind it is. */
+    const pressAgain = (channelId: string, query: string) => {
+      const href = `/workspaces/${SLUG}/channels/${channelId}?${query}`;
+      return act(async () => {
+        noteNavigation(href, 'push', { href: new URL(href, window.location.href).href });
+        await Promise.resolve();
+      });
+    };
+    const pressLink = (channelId: string, seq: number) =>
+      pressAgain(channelId, `message=${idOf(seq)}`);
+    const pressHit = (channelId: string, seq: number) =>
+      pressAgain(channelId, `aroundSeq=${String(seq)}`);
+    const showHit = (channelId: string, seq: number) =>
+      renderWithApi(subject(channelId, undefined, 0, null, String(seq)), {
+        queryClient: createQueryClient({ retry: false }),
+      });
+    const expectJumpTo = (seq: number) =>
+      waitFor(() => {
+        expect(jumpedTo()).toContain(`foreign ${String(seq)}`);
+      });
+    const noJump = () =>
+      waitFor(() => {
+        expect(jumpedTo()).toBeNull();
+      });
+    const long = { count: 80, liveFrom: 41 };
+
+    it('goes to a loaded message each time, and lights it up again', async () => {
+      const { channelId, asked } = await serveChannel();
+      const view = open(channelId, 15);
+      await screen.findByText('foreign 15');
+      await expectAt(middleOf(14));
+      const list = feed();
+      for (let press = 1; press <= 2; press += 1) {
+        feed().scrollTo({ top: END });
+        await expectAt(END);
+        await pressLink(channelId, 15);
+        await expectJumpTo(15);
+        expect(highlighted()).toBeNull();
+        await expectAt(middleOf(14));
+        // Then the lasting mark of a message whose link is in the address.
+        await noJump();
+        expect(highlighted()).toContain('foreign 15');
+      }
+      expect(feed()).toBe(list);
+      expect(document.body).toHaveFocus();
+      expect(asked.byId).toEqual([]);
+
+      view.arrive();
+      expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+      expect(feed().scrollTop).toBe(middleOf(14));
+    });
+
+    it('stays where the reader is while nobody presses it', async () => {
+      const { channelId } = await serveChannel();
+      const view = open(channelId, 15);
+      await screen.findByText('foreign 15');
+      await expectAt(middleOf(14));
+      feed().scrollTo({ top: 0 });
+      await expectAt(0);
+      // The router renders the page of the same address anew.
+      view.go(15);
+      await expectAt(0);
+      // Pressed for another channel.
+      const href = `/workspaces/${SLUG}/channels/${channelId}?message=${idOf(15)}`;
+      await act(async () => {
+        noteNavigation(href, 'push', { href: `${window.location.origin}/workspaces/${SLUG}` });
+        await Promise.resolve();
+      });
+      await expectAt(0);
+    });
+
+    it('goes to a message of the open window without a request', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      open(channelId, 12);
+      await expectJumpTo(12);
+      await expectAt(middleOf(5));
+      await noJump();
+      feed().scrollTo({ top: 0 });
+      await expectAt(0);
+
+      await pressLink(channelId, 12);
+      await expectJumpTo(12);
+      await expectAt(middleOf(5));
+      await noJump();
+      // The window never keeps a mark, neither after the first press.
+      expect(highlighted()).toBeNull();
+      expect(asked.byId).toEqual([idOf(12)]);
+    });
+
+    it('asks for the message again once its window was closed', async () => {
+      const { channelId, asked, window, change } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      open(channelId, 12);
+      await expectJumpTo(12);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+
+      change(12, { body: 'edited meanwhile', version: 2 });
+      await pressLink(channelId, 12);
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('edited meanwhile');
+      });
+      await expectAt(middleOf(5));
+      expect(asked.byId).toEqual([idOf(12), idOf(12)]);
+    });
+
+    it('asks once, however often it is pressed until the answer comes', async () => {
+      const { channelId, asked, byId } = await serveChannel(long);
+      const { held, release } = gate();
+      byId.held = held;
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      // Also in the moment when the address has only just changed.
+      view.go(12);
+      await pressLink(channelId, 12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      await pressLink(channelId, 12);
+      await pressLink(channelId, 12);
+      release();
+      await expectJumpTo(12);
+      await expectAt(middleOf(5));
+      expect(asked.byId).toHaveLength(1);
+    });
+
+    it('does not mount a list anew that is still opening on it', async () => {
+      const { channelId } = await serveChannel();
+      opening.frames = 15;
+      open(channelId, 15);
+      await screen.findByText('foreign 15');
+      const list = feed();
+      await pressLink(channelId, 15);
+      expect(feed()).toBe(list);
+      await expectAt(middleOf(14));
+      expect(feed()).toBe(list);
+    });
+
+    it('jumps once for two quick presses, also in StrictMode', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      renderWithApi(<StrictMode>{subject(channelId, 12)}</StrictMode>, {
+        queryClient: createQueryClient({ retry: false }),
+      });
+      await expectJumpTo(12);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      const before = asked.byId.length;
+      await pressLink(channelId, 12);
+      await pressLink(channelId, 12);
+      await expectJumpTo(12);
+      await expectAt(middleOf(5));
+      expect(asked.byId).toHaveLength(before + 1);
+    });
+
+    it('says again that the message was not found', async () => {
+      const { channelId, asked, byId } = await serveChannel(long);
+      byId.status = 404;
+      open(channelId, 12);
+      await screen.findByText('foreign 80');
+      expect(await screen.findAllByText(NOT_FOUND)).not.toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(NOT_FOUND)).not.toBeInTheDocument();
+
+      await pressLink(channelId, 12);
+      expect(await screen.findAllByText(NOT_FOUND)).not.toHaveLength(0);
+      expect(asked.byId).toHaveLength(2);
+      await expectAt(END);
+    });
+
+    it('asks again after a lookup that failed', async () => {
+      const { channelId, byId } = await serveChannel(long);
+      byId.status = 500;
+      open(channelId, 12);
+      await screen.findByRole('button', { name: 'Retry' });
+      byId.status = 200;
+      await pressLink(channelId, 12);
+      await expectJumpTo(12);
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+
+    it('shows nothing of a channel that refuses, until it can be read again', async () => {
+      const { channelId, window, asked } = await serveChannel({ lastReadSeq: 2, liveFrom: 11 });
+      window.status = 403;
+      const view = open(channelId);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      view.go(25);
+      await pressLink(channelId, 25);
+      await settle();
+      expect(screen.queryByText('foreign 25')).not.toBeInTheDocument();
+      expect(asked.byId).toEqual([]);
+      window.status = 200;
+      fireEvent.click(retry);
+      await screen.findByText('foreign 25');
+      await expectAt(middleOf(14));
+    });
+
+    it('takes the reader from a pin chosen after it', async () => {
+      const { channelId } = await serveChannel();
+      const view = open(channelId, 15);
+      await screen.findByText('foreign 15');
+      await expectAt(middleOf(14));
+      view.rerender(subject(channelId, 15, 0, { channelId, messageId: idOf(30), nonce: 1 }));
+      await expectJumpTo(30);
+      await expectAt(middleOf(29));
+      await pressLink(channelId, 15);
+      await expectJumpTo(15);
+      await expectAt(middleOf(14));
+    });
+
+    it('does not wait for a pin that is still looked up', async () => {
+      const { channelId, asked, byId } = await serveChannel(long);
+      const { held, release } = gate();
+      const view = open(channelId, 55);
+      await screen.findByText('foreign 55');
+      await expectAt(middleOf(14));
+      byId.held = held;
+      view.rerender(subject(channelId, 55, 0, { channelId, messageId: idOf(12), nonce: 1 }));
+      await waitFor(() => {
+        expect(asked.byId).toEqual([idOf(12)]);
+      });
+      await pressLink(channelId, 55);
+      release();
+      await expectJumpTo(55);
+      await expectAt(middleOf(14));
+      expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+    });
+
+    it('takes the focus to no row that was asked for before a search hit', async () => {
+      const { channelId, window } = await serveChannel({ ...long, lastReadSeq: 2 });
+      window.next = new Promise(() => {});
+      showHit(channelId, 8);
+      await expectJumpTo(8);
+      const { held, release } = gate();
+      window.held = held;
+      fireEvent.click(screen.getByRole('button', { name: 'Go to first unread' }));
+      await pressHit(channelId, 8);
+      release();
+      await expectJumpTo(8);
+      await expectAt(middleOf(7));
+      expect(document.activeElement?.closest('[data-message-seq]') ?? null).toBeNull();
+    });
+
+    it('opens a search hit again, in its window and after it was closed', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      showHit(channelId, 8);
+      await expectJumpTo(8);
+      await expectAt(middleOf(7));
+      await noJump();
+      feed().scrollTo({ top: 0 });
+      await expectAt(0);
+      await pressHit(channelId, 8);
+      await expectJumpTo(8);
+      await expectAt(middleOf(7));
+      expect(asked.around).toEqual(['8']);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      await pressHit(channelId, 8);
+      await screen.findByText('foreign 8');
+      await expectJumpTo(8);
+      await expectAt(middleOf(7));
+      expect(asked.around).toEqual(['8', '8']);
+    });
+
+    it('reads the window of a search hit again after it has failed', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      window.status = 500;
+      showHit(channelId, 8);
+      await screen.findByRole('button', { name: 'Retry' });
+      window.status = 200;
+      await pressHit(channelId, 8);
+      await expectJumpTo(8);
+      expect(asked.around).toEqual(['8', '8']);
+    });
+
+    it('keeps a refused channel hidden at a search hit', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.status = 403;
+      showHit(channelId, 8);
+      await screen.findByRole('button', { name: 'Retry' });
+      window.status = 200;
+      await pressHit(channelId, 8);
+      await settle();
+      expect(screen.queryByText('foreign 8')).not.toBeInTheDocument();
+      expect(asked.around).toEqual(['8']);
+    });
+
+    describe('at a search hit whose window was closed, while the channel is refused', () => {
+      /** The reader is back at the newest messages when the next refresh is refused. */
+      async function refusedAfterHit(lastReadSeq = 80) {
+        const served = await serveChannel({ ...long, lastReadSeq });
+        const { channelId, latest, window } = served;
+        window.next = new Promise(() => {});
+        const view = showHit(channelId, 8);
+        await expectJumpTo(8);
+        fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+        await screen.findByText('foreign 80');
+        await expectAt(END);
+        const read = async (status: number) => {
+          latest.status = status;
+          await act(async () => {
+            await view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+          });
+        };
+        const refuse = async () => {
+          await read(403);
+          await screen.findByRole('button', { name: 'Retry' });
+        };
+        await refuse();
+        return {
+          ...served,
+          view,
+          read,
+          refuse,
+          retry: async () => {
+            latest.status = 200;
+            // Busy, it takes no press: a window may still be read.
+            await waitFor(() => {
+              expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            await waitFor(() => {
+              expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+            });
+          },
+        };
+      }
+      const expectAtLatest = async () => {
+        await screen.findByText('foreign 80');
+        await settle();
+        expect(screen.getByText('foreign 80')).toBeInTheDocument();
+        expect(screen.queryByText('foreign 8')).not.toBeInTheDocument();
+      };
+
+      it('opens it once the channel can be read again, and only once', async () => {
+        const { channelId, asked, read, refuse, retry, window } = await refusedAfterHit();
+        const { promise: next, resolve: readOn } = Promise.withResolvers<number>();
+        window.next = next;
+        await pressHit(channelId, 8);
+        await pressHit(channelId, 8);
+        // Longer than a highlight lasts.
+        await settle();
+        await settle();
+        await read(403);
+        expect(screen.queryByText(/^foreign/)).not.toBeInTheDocument();
+        expect(asked.around).toEqual(['8']);
+
+        await retry();
+        await expectJumpTo(8);
+        await expectAt(middleOf(7));
+        expect(asked.around).toEqual(['8', '8']);
+
+        // The reader scrolls on to the end of the history, where the live feed takes over. The press
+        // is answered: the end of a later refusal does not repeat it.
+        readOn(200);
+        await waitFor(() => {
+          opening.atBottom?.(true);
+          // The window's own button.
+          expect(
+            screen.queryByRole('button', { name: 'Back to latest messages' }),
+          ).not.toBeInTheDocument();
+        });
+        await screen.findByText('foreign 80');
+        await refuse();
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8', '8']);
+      });
+
+      it('leaves the reader at the newest messages without a press', async () => {
+        const { asked, retry } = await refusedAfterHit();
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8']);
+      });
+
+      it.each<[string, { target?: number; pin?: number; sendCount?: number }]>([
+        ['another address', { target: 60 }],
+        ['a pin', { pin: 60 }],
+        ['an own message', { sendCount: 1 }],
+      ])('drops the press for %s', async (_, { target, pin, sendCount }) => {
+        const { channelId, asked, retry, view } = await refusedAfterHit();
+        await pressHit(channelId, 8);
+        const request = pin === undefined ? null : { channelId, messageId: idOf(pin), nonce: 1 };
+        view.rerender(
+          subject(channelId, target, sendCount, request, target === undefined ? '8' : null),
+        );
+        await retry();
+        await expectAtLatest();
+        expect(asked.around).toEqual(['8']);
+      });
+
+      it('drops the press when the reader leaves the channel', async () => {
+        const { channelId, asked, retry, view } = await refusedAfterHit();
+        await pressHit(channelId, 8);
+        const other = await serveChannel();
+        view.rerender(subject(other.channelId));
+        await screen.findByText('foreign 40');
+        view.rerender(subject(channelId));
+        await screen.findByRole('button', { name: 'Retry' });
+        await retry();
+        await settle();
+        expect(asked.around.filter((seq) => seq === '8')).toHaveLength(1);
+      });
+
+      it('drops the press for the first unread message', async () => {
+        const { channelId, asked, retry } = await refusedAfterHit(2);
+        await pressHit(channelId, 8);
+        fireEvent.click(screen.getByRole('button', { name: 'Go to first unread' }));
+        await retry();
+        await settle();
+        expect(asked.around.filter((seq) => seq === '8')).toHaveLength(1);
+      });
+    });
+  });
+
   describe('from a pin chosen in the panel (UL-865)', () => {
     interface Shown {
       target?: number;

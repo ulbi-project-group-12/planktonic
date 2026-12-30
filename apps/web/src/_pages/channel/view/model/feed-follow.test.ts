@@ -282,6 +282,17 @@ describe('createFeedFollow', () => {
     expect(follow.isAway(list)).toBe(true);
   });
 
+  it('still opens on a message under a finger until a scroll has moved it', () => {
+    const { list, follow, scrollTo } = createFeed();
+    follow.mounted(list, true, () => false);
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    // An event of the list itself, which has moved nothing.
+    scrollTo(700);
+    expect(follow.isOpeningOnTarget()).toBe(true);
+    scrollTo(350);
+    expect(follow.isOpeningOnTarget()).toBe(false);
+  });
+
   it('is held until the last finger on the same message is gone', () => {
     const { list, follow } = createFeed();
     list.dispatchEvent(touch('touchstart', { 0: 100, 1: 300 }));
