@@ -503,6 +503,7 @@ describe('one queue with the saves of a session start (UL-818)', () => {
     });
     await pause();
     expect(saves.sent).toHaveLength(1);
+    const { asked } = browser;
 
     await leaveFromAnotherTab({ nextUserSignsIn: true });
     const next = `Bearer ${sessionStore.getState().accessToken!}`;
@@ -518,6 +519,8 @@ describe('one queue with the saves of a session start (UL-818)', () => {
     await pause();
     // The next account's own save, at once and again; the page's would be one more.
     expect(saves.sent.slice(1)).toEqual([next, next]);
+    // Nor does the page's save ask the push service any more (UL-1078).
+    expect(browser.asked).toBe(asked);
     saves.answer();
   });
 });

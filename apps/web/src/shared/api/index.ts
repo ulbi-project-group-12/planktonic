@@ -31,7 +31,7 @@ export {
 export { createQueryClient } from './query-client';
 export { withinTime } from './within-time';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
-export { queuePushSave } from './push-binding';
+export { queuePushSave, savePushSubscription } from './push-binding';
 export { getSessionGeneration } from './session-generation';
 export {
   claimStoredSend,

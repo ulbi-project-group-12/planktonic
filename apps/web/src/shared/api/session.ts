@@ -673,24 +673,23 @@ async function startSession(request: () => Promise<unknown>): Promise<SessionSta
  */
 export async function signOut(): Promise<void> {
   const generation = bumpSessionGeneration();
+  let endedGeneration = generation;
   const clearLocalSession = () => {
     if (getSessionGeneration() !== generation) return;
     // Discard refreshes that started while logout was in flight.
-    bumpSessionGeneration();
+    endedGeneration = bumpSessionGeneration();
     sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
   };
   // Mark the browser as explicitly signed out even before the server request, so a failed
   // revocation cannot be recovered by simply reloading the page.
   setSignedOutFlag();
+  const isFlagStored = hasSignedOutFlag();
   // The saved language belonged to the account (UL-451); the switcher's cookie keeps the
   // language on screen for the next visitor.
   forgetProfileLocale();
   // Unsent messages kept for a reload (UL-194) belong to the account that is leaving.
   const { accessToken } = sessionStore.getState();
   void clearStoredSends(accessToken === undefined ? undefined : tokenUserId(accessToken));
-  // Web push belonged to the account (UL-361): the api forgets this browser's subscription while
-  // the access token still works, then the browser drops it, before the session is revoked.
-  const pushForgotten = forgetPushSubscription();
   let localTimeout: ReturnType<typeof setTimeout> | undefined;
   const localCleanup = new Promise<void>((resolve) => {
     localTimeout = setTimeout(() => {
@@ -698,27 +697,44 @@ export async function signOut(): Promise<void> {
       resolve();
     }, LOGOUT_TIMEOUT_MS);
   });
-  const logout = async () => {
+  let markLogoutSent: () => void = () => undefined;
+  const logoutSent = new Promise<void>((resolve) => {
+    markLogoutSent = resolve;
+  });
+  const logout = async (): Promise<boolean> => {
     const controller = new AbortController();
     const requestTimeout = setTimeout(() => {
       controller.abort();
     }, LOGOUT_TIMEOUT_MS);
     try {
       // Logout uses the refresh cookie. A 401 here must not trigger a token refresh.
-      const response = await fetch(getAuthLogoutUrl(), {
+      // `keepalive`: the browser finishes the request even if the tab is closed or reloaded.
+      const request = fetch(getAuthLogoutUrl(), {
         method: 'POST',
         credentials: 'same-origin',
+        keepalive: true,
         signal: controller.signal,
       });
+      markLogoutSent();
+      const response = await request;
       if (response.ok) LogoutResponseSchema.parse(await response.json());
+      return response.ok;
     } finally {
       clearTimeout(requestTimeout);
     }
   };
-  // Without a push subscription to forget, logout starts at once, as before.
-  const serverLogout = pushForgotten
-    ? pushForgotten.then(() => withSessionLock(logout))
-    : withSessionLock(logout);
+  // Waits for the session lock only (a refresh or a sign-in under way in some tab), never for push.
+  const serverLogout = withSessionLock(logout);
+  const loggedOut = serverLogout.catch(() => false).finally(markLogoutSent);
+  // Web push belonged to the account (UL-361). It never holds up the sign-out (UL-1078).
+  forgetPushSubscription({
+    accessToken,
+    logoutSent,
+    loggedOut,
+    // A finished sign-in in any tab removes the marker. Without storage only this tab can tell.
+    mayDrop: () =>
+      isFlagStored ? isBrowserSignedOut() : getSessionGeneration() === endedGeneration,
+  });
   try {
     await Promise.race([serverLogout, localCleanup]);
   } catch {
