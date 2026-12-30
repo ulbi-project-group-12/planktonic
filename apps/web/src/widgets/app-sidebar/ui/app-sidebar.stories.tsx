@@ -55,6 +55,7 @@ interface ChannelStub {
   name: string;
   description: string;
   type: 'PUBLIC' | 'PRIVATE';
+  archivedAt: null;
 }
 
 const channelListHandler = (key: string, items: ChannelStub[]) =>
@@ -63,17 +64,22 @@ const channelListHandler = (key: string, items: ChannelStub[]) =>
 const GENERAL_CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e01';
 
 const webChannels: ChannelStub[] = [
-  { id: GENERAL_CHANNEL_ID, name: 'general', description: '', type: 'PUBLIC' },
+  { id: GENERAL_CHANNEL_ID, name: 'general', description: '', type: 'PUBLIC', archivedAt: null },
   {
     id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02',
     name: 'releases',
     description: '',
     type: 'PRIVATE',
+    archivedAt: null,
   },
 ];
 
 /** A channel list per story project: WEB has two channels, MOB none. */
-const channelHandlers = [channelListHandler('WEB', webChannels), channelListHandler('MOB', [])];
+const channelHandlers = [
+  channelListHandler('WEB', webChannels),
+  channelListHandler('MOB', []),
+  http.get('*/api/workspaces/:slug/direct-messages', () => HttpResponse.json([])),
+];
 
 /** The create right comes from the workspace details, not the project list (UL-146). */
 const workspaceDetailsHandler = (canCreateProject: boolean) =>
@@ -143,6 +149,7 @@ export const ActiveChannel: Story = {
     workspaceDetailsHandler(true),
     projectListHandler(projects),
     ...channelHandlers,
+    http.get('*/api/workspaces/:slug/group-conversations', () => HttpResponse.json([])),
   ),
   parameters: inWorkspace(`/workspaces/alpha-team/channels/${GENERAL_CHANNEL_ID}`),
 };

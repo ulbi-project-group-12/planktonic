@@ -1,0 +1,85 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { HttpResponse, http } from 'msw';
+import type { TaskResponse } from '@app/contracts';
+import { startApiMocks } from '@/shared/api-mocks';
+import { TaskCard } from './task-card';
+
+const AUTHOR = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Мария Соколова' };
+const ASSIGNEE = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Ann Lee' };
+const column = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea2',
+  name: 'In progress',
+  category: 'IN_PROGRESS',
+} as const;
+
+const task: TaskResponse = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+  key: 'WEB-12',
+  number: 12,
+  title: 'Add the launch checklist to the onboarding page',
+  description: 'The checklist goes under the welcome text.\nКаждый пункт отмечается отдельно.',
+  status: 'IN_PROGRESS',
+  column,
+  author: AUTHOR,
+  assignee: ASSIGNEE,
+  version: 1,
+  createdAt: '2026-11-30T14:05:00.000Z',
+  priority: 'HIGH',
+  dueAt: '2026-12-15T12:00:00.000Z',
+  blockedReason: null,
+  sourceMessage: null,
+  checklist: [
+    {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+      text: 'Write the text',
+      done: true,
+      position: 'a0',
+    },
+    {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+      text: 'Add the links',
+      done: false,
+      position: 'a1',
+    },
+  ],
+  files: [],
+};
+
+const meta = {
+  title: 'pages/TaskCard',
+  component: TaskCard,
+  args: { task, workspaceSlug: 'alpha-team', projectKey: 'WEB' },
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { appDirectory: true },
+  },
+  decorators: [
+    (Story) => (
+      <div className="mx-auto w-full max-w-3xl p-8">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof TaskCard>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  loaders: [
+    async () => {
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          http.get('*/api/workspaces/alpha-team/projects/WEB/columns', () =>
+            HttpResponse.json([column]),
+          ),
+          http.get('*/api/workspaces/alpha-team/projects/WEB/assignees', () =>
+            HttpResponse.json([ASSIGNEE, AUTHOR]),
+          ),
+        ],
+      });
+      return {};
+    },
+  ],
+};

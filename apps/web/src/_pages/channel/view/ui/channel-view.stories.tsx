@@ -11,6 +11,14 @@ const meta = {
   title: 'pages/ChannelView',
   component: ChannelView,
   args: { workspaceSlug: 'alpha-team', channelId: CHANNEL_ID },
+  // The view fills its parent, as under the app's header: without a height the feed is empty.
+  decorators: [
+    (Story) => (
+      <div className="h-svh">
+        <Story />
+      </div>
+    ),
+  ],
   parameters: {
     layout: 'fullscreen',
     nextjs: {
