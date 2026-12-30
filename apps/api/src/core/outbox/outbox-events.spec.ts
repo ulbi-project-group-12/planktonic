@@ -94,6 +94,33 @@ describe('OUTBOX_EVENTS', () => {
     });
   });
 
+  describe('ai.index.thread (UL-390)', () => {
+    const { deduplication, options, payload } = OUTBOX_EVENTS['ai.index.thread'];
+    const channelId = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    const rootId = '0193a4f2-7c1d-7b3e-8f00-123456789abd';
+    const idOf = (threadSeq: string) => deduplication!({ channelId, rootId, threadSeq }).id;
+
+    it('gives the first 200 replies one id, and every 20 later ones another', () => {
+      expect(idOf('1')).toBe(`ai-thread:${rootId}:1`);
+      expect(idOf('200')).toBe(idOf('1'));
+      expect(idOf('201')).toBe(`ai-thread:${rootId}:201`);
+      expect(idOf('220')).toBe(idOf('201'));
+      expect(idOf('221')).toBe(`ai-thread:${rootId}:221`);
+    });
+
+    it('waits, retries and keeps a change made during a run, as the windows do', () => {
+      expect(deduplication!({ channelId, rootId, threadSeq: '1' })).toEqual({
+        id: idOf('1'),
+        keepLastIfActive: true,
+      });
+      expect(options).toEqual(OUTBOX_EVENTS['ai.index.windows'].options);
+    });
+
+    it('refuses a reply without a place', () => {
+      expect(payload.safeParse({ channelId, rootId, threadSeq: '0' }).success).toBe(false);
+    });
+  });
+
   it('refuses a `task.blocked` payload without an assignee (UL-305)', () => {
     const id = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
     const payload = {

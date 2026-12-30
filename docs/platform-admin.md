@@ -131,6 +131,16 @@ A deleted message, or the old text of an edited one, leaves the index at once. T
 windows around a new, edited or deleted message by itself, half a minute later or more (UL-388). If AI
 was off then, run the command for the channel once it is on.
 
+The command does not index the replies in threads (UL-390). The worker does that by itself after a reply is
+sent, edited or deleted, but only for a part of the thread:
+
+- a change among the first 200 replies, or of the message the thread hangs on, builds the first 200 replies;
+- a change of reply 201 or a later one builds only its own block of 20 replies.
+
+So an older thread of up to 200 replies gets into the index whole with its next change. In a longer one,
+the blocks that no change builds stay out of the search until the command covers threads (UL-1089). The
+same holds for every thread after a change of the model.
+
 Running the command twice is safe: windows that did not change are not sent again.
 
 After a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL` everything has to be sent, and paid for, again;
@@ -163,6 +173,19 @@ The run compares every window with the live messages. It deletes the rows whose 
 the changed ones and builds what a dropped job left out; what did not change is not sent again. The
 old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a changed row stays until
 its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so run it again.
+
+All of that is about the windows of a channel. The command never touches the rows of threads (UL-390), so
+an old text can stay in them. After you have taken the list above, and also once only the newer version
+runs, delete them for all channels: nothing in a row tells whether an old api left it behind.
+
+```sql
+DELETE FROM ai_chunks WHERE source_type = 'THREAD';
+```
+
+The search does not find the threads until they are built again. A thread of up to 200 replies comes back
+whole with its next reply, edit or deletion. In a longer one, a change among the first 200 replies or of
+the message the thread hangs on brings back those 200, and a later reply only its own block of 20. All the
+rest comes back only by the command, once it covers threads (UL-1089).
 
 ## Locally
 

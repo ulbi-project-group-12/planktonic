@@ -28,10 +28,8 @@ export class AiIndexNothingStoredError extends Error {
  * those changes may have been dropped because it was waiting (UL-388).
  */
 export class AiIndexUnsettledError extends Error {
-  constructor(channelId: string, seq: string, unsettled: number) {
-    super(
-      `AI index: channel ${channelId} seq ${seq} kept changing, chunks left out: ${String(unsettled)}`,
-    );
+  constructor(label: string, unsettled: number) {
+    super(`AI index: ${label} kept changing, chunks left out: ${String(unsettled)}`);
     this.name = 'AiIndexUnsettledError';
   }
 }

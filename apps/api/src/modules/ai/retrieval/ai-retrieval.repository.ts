@@ -53,6 +53,7 @@ export interface AiRetrievalHit {
   chunkId: string;
   sourceType: AiChunkSource;
   sourceId: string;
+  /** A place inside the source: the first `seq` of a channel window, the first reply of a thread's block. */
   windowSeq: bigint;
   part: number;
   channelId: string | null;

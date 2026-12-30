@@ -168,6 +168,29 @@ export const VOICE_ACCESS_REVOKE_OPTIONS = {
  */
 export const AI_INDEX_BLOCK = 10n;
 
+/** The replies of one block of a thread in the AI search index (UL-390). */
+export const AI_THREAD_BLOCK = 20n;
+
+/**
+ * The first blocks of a thread, 200 replies, also hold its root and are built by one job. The later
+ * ones do not, so a change of the root never has the whole of a long thread embedded again.
+ */
+export const AI_THREAD_ROOT_BLOCKS = 10n;
+
+/** A change of a message is indexed half a minute later, and tried for about an hour (UL-388). */
+const AI_INDEX_CHANGE_OPTIONS = {
+  priority: 10,
+  delay: 30_000,
+  attempts: 8,
+  backoff: { type: 'exponential', delay: 30_000 },
+} satisfies OutboxRoute['options'];
+
+/** A number of a message in its channel or thread: a bigint, so a string on the way. */
+const messageNumber = z.string().regex(/^[1-9]\d{0,18}$/);
+
+/** The first number of the group of `size` that holds `seq`: 1, size + 1, 2 * size + 1… */
+const groupStart = (seq: string, size: bigint) => ((BigInt(seq) - 1n) / size) * size + 1n;
+
 /**
  * Event type → queue, in one place (UL-256). A new reliable side effect:
  * 1. add its type here with the queue, the job name and the payload schema (the queue in `QUEUES`);
@@ -281,17 +304,28 @@ export const OUTBOX_EVENTS = {
   'ai.index.windows': route({
     queue: QUEUES.aiIndex,
     job: 'reindex-windows',
-    // `seq` is a bigint: a string on the way.
-    payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
-    options: {
-      priority: 10,
-      delay: 30_000,
-      attempts: 8,
-      backoff: { type: 'exponential', delay: 30_000 },
-    },
-    deduplication: ({ channelId, seq }) => {
-      const blockStart = ((BigInt(seq) - 1n) / AI_INDEX_BLOCK) * AI_INDEX_BLOCK + 1n;
-      return { id: `ai-windows:${channelId}:${String(blockStart)}`, keepLastIfActive: true };
+    payload: z.object({ channelId: z.uuid(), seq: messageNumber }),
+    options: AI_INDEX_CHANGE_OPTIONS,
+    deduplication: ({ channelId, seq }) => ({
+      id: `ai-windows:${channelId}:${String(groupStart(seq, AI_INDEX_BLOCK))}`,
+      keepLastIfActive: true,
+    }),
+  }),
+  /**
+   * A reply in a thread of a public or private channel was sent, edited or deleted, or the root of a
+   * thread was changed (UL-390): the worker builds the blocks of the thread around `threadSeq` again.
+   * For the root that is 1. Everything said of `ai.index.windows` holds here: one job for all changes
+   * that need the same blocks, `threadBlocks` of modules/ai.
+   */
+  'ai.index.thread': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-thread',
+    payload: z.object({ channelId: z.uuid(), rootId: z.uuid(), threadSeq: messageNumber }),
+    options: AI_INDEX_CHANGE_OPTIONS,
+    deduplication: ({ rootId, threadSeq }) => {
+      const block = groupStart(threadSeq, AI_THREAD_BLOCK);
+      const start = block > AI_THREAD_BLOCK * AI_THREAD_ROOT_BLOCKS ? block : 1n;
+      return { id: `ai-thread:${rootId}:${String(start)}`, keepLastIfActive: true };
     },
   }),
   /**

@@ -17,11 +17,13 @@ import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js';
 import { AI_PRIORITY } from '../../src/modules/ai/ai-priority.js';
-import { AiChunkRepository } from '../../src/modules/ai/index/ai-chunk.repository.js';
+import {
+  AiChunkRepository,
+  channelSource,
+} from '../../src/modules/ai/index/ai-chunk.repository.js';
 import type { AiIndexResult } from '../../src/modules/ai/index/ai-index-job.js';
 import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
 import { ChannelIndexHandler } from '../../src/modules/ai/index/channel-index.handler.js';
-import { buildChannelChunks } from '../../src/modules/ai/index/channel-windows.js';
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FakeEmbeddings, fakeEmbedding } from '../fixtures/fake-embeddings.js';
@@ -366,9 +368,8 @@ describe('a vector whose text changed meanwhile', () => {
     'waits for %s that is not committed yet',
     async (_name, change) => {
       const { channelId, ids } = await channelWith(2);
-      const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
-      const messages = await repository().readMessages(channelId, [1n]);
-      const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);
+      const source = channelSource(channelId);
+      const [chunk] = (await repository().currentChunks(source, [1n], MODEL))!;
       const embedded = [{ chunk: chunk!, vector: fakeEmbedding('a') }];
 
       const write = await stand.prisma.$transaction(
@@ -377,7 +378,7 @@ describe('a vector whose text changed meanwhile', () => {
           await tx.$queryRaw`SELECT id FROM channels WHERE id = ${channelId}::uuid FOR UPDATE`;
           await tx.message.update({ where: { id: ids[0]! }, data: change });
           const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
-          const pending = repository().write(channelId, MODEL, [1n], embedded);
+          const pending = repository().writeSource(source, MODEL, [1n], embedded);
           pending.catch(() => undefined);
           await waitFor(async () => {
             const waiting = await stand.prisma.$queryRaw<{ pid: number }[]>`
@@ -404,9 +405,8 @@ describe('the clean-up after a refusal', () => {
       await index(channelId);
       // Not through the route: that removes the old row (UL-389).
       await stand.prisma.message.update({ where: { id: ids[0]! }, data: { bodyText: 'newer' } });
-      const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
-      const messages = await repository().readMessages(channelId, [1n]);
-      const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);
+      const source = channelSource(channelId);
+      const [chunk] = (await repository().currentChunks(source, [1n], MODEL))!;
       const [stored] = await chunks();
 
       const cleanUp = await stand.prisma.$transaction(
@@ -419,7 +419,7 @@ describe('the clean-up after a refusal', () => {
           });
           const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
           // Reads the old row, then its delete waits for the row.
-          const pending = repository().write(channelId, MODEL, [1n], [], [chunk!]);
+          const pending = repository().writeSource(source, MODEL, [1n], [], [chunk!]);
           pending.catch(() => undefined);
           await waitFor(async () => {
             const waiting = await stand.prisma.$queryRaw<{ pid: number }[]>`

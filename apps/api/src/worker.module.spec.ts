@@ -7,10 +7,13 @@ import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
+import { OUTBOX_EVENTS } from './core/outbox/outbox-events.js';
+import { QUEUES } from './core/queue/queue-names.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
 import { AiEmbedder } from './modules/ai/ai-embedder.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
+import { AI_INDEX_JOBS, type AiIndexJobHandler } from './modules/ai/index/ai-index-job.js';
 import { AiIndexProcessor } from './modules/ai/index/ai-index.processor.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestSweepProcessor } from './modules/ai/sweep/ai-request-sweep.processor.js';
@@ -115,5 +118,16 @@ describe('AI provider registration', () => {
 
     const handlers = moduleRef.get<AiHandler[]>(AI_HANDLERS, { strict: false });
     expect(handlers.map(({ kind }) => kind)).toEqual(['TASKS', 'QA', 'CATCHUP']);
+  });
+
+  it('registers a handler for every job of the search index', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+    opened.push(moduleRef);
+
+    const handlers = moduleRef.get<AiIndexJobHandler[]>(AI_INDEX_JOBS, { strict: false });
+    const jobs = Object.values(OUTBOX_EVENTS).flatMap(({ queue, job }) =>
+      queue === QUEUES.aiIndex ? [job] : [],
+    );
+    expect(handlers.map(({ job }) => job).sort()).toEqual(jobs.sort());
   });
 });

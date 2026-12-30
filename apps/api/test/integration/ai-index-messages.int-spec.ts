@@ -11,12 +11,14 @@ import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import type { Prisma } from '../../src/generated/prisma/client.js';
 import { AiEmbedder } from '../../src/modules/ai/ai-embedder.js';
-import { AiChunkRepository } from '../../src/modules/ai/index/ai-chunk.repository.js';
+import {
+  AiChunkRepository,
+  channelSource,
+} from '../../src/modules/ai/index/ai-chunk.repository.js';
 import type { AiIndexResult } from '../../src/modules/ai/index/ai-index-job.js';
 import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
 import { ChannelIndexHandler } from '../../src/modules/ai/index/channel-index.handler.js';
 import { ChannelWindowsHandler } from '../../src/modules/ai/index/channel-windows.handler.js';
-import { buildChannelChunks } from '../../src/modules/ai/index/channel-windows.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
@@ -155,7 +157,7 @@ async function member(channelId: string): Promise<string> {
   return userId;
 }
 
-/** A row of another source, as a later ticket will write them. */
+/** A row of a thread; the indexer writes them too (ai-index-threads.int-spec.ts). */
 async function insertThreadChunk(channelId: string, rootId: string, messageId: string) {
   const { workspaceId } = await stand.prisma.channel.findUniqueOrThrow({
     where: { id: channelId },
@@ -494,9 +496,8 @@ describe('a deletion and the indexer at once', () => {
       const channelId = await createChannel(stand.prisma);
       const id = await post(channelId, textOf(1));
       const reader = new AiChunkRepository(prisma());
-      const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
-      const messages = await reader.readMessages(channelId, [1n]);
-      const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);
+      const source = channelSource(channelId);
+      const [chunk] = (await reader.currentChunks(source, [1n], MODEL))!;
       const written = Promise.withResolvers<number>();
       const commit = Promise.withResolvers<undefined>();
       // The real write, held open after its last statement.
@@ -515,8 +516,8 @@ describe('a deletion and the indexer at once', () => {
           ),
       };
 
-      const write = new AiChunkRepository(held as unknown as PrismaService).write(
-        channelId,
+      const write = new AiChunkRepository(held as unknown as PrismaService).writeSource(
+        source,
         MODEL,
         [1n],
         [{ chunk: chunk!, vector: fakeEmbedding('a') }],

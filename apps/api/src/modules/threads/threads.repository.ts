@@ -85,7 +85,8 @@ export class ThreadsRepository {
    *
    * `mentions` (UL-841): the people the reply names get their `mentions` rows and the
    * `mention.created` event in the same transaction, as for a channel message. So does the
-   * `thread.reply.created` event that opens the thread's digest window (UL-347).
+   * `thread.reply.created` event that opens the thread's digest window (UL-347), and the one that has
+   * the thread indexed for the AI search (UL-390).
    */
   async createReply(
     channelId: string,
@@ -119,6 +120,8 @@ export class ThreadsRepository {
           rootMessageId: rootId.toLowerCase(),
           replyId: inserted.row.id,
         });
+        // Not in `insertReplyIn`: a standup answer is no text of the thread's chunk (UL-390).
+        await this.messages.queueReindex(tx, facts, inserted.row);
         return inserted;
       });
       if (outcome.status === 'created') return { row: outcome.row, created: true };
