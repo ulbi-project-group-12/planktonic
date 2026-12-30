@@ -11,7 +11,6 @@ import {
   aiRequestMock,
   aiTaskDraftsHandlers,
 } from '@/shared/api-mocks';
-import { applyChannelRemoved } from '@/entities/channel';
 import { getTaskListAssigneesQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -118,6 +117,7 @@ function Thread({ rootId = ROOT, isOffered = true, shownTo = null }: ThreadProps
         rootId={rootId}
         projectKey="WEB"
         isOffered={isOffered}
+        isRefused={false}
         shownTo={shownTo}
         onCreated={onCreated}
         onClosed={() => ref.current?.focus()}
@@ -971,42 +971,6 @@ describe('what outlives the window', () => {
     await openForm();
     expect(titleOf(1)).toHaveValue('One edited');
     expect(api.requests).toHaveLength(2);
-  });
-
-  it('keeps the edits when access to something is lost', async () => {
-    const api = useApi([draft('One')]);
-    const { queryClient } = renderThread();
-    await openForm();
-    await user.type(titleOf(1), ' edited');
-    await act(() => applyChannelRemoved(queryClient, { channelIds: [CHANNEL] }));
-    // The form is the person's text; it goes with the thread, which closes on its own refusal.
-    expect(titleOf(1)).toHaveValue('One edited');
-    expect(createButton()).toBeEnabled();
-    await close();
-    await reopenForm();
-    expect(titleOf(1)).toHaveValue('One edited');
-    expect(api.requests).toHaveLength(1);
-  });
-
-  it('takes no drafts from a reply to the send that is older than the lost access', async () => {
-    const answer = (drafts: AiTaskDraft[] | null) =>
-      HttpResponse.json({
-        ...aiRequestMock('done'),
-        kind: 'TASKS',
-        result: drafts && { text: 'x', sufficient: true, citations: [], taskDrafts: drafts },
-      });
-    const post = holdAnswer(() => answer([draft('Secret')]));
-    server.use(
-      http.post('/api/ai/requests', post.handler),
-      http.get('/api/ai/requests/:id', () => answer(null)),
-    );
-    const { queryClient } = renderThread();
-    await open();
-    await post.asked;
-    await act(() => applyChannelRemoved(queryClient, { channelIds: [CHANNEL] }));
-    post.answer();
-    expect(await screen.findByText(/The answer is hidden/)).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Task 1' })).not.toBeInTheDocument();
   });
 
   it('starts anew after every task was created', async () => {

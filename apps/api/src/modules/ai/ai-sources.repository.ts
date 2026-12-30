@@ -9,6 +9,13 @@ const threadMessageSelect = {
   author: { select: { id: true, name: true } },
 } as const;
 
+const citedInProject = {
+  id: true,
+  projectId: true,
+  title: true,
+  project: { select: { key: true, workspace: { select: { slug: true } } } },
+} as const;
+
 export interface ThreadMessage {
   id: string;
   body: string;
@@ -132,8 +139,23 @@ export class AiSourcesRepository {
         deletedAt: true,
         kind: true,
         bodyText: true,
+        forwardedFromId: true,
+        forwardedBody: true,
         channel: { select: { workspace: { select: { slug: true } } } },
       },
     });
+  }
+
+  /** Cited tasks with what a link to them needs. */
+  findCitedTasks(ids: string[]) {
+    return this.prisma.task.findMany({
+      where: { id: { in: ids } },
+      select: { ...citedInProject, number: true },
+    });
+  }
+
+  /** Cited decisions with what a link to them needs. */
+  findCitedDecisions(ids: string[]) {
+    return this.prisma.decision.findMany({ where: { id: { in: ids } }, select: citedInProject });
   }
 }

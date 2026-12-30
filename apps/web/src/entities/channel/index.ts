@@ -40,6 +40,7 @@ export {
   applyDirectMessagesChanged,
   invalidateChannelDetail,
   onChannelsLost,
+  onProjectLost,
   subscribeToChannelAccess,
   useChannelAccessEvents,
 } from './model/access-events';

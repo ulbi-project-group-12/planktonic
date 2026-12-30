@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { AiRequestsRepository } from './ai-requests.repository.js';
-import { AiScopeAccess } from './ai-scope-access.js';
+import { AiScopeAccess, canReadSources } from './ai-scope-access.js';
 
-describe('AiScopeAccess.canReadSources (UL-397)', () => {
+describe('the sources of an answer (UL-397, UL-399)', () => {
   const listReadableChannelIds = vi.fn().mockResolvedValue(['c1', 'c2']);
   const listContentReadableProjectIds = vi.fn().mockResolvedValue(['p1']);
   const access = new AiScopeAccess(
@@ -20,7 +20,8 @@ describe('AiScopeAccess.canReadSources (UL-397)', () => {
     [['p1'], [], false],
     [[], ['c1'], false],
   ])('channels %j and projects %j: %s', async (channelIds, projectIds, expected) => {
-    expect(await access.canReadSources('u', 'w', { channelIds, projectIds })).toBe(expected);
+    const readable = await access.listReadable('u', 'w');
+    expect(canReadSources({ channelIds, projectIds }, readable)).toBe(expected);
     expect(listReadableChannelIds).toHaveBeenLastCalledWith({ id: 'u' }, 'w');
     expect(listContentReadableProjectIds).toHaveBeenLastCalledWith({ id: 'u' }, 'w');
   });

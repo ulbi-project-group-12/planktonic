@@ -22,6 +22,7 @@ import {
 import { SuggestTasks } from './suggest-tasks';
 
 const SLUG = 'alpha-team';
+const CHANNEL = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const ROOT = '019a8f00-0000-7000-8000-000000000301';
 const KEY = threadDraftsKey(SLUG, ROOT);
 const ANN = { id: '019a8f00-0000-7000-8000-000000000c01', name: 'Анна Смирнова' };
@@ -32,9 +33,10 @@ function Thread(props: { rootId: string }) {
     <div ref={ref} tabIndex={-1}>
       <SuggestTasks
         workspaceSlug={SLUG}
-        channelId="0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f"
+        channelId={CHANNEL}
         projectKey="WEB"
         isOffered
+        isRefused={false}
         shownTo={null}
         onClosed={() => ref.current?.focus()}
         {...props}
@@ -73,7 +75,7 @@ function state(handlers: RequestHandler[], prepare?: () => void): Pick<Story, 'l
 }
 
 const openDrafts = () => {
-  beginRequest(KEY);
+  beginRequest(KEY, { workspaceSlug: SLUG, projectKey: 'WEB', channelId: CHANNEL });
   acceptRequest(KEY, AI_REQUEST_MOCK_ID);
   openForm(KEY, AI_REQUEST_MOCK_ID, aiTaskDraftsMock(ANN.id));
 };

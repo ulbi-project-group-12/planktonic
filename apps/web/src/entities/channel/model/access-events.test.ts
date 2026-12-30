@@ -54,6 +54,7 @@ import {
   applyProjectChanged,
   applyProjectRemoved,
   invalidateChannelDetail,
+  onProjectLost,
   subscribeToChannelAccess,
 } from './access-events';
 import { taskMentionKeys } from '@/entities/task/@x/channel';
@@ -936,6 +937,24 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
       expect(open.observer.getCurrentResult().data).toBeUndefined();
     });
     open.stop();
+  });
+
+  it('tells its listeners of a lost project at once, not of an earlier membership (UL-1075)', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listener = vi.fn();
+    const stop = onProjectLost(queryClient, listener);
+
+    void applyProjectRemoved(queryClient, LATE);
+    expect(listener.mock.calls).toEqual([[project]]);
+    void applyProjectAdded(queryClient, ADDED);
+    void applyProjectRemoved(queryClient, LATE);
+    expect(listener).toHaveBeenCalledTimes(1);
+    void applyProjectRemoved(queryClient, { ...project, removedAt: '2026-12-21T10:00:02.000Z' });
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    stop();
+    void applyProjectRemoved(queryClient, { ...project, removedAt: '2026-12-21T10:00:03.000Z' });
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   describe('when the order is not known (UL-300)', () => {
