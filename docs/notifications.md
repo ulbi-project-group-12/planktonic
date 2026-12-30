@@ -52,6 +52,10 @@ answer of its `PATCH` to the same handler. Applying one read twice is safe: the 
 at once, and the badge is never counted by hand but reread from the server. After a read-all the
 list is reread too, because `createdAt <= upTo` alone does not prove that a row was read.
 
+A notification is deleted 90 days after it was made, read or not (UL-910,
+[architecture.md](architecture.md#what-is-deleted-and-when)). An unread one leaves the count without
+an event; the next read of the count is right.
+
 ## The table
 
 | `type`             | Source event                                                                               | Recipients                                                                                                                                        | Timing               | `dedupeKey`                              | `groupKey`               | Telegram / push                |
@@ -229,7 +233,8 @@ linked sender have no actor. A test per source covers it.
 **A2. One row per `(user, dedupeKey)`.** Repeats are absorbed by the unique index, not by a check
 in code. External sends are absorbed by job ids: `notify.deliver` uses `jobId =
 notif:<notificationId>:<channel>`, `telegram.send` uses `jobId = tg:<notificationId>` (STACK §10).
-A digest is absorbed by BullMQ deduplication first and the unique index second.
+A digest is absorbed by BullMQ deduplication first and the unique index second. The index knows a key
+while its row is stored, 90 days (UL-910).
 
 **A3. The row is created even when nothing is sent outside.** Do not disturb, working hours, an
 unlinked Telegram or a closed tab change only the external delivery, never the row.

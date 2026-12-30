@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstUuidV7At } from './admin-overview.repository.js';
+import { firstUuidV7At } from './uuid-v7.js';
 
 describe('firstUuidV7At', () => {
   it('puts the time in the first 48 bits, so it sorts below every id of that moment', () => {

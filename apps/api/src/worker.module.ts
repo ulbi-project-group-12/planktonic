@@ -34,6 +34,8 @@ import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { NotificationsWorkerModule } from './modules/notifications/notifications.worker-module.js';
 import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { RetentionRepository } from './modules/retention/retention.repository.js';
+import { RetentionSweepProcessor } from './modules/retention/retention-sweep.processor.js';
 import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
@@ -115,6 +117,9 @@ import { VoiceWorkerModule } from './modules/voice/voice.worker-module.js';
     // The hourly sweep of long-expired password reset and sign-in links (UL-811).
     ExpiredLinksRepository,
     ExpiredLinksSweepProcessor,
+    // The hourly clean-up of old service rows (UL-910).
+    RetentionRepository,
+    RetentionSweepProcessor,
     // The sync of the provider's model catalog into `ai_models` (UL-547).
     AiCatalogClient,
     AiCatalogRepository,

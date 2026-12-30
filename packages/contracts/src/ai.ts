@@ -99,7 +99,9 @@ export const AiQuestionSchema = z
  * position the channel was opened with, as the reader's own pointer moves on as soon as the messages
  * are on screen. Without it that pointer counts, as it is when the request is made.
  * `clientRequestId` makes the call idempotent: a retry with the same id returns the request stored
- * by the first call and spends no quota (the same rule as `clientMsgId` for messages).
+ * by the first call and spends no quota (the same rule as `clientMsgId` for messages). This holds while
+ * the request is stored: it is deleted 30 days after it ended, and a call with its id after that is a
+ * new request, which runs and spends quota.
  */
 export const CreateAiRequestSchema = z
   .object({

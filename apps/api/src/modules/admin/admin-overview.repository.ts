@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AdminUsersQuery } from '@app/contracts';
 import { FileStatus, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { firstUuidV7At } from '../../core/prisma/uuid-v7.js';
 import { limitedTransaction } from './limited-transaction.repository.js';
 
 /** A card shows the newest sessions and memberships only; no real account comes near these. */
@@ -13,12 +14,6 @@ const CARD_WORKSPACES_LIMIT = 500;
  * database's clock the id, and an hour is far more than they can differ.
  */
 const CLOCK_MARGIN_MS = 60 * 60 * 1000;
-
-/** The smallest uuidv7 of `moment`: its first 48 bits are the Unix time in milliseconds. */
-export function firstUuidV7At(moment: Date): string {
-  const hex = moment.getTime().toString(16).padStart(12, '0');
-  return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000000`;
-}
 
 /** A LIKE pattern for "contains `value`", with `%`, `_` and `\` taken literally. */
 function containsPattern(value: string): string {

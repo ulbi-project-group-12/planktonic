@@ -34,6 +34,8 @@ model Notification {
   @@index([userId, id(sort: Desc)])
   // A person's last digest of one thread (UL-347).
   @@index([userId, groupKey])
+  // The unread count (UL-910): it reads the unread rows and never the person's whole history.
+  @@index([userId], map: "notifications_user_id_unread_idx", where: raw("(read_at IS NULL)"))
   @@index([workspaceId])
   @@index([actorId])
   @@map("notifications")

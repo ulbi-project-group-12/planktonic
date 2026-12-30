@@ -93,6 +93,14 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** Rows the hourly retention sweep deleted (UL-910), by table. */
+  readonly retentionDeleted = new Counter<'table'>({
+    name: 'retention_deleted_total',
+    help: 'Old rows deleted by the retention sweep, by table',
+    labelNames: ['table'],
+    registers: [this.registry],
+  });
+
   /** From storing an AI request to its first start. */
   readonly aiQueueWait = new Histogram<'key'>({
     name: 'ai_queue_wait_seconds',

@@ -76,7 +76,8 @@ native device:
 
 Rows saved before UL-810 have no session. They are still sent to until any web session of the user
 that existed when the row was saved ends; then the row may be the signed-out browser's, so it is
-skipped until that browser opens the app and binds it. Such a row has no last day: a session in use
+skipped until that browser opens the app and binds it. The clean-up of old sessions leaves the ended
+sessions of such a user, since they are what tells (UL-910). Such a row has no last day: a session in use
 is extended by every refresh (UL-874), and a tab that stays open refreshes without sending its
 subscription again.
 

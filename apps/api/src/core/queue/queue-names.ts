@@ -36,6 +36,8 @@ export const QUEUES = {
   twoFactorRecovery: 'auth.two-factor-recovery',
   /** Hourly sweep of long-expired password reset and sign-in links (UL-811). */
   expiredLinksSweep: 'auth.expired-links-sweep',
+  /** Hourly: deletes old rows of the service tables (UL-910, modules/retention). */
+  retentionSweep: 'retention.sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
   /** The AI search index (UL-387): windows of channel messages → `ai_chunks`. */
