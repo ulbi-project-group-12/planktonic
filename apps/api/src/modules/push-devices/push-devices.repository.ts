@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { PushPlatform } from '../../generated/prisma/client.js';
+import { Prisma, type PushPlatform } from '../../generated/prisma/client.js';
+import { mayTakePushAddress } from '../push/push-address.repository.js';
 
 export interface StoredPushDevice {
   id: string;
@@ -34,18 +35,20 @@ export class PushDevicesRepository {
 
   /**
    * Stores the token for the session, or bumps `lastSeenAt` when it is already there, and returns
-   * the device; `null` when the session has ended (or is not the user's) by the time of the write.
+   * the device; `null`, with nothing changed, when the session has ended (or is not the user's) by
+   * the time of the write, or when a newer sign-in holds the token.
    *
    * One statement inserts or updates by token: a token is one install, so a token another account
    * registered before moves here (a phone handed over, or signed out and in as someone else), and
-   * it counts as a new registration. Only a session of the same native app may register (a web
-   * session never can, so a stolen browser token cannot route someone's notifications to another
-   * phone). The session row is locked `FOR NO KEY UPDATE`: a concurrent revoke waits for this
-   * transaction and then drops the device through the push_devices_drop_on_session_revoke
-   * trigger, a revoke that committed first leaves nothing to insert, and two registrations of one
-   * session run one after the other. Other tokens of the same session (the push service gave the
-   * app a new one) are dropped in the same transaction: one install, one token. Expiry is checked
-   * on the database clock, as the access-token verifier does.
+   * it counts as a new registration. It never moves back: a request that arrives late from an older
+   * sign-in leaves it with the newer one while that is live (`mayTakePushAddress`). Only a session
+   * of the same native app may register (a web session never can, so a stolen browser token cannot
+   * route someone's notifications to another phone). The session row is locked `FOR NO KEY UPDATE`:
+   * a concurrent revoke waits for this transaction and then drops the device through the
+   * push_devices_drop_on_session_revoke trigger, a revoke that committed first leaves nothing to
+   * insert, and two registrations of one session run one after the other. Other tokens of the same
+   * session (the push service gave the app a new one) are dropped in the same transaction: one
+   * install, one token. Expiry is checked on the database clock, as the access-token verifier does.
    *
    * The user row is locked before the session, in the order of the transactions that end sessions
    * (password reset, two-factor), as in PushSubscriptionsRepository.upsert: the insert's foreign
@@ -75,6 +78,7 @@ export class PushDevicesRepository {
           "platform" = EXCLUDED."platform",
           "app_version" = EXCLUDED."app_version",
           "last_seen_at" = EXCLUDED."last_seen_at"
+        WHERE ${mayTakePushAddress(Prisma.sql`"push_devices"."session_id"`, data.sessionId)}
         RETURNING "id", "platform", "app_version", "created_at", "last_seen_at"`;
       const row = rows[0];
       if (!row) return null;

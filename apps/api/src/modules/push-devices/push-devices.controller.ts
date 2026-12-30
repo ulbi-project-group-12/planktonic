@@ -39,7 +39,8 @@ export class PushDevicesController {
       'Send after every sign-in, on launch and whenever APNs or FCM issues a new token. ' +
       'Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same ' +
       'platform may register. The device belongs to the current session and is removed when ' +
-      'the session ends (sign-out or revoke).',
+      'the session ends (sign-out or revoke). A token that a newer live sign-in has registered ' +
+      'stays with it, and the older session gets 403.',
     operationId: 'PushDevices_register',
   })
   @ApiZodResponse(200, 'Device registered', PushDeviceSchema)
@@ -47,7 +48,7 @@ export class PushDevicesController {
   @ApiZodResponse(401, 'Authentication required', unauthorizedSchema)
   @ApiZodResponse(
     403,
-    'Not a live session of this app (a web session, the other platform, or just ended)',
+    'Not a live session of this app (a web session, the other platform, or just ended), or a newer sign-in holds the token',
     HttpErrorResponse,
   )
   register(

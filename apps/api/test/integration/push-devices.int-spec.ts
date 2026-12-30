@@ -8,7 +8,7 @@ import {
   PushDeviceSchema,
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
-import { afterAll, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import type { Prisma } from '../../src/generated/prisma/client.js';
@@ -353,4 +353,239 @@ it('validates the body and requires a signed-in caller', async () => {
   });
   expect(anonymous.status).toBe(401);
   expect(await devices()).toEqual([]);
+});
+
+// A registration that arrives late (UL-1090): the phone's previous sign-in sent it, the server did
+// not hear the sign-out, and the next sign-in on that phone has registered the same token since.
+describe('a token that a newer sign-in holds', () => {
+  const EARLIER = new Date('2026-12-01T10:00:00.000Z');
+  const LATER = new Date('2026-12-01T10:05:00.000Z');
+  const inAnHour = () => new Date(Date.now() + 3_600_000);
+
+  interface Session {
+    userId: string;
+    sessionId: string;
+  }
+
+  async function createUser(name: string): Promise<string> {
+    const { id } = await stand.prisma.user.create({
+      data: { name, email: `${name}@push.invalid`, passwordHash: '!' },
+    });
+    return id;
+  }
+
+  /** A live iOS session signed in at `createdAt`. */
+  async function session(userId: string, createdAt: Date, id?: string): Promise<Session> {
+    const row = await stand.prisma.session.create({
+      data: {
+        id,
+        userId,
+        client: 'IOS',
+        refreshTokenHash: 'test',
+        createdAt,
+        expiresAt: inAnHour(),
+      },
+    });
+    return { userId, sessionId: row.id };
+  }
+
+  /** Bea signed in on the phone first, Cy after her. */
+  async function beaThenCy() {
+    const bea = await session(await createUser('bea'), EARLIER);
+    const cy = await session(await createUser('cy'), LATER);
+    return { bea, cy };
+  }
+
+  function registerToken(from: Session, token = APNS_TOKEN) {
+    const repository = new PushDevicesRepository(stand.prisma as unknown as PrismaService);
+    return repository.register({
+      ...from,
+      platform: 'IOS',
+      token,
+      appVersion: '1.0.0',
+      now: new Date(),
+    });
+  }
+
+  const owners = async () =>
+    (await devices()).map(({ token, userId, sessionId }) => ({ token, userId, sessionId }));
+  const held = (by: Session, token = APNS_TOKEN) => ({ token, ...by });
+
+  /** Until `count` backends wait for a lock, whoever holds it. */
+  const waitForBlocked = (count: number) =>
+    waitFor(async () => {
+      const blocked = await stand.prisma.$queryRaw<unknown[]>`
+        SELECT pid FROM pg_stat_activity
+        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+      expect(blocked).toHaveLength(count);
+    });
+
+  it('stays with the newer sign-in, and the late request changes nothing', async () => {
+    const { bea, cy } = await beaThenCy();
+    expect(await registerToken(bea)).not.toBeNull();
+    expect(await registerToken(cy)).not.toBeNull();
+    const before = await devices();
+
+    expect(await registerToken(bea)).toBeNull();
+
+    expect(await devices()).toEqual(before);
+    expect(await owners()).toEqual([held(cy)]);
+    // The newer sign-in goes on as before: a repeat, then a new token.
+    expect((await registerToken(cy))?.id).toBe(before[0]!.id);
+    expect(await registerToken(cy, 'd'.repeat(64))).not.toBeNull();
+    expect(await owners()).toEqual([held(cy, 'd'.repeat(64))]);
+  });
+
+  it('leaves the refused session the other token it has', async () => {
+    const { bea, cy } = await beaThenCy();
+    await registerToken(cy);
+    await registerToken(bea, 'b'.repeat(64));
+
+    expect(await registerToken(bea)).toBeNull();
+
+    const rows = await owners();
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([held(cy), held(bea, 'b'.repeat(64))]));
+  });
+
+  it('goes by the sign-in for one user signed in twice, also after a refresh of the older one', async () => {
+    const userId = await createUser('ada');
+    const older = await session(userId, EARLIER);
+    const newer = await session(userId, LATER);
+    await registerToken(newer);
+    // What a refresh changes: the last use and the end, never the sign-in time.
+    await stand.prisma.session.update({
+      where: { id: older.sessionId },
+      data: { lastUsedAt: new Date(), expiresAt: new Date(Date.now() + 7_200_000) },
+    });
+
+    expect(await registerToken(older)).toBeNull();
+    expect(await owners()).toEqual([held(newer)]);
+  });
+
+  it('goes by the session id when both signed in in the same millisecond', async () => {
+    const userId = await createUser('ada');
+    const first = await session(userId, EARLIER, '019a8f00-0000-7000-8000-000000000001');
+    const second = await session(userId, EARLIER, '019a8f00-0000-7000-8000-000000000002');
+    expect(await registerToken(first)).not.toBeNull();
+    expect(await registerToken(second)).not.toBeNull();
+    expect(await registerToken(first)).toBeNull();
+    expect(await owners()).toEqual([held(second)]);
+  });
+
+  it.each([
+    ['revoked', { revokedAt: new Date('2026-12-01T10:06:00.000Z') }],
+    ['expired', { expiresAt: new Date('2026-12-01T10:06:00.000Z') }],
+  ])('goes back to the older sign-in once the newer one is %s', async (_name, end) => {
+    const { bea, cy } = await beaThenCy();
+    await registerToken(cy);
+    await stand.prisma.session.update({ where: { id: cy.sessionId }, data: end });
+
+    expect(await registerToken(bea)).not.toBeNull();
+    expect(await owners()).toEqual([held(bea)]);
+  });
+
+  // Both wait for the row of an even older sign-in, so both statements began before either wrote.
+  it.each([
+    ['older', 'newer'],
+    ['newer', 'older'],
+  ] as const)('ends with the newer sign-in when both wait, the %s first', async (...order) => {
+    const { bea, cy } = await beaThenCy();
+    const first = await session(await createUser('ada'), new Date('2026-12-01T09:00:00.000Z'));
+    await registerToken(first);
+    const sender = { older: bea, newer: cy };
+
+    const { sent } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM push_devices WHERE token = ${APNS_TOKEN} FOR UPDATE`;
+        const registrations: Promise<unknown>[] = [];
+        for (const who of order) {
+          const registration = registerToken(sender[who]);
+          registration.catch(() => undefined);
+          registrations.push(registration);
+          await waitForBlocked(registrations.length);
+        }
+        // Wrapped: returning the promises themselves would wait for them inside the transaction.
+        return { sent: registrations };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    const results = await Promise.all(sent);
+    expect(results[order.indexOf('newer')]).not.toBeNull();
+    expect(await owners()).toEqual([held(cy)]);
+  });
+
+  it('ends with the newer sign-in when both insert the token at once', async () => {
+    const { bea, cy } = await beaThenCy();
+    for (let round = 0; round < 10; round += 1) {
+      const token = round.toString(16).repeat(64);
+      const order = round % 2 === 0 ? [bea, cy] : [cy, bea];
+      await Promise.all(order.map((from) => registerToken(from, token)));
+      expect((await owners()).filter((row) => row.token === token)).toEqual([held(cy, token)]);
+    }
+  });
+
+  it('stays with a sign-in that began while the late request was waiting', async () => {
+    const bea = await session(await createUser('bea'), EARLIER);
+    const cyId = await createUser('cy');
+    const first = await session(await createUser('ada'), new Date('2026-12-01T09:00:00.000Z'));
+    await registerToken(first);
+
+    const { late, cy } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM push_devices WHERE token = ${APNS_TOKEN} FOR UPDATE`;
+        const registration = registerToken(bea);
+        registration.catch(() => undefined);
+        await waitForBlocked(1);
+        // Committed after the snapshot of the waiting statement, so it cannot see this session.
+        const newer = await session(cyId, LATER);
+        await tx.pushDevice.update({ where: { token: APNS_TOKEN }, data: newer });
+        return { late: { registration }, cy: newer };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect(await late.registration).toBeNull();
+    expect(await owners()).toEqual([held(cy)]);
+  });
+
+  it('does not deadlock with a password reset that ends the newer session meanwhile', async () => {
+    const { bea, cy } = await beaThenCy();
+    await registerToken(cy);
+
+    const { late } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${cy.userId}::uuid FOR UPDATE`;
+        // The trigger deletes the row here; the late request waits for that delete.
+        await tx.session.update({ where: { id: cy.sessionId }, data: { revokedAt: new Date() } });
+        const registration = registerToken(bea);
+        registration.catch(() => undefined);
+        await waitForBlocked(1);
+        return { late: { registration } };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect(await late.registration).not.toBeNull();
+    expect(await owners()).toEqual([held(bea)]);
+  });
+
+  it('answers the late request 403 and leaves its session signed in', async () => {
+    await register('bea@example.com');
+    await register('cy@example.com');
+    const bea = await signIn('bea@example.com');
+    const cy = await signIn('cy@example.com');
+    await stand.prisma.session.update({ where: { id: bea.sid }, data: { createdAt: EARLIER } });
+    expect((await registerDevice(cy)).status).toBe(200);
+
+    const late = await registerDevice(bea);
+    expect(late.status).toBe(403);
+    expect(await late.json()).toMatchObject({ code: 'access.forbidden' });
+
+    expect(await owners()).toEqual([held({ userId: cy.userId, sessionId: cy.sid })]);
+    // Another token of the same session registers at once.
+    const own = { platform: 'ios', token: 'b'.repeat(64), appVersion: '1.0.0' };
+    expect((await registerDevice(bea, own)).status).toBe(200);
+  });
 });

@@ -40,10 +40,13 @@ export class PushDevicesService {
       now: new Date(),
     });
     // The session ended between the access check and the write (a sign-out racing the app), or it
-    // is not a session of this app: a web session, or the other platform's.
+    // is not a session of this app (a web session, or the other platform's), or a newer sign-in on
+    // this phone holds the token. The app does not repeat a 403 by itself and stays signed in; it
+    // registers again on its next launch or return to the front.
     if (!device) {
       throw apiError(403, 'access.forbidden', {
-        message: 'Only a signed-in session of this app can register for push notifications',
+        message:
+          'Only the latest signed-in session of this app can register for push notifications',
       });
     }
     return toResponse(device);

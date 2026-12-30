@@ -1,6 +1,6 @@
 // The push subscription table on PostgreSQL (UL-361): one row per browser endpoint, owned by the
 // last user who subscribed from it, and gone with its user.
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import {
   MAX_PUSH_SUBSCRIPTIONS_PER_USER,
@@ -22,9 +22,14 @@ function createUser(name: string) {
 }
 
 /** A live web session of the user, as a sign-in creates it. */
-async function signIn(userId: string): Promise<string> {
+async function signIn(userId: string, createdAt?: Date): Promise<string> {
   const { id } = await stand.prisma.session.create({
-    data: { userId, refreshTokenHash: 'test', expiresAt: new Date(Date.now() + 3_600_000) },
+    data: {
+      userId,
+      refreshTokenHash: 'test',
+      createdAt,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
   });
   return id;
 }
@@ -75,6 +80,69 @@ it("rebinds a browser to B after A's session expired silently, and B's sign-out 
   expect(await push.listForUser(bea.id)).toHaveLength(1);
   await push.deleteOwn(bea.id, endpoint);
   expect(await stand.prisma.pushSubscription.count({ where: { endpoint } })).toBe(0);
+});
+
+describe('a late save from an older sign-in (UL-1090)', () => {
+  const EARLIER = new Date('2026-12-01T10:00:00.000Z');
+  const LATER = new Date('2026-12-01T10:05:00.000Z');
+  const ENDED = new Date('2026-12-01T10:06:00.000Z');
+
+  async function adaThenBea() {
+    const ada = await createUser('ada');
+    const bea = await createUser('bea');
+    return {
+      ada: { id: ada.id, session: await signIn(ada.id, EARLIER) },
+      bea: { id: bea.id, session: await signIn(bea.id, LATER) },
+      endpoint: `https://push.example/${crypto.randomUUID()}`,
+    };
+  }
+
+  it('leaves the browser with the newer sign-in and is not an error', async () => {
+    const { ada, bea, endpoint } = await adaThenBea();
+    const push = repository();
+    await push.upsert(ada.id, ada.session, subscription(endpoint), 'Safari');
+    await push.upsert(bea.id, bea.session, subscription(endpoint, 'auth-2'), 'Safari');
+    const before = await stand.prisma.pushSubscription.findMany();
+    expect(before).toMatchObject([{ userId: bea.id, sessionId: bea.session }]);
+
+    // `true`: a 401 would send the browser to refresh a session that is fine.
+    expect(await push.upsert(ada.id, ada.session, subscription(endpoint), 'Safari')).toBe(true);
+    expect(await stand.prisma.pushSubscription.findMany()).toEqual(before);
+
+    // An ended session still gets `false`, whoever holds the browser.
+    await stand.prisma.session.update({
+      where: { id: ada.session },
+      data: { revokedAt: ENDED },
+    });
+    expect(await push.upsert(ada.id, ada.session, subscription(endpoint), 'Safari')).toBe(false);
+  });
+
+  it.each([
+    ['revoked', { revokedAt: ENDED }],
+    ['expired', { expiresAt: ENDED }],
+  ])('takes the browser over once the newer sign-in is %s', async (_name, end) => {
+    const { ada, bea, endpoint } = await adaThenBea();
+    const push = repository();
+    await push.upsert(bea.id, bea.session, subscription(endpoint), 'Safari');
+    await stand.prisma.session.update({ where: { id: bea.session }, data: end });
+
+    expect(await push.upsert(ada.id, ada.session, subscription(endpoint), 'Safari')).toBe(true);
+    expect(await stand.prisma.pushSubscription.findMany()).toMatchObject([
+      { userId: ada.id, sessionId: ada.session },
+    ]);
+  });
+
+  it('binds a row without a session, saved before rows had one', async () => {
+    const { ada, bea, endpoint } = await adaThenBea();
+    const push = repository();
+    await push.upsert(bea.id, bea.session, subscription(endpoint), 'Safari');
+    await stand.prisma.pushSubscription.updateMany({ data: { sessionId: null } });
+
+    await push.upsert(ada.id, ada.session, subscription(endpoint), 'Safari');
+    expect(await stand.prisma.pushSubscription.findMany()).toMatchObject([
+      { userId: ada.id, sessionId: ada.session },
+    ]);
+  });
 });
 
 it('lets a user remove only their own subscription', async () => {

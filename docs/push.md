@@ -23,6 +23,10 @@ for one doesn't apply.
 A device disappears with its session: the `push_devices_drop_on_session_revoke` trigger (UL-496)
 deletes it on sign-out and on any revoke.
 
+A token moves to whoever signs in on the phone next, and never back: a registration that arrives late
+from an older sign-in gets `403` and changes nothing while the newer session that holds the token is
+live (`mayTakePushAddress`, UL-1090).
+
 ## Dead tokens
 
 | Service | Deleted on                                 | Kept on                                                                                                                           |
@@ -62,6 +66,8 @@ native device:
 - `PUT /api/push/subscriptions` stores it for the caller's session. The web client sends it on every
   load, after every sign-in and when an open tab's token moves to another session, so a browser that still has its permission and subscription is bound
   to the new session without a click. The endpoint is unique: another user's sign-in moves the row.
+  A late save from an older sign-in leaves it with the newer live one and still answers `204`
+  (UL-1090).
 - A revoke deletes the row (the `push_subscriptions_drop_on_session_revoke` trigger), whichever path
   ended the session. An expired session fires no trigger; `PushSubscriptionsRepository.listForUser`
   skips it, and the user's next save deletes the row.
