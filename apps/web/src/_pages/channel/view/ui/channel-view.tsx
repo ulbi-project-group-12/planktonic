@@ -233,13 +233,6 @@ export function ChannelView({
                 </span>
               ) : null}
             </div>
-            {/* Before the buttons: a channel archived meanwhile must not move them (UL-836). */}
-            {isArchived ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
-                <Archive className="size-3.5" aria-hidden />
-                {t('archived')}
-              </span>
-            ) : null}
             {/* One group, so that no button wraps away from the others (UL-1081). */}
             <div className={actionsClass}>
               {isProjectChannel ? (
@@ -331,9 +324,20 @@ export function ChannelView({
               )}
             </div>
           </div>
-          <Typography size="caption" color="text-secondary" className="max-desktop-s:hidden">
-            {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
-          </Typography>
+          {/* The chip is here and not beside the buttons: a channel archived while it is open
+              must not move them (UL-836). One line, and the chip no taller than it (`-my-1`), so
+              that the feed below stays too. */}
+          <div className="flex items-center gap-2 max-desktop-s:hidden">
+            <Typography size="caption" color="text-secondary" className="min-w-0 truncate">
+              {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
+            </Typography>
+            {isArchived ? (
+              <span className="-my-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+                <Archive className="size-3.5" aria-hidden />
+                {t('archived')}
+              </span>
+            ) : null}
+          </div>
           {channel.data.description ? (
             <Typography
               as="p"

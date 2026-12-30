@@ -3705,7 +3705,11 @@ describe('ChannelView', () => {
     );
     renderWithApi(view(channel.id));
 
-    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    const chip = await screen.findByText('Archived');
+    // In the workspace line, out of the buttons' row, and no taller than the line (UL-836).
+    expect(chip.parentElement).toContainElement(screen.getByText(/^In workspace/));
+    expect(chip.parentElement).not.toContainElement(screen.getByRole('heading', { level: 1 }));
+    expect(chip).toHaveClass('-my-1');
     expect(screen.getByLabelText('Message')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
