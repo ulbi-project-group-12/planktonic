@@ -34,10 +34,10 @@ const isLocalDatabase = (host: string): boolean =>
   isLocal(host) || host === '::1' || host === 'postgres' || host.startsWith('/');
 
 /**
- * Why nothing may be written with these settings, or null. Without `--target` the database must be a
- * local one too, whatever the addresses say. Only its host is ever told. Without `--target` only a local
- * setup passes. With it, the named host must be one of the configured public addresses and every one of
- * them a staging one, so no spelling of the command passes on production.
+ * Why nothing may be written with these settings, or null. Without `--target` only a local setup
+ * passes, its database too (only the database's host is ever told). With it, the named host must be
+ * one of the configured public addresses and every one of them a staging one, so no spelling of the
+ * command passes on production.
  */
 export function aiEvalRefusal(env: Settings, target: string | null): string | null {
   const hosts = [env.APP_PUBLIC_URL, env.S3_PUBLIC_ENDPOINT]
