@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The browser install of the ci.yml jobs e2e-shard and e2e-multi (UL-742) and of
-# e2e-browsers.yml (UL-743). Merges need the first two to pass, and all of them install system
+# e2e-browsers.yml (UL-743) and e2e-voice.yml (UL-740). Merges need the first two to pass, and all of them install system
 # packages over the network, so one failing or slow server must not block them.
 #
 # usage: scripts/e2e-playwright-install.sh install --with-deps [browser…]   browsers and libraries

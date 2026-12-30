@@ -8,7 +8,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-voice',
-      testMatch: /voice-room\.voice\.spec\.ts/,
+      testMatch: /\.voice\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         permissions: ['microphone'],
