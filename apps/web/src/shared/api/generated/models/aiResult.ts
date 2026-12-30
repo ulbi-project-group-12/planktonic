@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AiCatchup } from './aiCatchup';
 import type { AiCitation } from './aiCitation';
 import type { AiTaskDraft } from './aiTaskDraft';
 
@@ -13,4 +14,5 @@ export interface AiResult {
   citations: AiCitation[];
   /** @maxItems 10 */
   taskDrafts?: AiTaskDraft[];
+  catchup?: AiCatchup;
 }

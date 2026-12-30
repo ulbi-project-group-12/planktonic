@@ -14,6 +14,8 @@ export interface NewAiRequest {
   channelId: string | null;
   rootMessageId: string | null;
   question: string | null;
+  /** What else the kind was asked with, see `ai-request-params.ts`. */
+  params?: Prisma.InputJsonObject;
   clientRequestId: string;
   priority: number;
 }
@@ -41,6 +43,7 @@ const requestSelect = {
   channelId: true,
   rootMessageId: true,
   question: true,
+  params: true,
   priority: true,
   status: true,
   result: true,
@@ -89,6 +92,15 @@ export class AiRequestsRepository {
       select: { id: true },
     });
     return root !== null;
+  }
+
+  /** How far the user has read the channel; 0 when they have read nothing there. */
+  async findLastReadSeq(userId: string, channelId: string): Promise<bigint> {
+    const state = await this.prisma.channelReadState.findUnique({
+      where: { userId_channelId: { userId, channelId } },
+      select: { lastReadSeq: true },
+    });
+    return state?.lastReadSeq ?? 0n;
   }
 
   find(id: string): Promise<AiRequestRow | null> {

@@ -42,6 +42,9 @@ model AiRequest {
   channelId       String?         @map("channel_id") @db.Uuid
   rootMessageId   String?         @map("root_message_id") @db.Uuid
   question        String?
+  /// What else the kind was asked with, a shape per kind (`ai-request-params.ts`): the position of a
+  /// catch-up (UL-405). Null for the other kinds and for rows of an older api.
+  params          Json?
   /// Idempotency of `POST /ai/requests`: a retry returns the stored row.
   clientRequestId String          @map("client_request_id") @db.Uuid
   /// The BullMQ priority it was queued with (AI_PRIORITY in modules/ai/ai-priority.ts).

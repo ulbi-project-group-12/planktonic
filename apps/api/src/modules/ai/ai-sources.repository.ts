@@ -29,6 +29,15 @@ export interface ProjectMember {
   name: string;
 }
 
+/** A message after a reader's position: which one, never its text. */
+export interface MissedMessage {
+  id: string;
+  seq: bigint;
+  replyCount: number;
+  /** Written by the reader: context for a summary, never missed. */
+  own: boolean;
+}
+
 /**
  * What the assistant's handlers read (UL-409). Reads only: the assistant changes nothing in the
  * product, it hands the user a draft. The ids come from the stored request, whose scope the
@@ -126,6 +135,45 @@ export class AiSourcesRepository {
       forwardedBody:
         forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
     }));
+  }
+
+  /**
+   * What `userId` missed in a channel after `afterSeq` (UL-405). `total` counts the messages of other
+   * people, of every kind, as the unread badge does (`unreadCountExcludingOwn`), but not the deleted
+   * ones: the badge counts positions, where a deleted message keeps its own. Thread replies have none.
+   *
+   * `messages`: at most `take` that may be a source, the newest missed ones first and then, in the room
+   * that is left, the reader's own newest. With nothing missed the own ones are not looked for. Ids
+   * only: `AiMessageSources.read` reads the texts, and access with them.
+   */
+  async findMissedMessages(
+    userId: string,
+    channelId: string,
+    afterSeq: bigint,
+    take: number,
+  ): Promise<{ total: number; messages: MissedMessage[] }> {
+    const after = { channelId, seq: { gt: afterSeq }, deletedAt: null };
+    const missed = { ...after, authorId: { not: userId } };
+    const newest = async (
+      where: typeof missed | (typeof after & { authorId: string }),
+      n: number,
+    ) => {
+      const rows = await this.prisma.message.findMany({
+        where: { ...where, kind: { in: ['USER', 'STANDUP'] } },
+        orderBy: { seq: 'desc' },
+        take: n,
+        select: { id: true, seq: true, replyCount: true },
+      });
+      const own = where.authorId === userId;
+      return rows.flatMap(({ seq, ...row }) => (seq === null ? [] : [{ ...row, seq, own }]));
+    };
+    const [total, others] = await Promise.all([
+      this.prisma.message.count({ where: missed }),
+      newest(missed, take),
+    ]);
+    const room = others.length === 0 ? 0 : take - others.length;
+    const own = room > 0 ? await newest({ ...after, authorId: userId }, room) : [];
+    return { total, messages: [...others, ...own] };
   }
 
   /** Cited messages with what a link to them needs, tombstones included. */

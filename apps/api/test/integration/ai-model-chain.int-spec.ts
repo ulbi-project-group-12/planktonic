@@ -255,9 +255,14 @@ async function request(): Promise<string> {
   const scope = AiScope.parse({ type: 'CHANNEL', workspaceSlug: slug, channelId: channel.id });
   const rows = new AiRequestsRepository(prisma());
   const access = new AiScopeAccess(rows, stand.apps[0]!.get(AccessService));
+  // Without the type of the channel, which has no column.
+  const { workspaceId, projectId, channelId, rootMessageId } = await access.resolve(
+    DEFAULT_AUTHOR_ID,
+    scope,
+  );
   const { row } = await rows.insertOrFind({
     userId: DEFAULT_AUTHOR_ID,
-    ...(await access.resolve(DEFAULT_AUTHOR_ID, scope)),
+    ...{ workspaceId, projectId, channelId, rootMessageId },
     kind: 'CATCHUP',
     scope,
     question: null,

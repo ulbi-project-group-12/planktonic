@@ -153,12 +153,12 @@ describe('AskAi: asking a failed question again', () => {
     expect(getAskDraft(SLUG).retryKeys).toEqual({});
   });
 
-  it('sends a retried catch-up with its kind and scope and no question', async () => {
+  it('sends a retried catch-up with its kind, scope and position and no question', async () => {
     const scope = { type: 'CHANNEL', workspaceSlug: SLUG, channelId: id('d') } as const;
-    await open({ ...failed(A), kind: 'CATCHUP', scope, question: null });
+    await open({ ...failed(A), kind: 'CATCHUP', scope, question: null, afterSeq: '120' });
     await retry();
     await screen.findByText('Position in the queue: 3');
-    expect(posts[0]).toMatchObject({ kind: 'CATCHUP', scope, question: null });
+    expect(posts[0]).toMatchObject({ kind: 'CATCHUP', scope, question: null, afterSeq: '120' });
   });
 
   it.each(['ai.disabled', 'ai.provider_unauthorized', 'ai.provider_model_not_found'] as const)(

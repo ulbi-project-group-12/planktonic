@@ -126,6 +126,7 @@ function stand(random: (below: number) => number) {
         return Promise.resolve('QUEUED');
       },
       findOwn: (id: string) => Promise.resolve(byId(id)),
+      findLastReadSeq: () => Promise.resolve(0n),
     };
     const base = settingsStub({
       'ai.user_limits': LIMITS,
@@ -134,7 +135,11 @@ function stand(random: (below: number) => number) {
     return new AiRequestsService(
       repository as unknown as AiRequestsRepository,
       {
-        resolve: () => Promise.resolve({ workspaceId: 'w', projectId: 'p', rootMessageId: null }),
+        resolve: () =>
+          Promise.resolve({
+            ...{ workspaceId: 'w', projectId: 'p', rootMessageId: null },
+            ...{ channelId: 'c', channelType: 'PUBLIC' },
+          }),
       } as unknown as AiScopeAccess,
       { publish: () => undefined } as unknown as RealtimePublisher,
       { publish: () => Promise.resolve() } as unknown as AiCancelBus,

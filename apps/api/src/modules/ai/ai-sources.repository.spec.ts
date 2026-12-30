@@ -1,6 +1,6 @@
 // UL-946: whose forwarded text may go to a model. Access, deletion and the kinds of messages are in
 // the SQL: test/integration/ai-message-sources.int-spec.ts.
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 
@@ -30,5 +30,54 @@ it('keeps a forwarded text only of a public or private channel of the workspace'
       workspace: { id: 'w' },
     },
     select: { id: true },
+  });
+});
+
+describe('what a reader missed after a position (UL-405)', () => {
+  const row = (id: string, seq: bigint) => ({ id, seq, replyCount: 1 });
+  const after = { channelId: 'c', seq: { gt: 5n }, deletedAt: null };
+  const others = { ...after, authorId: { not: 'me' } };
+  const list = (where: object, take: number) => ({
+    where: { ...where, kind: { in: ['USER', 'STANDUP'] } },
+    orderBy: { seq: 'desc' },
+    take,
+    // Never a text: it would be older than the check of access.
+    select: { id: true, seq: true, replyCount: true },
+  });
+  function setup(...lists: ReturnType<typeof row>[][]) {
+    const count = vi.fn().mockResolvedValue(7);
+    const findMany = vi.fn();
+    for (const rows of lists) findMany.mockResolvedValueOnce(rows);
+    const repository = new AiSourcesRepository({
+      message: { count, findMany },
+    } as unknown as PrismaService);
+    return { count, findMany, find: () => repository.findMissedMessages('me', 'c', 5n, 3) };
+  }
+
+  it("counts other people's, and lists the reader's own in the room that is left", async () => {
+    const { count, findMany, find } = setup([row('b', 9n), row('a', 7n)], [row('mine', 10n)]);
+
+    expect(await find()).toEqual({
+      total: 7,
+      messages: [
+        { ...row('b', 9n), own: false },
+        { ...row('a', 7n), own: false },
+        { ...row('mine', 10n), own: true },
+      ],
+    });
+    expect(count.mock.calls).toEqual([[{ where: others }]]);
+    expect(findMany.mock.calls).toEqual([
+      [list(others, 3)],
+      [list({ ...after, authorId: 'me' }, 1)],
+    ]);
+  });
+
+  it.each([
+    ['nothing was missed', []],
+    ['there is no room', [row('c', 9n), row('b', 8n), row('a', 7n)]],
+  ])("does not look for the reader's own when %s", async (_name, missed) => {
+    const { findMany, find } = setup(missed);
+    expect((await find()).messages).toHaveLength(missed.length);
+    expect(findMany).toHaveBeenCalledOnce();
   });
 });

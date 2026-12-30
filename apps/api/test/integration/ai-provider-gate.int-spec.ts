@@ -205,9 +205,14 @@ async function team() {
   /** Stored and queued as POST does, without its per-user limit. */
   async function request(priority: AiPriority = AI_PRIORITY.INTERACTIVE): Promise<string> {
     const access = new AiScopeAccess(repository(), stand.apps[0]!.get(AccessService));
+    // Without the type of the channel, which has no column.
+    const { workspaceId, projectId, channelId, rootMessageId } = await access.resolve(
+      DEFAULT_AUTHOR_ID,
+      scope,
+    );
     const { row } = await repository().insertOrFind({
       userId: DEFAULT_AUTHOR_ID,
-      ...(await access.resolve(DEFAULT_AUTHOR_ID, scope)),
+      ...{ workspaceId, projectId, channelId, rootMessageId },
       kind: 'CATCHUP',
       scope,
       question: null,

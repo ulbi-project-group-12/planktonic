@@ -48,6 +48,7 @@ import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FAKE_USAGE, FakeChat, fails, says } from '../fixtures/fake-chat.js';
+import { exactAiRequest } from './support/ai-request.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, WAIT } from './support/wait.js';
@@ -419,7 +420,7 @@ describe('a call that was sent before the switch went off', () => {
       headers: { authorization: await authorization(app, DEFAULT_AUTHOR_ID) },
     });
     expect(shown.status).toBe(200);
-    expect(AiRequest.parse(await shown.json())).toMatchObject({
+    expect(exactAiRequest(await shown.json())).toMatchObject({
       status: 'DONE',
       result: { text: 'Sent before.' },
     });

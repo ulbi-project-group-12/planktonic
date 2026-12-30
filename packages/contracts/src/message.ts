@@ -263,8 +263,8 @@ export const MESSAGES_PAGE_LIMIT = 100;
 /** Largest value of a Postgres `bigint`, the type of `messages.seq`. */
 const SEQ_MAX = 2n ** 63n - 1n;
 
-/** A decimal `seq` cursor in a query string, bounded by the Postgres `bigint` range. */
-const seqQueryParam = (name: string, zero: boolean) =>
+/** A decimal `seq` cursor, bounded by the Postgres `bigint` range; `zero`: `"0"` ("after nothing") too. */
+export const seqCursor = (name: string, zero: boolean) =>
   z
     .string()
     .regex(
@@ -277,8 +277,9 @@ const seqQueryParam = (name: string, zero: boolean) =>
     .refine(
       (value) => !/^[0-9]+$/.test(value) || BigInt(value) <= SEQ_MAX,
       `${name} is out of range`,
-    )
-    .optional();
+    );
+
+const seqQueryParam = (name: string, zero: boolean) => seqCursor(name, zero).optional();
 
 /**
  * Query of `GET` messages. Every field arrives as a string (a query string has no numbers), so the

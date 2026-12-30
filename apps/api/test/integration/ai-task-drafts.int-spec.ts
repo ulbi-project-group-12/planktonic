@@ -372,7 +372,7 @@ describe('a TASKS request over a thread (UL-409)', () => {
   });
 
   it('leaves a kind without a handler as it was: ERROR, no model call', async () => {
-    const requestId = await create(thread(await team()), 'CATCHUP');
+    const requestId = await create(thread(await team()), 'DECISION');
 
     expect(await worker().process(job(requestId))).toBe('ERROR');
     expect(sent).toHaveLength(0);

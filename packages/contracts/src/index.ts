@@ -359,6 +359,7 @@ export {
   ForwardedMessage,
   ForwardMessageBody,
   type ForwardMessageBodyInput,
+  seqCursor,
 } from './message.js';
 export { GetPinsResponse, PinResponse } from './pin.js';
 export {
@@ -589,6 +590,8 @@ export {
   AI_TOKEN_BUDGET_EXHAUSTED_CODE,
   AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
   AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+  type AiCatchup,
+  AiCatchupSchema,
   AiCitation,
   type AiCitationState,
   AiEtaMs,

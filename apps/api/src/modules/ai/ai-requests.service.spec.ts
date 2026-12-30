@@ -13,9 +13,17 @@ import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { storedAnswer } from './ai-stored-answer.js';
-import type { AiScopeAccess, ResolvedAiScope } from './ai-scope-access.js';
+import type { AiScopeAccess, AskedAiScope } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import type { ProviderGate } from './provider-gate.js';
+
+const CHANNEL: AskedAiScope = {
+  workspaceId: 'w',
+  projectId: null,
+  channelId: 'c',
+  rootMessageId: null,
+  channelType: 'PUBLIC',
+};
 
 function setup(settings = settingsStub()) {
   const rows = new Map<string, AiRequestRow>();
@@ -35,15 +43,15 @@ function setup(settings = settingsStub()) {
     rows.set(input.clientRequestId, row);
     return Promise.resolve({ row, created: true });
   });
+  const findLastReadSeq = vi.fn<AiRequestsRepository['findLastReadSeq']>().mockResolvedValue(0n);
   const repository = {
     insertOrFind,
+    findLastReadSeq,
     findOwn: (id: string) =>
       Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
     findByClientRequestId: (_userId: string, key: string) => Promise.resolve(rows.get(key) ?? null),
   } as unknown as AiRequestsRepository;
-  const resolve = vi.fn((): Promise<ResolvedAiScope> =>
-    Promise.resolve({ workspaceId: 'w', projectId: null, channelId: 'c', rootMessageId: null }),
-  );
+  const resolve = vi.fn((): Promise<AskedAiScope> => Promise.resolve(CHANNEL));
   const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
   const readable = { channelIds: new Set(['c1', 'c2']), projectIds: new Set<string>() };
   const listReadable = vi.fn<AiScopeAccess['listReadable']>().mockResolvedValue(readable);
@@ -77,6 +85,7 @@ function setup(settings = settingsStub()) {
     resolve,
     consume,
     insertOrFind,
+    findLastReadSeq,
     load,
     citationsFor,
     readable,
@@ -181,12 +190,12 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
       },
     });
   }
-  const thread = { workspaceId: 'w', projectId: 'p', channelId: 'c', rootMessageId: 'm' };
+  const thread = { ...CHANNEL, projectId: 'p', rootMessageId: 'm' };
 
   it.each([
     ['a thread outside a project', { ...thread, projectId: null }],
     ['a channel', { ...thread, rootMessageId: null }],
-    ['a project', { ...thread, channelId: null, rootMessageId: null }],
+    ['a project', { ...thread, channelId: null, rootMessageId: null, channelType: null }],
   ])('refuses %s before the limits, storing nothing', async (_name, scope) => {
     const { service, resolve, consume, insertOrFind } = setup();
     resolve.mockResolvedValue(scope);
@@ -199,13 +208,13 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
     expect(insertOrFind).not.toHaveBeenCalled();
   });
 
-  it('takes a thread of a project channel, and any scope for another kind', async () => {
+  it('takes a thread of a project channel', async () => {
     const { service, resolve, insertOrFind } = setup();
-    await service.createRequest(body(), 'user-1');
     resolve.mockResolvedValue(thread);
     await service.createRequest(tasksBody(), 'user-1');
 
-    expect(insertOrFind).toHaveBeenCalledTimes(2);
+    expect(insertOrFind).toHaveBeenCalledOnce();
+    expect(insertOrFind.mock.calls[0]![0].params).toBeUndefined();
   });
 
   it('answers a stored result with its citations checked for the author', async () => {
@@ -248,18 +257,80 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
   });
 });
 
+describe('AiRequestsService: a catch-up (UL-405)', () => {
+  it.each([
+    ['a direct conversation', { channelType: 'DM' }],
+    ['a group conversation', { channelType: 'GROUP' }],
+    ['a thread', { rootMessageId: 'm' }],
+    ['a project', { channelId: null, channelType: null, projectId: 'p' }],
+  ] as const)('refuses %s before the limits, storing nothing', async (_name, change) => {
+    const { service, resolve, consume, insertOrFind, findLastReadSeq, budget } = setup();
+    const reserve = vi.spyOn(budget, 'reserve');
+    resolve.mockResolvedValue({ ...CHANNEL, ...change });
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'validation.failed', issues: [{ path: 'scope' }] },
+    });
+    for (const later of [findLastReadSeq, reserve, consume, insertOrFind]) {
+      expect(later).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stores the position it was given and says it back, not the type of the channel', async () => {
+    const { service, resolve, insertOrFind, findLastReadSeq } = setup();
+    resolve.mockResolvedValue({ ...CHANNEL, channelType: 'PRIVATE' });
+    // More than a number can hold.
+    const afterSeq = '9007199254740993';
+
+    const request = await service.createRequest({ ...body(), afterSeq }, 'user-1');
+
+    expect(request.afterSeq).toBe(afterSeq);
+    expect(findLastReadSeq).not.toHaveBeenCalled();
+    const stored = insertOrFind.mock.calls[0]![0];
+    expect(stored.params).toEqual({ afterSeq });
+    expect(stored).not.toHaveProperty('channelType');
+  });
+
+  it.each([undefined, null])('takes the read pointer when the position is %s', async (afterSeq) => {
+    const { service, insertOrFind, findLastReadSeq } = setup();
+    findLastReadSeq.mockResolvedValue(42n);
+
+    const request = await service.createRequest({ ...body(), afterSeq }, 'user-1');
+
+    expect(findLastReadSeq).toHaveBeenCalledExactlyOnceWith('user-1', 'c');
+    expect(insertOrFind.mock.calls[0]![0].params).toEqual({ afterSeq: '42' });
+    expect(request.afterSeq).toBe('42');
+  });
+
+  it('answers a repeat with the stored position, whatever it asks now', async () => {
+    const { service, findLastReadSeq } = setup();
+    const input = body();
+    await service.createRequest({ ...input, afterSeq: '5' }, 'user-1');
+
+    expect((await service.createRequest(input, 'user-1')).afterSeq).toBe('5');
+    expect(findLastReadSeq).not.toHaveBeenCalled();
+  });
+
+  it('counts nothing when the read pointer cannot be read', async () => {
+    const { service, findLastReadSeq, consume, budget } = setup();
+    const reserve = vi.spyOn(budget, 'reserve');
+    const down = new Error('down');
+    findLastReadSeq.mockRejectedValue(down);
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toBe(down);
+    expect(reserve).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+  });
+});
+
 describe('AiRequestsService and the sources of an answer (UL-397)', () => {
   const result = { text: 'Launch.', sufficient: true, citations: [] };
   const readScope = { channelIds: ['c1', 'c2'], projectIds: [] };
 
   async function stored(value: unknown, channelId: string | null = null) {
     const parts = setup();
-    parts.resolve.mockResolvedValue({
-      workspaceId: 'w',
-      projectId: null,
-      channelId,
-      rootMessageId: null,
-    });
+    parts.resolve.mockResolvedValue({ ...CHANNEL, channelId });
     const input = body();
     const { id } = await parts.service.createRequest(input, 'user-1');
     parts.rows.get(input.clientRequestId)!.result = value as AiRequestRow['result'];

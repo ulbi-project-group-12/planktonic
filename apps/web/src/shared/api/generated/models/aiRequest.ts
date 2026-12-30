@@ -17,6 +17,8 @@ export interface AiRequest {
   scope: AiScope;
   /** @nullable */
   question: string | null;
+  /** @pattern ^(0|[1-9][0-9]*)$ */
+  afterSeq?: string;
   status: AiRequestStatus;
   /**
    * @maximum 9007199254740991

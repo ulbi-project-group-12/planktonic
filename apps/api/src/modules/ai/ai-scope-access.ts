@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AiScope } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import type { ChannelType } from '../../generated/prisma/client.js';
 import type { AiReadScope } from './ai-handler.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 
@@ -11,6 +12,11 @@ export interface ResolvedAiScope {
   projectId: string | null;
   channelId: string | null;
   rootMessageId: string | null;
+}
+
+/** A scope as it is when it is asked for; the channel's type is for the rules of a kind, never stored. */
+export interface AskedAiScope extends ResolvedAiScope {
+  channelType: ChannelType | null;
 }
 
 /** What a user may read in one workspace at one moment. Never keep it: rights change. */
@@ -35,17 +41,18 @@ export class AiScopeAccess {
     private readonly access: AccessService,
   ) {}
 
-  async resolve(userId: string, scope: AiScope): Promise<ResolvedAiScope> {
+  async resolve(userId: string, scope: AiScope): Promise<AskedAiScope> {
     const user = { id: userId };
     const workspace = await this.repository.findWorkspaceBySlug(scope.workspaceSlug);
     if (!workspace || (await this.access.getWorkspaceRole(user, workspace.id)) === null) {
       throw apiError(404, 'workspace.not_found');
     }
-    const resolved: ResolvedAiScope = {
+    const resolved: AskedAiScope = {
       workspaceId: workspace.id,
       projectId: null,
       channelId: null,
       rootMessageId: null,
+      channelType: null,
     };
     switch (scope.type) {
       case 'WORKSPACE':
@@ -65,7 +72,12 @@ export class AiScopeAccess {
       case 'THREAD': {
         const channel = await this.access.assertCanRead(user, scope.channelId);
         if (channel.workspaceId !== workspace.id) throw apiError(404, 'channel.not_found');
-        const withChannel = { ...resolved, projectId: channel.projectId, channelId: channel.id };
+        const withChannel = {
+          ...resolved,
+          projectId: channel.projectId,
+          channelId: channel.id,
+          channelType: channel.type,
+        };
         if (scope.type === 'CHANNEL') return withChannel;
         if (!(await this.repository.isThreadRoot(channel.id, scope.rootMessageId))) {
           throw apiError(404, 'message.not_found');

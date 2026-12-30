@@ -367,8 +367,8 @@ export function useAiQuestion(workspaceSlug: string) {
         retryError: null,
         wait: null,
       });
-      const { kind, scope, question } = failed;
-      resend.mutate({ data: { kind, scope, question, clientRequestId } });
+      const { kind, scope, question, afterSeq } = failed;
+      resend.mutate({ data: { kind, scope, question, afterSeq, clientRequestId } });
     },
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.

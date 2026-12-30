@@ -20913,6 +20913,7 @@ export const getAiRequestCreateResponseMock = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -20969,6 +20970,17 @@ export const getAiRequestCreateResponseMock = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
@@ -21036,6 +21048,7 @@ export const getAiRequestCreateResponseMock201 = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -21092,6 +21105,17 @@ export const getAiRequestCreateResponseMock201 = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
@@ -21303,6 +21327,7 @@ export const getAiRequestGetResponseMock = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -21359,6 +21384,17 @@ export const getAiRequestGetResponseMock = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
@@ -21426,6 +21462,7 @@ export const getAiRequestGetResponseMock200 = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -21482,6 +21519,17 @@ export const getAiRequestGetResponseMock200 = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
@@ -21606,6 +21654,7 @@ export const getAiRequestCancelResponseMock = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -21662,6 +21711,17 @@ export const getAiRequestCancelResponseMock = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
@@ -21729,6 +21789,7 @@ export const getAiRequestCancelResponseMock200 = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  afterSeq: faker.helpers.arrayElement([faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'), undefined]),
   status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
   position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
   etaMs: faker.helpers.arrayElement([
@@ -21785,6 +21846,17 @@ export const getAiRequestCancelResponseMock200 = (
           description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
           assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         })),
+        undefined,
+      ]),
+      catchup: faker.helpers.arrayElement([
+        {
+          ...{
+            afterSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            toSeq: faker.helpers.fromRegExp('^(0|[1-9][0-9]*)$'),
+            missed: faker.number.int({ min: 0, max: 9007199254740991 }),
+            covered: faker.number.int({ min: 0, max: 9007199254740991 }),
+          },
+        },
         undefined,
       ]),
     },
