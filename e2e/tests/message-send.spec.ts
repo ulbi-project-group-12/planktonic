@@ -206,7 +206,12 @@ test('a send that never reached the server is only hidden, and focus returns to 
 test('deleting a failed send clears it promptly with a full feed and a throttled CPU', async ({
   page,
   context,
+  browserName,
 }) => {
+  test.skip(
+    browserName !== 'chromium',
+    'UL-743: the 6x CPU throttle this time budget is set for exists only in the Chromium DevTools protocol',
+  );
   const marker = `ul193-${randomUUID()}`;
 
   // A feed at the page-size cap of confirmed messages: without the memoized message rows, the

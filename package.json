@@ -37,6 +37,7 @@
     "db:seed:load": "pnpm --filter @app/api db:seed:load",
     "load:run": "pnpm --filter @app/api load:run",
     "e2e": "node scripts/e2e.mjs",
+    "e2e:browsers": "node scripts/e2e.mjs --config playwright.browsers.config.ts",
     "e2e:multi": "node scripts/e2e-multi.mjs",
     "demo:walk": "node tools/demo-walk/walk.mjs",
     "check:all": "pnpm format:check && pnpm check:pins && pnpm check:cyrillic && pnpm check:migrations && pnpm lint:root && pnpm check:api && turbo run lint typecheck test build && pnpm check:name && pnpm test:root && pnpm --filter @app/web lint:fsd && pnpm --filter @app/web build-storybook"
