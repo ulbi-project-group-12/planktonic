@@ -581,28 +581,30 @@ it.each([
   },
 );
 
-it('without storage goes by the sign-ins of this tab', async () => {
+it.each([
+  ['drops the subscription after a sign-in that was refused', 401, 1],
+  ['keeps it after a sign-in that was accepted', 200, 0],
+])('without storage %s', async (_name, status, dropped) => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('', 'QuotaExceededError');
   });
   stubBrowser('granted');
   stubApi();
   sessionStore.setState({ accessToken: 'token-a', restoreStatus: 'done' });
-  await signOut();
-  await vi.waitFor(() => {
-    expect(unsubscribe).toHaveBeenCalledOnce();
-  });
-
-  sessionStore.setState({ accessToken: 'token-a', restoreStatus: 'done' });
   const push = holdPushService();
   await signOut();
   await vi.waitFor(() => {
     expect(push.asked).toBe(1);
   });
-  await signInAs('bea@example.com');
+  if (status === 401) {
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({}, { status }));
+    await expect(signInAs('bea@example.com')).rejects.toMatchObject({ status });
+  } else {
+    await signInAs('bea@example.com');
+  }
   push.release();
   await pause();
-  expect(unsubscribe).toHaveBeenCalledOnce();
+  expect(unsubscribe).toHaveBeenCalledTimes(dropped);
 });
 
 it('binds the next session again after a deletion that was still on its way', async () => {

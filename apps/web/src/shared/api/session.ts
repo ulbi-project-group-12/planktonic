@@ -673,11 +673,10 @@ async function startSession(request: () => Promise<unknown>): Promise<SessionSta
  */
 export async function signOut(): Promise<void> {
   const generation = bumpSessionGeneration();
-  let endedGeneration = generation;
   const clearLocalSession = () => {
     if (getSessionGeneration() !== generation) return;
     // Discard refreshes that started while logout was in flight.
-    endedGeneration = bumpSessionGeneration();
+    bumpSessionGeneration();
     sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
   };
   // Mark the browser as explicitly signed out even before the server request, so a failed
@@ -731,9 +730,13 @@ export async function signOut(): Promise<void> {
     accessToken,
     logoutSent,
     loggedOut,
-    // A finished sign-in in any tab removes the marker. Without storage only this tab can tell.
-    mayDrop: () =>
-      isFlagStored ? isBrowserSignedOut() : getSessionGeneration() === endedGeneration,
+    // A finished sign-in in any tab removes the marker. Without storage only this tab can tell, by
+    // a token that is not the one that left: a sign-in that was refused brings none.
+    mayDrop: () => {
+      if (isFlagStored) return isBrowserSignedOut();
+      const current = sessionStore.getState().accessToken;
+      return current === undefined || current === accessToken;
+    },
   });
   try {
     await Promise.race([serverLogout, localCleanup]);
