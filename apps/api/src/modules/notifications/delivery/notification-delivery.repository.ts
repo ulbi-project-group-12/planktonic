@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { findMentionNames } from '../../messages/mention-names.repository.js';
 import type { DeliveryPlan } from '../quiet-time.js';
@@ -14,9 +15,6 @@ const TELEGRAM = 'TELEGRAM';
 
 const UNKNOWN_OUTCOME = 'unknown_outcome' satisfies FailReason;
 const GAVE_UP = 'gave_up' satisfies FailReason;
-
-/** Rows this close after the end of quiet time wait for the same end; a later one waits for an old one. */
-const SAME_END_MS = 10 * 60_000;
 
 /**
  * The state of Telegram deliveries (UL-356), and the reads a send is decided on. Every change names
@@ -73,23 +71,34 @@ export class NotificationDeliveryRepository {
   }
 
   /**
-   * Lets a waiting delivery wait until quiet time ends, behind the person's others that wait for the
-   * same end (UL-358). Returns its new time, or null when it does not wait any more.
+   * Lets a waiting delivery wait until quiet time ends, at the first moment from then on that is a full
+   * step away from every other waiting delivery of the person (UL-358). A count of them or the last one
+   * would not do: rows leave, are held again, or still wait for another end. Returns its new time, or
+   * null when it does not wait any more.
    */
   async hold(notificationId: string, userId: string, until: Date): Promise<Date | null> {
     const from = until.toISOString();
-    const [held] = await this.prisma.$queryRaw<{ sendAfter: Date }[]>`
-      UPDATE notification_deliveries SET send_after = COALESCE(
-        (SELECT max(o.send_after) + ${HELD_SPACING_MS}::int * interval '1 millisecond'
-         FROM notification_deliveries o
-         WHERE o.user_id = ${userId}::uuid AND o.state = 'PENDING' AND o.channel = 'TELEGRAM'
-           AND o.notification_id <> ${notificationId}::uuid
-           AND o.send_after >= ${from}::timestamptz
-           AND o.send_after < ${from}::timestamptz + ${SAME_END_MS}::int * interval '1 millisecond'),
-        ${from}::timestamptz)
-      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
-      RETURNING send_after AS "sendAfter"`;
-    return held?.sendAfter ?? null;
+    return this.withPlaces(userId, async (tx) => {
+      const [held] = await tx.$queryRaw<{ sendAfter: Date }[]>`
+        WITH step AS (
+          SELECT ${from}::timestamptz AS start,
+            ${HELD_SPACING_MS}::int * interval '1 millisecond' AS length
+        ), taken AS (
+          SELECT send_after AS at, lead(send_after) OVER (ORDER BY send_after) AS next
+          FROM notification_deliveries, step
+          WHERE user_id = ${userId}::uuid AND state = 'PENDING' AND channel = 'TELEGRAM'
+            AND notification_id <> ${notificationId}::uuid AND send_after > start - length
+        ), free AS (
+          SELECT start AS at FROM step
+          WHERE NOT EXISTS (SELECT 1 FROM taken WHERE taken.at < start + length)
+          UNION ALL
+          SELECT at + length FROM taken, step WHERE next IS NULL OR next >= at + 2 * length
+        )
+        UPDATE notification_deliveries SET send_after = (SELECT min(at) FROM free)
+        WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
+        RETURNING send_after AS "sendAfter"`;
+      return held?.sendAfter ?? null;
+    });
   }
 
   /**
@@ -97,8 +106,9 @@ export class NotificationDeliveryRepository {
    * whose time has come keeps it, as its job may be between two tries (UL-358).
    */
   moveHeld(userId: string, from: Date, now: Date): Promise<WaitingDelivery[]> {
-    // Locked in one order, so two of these cannot wait for each other.
-    return this.prisma.$queryRaw<WaitingDelivery[]>`
+    return this.withPlaces(
+      userId,
+      (tx) => tx.$queryRaw<WaitingDelivery[]>`
       WITH waiting AS (
         SELECT notification_id, send_after, send_after > ${now.toISOString()}::timestamptz AS held
         FROM notification_deliveries
@@ -117,7 +127,22 @@ export class NotificationDeliveryRepository {
       SELECT notification_id::text AS "notificationId", send_after AS "sendAfter", true AS held
       FROM moved
       UNION ALL
-      SELECT notification_id::text, send_after, false FROM waiting WHERE NOT held`;
+      SELECT notification_id::text, send_after, false FROM waiting WHERE NOT held`,
+    );
+  }
+
+  /**
+   * One at a time gives out times to a person's deliveries: two at once would not see each other's. The
+   * lock is a statement of its own, so the next one reads what the holder before it wrote.
+   */
+  private withPlaces<T>(
+    userId: string,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`telegram_places:${userId}`}))`;
+      return work(tx);
+    });
   }
 
   find(notificationId: string) {
@@ -145,7 +170,7 @@ export class NotificationDeliveryRepository {
             AND u.telegram_chat_id = ${chatId}::bigint AND u.deactivated_at IS NULL
             AND u.dnd_until IS NOT DISTINCT FROM ${quiet.dndUntil?.toISOString() ?? null}::timestamptz
             AND u.tz = ${quiet.tz}
-            AND u.work_hours IS NOT DISTINCT FROM ${workHours}::jsonb)`;
+            AND NULLIF(u.work_hours, 'null'::jsonb) IS NOT DISTINCT FROM ${workHours}::jsonb)`;
     return count === 1;
   }
 

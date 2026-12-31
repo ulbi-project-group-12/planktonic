@@ -87,6 +87,7 @@ class World {
   readonly calls = new Map<string, TelegramSendOutcome['kind'][]>();
   readonly problems: string[] = [];
   readonly story: string[] = [];
+  private made = 0;
   steps: Step[] = [];
   settings: QuietSettings = { dndUntil: null, tz: 'UTC', workHours: null };
   deaths = 0;
@@ -130,17 +131,17 @@ class World {
     const place = (id: string, until: number) => {
       const row = waiting(id);
       if (row === undefined) return null;
-      const others = [...this.rows.values()].filter(
-        (other) =>
-          other.id !== id &&
-          other.state === 'PENDING' &&
-          other.sendAfter >= until &&
-          other.sendAfter < until + 10 * MINUTE,
-      );
-      row.sendAfter =
-        others.length === 0
-          ? until
-          : Math.max(...others.map(({ sendAfter }) => sendAfter)) + HELD_SPACING_MS;
+      const taken = [...this.rows.values()]
+        .filter((other) => other.id !== id && other.state === 'PENDING')
+        .map(({ sendAfter }) => sendAfter)
+        .sort((a, b) => a - b);
+      // The first moment a full step away from all others.
+      let free = until;
+      for (const at of taken) {
+        if (at >= free + HELD_SPACING_MS) break;
+        if (at > free - HELD_SPACING_MS) free = at + HELD_SPACING_MS;
+      }
+      row.sendAfter = free;
       return new Date(row.sendAfter);
     };
     const end = (id: string, from: (row: Row) => boolean, state: State, reason: string | null) => {
@@ -317,7 +318,7 @@ class World {
 
   /** A job of `notify.deliver`; BullMQ repeats one that failed or whose worker died. */
   deliver(name: 'created' | 'reschedule' | 'sweep', id?: string): void {
-    this.start(`${name}${id ? ` ${id.slice(-2)}` : ''}`, async (actor) => {
+    this.start(`${name}${id ? ` ${id.slice(-4)}` : ''}`, async (actor) => {
       const deliveries = this.repository(actor);
       const sends = this.queue(actor);
       const schedules = new DeliveryScheduleService(deliveries, sends);
@@ -445,7 +446,8 @@ class World {
   }
 
   notify(): void {
-    const id = idOf(this.created.length + 1);
+    this.made += 1;
+    const id = idOf(this.made);
     this.created.push({ id, at: Date.now() });
     this.events.push(id);
   }
@@ -460,7 +462,7 @@ class World {
 
   /** The job of `notify.deliver` runs again; a sweep has its next minute. */
   repeat({ name }: Actor): void {
-    if (name.startsWith('created')) this.events.push(idOf(Number(name.slice(-2))));
+    if (name.startsWith('created')) this.events.push(idOf(Number(name.slice(-4))));
     if (name.startsWith('reschedule')) this.events.push('changed');
   }
 
@@ -620,6 +622,50 @@ describe('quiet time in a random order (UL-358)', () => {
       deaths += world.deaths;
     }
     expect(deaths).toBeGreaterThan(200);
+  }, 120_000);
+
+  it('long quiet periods with hundreds of messages give each a time of its own', async () => {
+    for (const seed of [1, 2, 3]) {
+      vi.setSystemTime(START);
+      const world = new World(seed);
+      world.calm = true;
+      const spaced = () => {
+        const times = [...world.rows.values()]
+          .filter(({ state }) => state === 'PENDING')
+          .map(({ sendAfter }) => sendAfter)
+          .sort((a, b) => a - b);
+        const steps = times.slice(1).map((time, n) => time - times[n]!);
+        expect(Math.min(...steps), `seed ${String(seed)}`).toBeGreaterThanOrEqual(HELD_SPACING_MS);
+      };
+      world.settings = { ...world.settings, dndUntil: new Date(START + 60 * HOUR) };
+      for (let n = 0; n < 450; n += 1) {
+        world.notify();
+        // Two at a time now and then: their steps mix.
+        if (world.random() < 0.7) await world.drain();
+        // One that is gone leaves a gap.
+        if (world.random() < 0.02) {
+          const { id } = world.pick(world.created);
+          if (world.rows.delete(id)) {
+            world.jobs.delete(telegramJobId(id));
+            world.created.splice(
+              world.created.findIndex((one) => one.id === id),
+              1,
+            );
+          }
+        }
+        if (n === 300) {
+          world.settings = { ...world.settings, dndUntil: new Date(START + 50 * HOUR) };
+          world.events.push('changed');
+        }
+      }
+      await world.drain();
+      spaced();
+      await world.pass(50 * HOUR - 1);
+      expect(world.calls.size).toBe(0);
+      await world.pass(HOUR);
+      expect(world.calls.size).toBe(world.created.length);
+      check(world, seed);
+    }
   }, 120_000);
 
   it('a night of held messages leaves one by one, the oldest first', async () => {

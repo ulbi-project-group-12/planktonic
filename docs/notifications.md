@@ -292,10 +292,12 @@ re-checked by A5 when it runs. The row is visible in the center at once.
 - The settings are read when the delivery is opened and again right before the send. A job that wakes
   inside a Do not disturb set later, or after the hours moved, waits again; that costs none of its tries.
 - Quiet time that ends earlier counts too: Do not disturb cleared or shortened, other hours, another
-  zone. The change writes a `quiet_time.changed` outbox event with it, and the worker moves what is held
+  zone. The change writes a `quiet_time.changed` outbox event with it (the same value saved again writes
+  none), and the worker moves what is held
   within a few seconds.
 - What one person's quiet time held is sent one by one, 1.5 seconds apart, the oldest first: Telegram
-  takes about one message a second in a chat. There is no summary message instead. What was read in the
+  takes about one message a second in a chat. Every held message has a time of its own, however many
+  there are: 1000 of them take 25 minutes. There is no summary message instead. What was read in the
   center meanwhile is not sent.
 - Waiting for quiet time to end is not lateness: nothing is dropped for its age, also after a weekend.
 - A `standup_reminder` waits like the rest, and is skipped when its day is over by then (A5). The

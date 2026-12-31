@@ -20,15 +20,19 @@ export class WorkHoursRepository {
     return user.workHours;
   }
 
-  /** With its event: held Telegram messages move to the new hours (UL-358). */
+  /** With the event of a change, compared under a lock like `DndRepository.setUntil` (UL-358). */
   async set(userId: string, workHours: WorkHours | null): Promise<void> {
+    const stored = workHours === null ? null : JSON.stringify(workHours);
     await this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ changed: boolean }[]>`
+        SELECT work_hours IS DISTINCT FROM ${stored}::jsonb AS changed
+        FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       await tx.user.update({
         where: { id: userId },
         // SQL NULL, not the JSON value null: "not set" is the column being empty.
         data: { workHours: workHours ?? Prisma.DbNull },
       });
-      await this.outbox.add(tx, 'quiet_time.changed', { userId });
+      if (user?.changed) await this.outbox.add(tx, 'quiet_time.changed', { userId });
     });
   }
 }

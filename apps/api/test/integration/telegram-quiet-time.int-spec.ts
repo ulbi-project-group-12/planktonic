@@ -215,7 +215,30 @@ async function person(chat = CHAT) {
     });
     return id;
   };
-  return { bob, notified, ...settings(bob) };
+  /** Many held at once, as the deliver step leaves them, but without their jobs. */
+  const heldRows = async (count: number, from: number): Promise<void> => {
+    const rows = await stand.prisma.notification.createManyAndReturn({
+      data: Array.from({ length: count }, () => ({
+        userId: bob,
+        workspaceId: workspace.id,
+        type: 'task_assigned',
+        entityType: 'TASK',
+        entityId: taskId,
+        payload: {},
+        dedupeKey: `assign:${randomUUID()}`,
+      })),
+      select: { id: true },
+    });
+    await stand.prisma.notificationDelivery.createMany({
+      data: rows.map(({ id }, n) => ({
+        notificationId: id,
+        channel: 'TELEGRAM' as const,
+        userId: bob,
+        sendAfter: new Date(from + n * HELD_SPACING_MS),
+      })),
+    });
+  };
+  return { bob, notified, heldRows, ...settings(bob) };
 }
 
 const delivery = (notificationId: string) =>
@@ -223,6 +246,15 @@ const delivery = (notificationId: string) =>
     where: { notificationId_channel: { notificationId, channel: 'TELEGRAM' } },
     select: { state: true, skipReason: true, sendAfter: true },
   });
+/** Fails when two held messages of the test leave less than one step apart. Returns their times. */
+async function spaced(): Promise<number[]> {
+  const rows = await stand.prisma.notificationDelivery.findMany({ orderBy: { sendAfter: 'asc' } });
+  const times = rows.map(({ sendAfter }) => sendAfter.getTime() - FRIDAY);
+  for (const [n, time] of times.slice(1).entries()) {
+    expect(time - times[n]!).toBeGreaterThanOrEqual(HELD_SPACING_MS);
+  }
+  return times;
+}
 const jobState = (id: string) => sends.getJobState(telegramJobId(id));
 
 describe('a notification in quiet time (UL-358)', () => {
@@ -299,6 +331,64 @@ describe('a notification in quiet time (UL-358)', () => {
     expect([...moved].sort((a, b) => a - b)).toEqual(
       [0, 1, 2, 3].map((n) => 3 * HOUR + n * HELD_SPACING_MS),
     );
+  });
+
+  it('hundreds of them keep a time each', async () => {
+    const { notified, heldRows, dnd } = await person();
+    const { deliver, relay } = worker();
+    await dnd(FRIDAY + HOUR);
+    await heldRows(450, FRIDAY + HOUR);
+    for (let n = 0; n < 3; n += 1) await deliver(await notified());
+    const times = await spaced();
+    expect(times).toHaveLength(453);
+    expect(times.at(-1)).toBe(HOUR + 452 * HELD_SPACING_MS);
+    await dnd(FRIDAY + 2 * HOUR);
+    await relay();
+    expect((await spaced())[0]).toBe(2 * HOUR);
+  });
+
+  it('delivered at the same time keep a time each', async () => {
+    const { notified, dnd } = await person();
+    const { deliver } = worker();
+    await dnd(FRIDAY + HOUR);
+    const ids: string[] = [];
+    for (let n = 0; n < 8; n += 1) ids.push(await notified());
+    await Promise.all(ids.map((id) => deliver(id)));
+    expect(await spaced()).toEqual(ids.map((_id, n) => HOUR + n * HELD_SPACING_MS));
+  });
+
+  it('held again, or after one of them is gone, keep a time each', async () => {
+    const { bob, notified, dnd } = await person();
+    const { deliver, deliveries } = worker();
+    const until = new Date(FRIDAY + HOUR);
+    await dnd(until.getTime());
+    const ids: string[] = [];
+    for (let n = 0; n < 4; n += 1) {
+      ids.push(await notified());
+      await deliver(ids[n]!);
+    }
+    // Its own place is free for it.
+    await deliveries.hold(ids[1]!, bob, until);
+    expect(await spaced()).toEqual([0, 1, 2, 3].map((n) => HOUR + n * HELD_SPACING_MS));
+    await stand.prisma.notification.delete({ where: { id: ids[2]! } });
+    for (let n = 0; n < 2; n += 1) await deliver(await notified());
+    expect(await spaced()).toEqual([0, 1, 2, 3, 4].map((n) => HOUR + n * HELD_SPACING_MS));
+  });
+
+  it('that still wait for another end neither share a time with a new one nor push it back', async () => {
+    const { bob, notified, heldRows, dnd } = await person();
+    const { deliver, deliveries } = worker();
+    // Rows of an older end, off the grid of the new one, and not moved yet.
+    await heldRows(3, FRIDAY + HOUR + 2_000);
+    await dnd(FRIDAY + HOUR);
+    const first = await notified();
+    await deliver(first);
+    expect((await delivery(first)).sendAfter).toEqual(new Date(FRIDAY + HOUR));
+    await deliver(await notified());
+    await spaced();
+    // A later end, one second after the last of the rows that wait for the earlier one.
+    await deliveries.hold(first, bob, new Date(FRIDAY + HOUR + 7_500));
+    expect(await spaced()).toHaveLength(5);
   });
 });
 
@@ -493,6 +583,33 @@ describe('settings that change while a message waits (UL-358)', () => {
       sendAfter: new Date(FRIDAY + 5 * HOUR),
     });
     expect(await jobState(id)).toBe('unknown');
+  });
+
+  it('a setting saved again with the same value writes no event', async () => {
+    const { bob, dnd, hours, zone } = await person();
+    const events = () => stand.prisma.outbox.count({ where: { type: 'quiet_time.changed' } });
+    await dnd(null);
+    await hours(null);
+    await zone('UTC');
+    expect(await events()).toBe(0);
+    for (let n = 0; n < 2; n += 1) {
+      await dnd(FRIDAY + HOUR);
+      await hours(WEEKDAYS);
+      await expect(zone('Asia/Tokyo')).resolves.toMatchObject({ id: bob, tz: 'Asia/Tokyo' });
+    }
+    expect(await events()).toBe(3);
+    await dnd(null);
+    await hours(null);
+    await zone('UTC');
+    expect(await events()).toBe(6);
+  });
+
+  it('working hours stored as a JSON null hold nothing and can be claimed', async () => {
+    const { bob, notified } = await person();
+    const { deliver, runNext } = worker();
+    await stand.prisma.$executeRaw`UPDATE users SET work_hours = 'null' WHERE id = ${bob}::uuid`;
+    await deliver(await notified());
+    await expect(runNext()).resolves.toBe('sent');
   });
 
   it('a setting that was not saved writes no event', async () => {

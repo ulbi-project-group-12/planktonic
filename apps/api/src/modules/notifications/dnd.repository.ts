@@ -17,11 +17,17 @@ export class DndRepository {
     return user.dndUntil;
   }
 
-  /** With its event: held Telegram messages move to the new end (UL-358). */
+  /**
+   * With the event of a change: held Telegram messages move to the new end (UL-358). The row is locked
+   * for the comparison, or two requests at once could each miss the change of the other.
+   */
   async setUntil(userId: string, until: Date | null): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ changed: boolean }[]>`
+        SELECT dnd_until IS DISTINCT FROM ${until?.toISOString() ?? null}::timestamptz AS changed
+        FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       await tx.user.update({ where: { id: userId }, data: { dndUntil: until } });
-      await this.outbox.add(tx, 'quiet_time.changed', { userId });
+      if (user?.changed) await this.outbox.add(tx, 'quiet_time.changed', { userId });
     });
   }
 }
