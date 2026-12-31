@@ -346,3 +346,29 @@ describe('a removal reads the state of the acting account only (UL-1097)', () =>
     expectOnlyActorChecked(reads);
   });
 });
+
+// Prisma may read the accounts after the memberships: a ban in between finds the row chosen already.
+describe('a member blocked while the list is read is not marked for others (UL-1106)', () => {
+  const rows = (['MEMBER', 'ADMIN'] as const).map((role) => ({
+    userId: role,
+    role,
+    user: { name: role, deactivatedAt: new Date() },
+  }));
+  const findMany = vi.fn().mockResolvedValue(rows);
+  const repository = new WorkspaceRepository({
+    workspaceMember: { findMany },
+    projectMember: { findMany },
+  } as unknown as PrismaService);
+  const marks = (list: { role: string; blocked: boolean }[]) =>
+    list.filter(({ blocked }) => blocked).map(({ role }) => role);
+
+  it('in the workspace', async () => {
+    expect(marks(await repository.listMembers('w'))).toEqual([]);
+    expect(marks(await repository.listMembers('w', ['MEMBER', 'OWNER']))).toEqual(['MEMBER']);
+  });
+
+  it('in a project', async () => {
+    expect(marks(await repository.listProjectMembers('w', 'p'))).toEqual([]);
+    expect(marks(await repository.listProjectMembers('w', 'p', true))).toEqual(['MEMBER', 'ADMIN']);
+  });
+});

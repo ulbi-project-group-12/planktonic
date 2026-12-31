@@ -11,4 +11,5 @@ export type WorkspaceListMembers200Item = {
   userId: string;
   name: string;
   role: WorkspaceListMembers200ItemRole;
+  blocked?: true;
 };

@@ -377,11 +377,12 @@ export class ChannelsService {
     slug: string,
     channelId: string,
     userId: string,
+    includeBlocked = false,
   ): Promise<ChannelMembersResponse> {
     // The members query reads membership itself; an impersonation session first passes the
     // shared channel check, which hides PRIVATE, DM and GROUP (ADR-0007 §7.4).
     if (ActorContext.isImpersonating()) await this.access.assertCanRead({ id: userId }, channelId);
-    const result = await this.repository.listMembers(slug, channelId, userId);
+    const result = await this.repository.listMembers(slug, channelId, userId, includeBlocked);
     if (!result) throw apiError(404, 'channel.not_found');
     return result;
   }

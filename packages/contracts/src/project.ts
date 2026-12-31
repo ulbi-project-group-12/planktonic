@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HttpErrorResponse, ValidationIssue } from './errors.js';
 import { WorkspaceSlugParamsSchema } from './workspace.js';
+import { BlockedMemberMarkSchema } from './workspace-member.js';
 
 export const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/;
 
@@ -79,7 +80,9 @@ export type ListProjectMemberCandidatesResponse = z.infer<
   typeof ListProjectMemberCandidatesResponseSchema
 >;
 
-export const ListProjectMembersResponseSchema = z.array(ProjectMemberSchema);
+export const ListProjectMembersResponseSchema = z.array(
+  ProjectMemberSchema.extend({ blocked: BlockedMemberMarkSchema }),
+);
 
 export type ListProjectMembersResponse = z.infer<typeof ListProjectMembersResponseSchema>;
 

@@ -9314,6 +9314,7 @@ export const getWorkspaceListMembersResponseMock = (): WorkspaceListMembers200It
     userId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
+    blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
   }));
 
 export const getWorkspaceListMembersResponseMock200 = (): WorkspaceListMembers200Item[] =>
@@ -9321,6 +9322,7 @@ export const getWorkspaceListMembersResponseMock200 = (): WorkspaceListMembers20
     userId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
+    blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
   }));
 
 export const getWorkspaceListMembersResponseMock400 = (
@@ -10107,6 +10109,7 @@ export const getProjectListMembersResponseMock = (): ProjectListMembers200Item[]
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
     role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
   }));
 
 export const getProjectListMembersResponseMock200 = (): ProjectListMembers200Item[] =>
@@ -10115,6 +10118,7 @@ export const getProjectListMembersResponseMock200 = (): ProjectListMembers200Ite
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
     role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
   }));
 
 export const getProjectListMembersResponseMock400 = (
@@ -12359,6 +12363,7 @@ export const getChannelListMembersResponseMock = (
       name: faker.string.alpha({ length: { min: 10, max: 20 } }),
       role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
       canRemove: faker.datatype.boolean(),
+      blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
     }),
   ),
   ...overrideResponse,
@@ -12381,6 +12386,7 @@ export const getChannelListMembersResponseMock200 = (
       name: faker.string.alpha({ length: { min: 10, max: 20 } }),
       role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
       canRemove: faker.datatype.boolean(),
+      blocked: faker.helpers.arrayElement([faker.helpers.arrayElement([true] as const), undefined]),
     }),
   ),
   ...overrideResponse,

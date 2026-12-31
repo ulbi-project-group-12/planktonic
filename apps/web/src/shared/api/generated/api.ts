@@ -432,6 +432,7 @@ import type {
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelListMembersParams,
   ChannelMarkRead200,
   ChannelMarkRead400,
   ChannelMarkRead404,
@@ -699,6 +700,7 @@ import type {
   ProjectListMembers401,
   ProjectListMembers403,
   ProjectListMembers404,
+  ProjectListMembersParams,
   ProjectNotificationLevelGet400,
   ProjectNotificationLevelGet401,
   ProjectNotificationLevelGet404,
@@ -994,6 +996,7 @@ import type {
   WorkspaceListMembers400,
   WorkspaceListMembers401,
   WorkspaceListMembers404,
+  WorkspaceListMembersParams,
   WorkspaceRemoveMember400,
   WorkspaceRemoveMember401,
   WorkspaceRemoveMember403,
@@ -10112,25 +10115,42 @@ export const useWorkspaceUpdate = <
   return useMutation(getWorkspaceUpdateMutationOptions(options), queryClient);
 };
 
-export const getWorkspaceListMembersUrl = (slug: string) => {
-  return `/api/workspaces/${encodeURIComponent(String(slug))}/members`;
+export const getWorkspaceListMembersUrl = (slug: string, params?: WorkspaceListMembersParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/members?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/members`;
 };
 
 /**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
  * @summary List workspace members
  */
 export const workspaceListMembers = async (
   slug: string,
+  params?: WorkspaceListMembersParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<WorkspaceListMembers200Item[]> => {
-  return apiFetch<WorkspaceListMembers200Item[]>(getWorkspaceListMembersUrl(slug), {
+  return apiFetch<WorkspaceListMembers200Item[]>(getWorkspaceListMembersUrl(slug, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getWorkspaceListMembersQueryKey = (slug: string) => {
-  return [`/api/workspaces/${slug}/members`] as const;
+export const getWorkspaceListMembersQueryKey = (
+  slug: string,
+  params?: WorkspaceListMembersParams,
+) => {
+  return [`/api/workspaces/${slug}/members`, ...(params ? [params] : [])] as const;
 };
 
 export const getWorkspaceListMembersQueryOptions = <
@@ -10138,6 +10158,7 @@ export const getWorkspaceListMembersQueryOptions = <
   TError = ErrorType<WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404>,
 >(
   slug: string,
+  params?: WorkspaceListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof workspaceListMembers>>, TError, TData>
@@ -10147,10 +10168,10 @@ export const getWorkspaceListMembersQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getWorkspaceListMembersQueryKey(slug);
+  const queryKey = queryOptions?.queryKey ?? getWorkspaceListMembersQueryKey(slug, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof workspaceListMembers>>> = ({ signal }) =>
-    workspaceListMembers(slug, { signal, ...requestOptions });
+    workspaceListMembers(slug, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -10169,12 +10190,16 @@ export type WorkspaceListMembersQueryError = ErrorType<
   WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404
 >;
 
-/** @summary List workspace members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List workspace members
+ */
 export function useWorkspaceListMembers<
   TData = Awaited<ReturnType<typeof workspaceListMembers>>,
   TError = ErrorType<WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404>,
 >(
   slug: string,
+  params: undefined | WorkspaceListMembersParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof workspaceListMembers>>, TError, TData>
@@ -10191,12 +10216,16 @@ export function useWorkspaceListMembers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List workspace members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List workspace members
+ */
 export function useWorkspaceListMembers<
   TData = Awaited<ReturnType<typeof workspaceListMembers>>,
   TError = ErrorType<WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404>,
 >(
   slug: string,
+  params?: WorkspaceListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof workspaceListMembers>>, TError, TData>
@@ -10213,12 +10242,16 @@ export function useWorkspaceListMembers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List workspace members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List workspace members
+ */
 export function useWorkspaceListMembers<
   TData = Awaited<ReturnType<typeof workspaceListMembers>>,
   TError = ErrorType<WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404>,
 >(
   slug: string,
+  params?: WorkspaceListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof workspaceListMembers>>, TError, TData>
@@ -10227,12 +10260,16 @@ export function useWorkspaceListMembers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List workspace members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List workspace members
+ */
 export function useWorkspaceListMembers<
   TData = Awaited<ReturnType<typeof workspaceListMembers>>,
   TError = ErrorType<WorkspaceListMembers400 | WorkspaceListMembers401 | WorkspaceListMembers404>,
 >(
   slug: string,
+  params?: WorkspaceListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof workspaceListMembers>>, TError, TData>
@@ -10241,7 +10278,7 @@ export function useWorkspaceListMembers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getWorkspaceListMembersQueryOptions(slug, options);
+  const queryOptions = getWorkspaceListMembersQueryOptions(slug, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -11142,26 +11179,48 @@ export const useProjectUpdate = <
   return useMutation(getProjectUpdateMutationOptions(options), queryClient);
 };
 
-export const getProjectListMembersUrl = (slug: string, key: string) => {
-  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
+export const getProjectListMembersUrl = (
+  slug: string,
+  key: string,
+  params?: ProjectListMembersParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
 };
 
 /**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
  * @summary List project members
  */
 export const projectListMembers = async (
   slug: string,
   key: string,
+  params?: ProjectListMembersParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ProjectListMembers200Item[]> => {
-  return apiFetch<ProjectListMembers200Item[]>(getProjectListMembersUrl(slug, key), {
+  return apiFetch<ProjectListMembers200Item[]>(getProjectListMembersUrl(slug, key, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getProjectListMembersQueryKey = (slug: string, key: string) => {
-  return [`/api/workspaces/${slug}/projects/${key}/members`] as const;
+export const getProjectListMembersQueryKey = (
+  slug: string,
+  key: string,
+  params?: ProjectListMembersParams,
+) => {
+  return [`/api/workspaces/${slug}/projects/${key}/members`, ...(params ? [params] : [])] as const;
 };
 
 export const getProjectListMembersQueryOptions = <
@@ -11172,6 +11231,7 @@ export const getProjectListMembersQueryOptions = <
 >(
   slug: string,
   key: string,
+  params?: ProjectListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -11179,10 +11239,10 @@ export const getProjectListMembersQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getProjectListMembersQueryKey(slug, key);
+  const queryKey = queryOptions?.queryKey ?? getProjectListMembersQueryKey(slug, key, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMembers>>> = ({ signal }) =>
-    projectListMembers(slug, key, { signal, ...requestOptions });
+    projectListMembers(slug, key, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -11201,7 +11261,10 @@ export type ProjectListMembersQueryError = ErrorType<
   ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
 >;
 
-/** @summary List project members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List project members
+ */
 export function useProjectListMembers<
   TData = Awaited<ReturnType<typeof projectListMembers>>,
   TError = ErrorType<
@@ -11210,6 +11273,7 @@ export function useProjectListMembers<
 >(
   slug: string,
   key: string,
+  params: undefined | ProjectListMembersParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>> &
       Pick<
@@ -11224,7 +11288,10 @@ export function useProjectListMembers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List project members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List project members
+ */
 export function useProjectListMembers<
   TData = Awaited<ReturnType<typeof projectListMembers>>,
   TError = ErrorType<
@@ -11233,6 +11300,7 @@ export function useProjectListMembers<
 >(
   slug: string,
   key: string,
+  params?: ProjectListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>
@@ -11249,7 +11317,10 @@ export function useProjectListMembers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List project members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List project members
+ */
 export function useProjectListMembers<
   TData = Awaited<ReturnType<typeof projectListMembers>>,
   TError = ErrorType<
@@ -11258,13 +11329,17 @@ export function useProjectListMembers<
 >(
   slug: string,
   key: string,
+  params?: ProjectListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List project members */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List project members
+ */
 export function useProjectListMembers<
   TData = Awaited<ReturnType<typeof projectListMembers>>,
   TError = ErrorType<
@@ -11273,13 +11348,14 @@ export function useProjectListMembers<
 >(
   slug: string,
   key: string,
+  params?: ProjectListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getProjectListMembersQueryOptions(slug, key, options);
+  const queryOptions = getProjectListMembersQueryOptions(slug, key, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -13850,26 +13926,51 @@ export const useChannelAcceptInvite = <
   return useMutation(getChannelAcceptInviteMutationOptions(options), queryClient);
 };
 
-export const getChannelListMembersUrl = (slug: string, channelId: string) => {
-  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/members`;
+export const getChannelListMembersUrl = (
+  slug: string,
+  channelId: string,
+  params?: ChannelListMembersParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/members?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/members`;
 };
 
 /**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
  * @summary List members of a project channel
  */
 export const channelListMembers = async (
   slug: string,
   channelId: string,
+  params?: ChannelListMembersParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ChannelListMembers200> => {
-  return apiFetch<ChannelListMembers200>(getChannelListMembersUrl(slug, channelId), {
+  return apiFetch<ChannelListMembers200>(getChannelListMembersUrl(slug, channelId, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getChannelListMembersQueryKey = (slug: string, channelId: string) => {
-  return [`/api/workspaces/${slug}/channels/${channelId}/members`] as const;
+export const getChannelListMembersQueryKey = (
+  slug: string,
+  channelId: string,
+  params?: ChannelListMembersParams,
+) => {
+  return [
+    `/api/workspaces/${slug}/channels/${channelId}/members`,
+    ...(params ? [params] : []),
+  ] as const;
 };
 
 export const getChannelListMembersQueryOptions = <
@@ -13878,6 +13979,7 @@ export const getChannelListMembersQueryOptions = <
 >(
   slug: string,
   channelId: string,
+  params?: ChannelListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -13885,10 +13987,10 @@ export const getChannelListMembersQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getChannelListMembersQueryKey(slug, channelId);
+  const queryKey = queryOptions?.queryKey ?? getChannelListMembersQueryKey(slug, channelId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListMembers>>> = ({ signal }) =>
-    channelListMembers(slug, channelId, { signal, ...requestOptions });
+    channelListMembers(slug, channelId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -13907,13 +14009,17 @@ export type ChannelListMembersQueryError = ErrorType<
   ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404
 >;
 
-/** @summary List members of a project channel */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List members of a project channel
+ */
 export function useChannelListMembers<
   TData = Awaited<ReturnType<typeof channelListMembers>>,
   TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
 >(
   slug: string,
   channelId: string,
+  params: undefined | ChannelListMembersParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>> &
       Pick<
@@ -13928,13 +14034,17 @@ export function useChannelListMembers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List members of a project channel */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List members of a project channel
+ */
 export function useChannelListMembers<
   TData = Awaited<ReturnType<typeof channelListMembers>>,
   TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
 >(
   slug: string,
   channelId: string,
+  params?: ChannelListMembersParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>
@@ -13951,33 +14061,41 @@ export function useChannelListMembers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List members of a project channel */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List members of a project channel
+ */
 export function useChannelListMembers<
   TData = Awaited<ReturnType<typeof channelListMembers>>,
   TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
 >(
   slug: string,
   channelId: string,
+  params?: ChannelListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List members of a project channel */
+/**
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * @summary List members of a project channel
+ */
 export function useChannelListMembers<
   TData = Awaited<ReturnType<typeof channelListMembers>>,
   TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
 >(
   slug: string,
   channelId: string,
+  params?: ChannelListMembersParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getChannelListMembersQueryOptions(slug, channelId, options);
+  const queryOptions = getChannelListMembersQueryOptions(slug, channelId, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

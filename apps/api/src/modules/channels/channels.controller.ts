@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
@@ -10,6 +10,8 @@ import {
   ChannelInviteParamsSchema,
   type ChannelInviteResponse,
   ChannelInviteResponseSchema,
+  type MemberListQuery,
+  MemberListQuerySchema,
   type ChannelMemberParams,
   ChannelMemberParamsSchema,
   type ChannelMembersResponse,
@@ -49,6 +51,7 @@ import {
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
 } from '@app/contracts';
+import { BLOCKED_MEMBERS_NOTE } from '../workspace/blocked-members-note.js';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -289,10 +292,15 @@ export class ChannelsController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'List members of a project channel',
+    description: BLOCKED_MEMBERS_NOTE,
     operationId: 'Channel_listMembers',
   })
   @ApiZodResponse(200, 'Channel members', ChannelMembersResponseSchema)
-  @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, channel id or query parameter',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(
     401,
     'Authentication required',
@@ -301,9 +309,10 @@ export class ChannelsController {
   @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
   listMembers(
     @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @Query({ schema: MemberListQuerySchema }) { includeBlocked }: MemberListQuery,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ChannelMembersResponse> {
-    return this.channelsService.listMembers(slug, channelId, user.id);
+    return this.channelsService.listMembers(slug, channelId, user.id, includeBlocked);
   }
 
   @Delete('channels/:channelId/members/:userId')

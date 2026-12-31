@@ -128,6 +128,18 @@ function isNameUniqueViolation(error: unknown): boolean {
   return indexName === CHANNEL_NAME_INDEX;
 }
 
+/**
+ * The "remove a member" row of ADR-0002 §6 for a PRIVATE channel: its admin, and nobody themself.
+ * One rule for the removal, `canRemove` in the roster and who is shown the blocked members.
+ */
+function mayRemoveChannelMember(
+  actorRole: ChannelRole | null,
+  actorId: string,
+  targetId: string,
+): boolean {
+  return actorRole === ChannelRole.ADMIN && actorId !== targetId;
+}
+
 /** Prisma access for channels (STACK §3.1). */
 @Injectable()
 export class ChannelsRepository {
@@ -765,8 +777,11 @@ export class ChannelsRepository {
    * The project roster for PUBLIC, or the channel roster for PRIVATE.
    * A plain read without row locks: it decides nothing that is written, and locking the channel
    * row would queue every message send of the channel behind each opened members window.
+   *
+   * `includeBlocked` adds the members with a blocked account whom the caller may remove, marked
+   * (UL-1106): nobody in a PUBLIC channel, and nothing for a caller without that right.
    */
-  async listMembers(slug: string, channelId: string, userId: string) {
+  async listMembers(slug: string, channelId: string, userId: string, includeBlocked = false) {
     return this.prisma.$transaction(async (tx) => {
       const channel = await this.findProjectChannel(tx, slug, channelId, { lock: false });
       if (!channel) return null;
@@ -797,14 +812,23 @@ export class ChannelsRepository {
         };
       }
 
-      const members = await tx.channelMember.findMany({
-        where: { channelId, user: activeProjectUser },
-        select: { userId: true, role: true, user: { select: { name: true } } },
+      const { deactivatedAt, ...projectUser } = activeProjectUser;
+      const rows = await tx.channelMember.findMany({
+        where: {
+          channelId,
+          user: includeBlocked ? projectUser : { ...projectUser, deactivatedAt },
+        },
+        select: { userId: true, role: true, user: { select: { name: true, deactivatedAt: true } } },
         orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
       });
-      const actor = members.find((member) => member.userId === userId);
+      const isBlocked = (row: (typeof rows)[number]) => row.user.deactivatedAt !== null;
+      const actor = rows.find((row) => row.userId === userId && !isBlocked(row));
       if (!actor) return null;
 
+      const canRemove = (targetId: string) => mayRemoveChannelMember(actor.role, userId, targetId);
+      const members = rows.filter(
+        (row) => !isBlocked(row) || (includeBlocked && canRemove(row.userId)),
+      );
       const isAdmin = actor.role === ChannelRole.ADMIN;
       const canInvite = isAdmin && channel.archivedAt === null;
       const candidates = canInvite
@@ -821,7 +845,8 @@ export class ChannelsRepository {
           userId: member.userId,
           name: member.user.name,
           role: member.role,
-          canRemove: isAdmin && member.userId !== userId,
+          canRemove: canRemove(member.userId),
+          ...(isBlocked(member) && { blocked: true as const }),
         })),
       };
     });
@@ -840,7 +865,7 @@ export class ChannelsRepository {
 
       const role = await this.lockActiveChannelRole(tx, channel, channelId, actorId);
       if (!role) return 'channel_not_found';
-      if (role !== ChannelRole.ADMIN || actorId === targetId) return 'forbidden';
+      if (!mayRemoveChannelMember(role, actorId, targetId)) return 'forbidden';
 
       const removed = await tx.channelMember.deleteMany({
         where: { channelId, userId: targetId },

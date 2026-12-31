@@ -303,6 +303,8 @@ export {
   ChangeWorkspaceMemberRoleRequestSchema,
   type ListWorkspaceMembersResponse,
   ListWorkspaceMembersResponseSchema,
+  type MemberListQuery,
+  MemberListQuerySchema,
   type WorkspaceMember,
   type WorkspaceMemberParams,
   WorkspaceMemberParamsSchema,
