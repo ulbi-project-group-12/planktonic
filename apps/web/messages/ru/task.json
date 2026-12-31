@@ -69,7 +69,11 @@
       "notMoved": "{count, plural, =1 {{key} не перемещена} other {{key} не перемещены}}",
       "moving": "Перемещаем {key}…",
       "moved": "{key}: перемещение выполнено",
-      "movedTo": "{key} перемещена в колонку «{column}», место {place} из {count}"
+      "movedTo": "{key} перемещена в колонку «{column}», место {place} из {count}",
+      "menuLabel": "Переместить {key} в…",
+      "menuTitle": "Переместить в…",
+      "toTop": "В начало",
+      "toBottom": "В конец"
     }
   },
   "view": {

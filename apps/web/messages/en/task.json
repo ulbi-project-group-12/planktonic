@@ -69,7 +69,11 @@
       "notMoved": "{count, plural, one {{key} was not moved} other {{key} were not moved}}",
       "moving": "Moving {key}…",
       "moved": "{key} moved",
-      "movedTo": "{key} moved to {column}, place {place} of {count}"
+      "movedTo": "{key} moved to {column}, place {place} of {count}",
+      "menuLabel": "Move {key} to…",
+      "menuTitle": "Move to",
+      "toTop": "To the top",
+      "toBottom": "To the bottom"
     }
   },
   "view": {

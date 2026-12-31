@@ -24,6 +24,13 @@ export interface DropPlace {
  */
 export type MoveTarget = { data: MoveTaskRequest } | { skip: 'same' | 'gone' };
 
+/** Above the first card of the whole column, the moved one aside; the end of an empty column. */
+export function placeAtTop(board: BoardResponse, columnId: string, taskId: string): DropPlace {
+  const column = board.columns.find(({ id }) => id === columnId);
+  const first = column?.tasks.find(({ id }) => id !== taskId);
+  return first ? { columnId, nextTo: { taskId: first.id, edge: 'top' } } : { columnId };
+}
+
 /** The cards around a slot of a column the moved card has been taken out of. */
 function neighbors(others: BoardTask[], slot: number) {
   return { beforeId: others[slot - 1]?.id ?? null, afterId: others[slot]?.id ?? null };

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +26,8 @@ import { Toaster } from '@/shared/ui/toast';
 import { KanbanBoard } from './kanban-board';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+// jsdom does not implement scrollIntoView; the board calls it after a move from a card's menu.
+Element.prototype.scrollIntoView = vi.fn();
 
 const PAST = '2020-01-01T00:00:00.000Z';
 
@@ -2375,4 +2378,526 @@ describe('moving without waiting for the server (UL-298)', () => {
     dragTo(cardLink(/Task 1/), region('Готово'));
     expect(await screen.findByRole('alert')).toHaveTextContent('изменил кто-то другой');
   });
+});
+
+describe('moving a card from its menu (UL-203)', () => {
+  fakeSocket();
+
+  const todoId = start.columns[0]?.id;
+  const menuButton = (key: string) => screen.getByRole('button', { name: `Move ${key} to…` });
+  const menuItem = (name: string) => screen.getByRole('menuitem', { name });
+  const isDisabled = (name: string) => menuItem(name).getAttribute('aria-disabled') === 'true';
+
+  /** Opens the menu of the card and the places of one column. */
+  async function openPlaces(user: ReturnType<typeof userEvent.setup>, key: string, name: string) {
+    await user.click(menuButton(key));
+    await user.click(menuItem(name));
+    await screen.findByRole('menuitem', { name: 'To the top' });
+  }
+
+  async function choose(key: string, name: string, place: 'To the top' | 'To the bottom') {
+    const user = userEvent.setup();
+    await openPlaces(user, key, name);
+    fireEvent.click(menuItem(place));
+  }
+
+  const bodies = (api: ReturnType<typeof serve>) => api.moves.map(({ body }) => body);
+
+  it('sends the same request as a drop at the end of the column', async () => {
+    const api = serve(accepted);
+    await renderLive();
+
+    await choose('WEB-1', 'In progress', 'To the bottom');
+
+    await waitFor(() => {
+      expect(titles('In progress')).toEqual(['Task 3', 'Task 1']);
+    });
+    expect(api.moves).toEqual([
+      {
+        taskKey: 'WEB-1',
+        body: { toColumnId: progressId, beforeId: third.id, afterId: null, version: 3 },
+      },
+    ]);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'WEB-1 moved to In progress, place 2 of 2',
+      );
+    });
+  });
+
+  it.each([
+    ['puts the card above the first one', 'WEB-1', 'In progress', progressId, third.id],
+    ['reorders the card inside its own column', 'WEB-2', 'To do', todoId, first.id],
+    ['sends no neighbour for an empty column', 'WEB-1', 'Done', doneId, null],
+  ])('for "To the top" %s', async (_name, key, name, toColumnId, afterId) => {
+    const api = serve(accepted);
+    await renderLive();
+
+    await choose(key, name, 'To the top');
+
+    await waitFor(() => {
+      expect(bodies(api)).toMatchObject([{ toColumnId, beforeId: null, afterId }]);
+    });
+  });
+
+  it('disables the place the card already has', async () => {
+    serve(accepted);
+    await renderLive();
+    const user = userEvent.setup();
+
+    await openPlaces(user, 'WEB-1', 'To do');
+    expect([isDisabled('To the top'), isDisabled('To the bottom')]).toEqual([true, false]);
+    await user.keyboard('{Escape}{Escape}');
+    await openPlaces(user, 'WEB-2', 'To do');
+    expect([isDisabled('To the top'), isDisabled('To the bottom')]).toEqual([false, true]);
+    await user.keyboard('{Escape}{Escape}');
+    // The only card of its column.
+    await openPlaces(user, 'WEB-3', 'In progress');
+    expect([isDisabled('To the top'), isDisabled('To the bottom')]).toEqual([true, true]);
+  });
+
+  it('works from the keyboard alone and leaves the focus on the menu button of the card', async () => {
+    const api = serve(accepted);
+    await renderLive();
+    const user = userEvent.setup();
+    const button = menuButton('WEB-1');
+    while (document.activeElement !== button) await user.tab();
+
+    // Into the menu, on its first column; down to the second; into its places, on the first.
+    await user.keyboard('{Enter}');
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => {
+      expect(menuItem('To the top')).toHaveFocus();
+    });
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(titles('In progress')).toEqual(['Task 1', 'Task 3']);
+    });
+    await waitFor(() => {
+      expect(menuButton('WEB-1')).toHaveFocus();
+    });
+    expect(menuButton('WEB-1')).not.toBe(button);
+    expect(region('In progress')).toContainElement(menuButton('WEB-1'));
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it('is neither part of the link nor of what is dragged', async () => {
+    serve(accepted);
+    await renderLive();
+    const clicked = vi.fn();
+    cardLink(/Task 1/).addEventListener('click', clicked);
+
+    await userEvent.setup().click(menuButton('WEB-1'));
+
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    expect(clicked).not.toHaveBeenCalled();
+    const button = document.querySelector('button[data-move-menu]');
+    expect(button?.closest('a, [draggable="true"]')).toBeNull();
+  });
+
+  it('offers no menu for a card without a version (an older api)', () => {
+    const old = { ...second, version: undefined as unknown as number };
+    renderWithApi(<Board data={board({ TODO: [first, old] })} />);
+
+    expect(menuButton('WEB-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move WEB-2 to…' })).not.toBeInTheDocument();
+  });
+
+  it('shows the failure of a menu move with Retry, which sends it again', async () => {
+    const api = serve(refusal(503, 'server.internal'));
+    await renderLive();
+
+    await choose('WEB-1', 'Done', 'To the bottom');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+    expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    expect(menuButton('WEB-1')).toHaveFocus();
+    api.answer = accepted;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(titles('Done')).toEqual(['Task 1']);
+    });
+  });
+
+  it('takes the neighbours from the board with the moves still on their way', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    await renderLive();
+
+    await choose('WEB-1', 'In progress', 'To the top');
+    await waitFor(() => {
+      expect(titles('In progress')).toEqual(['Task 1', 'Task 3']);
+    });
+    await choose('WEB-2', 'In progress', 'To the top');
+    await answerNext();
+    await answerNext();
+
+    expect(bodies(api)[1]).toMatchObject({ beforeId: null, afterId: first.id });
+  });
+
+  it('builds the move at the choice from the board as live events have left it', async () => {
+    const api = serve(accepted);
+    await renderSignedIn();
+    const user = userEvent.setup();
+    await openPlaces(user, 'WEB-1', 'In progress');
+
+    moveArrives(first, { columnId: todoId });
+    moveArrives(second, { columnId: progressId, position: 'a9' });
+    await waitFor(() => {
+      expect(menuButtonsIn('In progress')).toHaveLength(2);
+    });
+    fireEvent.click(menuItem('To the bottom'));
+
+    await waitFor(() => {
+      expect(bodies(api)).toEqual([
+        { toColumnId: progressId, beforeId: second.id, afterId: null, version: 4 },
+      ]);
+    });
+  });
+
+  /** Also behind an open menu, which hides the page from queries by role. */
+  const menuButtonsIn = (name: string) =>
+    screen.getByRole('region', { name, hidden: true }).querySelectorAll('button[data-move-menu]');
+
+  it('closes without a move when a live event takes the card away, and keeps the focus on it', async () => {
+    const api = serve(accepted);
+    await renderSignedIn();
+    await openPlaces(userEvent.setup(), 'WEB-1', 'In progress');
+
+    moveArrives(first, {});
+
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(menuButton('WEB-1')).toHaveFocus();
+    });
+    expect(region('Done')).toContainElement(menuButton('WEB-1'));
+    expect(api.moves).toEqual([]);
+  });
+
+  describe('on a touch screen', () => {
+    const isOpen = () => screen.queryByRole('menu') !== null;
+
+    it.each(['touch', 'pen'])('opens on the %s tap, not when it lands', async (pointerType) => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+
+      fireEvent.pointerDown(button, { pointerType });
+      expect(isOpen()).toBe(false);
+      fireEvent.pointerUp(button, { pointerType });
+      fireEvent.click(button);
+      expect(isOpen()).toBe(true);
+    });
+
+    // In a browser an open menu keeps the pointer off the page; a pen press that does reach the
+    // button closes the menu when it lands, and the click must not open it again.
+    it.each(['touch', 'pen'])('closes at the next %s tap', async (pointerType) => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+      const tap = () => {
+        fireEvent.pointerDown(button, { pointerType });
+        fireEvent.pointerUp(button, { pointerType });
+        fireEvent.click(button);
+      };
+
+      tap();
+      // Radix starts to listen for presses outside a moment after it opens.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      tap();
+
+      await waitFor(() => {
+        expect(isOpen()).toBe(false);
+      });
+    });
+
+    it('opens nothing for a swipe, which ends without a click', async () => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+
+      fireEvent.pointerDown(button, { pointerType: 'touch' });
+      fireEvent.pointerCancel(button, { pointerType: 'touch' });
+
+      expect(isOpen()).toBe(false);
+    });
+
+    it('opens a submenu at a tap only', async () => {
+      serve(accepted);
+      await renderLive();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.pointer({ keys: '[TouchA]', target: menuButton('WEB-1') });
+      const column = menuItem('In progress');
+
+      fireEvent.pointerDown(column, { pointerType: 'touch' });
+      fireEvent.pointerMove(column, { pointerType: 'touch' });
+      fireEvent.pointerCancel(column, { pointerType: 'touch' });
+      expect(screen.queryByRole('menuitem', { name: 'To the top' })).not.toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: column });
+      expect(await screen.findByRole('menuitem', { name: 'To the top' })).toBeInTheDocument();
+    });
+  });
+
+  describe('a card sent off the screen', () => {
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    /** The column the card was in at each call. */
+    let columns: (string | null | undefined)[] = [];
+
+    beforeEach(() => {
+      columns = [];
+      scrolled.mockReset();
+      scrolled.mockImplementation(function (this: Element) {
+        columns.push(this.closest('section')?.querySelector('h2')?.textContent);
+      });
+    });
+
+    afterEach(() => {
+      fireEvent(window, new MouseEvent('dragend'));
+      onlineManager.setOnline(true);
+    });
+
+    it('is brought into view after the person’s own menu move, once', async () => {
+      serve(accepted);
+      const { queryClient } = await renderSignedIn();
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      moveArrives({ ...first, version: 4 }, { columnId: progressId });
+      await waitFor(() => {
+        expect(titles('In progress')).toContain('Task 1');
+      });
+
+      expect(scrolled.mock.calls).toEqual([[{ block: 'nearest', inline: 'nearest' }]]);
+      expect(scrolled.mock.contexts[0]).toHaveAttribute('data-task-id', first.id);
+      // Not before the card was there.
+      expect(columns).toEqual(['Done']);
+    });
+
+    it.each([
+      ['with the focus still on it', false, ['Done', 'To do']],
+      ['but not once the focus has gone elsewhere', true, ['Done']],
+    ])('is brought back into view after a refusal, %s', async (_name, leaves, seen) => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+      if (leaves) {
+        act(() => {
+          cardLink(/Task 2/).focus();
+        });
+      }
+      await answerNext();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      expect(columns).toEqual(seen);
+    });
+
+    it('is not brought back while the person drags it', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+
+      drag('dragstart', cardLink(/Task 1/));
+      // The library tells the board about the drag in the next frame.
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      await answerNext();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is not brought back for a refused drag after its menu move', async () => {
+      const api = serve(accepted);
+      const { queryClient } = await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      api.answer = refusal(503, 'server.internal');
+
+      act(() => {
+        cardLink(/Task 1/).focus();
+      });
+      dragTo(cardLink(/Task 1/), region('In progress'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is shown again by the Retry of its refused menu move', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      });
+      columns = [];
+      const answerNext = holdMoves(api);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+      await answerNext();
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is not shown by the Retry of a refused drag', async () => {
+      const api = serve(accepted);
+      const { queryClient } = await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      api.answer = refusal(503, 'server.internal');
+      dragTo(cardLink(/Task 1/), region('In progress'));
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      api.answer = accepted;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      await waitFor(() => {
+        expect(titles('In progress')).toEqual(['Task 3', 'Task 1']);
+      });
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is brought back only once the refused move is no longer waiting', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+
+      // The second move is refused at once, while the first still waits.
+      onlineManager.setOnline(false);
+      await choose('WEB-1', 'In progress', 'To the bottom');
+      await screen.findByRole('alert');
+      onlineManager.setOnline(true);
+      await answerNext();
+
+      await waitFor(() => {
+        expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      });
+      expect(columns).toEqual(['Done', 'Done', 'To do']);
+    });
+
+    it('is not followed for a drag or a move of somebody else', async () => {
+      serve(accepted);
+      await renderSignedIn();
+
+      moveArrives(third, {});
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 3']);
+      });
+      dragTo(cardLink(/Task 1/), region('In progress'));
+      await waitFor(() => {
+        expect(titles('In progress')).toEqual(['Task 1']);
+      });
+
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it('forgets a menu move that was not sent', async () => {
+      serve(accepted);
+      await renderSignedIn();
+      onlineManager.setOnline(false);
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      moveArrives(first, {});
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not give the focus to a card that comes back later', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderSignedIn();
+    act(() => {
+      cardLink(/Task 1/).focus();
+    });
+    api.current = board({ TODO: [second], IN_PROGRESS: [third] });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(region('Project board')).toHaveFocus();
+    });
+    // The person clicks somewhere on the page.
+    act(() => {
+      region('Project board').blur();
+    });
+
+    api.current = start;
+    await act(() => queryClient.invalidateQueries());
+
+    await waitFor(() => {
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    });
+    expect(document.body).toHaveFocus();
+  });
+
+  it.each(['its open menu', 'its link'])(
+    'gives the focus to the board when a read takes away the card, from %s',
+    async (from) => {
+      const api = serve(accepted);
+      const { queryClient } = await renderSignedIn();
+      if (from === 'its link') {
+        act(() => {
+          cardLink(/Task 1/).focus();
+        });
+      } else {
+        await openPlaces(userEvent.setup(), 'WEB-1', 'In progress');
+      }
+
+      api.current = board({ TODO: [second], IN_PROGRESS: [third] });
+      await act(() => queryClient.invalidateQueries());
+
+      await waitFor(() => {
+        expect(screen.queryByRole('link', { name: /Task 1/ })).not.toBeInTheDocument();
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(region('Project board')).toHaveFocus();
+      expect(api.moves).toEqual([]);
+    },
+  );
 });

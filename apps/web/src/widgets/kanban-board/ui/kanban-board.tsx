@@ -6,7 +6,9 @@ import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
 import {
   DraggableTask,
+  type LostFocus,
   type MoveFailure,
+  MoveTaskMenu,
   TaskDropColumn,
   useIsDraggingTask,
   useMoveTask,
@@ -24,8 +26,9 @@ interface KanbanBoardProps {
 /**
  * The kanban board of a project (UL-293): the columns side by side, each with its task cards.
  * The api answers both in board order (`position`), so nothing is sorted here. A card is a link to
- * the task, and can be dragged to any place of any column (UL-296, UL-297). It stands there at once
- * and goes back when the server does not take the move (UL-298).
+ * the task, and can be dragged to any place of any column (UL-296, UL-297), or moved there from its
+ * menu (UL-203). It stands there at once and goes back when the server does not take the move
+ * (UL-298).
  */
 export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
@@ -38,12 +41,40 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   const isDragging = useIsDraggingTask(boardId);
   /** Where the board stood when the drag started. */
   const pickupScrollRef = useRef(0);
-  const lostFocusRef = useRef<string | null>(null);
-  // After the cards' own effects: a focus not taken over in the same change is forgotten.
+  const lostFocusRef = useRef<LostFocus | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  /** The card the person has just sent from its menu, to be shown where it goes. */
+  const revealRef = useRef<{ taskId: string; shown?: boolean } | null>(null);
+  /** The cards whose last move came from their menu: a Retry of it shows the card again. */
+  const menuMovedRef = useRef(new Set<string>());
+  // The card with the focus may have gone to a column off the screen (UL-203), and back again when
+  // the move is refused. Only for one's own choice: the page never follows a card that somebody
+  // else moves. At once, so there is no motion to reduce.
   useLayoutEffect(() => {
+    const sent = revealRef.current;
+    if (!sent) return;
+    const failed = failures.find(({ taskId }) => taskId === sent.taskId);
+    const isRefused = failed !== undefined && !pendingTaskKeys.includes(failed.taskKey);
+    // The waiting move is drawn in the very first render after the choice, and after Retry.
+    if (!isRefused && sent.shown) return;
+    const card = boardRef.current?.querySelector(`[data-task-id="${sent.taskId}"]`);
+    if (isRefused) {
+      revealRef.current = null;
+      // The person has gone on to something else, or holds a card over a column (the drop would land
+      // in another one): leave the page where it is.
+      if (isDragging || !card?.contains(document.activeElement)) return;
+    } else {
+      sent.shown = true;
+    }
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  // After the cards' own effects: a focused card that is gone leaves the focus to the board.
+  useLayoutEffect(() => {
+    if (lostFocusRef.current && document.activeElement === document.body) {
+      boardRef.current?.focus({ preventScroll: true });
+    }
     lostFocusRef.current = null;
   });
-  const boardRef = useRef<HTMLDivElement>(null);
   const retriedRef = useRef<string[]>([]);
   // The message goes with its button: a focus that was there goes to the cards it was about, not to
   // <body>. In this very change the card still stands where it was, and it takes the focus along.
@@ -91,9 +122,13 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
           retry &&
           (() => {
             // Also a click with the mouse, which most browsers give the focus to.
-            retriedRef.current = failures
-              .filter(({ retryable }) => retryable)
-              .map(({ taskId }) => taskId);
+            const retried = failures.filter(({ retryable }) => retryable);
+            retriedRef.current = retried.map(({ taskId }) => taskId);
+            // The focus goes to the first of them.
+            const [first] = retried;
+            if (first && menuMovedRef.current.has(first.taskId)) {
+              revealRef.current = { taskId: first.taskId };
+            }
             retry();
           })
         }
@@ -130,10 +165,19 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
             boardId={boardId}
+            board={board}
+            onMove={(drag, place) => {
+              menuMovedRef.current.add(drag.taskId);
+              revealRef.current = { taskId: drag.taskId };
+              move(drag, place);
+            }}
             pendingTaskKeys={pendingTaskKeys}
             lostFocus={lostFocusRef}
             onDropTask={(drag, element, nextTo) => {
               showColumn(element, pickupScrollRef.current);
+              // The page stays where the drag has left it, also when this move is refused.
+              menuMovedRef.current.delete(drag.taskId);
+              revealRef.current = null;
               move(drag, { columnId: column.id, nextTo });
             }}
           />
@@ -203,6 +247,8 @@ interface KanbanColumnProps {
   workspaceSlug: string;
   projectKey: string;
   boardId: string;
+  board: BoardResponse;
+  onMove: ComponentProps<typeof MoveTaskMenu>['onMove'];
   pendingTaskKeys: string[];
   lostFocus: ComponentProps<typeof DraggableTask>['lostFocus'];
   onDropTask: ComponentProps<typeof TaskDropColumn>['onDropTask'];
@@ -213,6 +259,8 @@ function KanbanColumn({
   workspaceSlug,
   projectKey,
   boardId,
+  board,
+  onMove,
   pendingTaskKeys,
   lostFocus,
   onDropTask,
@@ -255,6 +303,7 @@ function KanbanColumn({
               columnCategory={column.category}
               workspaceSlug={workspaceSlug}
               projectKey={projectKey}
+              menu={<MoveTaskMenu board={board} task={task} onMove={onMove} />}
             />
           ))}
         </ol>
