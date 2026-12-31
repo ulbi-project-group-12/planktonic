@@ -30,6 +30,7 @@ import {
 } from '../model/composer-drafts';
 import { messagesQueryKey } from '../model/messages';
 import { MessageComposer } from './message-composer';
+import { deleteUnsent } from '../model/unsent';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -1743,4 +1744,95 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       }
     },
   );
+});
+
+const storedRow = {
+  id: '019a8f00-0000-7000-8000-0000000000dd',
+  channelId: CHANNEL,
+  clientMsgId: '',
+  body: '',
+  sendAt: '',
+  status: 'pending',
+  failureCode: null,
+  createdAt: '2026-12-10T10:00:00.000Z',
+} as const;
+
+describe('an answer after the text was deleted with the channel (UL-1021)', () => {
+  const lost = () => HttpResponse.error();
+  const past = () => refusal(400, 'scheduled_message.send_at_invalid');
+
+  /** The person has left for good: the text and the note of the attempt are deleted. */
+  const deleted = () => {
+    act(() => {
+      deleteUnsent(CHANNEL);
+    });
+  };
+
+  async function saysNothing(toasts: ReturnType<typeof spyOnToasts>, before: number) {
+    await settle();
+    expect(getScheduleAttempt(CHANNEL)).toBeUndefined();
+    expect(field()).toHaveValue('');
+    expect(toasts.titles()).toHaveLength(before);
+  }
+
+  it.each([
+    ['is lost', lost],
+    ['is a refusal', () => refusal(403, 'permission.denied')],
+    ['has the stored message', undefined],
+  ])('says and notes nothing when the answer to Schedule %s', async (_, answer) => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    const held = holdAnswer(
+      answer ??
+        (() =>
+          HttpResponse.json({ ...storedRow, ...api.posts[0] } satisfies ScheduledMessageResponse, {
+            status: 201,
+          })),
+    );
+    api.next.push(held.handler);
+    await user.type(field(), 'Hello');
+    await pickTime(user);
+    await held.asked;
+    deleted();
+    held.answer();
+    await saysNothing(toasts, 0);
+  });
+
+  it('says and notes nothing when the list is asked after a lost answer', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    api.next.push('lost');
+    const held = holdAnswer(lost);
+    api.list = held.handler;
+    await user.type(field(), 'Hello');
+    await pickTime(user);
+    await held.asked;
+    deleted();
+    held.answer();
+    await saysNothing(toasts, 0);
+  });
+
+  it.each([
+    ['no clear answer', lost, false],
+    ['"not there"', past, false],
+    ['the stored message', undefined, true],
+  ])('says, notes and sends nothing when Send got %s', async (_, answer, stored) => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored });
+    const held = holdAnswer(answer ?? (() => HttpResponse.json(api.only(), { status: 201 })));
+    api.next.push(held.handler);
+    await user.click(sendButton());
+    await held.asked;
+    deleted();
+    held.answer();
+    await saysNothing(toasts, 1);
+    expect(api.sends).toEqual([]);
+  });
 });

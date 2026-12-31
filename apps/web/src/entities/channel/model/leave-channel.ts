@@ -2,11 +2,22 @@ import type { Query, QueryClient } from '@tanstack/react-query';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_UPDATED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  FILE_READY_EVENT,
+  MENTION_NEW_EVENT,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  NOTIFICATION_NEW_EVENT,
+  PIN_ADDED_EVENT,
+  PIN_REMOVED_EVENT,
   REACTION_CHANGED_EVENT,
+  READ_UPDATED_EVENT,
+  SCHEDULED_MESSAGES_CHANGED_EVENT,
+  TASK_CREATED_EVENT,
+  THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
   TYPING_EVENT,
 } from '@app/contracts';
 import {
@@ -35,22 +46,39 @@ class StillInChannelError extends Error {
   }
 }
 
-/** Events that only the readers of a channel get. */
-const READER_EVENTS = [
+/**
+ * Every event that names a channel, except `channel:removed` (a test holds this against the
+ * contract). Most go to the readers of the channel only. One to the person themselves may come late
+ * for a channel they have left: it costs one more question, a missed one could cost the draft.
+ */
+export const SIGN_EVENTS = [
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   MESSAGE_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  THREAD_REPLY_DELETED_EVENT,
   REACTION_CHANGED_EVENT,
   TYPING_EVENT,
+  PIN_ADDED_EVENT,
+  PIN_REMOVED_EVENT,
+  FILE_READY_EVENT,
+  TASK_CREATED_EVENT,
   CHANNEL_CHANGED_EVENT,
   CHANNEL_UPDATED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  MENTION_NEW_EVENT,
+  READ_UPDATED_EVENT,
+  NOTIFICATION_NEW_EVENT,
+  SCHEDULED_MESSAGES_CHANGED_EVENT,
 ] as const;
 
 interface NamesChannel {
   channelId?: string;
   message?: { channelId?: string };
   reply?: { channelId?: string };
+  pin?: { channelId?: string };
+  notification?: { message: { channelId?: string } | null };
 }
 
 /** Whether the data of this query says that the person can read the channel (a lower-case id). */
@@ -84,10 +112,12 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
   let live = 0;
   let isRemoved = false;
   const onLive = (payload: NamesChannel) => {
-    const named = payload.channelId ?? payload.message?.channelId ?? payload.reply?.channelId;
+    const { message, reply, pin, notification } = payload;
+    const named =
+      payload.channelId ?? (message ?? reply ?? pin ?? notification?.message)?.channelId;
     if (named?.toLowerCase() === id) live += 1;
   };
-  for (const event of READER_EVENTS) socket.on(event, onLive);
+  for (const event of SIGN_EVENTS) socket.on(event, onLive);
   const stopLost = onChannelsLost(queryClient, (ids) => {
     if (!ids.includes(id)) return;
     isRemoved = true;
@@ -108,7 +138,7 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
     hasSign: () => reads + live > 0,
     isRemoved: () => isRemoved,
     stop: () => {
-      for (const event of READER_EVENTS) socket.off(event, onLive);
+      for (const event of SIGN_EVENTS) socket.off(event, onLive);
       stopLost();
       stopReads();
     },

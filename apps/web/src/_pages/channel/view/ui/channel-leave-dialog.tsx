@@ -26,6 +26,18 @@ function isOnChannel(workspaceSlug: string, channelId: string): boolean {
   return current === routes.channel(workspaceSlug, channelId).toLowerCase();
 }
 
+/** The block never gets lower than it has been: with a shorter text the buttons would move up. */
+function keepTallest(block: HTMLElement | null) {
+  if (!block || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+  const observer = new ResizeObserver(() => {
+    block.style.minHeight = `${String(block.offsetHeight)}px`;
+  });
+  observer.observe(block);
+  return () => {
+    observer.disconnect();
+  };
+}
+
 /**
  * Asks before leaving a private channel or a group. What is unsent there is named in the question
  * (UL-1021) and deleted once the leave is certain; after any other outcome it stays.
@@ -121,6 +133,7 @@ export function ChannelLeaveDialog({
             <div aria-live="polite">
               {named === '' ? null : (
                 <div
+                  ref={keepTallest}
                   className={cn('pt-3', unsent === '' && 'invisible')}
                   aria-hidden={unsent === ''}
                 >

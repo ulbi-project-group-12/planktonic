@@ -1,8 +1,10 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MESSAGE_NEW_EVENT } from '@app/contracts';
+import { CHANNEL_REMOVED_EVENT, SERVER_TO_CLIENT_EVENT_SCHEMAS } from '@app/contracts';
+import { z } from 'zod';
 import { ApiError, createQueryClient, getChannelGetByIdQueryKey, getSocket } from '@/shared/api';
 import { applyChannelRemoved } from './access-events';
-import { leaveChannel } from './leave-channel';
+import { leaveChannel, SIGN_EVENTS } from './leave-channel';
 
 const api = vi.hoisted(() => ({
   request: undefined as ((kind: 'leave' | 'read') => Promise<unknown>) | undefined,
@@ -29,6 +31,39 @@ const chance = (seed: number) => {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+interface JsonSchema {
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+}
+
+/** Where an event names a channel: the way to every field called like that, the shortest first. */
+function channelPaths(schema: JsonSchema): string[][] {
+  const ways = Object.entries(schema.properties ?? {}).flatMap(([name, field]) =>
+    /^channelIds?$/.test(name) ? [[name]] : channelPaths(field).map((path) => [name, ...path]),
+  );
+  const parts = [schema.items, ...(schema.anyOf ?? []), ...(schema.oneOf ?? [])];
+  return [...ways, ...parts.flatMap((part) => (part ? channelPaths(part) : []))].sort(
+    (a, b) => a.length - b.length,
+  );
+}
+
+/** Every event of the contract that names a channel. */
+const namingEvents = Object.entries(SERVER_TO_CLIENT_EVENT_SCHEMAS).flatMap(([event, schema]) => {
+  const [path] = channelPaths(z.toJSONSchema(schema, { unrepresentable: 'any' }) as JsonSchema);
+  return path ? [{ event, path }] : [];
+});
+const signs = namingEvents.filter(({ event }) => event !== CHANNEL_REMOVED_EVENT);
+
+/** The event comes over the socket and names the channel. */
+function emit({ event, path }: { event: string; path: string[] }): void {
+  const payload = path.reduceRight<unknown>((value, name) => ({ [name]: value }), CHANNEL);
+  for (const listener of getSocket().listeners(event as (typeof SIGN_EVENTS)[number])) {
+    (listener as (payload: unknown) => void)(payload);
+  }
+}
 
 interface Request {
   kind: 'leave' | 'read';
@@ -124,9 +159,8 @@ async function run(seed: number, isCalm: boolean) {
       const event = events.shift();
       if (event?.kind === 'live') {
         knownIn = Math.max(knownIn, event.at);
-        for (const listener of getSocket().listeners(MESSAGE_NEW_EVENT)) {
-          (listener as (payload: unknown) => void)({ message: { channelId: CHANNEL } });
-        }
+        const sign = signs[Math.floor(random() * signs.length)];
+        if (sign) emit(sign);
       } else if (event) void applyChannelRemoved(queryClient, { channelIds: [CHANNEL] });
     },
   ];
@@ -156,6 +190,72 @@ async function run(seed: number, isCalm: boolean) {
   queryClient.clear();
   return { outcome, requests, lost };
 }
+
+describe('a sign of membership during a leave (UL-1021)', () => {
+  afterEach(() => {
+    api.request = undefined;
+  });
+
+  /** What a leave asks for when `during` happens before its 204; the channel answers "not found". */
+  async function requestsWith(during: (queryClient: QueryClient) => unknown) {
+    const queryClient = createQueryClient({ retry: false });
+    const asked: string[] = [];
+    api.request = async (kind) => {
+      asked.push(kind);
+      if (kind === 'read') throw notFound();
+      await during(queryClient);
+    };
+    const onOut = vi.fn();
+    await leaveChannel(queryClient, 'acme', CHANNEL, onOut);
+    expect(onOut).toHaveBeenCalledOnce();
+    // Nothing goes on listening.
+    expect(queryClient.getQueryCache().hasListeners()).toBe(false);
+    expect(SIGN_EVENTS.filter((event) => getSocket().listeners(event).length > 0)).toEqual([]);
+    return asked;
+  }
+
+  // A new event that names a channel fails here until it is a sign, or is left out with a reason:
+  // `channel:removed` says the opposite.
+  it('is every event of the contract that names a channel, but for the removal', () => {
+    expect(signs.map(({ event }) => event).sort()).toEqual([...SIGN_EVENTS].sort());
+  });
+
+  it.each(signs)('$event after a removal: the channel is asked for', async (sign) => {
+    const asked = await requestsWith((queryClient) => {
+      void applyChannelRemoved(queryClient, { channelIds: [CHANNEL] });
+      emit(sign);
+    });
+    expect(asked).toEqual(['leave', 'read']);
+  });
+
+  const read = (queryKey: string[], data: unknown) => (queryClient: QueryClient) =>
+    queryClient.query({ queryKey, queryFn: () => data });
+
+  it.each([
+    ['a thread', read(['thread', CHANNEL.toUpperCase(), 'root'], {})],
+    ['the unread window', read(['channel-unread-window', CHANNEL], {})],
+    ['the channel', read([`/api/workspaces/acme/channels/${CHANNEL}`], {})],
+    [
+      'channels of a project',
+      read(['/api/workspaces/acme/projects/WEB/channels'], [{ id: CHANNEL }]),
+    ],
+    ['direct messages', read(['/api/workspaces/acme/direct-messages'], [{ channelId: CHANNEL }])],
+  ])('a read of %s: the channel is asked for', async (_, during) => {
+    expect(await requestsWith(during)).toEqual(['leave', 'read']);
+  });
+
+  it.each([
+    ['a thread of another channel', read(['thread', 'other', 'root'], {})],
+    ['a list without it', read(['/api/workspaces/acme/projects/WEB/channels'], [{ id: 'other' }])],
+    [
+      'data that this tab wrote itself',
+      (queryClient: QueryClient) =>
+        queryClient.setQueryData([`/api/workspaces/acme/channels/${CHANNEL}`], { id: CHANNEL }),
+    ],
+  ])('not %s', async (_, during) => {
+    expect(await requestsWith(during)).toEqual(['leave']);
+  });
+});
 
 describe('a leave in any order of answers and events (UL-1021)', () => {
   const failures: unknown[] = [];

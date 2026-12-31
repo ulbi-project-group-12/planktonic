@@ -430,6 +430,13 @@ export function MessageComposer({
   }
 
   /**
+   * Whether the draft of this request is gone: the screen is the next person's by now, or the author
+   * has left the channel and the text went with it (UL-1021). Then there is nothing to note or say.
+   */
+  const isDropped = (running: ScheduleAttempt, stamp: ReturnType<typeof getSessionStamp>) =>
+    stamp !== getSessionStamp() || getScheduleAttempt(draftKey) !== running;
+
+  /**
    * Send while the draft may be scheduled already (UL-1039): asks the server first. If it has the
    * message, nothing is sent. "Not there" may change a moment later, so the same message goes out
    * under the same key: the server then makes one of the two. Another text or files must not share
@@ -440,12 +447,13 @@ export function MessageComposer({
     const visit = visitRef.current;
     const files = readyFileIds.join();
     const stamp = getSessionStamp();
-    setScheduleAttempt(draftKey, { ...attempt, busy: 'asking' });
+    const running = { ...attempt, busy: 'asking' } as const;
+    setScheduleAttempt(draftKey, running);
     let stored;
     try {
       stored = await askForScheduled(channelId, attempt);
     } catch (error) {
-      if (stamp !== getSessionStamp()) return;
+      if (isDropped(running, stamp)) return;
       setScheduleAttempt(draftKey, { ...attempt, busy: false });
       toast({
         palette: 'danger',
@@ -454,7 +462,7 @@ export function MessageComposer({
       });
       return;
     }
-    if (stamp !== getSessionStamp()) return;
+    if (isDropped(running, stamp)) return;
     if (stored !== undefined) {
       void invalidateScheduled();
       settleScheduled(stored, 'send');
@@ -557,7 +565,8 @@ export function MessageComposer({
       clientMsgId: last?.clientMsgId ?? uuidv7(),
       requests: [...(last?.requests ?? []), { body, text: draft, sendAt: sendAt.toISOString() }],
     };
-    setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
+    const running = { ...attempt, busy: 'scheduling' } as const;
+    setScheduleAttempt(draftKey, running);
     const stamp = getSessionStamp();
     let stored;
     try {
@@ -566,14 +575,14 @@ export function MessageComposer({
         data: { clientMsgId: attempt.clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
-      if (stamp !== getSessionStamp()) return false;
+      if (isDropped(running, stamp)) return false;
       if (!mayBeScheduled(error, last !== undefined)) {
         setScheduleAttempt(draftKey, undefined);
         toast({ palette: 'danger', title: tSchedule('failed'), description: reasonText(error) });
         return false;
       }
       const found = await findInScheduledList(channelId, attempt.clientMsgId);
-      if (stamp !== getSessionStamp()) return false;
+      if (isDropped(running, stamp)) return false;
       if (found !== undefined) {
         settleScheduled(found, 'schedule');
         return true;
@@ -586,8 +595,7 @@ export function MessageComposer({
       });
       return false;
     }
-    // The draft and the screen are the next person's by now.
-    if (stamp !== getSessionStamp()) return false;
+    if (isDropped(running, stamp)) return false;
     const isEarlier =
       last !== undefined &&
       (stored.status !== 'pending' ||

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MESSAGE_NEW_EVENT } from '@app/contracts';
 import { applyChannelRemoved } from '@/entities/channel';
 import {
@@ -214,6 +214,51 @@ describe('what the question about leaving names (UL-1021)', () => {
     expect(dialog).toHaveAccessibleDescription(
       'You’ll lose access to the channel and its message history.',
     );
+  });
+
+  it('never gets lower while it is open, whatever the text is', async () => {
+    let grown = () => undefined as unknown;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          grown = callback;
+        }
+        observe() {
+          grown();
+        }
+        disconnect() {
+          grown = () => undefined;
+        }
+      },
+    );
+    let lines = 2;
+    // As a browser: the text, but not less than the least height.
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return Math.max(lines * 20, Number.parseInt(this.style.minHeight) || 0);
+      });
+    onTestFinished(() => {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    });
+    addSend();
+    setChannelDraft(CHANNEL, 'text');
+    const dialog = await open().show();
+    const block = () => dialog.querySelector('[data-slot=alert]')?.parentElement;
+    expect(block()).toHaveStyle({ minHeight: '40px' });
+    lines = 1;
+    act(() => {
+      setChannelDraft(CHANNEL, '');
+      grown();
+    });
+    expect(block()).toHaveStyle({ minHeight: '40px' });
+    lines = 3;
+    act(() => {
+      grown();
+    });
+    expect(block()).toHaveStyle({ minHeight: '60px' });
   });
 
   it('does not keep the place for the next time it is opened', async () => {
