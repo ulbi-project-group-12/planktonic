@@ -390,7 +390,9 @@
       "signedOut": "{count, plural, =0 {There were no sessions to end.} one {# session ended.} other {# sessions ended.}}",
       "unknownTitle": "The result is unknown"
     },
-    "blockReason": "Reason for the block"
+    "blockReason": "Reason for the block",
+    "overtaken": "The card is not shown",
+    "overtakenHint": "An earlier action was answered late, so this card may be out of date. Press Refresh to read it again."
   },
   "workspaces": {
     "title": "Workspaces",

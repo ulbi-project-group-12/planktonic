@@ -16,7 +16,8 @@ import {
 } from '@/entities/platform-admin';
 import { getApiErrorCode, useAdminUser } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Chip, Typography } from '@/shared/ui';
+import { Alert, Chip, Typography } from '@/shared/ui';
+import { OvertakenAnswerError, readUserCard } from '../model/admin-user-cache';
 import { UserActions } from './user-actions';
 import { UserBadges } from './user-badges';
 
@@ -28,7 +29,10 @@ export function AdminUserPage() {
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
   const { userId } = useParams<{ userId: string }>();
-  const user = useAdminUser(userId, { query: ON_DEMAND_READ });
+  const user = useAdminUser(userId, {
+    query: { ...ON_DEMAND_READ, queryFn: readUserCard(userId) },
+  });
+  const overtaken = user.error instanceof OvertakenAnswerError;
   const missing = getApiErrorCode(user.error)?.code === 'admin.user_not_found';
   const data = missing ? undefined : user.data;
   /** An action found the user deleted: the buttons that had the focus are gone with the card. */
@@ -67,7 +71,10 @@ export function AdminUserPage() {
           <NoSuchRecord text={t('notFound')} />
         </div>
       ) : null}
-      {user.error && !missing ? (
+      {overtaken ? (
+        <Alert palette="warning" title={t('overtaken')} description={t('overtakenHint')} />
+      ) : null}
+      {user.error && !missing && !overtaken ? (
         <AdminLoadError
           error={user.error}
           onRetry={() => void user.refetch({ cancelRefetch: false })}

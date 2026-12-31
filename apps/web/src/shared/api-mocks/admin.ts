@@ -553,8 +553,8 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
   );
   let modeUntil: Date | null = options.modeUntil ?? null;
   const users = [...(options.users ?? defaultAdminUsers())];
-  const workspaces = options.workspaces ?? defaultAdminWorkspaces();
-  const stats = options.stats ?? defaultAdminStats();
+  const workspaces = [...(options.workspaces ?? defaultAdminWorkspaces())];
+  let stats = options.stats ?? defaultAdminStats();
 
   /** Every platform route answers 404 to a non-admin, whatever the method or the path. */
   const hidden = (request: Request) =>
@@ -613,6 +613,20 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
 
   const aboutUser = (id: string) => ({ targetType: 'user', targetId: id, subjectUserId: id });
 
+  /** The counters and the owners of workspaces follow a block or an unblock. */
+  const followBlock = (before: MockAdminUser, after: MockAdminUser) => {
+    const blocked = after.deactivatedAt !== null;
+    if (blocked === (before.deactivatedAt !== null)) return;
+    const deactivated = stats.users.deactivated + (blocked ? 1 : -1);
+    stats = { ...stats, users: { ...stats.users, deactivated } };
+    for (const [at, workspace] of workspaces.entries()) {
+      const owners = workspace.owners.map((owner) =>
+        owner.id === after.id ? { ...owner, deactivatedAt: after.deactivatedAt } : owner,
+      );
+      workspaces[at] = { ...workspace, owners };
+    }
+  };
+
   /** A ban, an unban or a sign-out: the refusals they share, then `change`. */
   const userAction = async (
     request: Request,
@@ -631,6 +645,7 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
     }
     const changed = change(user, parsed.data.reason);
     users[index] = changed.user;
+    followBlock(user, changed.user);
     return HttpResponse.json(changed.answer ?? changed.user);
   };
 

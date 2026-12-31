@@ -591,6 +591,164 @@ describe('actions on a user card', () => {
     expect(reasonField()).toHaveValue('Spam');
   });
 
+  describe('an answer that is overtaken', () => {
+    const staleText = 'so this card may be out of date';
+    const blockedBoris = {
+      ...boris,
+      deactivatedAt: '2026-12-01T00:00:00.000Z',
+      deactivationReason: 'Spam',
+      sessions: [],
+    };
+
+    async function send(name: string) {
+      await userEvent.click(button(name));
+      await userEvent.type(reasonField(), 'Spam');
+      await confirm(name);
+    }
+
+    /** The first answer of an action is held; the next ones are the mock's own. */
+    function holdFirst(path: string, body: object) {
+      const held = holdAnswer(() => HttpResponse.json(body));
+      server.use(http.post(`*/api/admin/users/:id/${path}`, held.handler, { once: true }));
+      return held;
+    }
+
+    /** A new Admin Mode period: the admin data is removed and the card is read again. */
+    async function readAgain(view: Awaited<ReturnType<typeof renderCard>>) {
+      view.unmount();
+      view.queryClient.removeQueries({ queryKey: getAdminUserQueryKey(userId) });
+      const next = renderWithApi(<AdminUserPage />, { queryClient: view.queryClient });
+      await screen.findByRole('heading', { level: 1, name: /Boris|Clara/ });
+      return next;
+    }
+
+    it('keeps a Refresh that ends before the answer, with its own time', async () => {
+      const refresh = holdAnswer(() => HttpResponse.json({ ...boris, name: 'Boris Fresh' }));
+      const signOut = holdFirst('sign-out', { revokedCount: 1 });
+      const { queryClient } = await renderCard();
+      const key = getAdminUserQueryKey(boris.id);
+      server.use(http.get('*/api/admin/users/:id', refresh.handler, { once: true }));
+      await userEvent.click(button('Refresh'));
+      await refresh.asked;
+      await send('Sign out everywhere');
+      await signOut.asked;
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      refresh.answer();
+      await screen.findByRole('heading', { name: 'Boris Fresh', hidden: true });
+      const freshAt = queryClient.getQueryState(key)!.dataUpdatedAt;
+      signOut.answer();
+      await closed();
+
+      expect(screen.getByRole('heading', { name: 'Boris Fresh' })).toBeVisible();
+      expect(screen.getByText('No live sessions')).toBeVisible();
+      expect(screen.getByRole('status')).toHaveTextContent('1 session ended.');
+      expect(queryClient.getQueryState(key)!.dataUpdatedAt).toBe(freshAt);
+    });
+
+    it.each([
+      ['block', 'ban', 'Block', 'Unblock', () => boris.id, blockedBoris],
+      ['unblock', 'unban', 'Unblock', 'Block', () => clara.id, { ...clara, deactivatedAt: null }],
+    ])(
+      'does not put a late %s over the action made after it',
+      async (_, path, name, nextName, id, body) => {
+        userId = id();
+        // The server has made the first change; only its answer is late.
+        openAdmin(
+          path === 'ban' ? { ...boris, ...blockedBoris } : { ...clara, deactivatedAt: null },
+        );
+        server.use(
+          http.get(
+            '*/api/admin/users/:id',
+            () => HttpResponse.json(path === 'ban' ? boris : clara),
+            { once: true },
+          ),
+        );
+        const late = holdFirst(path, body);
+        const view = await renderCard();
+        await send(name);
+        await late.asked;
+        await readAgain(view);
+        await send(nextName);
+        await closed();
+        late.answer();
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(staleText);
+        expect(screen.queryByRole('button', { name: nextName })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+        expect(
+          screen.queryByText(userId === boris.id ? 'boris@example.com' : clara.email),
+        ).not.toBeInTheDocument();
+        // Nothing reads by itself; Refresh does, and the card is back as the server has it.
+        expect(reads).toBe(2);
+        await userEvent.click(button('Refresh'));
+        expect(await screen.findByRole('button', { name })).toBeVisible();
+        expect(reads).toBe(3);
+      },
+    );
+
+    it('does not put a late sign-out over a card read after it was sent', async () => {
+      const late = holdFirst('sign-out', { revokedCount: 1 });
+      const view = await renderCard();
+      await send('Sign out everywhere');
+      await late.asked;
+      await readAgain(view);
+      expect(screen.getByText('Created')).toBeVisible();
+      late.answer();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(staleText);
+      expect(screen.queryByText('boris@example.com')).not.toBeInTheDocument();
+      expect(reads).toBe(2);
+    });
+
+    it('takes an unwatched card out of the cache, for the next visit to read', async () => {
+      const late = holdFirst('ban', blockedBoris);
+      const view = await renderCard();
+      await send('Block');
+      await late.asked;
+      const next = await readAgain(view);
+      next.unmount();
+      late.answer();
+      await settled(view.queryClient);
+
+      expect(view.queryClient.getQueryState(getAdminUserQueryKey(boris.id))).toBeUndefined();
+    });
+
+    it('says so when the answer comes while the card is being read again', async () => {
+      const late = holdFirst('ban', blockedBoris);
+      const view = await renderCard();
+      await send('Block');
+      await late.asked;
+      view.unmount();
+      view.queryClient.removeQueries({ queryKey: getAdminUserQueryKey(boris.id) });
+      const read = holdAnswer(() => HttpResponse.json(boris));
+      server.use(http.get('*/api/admin/users/:id', read.handler, { once: true }));
+      renderWithApi(<AdminUserPage />, { queryClient: view.queryClient });
+      await read.asked;
+      late.answer();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(staleText);
+      read.answer();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByText('boris@example.com')).not.toBeInTheDocument();
+    });
+  });
+
+  it('takes no focus for a card opened for a user who is already gone', async () => {
+    userId = '019a8f00-0000-7000-8000-00000000ffff';
+    renderWithApi(<AdminUserPage />);
+    await screen.findByText('There is no such user');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it('shows no reason of a block on an open account', async () => {
+    openAdmin({ ...boris, deactivationReason: 'Left over' });
+    await renderCard();
+
+    expect(screen.queryByText('Left over')).not.toBeInTheDocument();
+  });
+
   it('speaks Russian', async () => {
     renderWithApi(<AdminUserPage />, { locale: 'ru' });
     await userEvent.click(await screen.findByRole('button', { name: 'Заблокировать' }));

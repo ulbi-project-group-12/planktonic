@@ -24,9 +24,12 @@ import {
 } from '@/shared/api';
 import { Alert, Button, Field, Modal, Textarea, Typography } from '@/shared/ui';
 import {
+  applyToUserCard,
+  type CachedUserCard,
   dropOtherAdminReads,
   forgetReason,
   keepReason,
+  nextOrder,
   readReason,
   type UserAction,
 } from '../model/admin-user-cache';
@@ -95,6 +98,7 @@ export function UserActions({
     const session = getSessionStamp();
     const queryKey = getAdminUserQueryKey(user.id);
     const variables = { userId: user.id, data: { reason: text } };
+    const sentOrder = nextOrder();
 
     const answer =
       sent === 'signOut'
@@ -107,20 +111,17 @@ export function UserActions({
     dropOtherAdminReads(queryClient);
     forgetReason(queryClient, user.id, sent);
 
-    // The updater leaves a card that was taken out of the cache meanwhile where it is: out.
+    // Nobody sees the message of an answer that does not reach the card: its buttons are gone.
     if ('revokedCount' in answer) {
-      // Only the sessions are known to have changed, so the card keeps its "as of" time.
-      queryClient.setQueryData<AdminUser200>(
-        queryKey,
-        (card) => card && { ...card, sessions: [] },
-        { updatedAt: readAt },
-      );
-      setDone({ outcome: { kind: 'signedOut', count: answer.revokedCount }, readAt });
+      // Only the sessions are known to have changed, so the card keeps its "as of" time: the one
+      // it has now, as a Refresh may have ended while the action was on its way.
+      const asOf = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+      const change = (card: CachedUserCard) => ({ ...card, sessions: [] });
+      applyToUserCard(queryClient, user.id, sentOrder, change, asOf);
+      setDone({ outcome: { kind: 'signedOut', count: answer.revokedCount }, readAt: asOf });
     } else {
       const answeredAt = Date.now();
-      queryClient.setQueryData<AdminUser200>(queryKey, (card) => card && answer, {
-        updatedAt: answeredAt,
-      });
+      applyToUserCard(queryClient, user.id, sentOrder, () => answer, answeredAt);
       // A ban of a banned account changes nothing: another admin's reason stays, no letter goes.
       const kind =
         sent === 'unban'
