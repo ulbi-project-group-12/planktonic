@@ -17,7 +17,7 @@ export const GITHUB_OAUTH_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 /**
  * The error codes a `#error=…` fragment of the login or linking landing page can carry. The flow's GET routes
  * answer redirects only, so their failures reach the web app this way instead of a JSON body.
- * `auth.unauthorized` stands for a sign-in into a deactivated account.
+ * `auth.account_blocked` stands for a sign-in into a deactivated account.
  */
 export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.github_unavailable',
@@ -32,6 +32,7 @@ export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.github_email_ambiguous',
   'auth.too_many_github_requests',
   'auth.unauthorized',
+  'auth.account_blocked',
 ] as const;
 
 export const GithubOAuthErrorCodeSchema = z.enum(GITHUB_OAUTH_ERROR_CODES);
@@ -281,6 +282,7 @@ export const GITHUB_NATIVE_REFUSAL_CODES = [
   'auth.github_unlinked',
   'auth.github_account_taken',
   'auth.github_email_ambiguous',
+  'auth.account_blocked',
 ] as const;
 
 /** `403` of `native/complete`: GitHub proved the account, but it cannot sign in here. */

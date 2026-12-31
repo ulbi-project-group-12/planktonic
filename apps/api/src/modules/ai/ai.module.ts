@@ -67,6 +67,7 @@ const providerGate = {
     providerGate,
     aiTokenBudgetProvider,
   ],
+  exports: [AiRequestsService],
 })
 export class AiModule {}
 

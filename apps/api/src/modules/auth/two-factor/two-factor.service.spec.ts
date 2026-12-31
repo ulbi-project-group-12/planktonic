@@ -80,6 +80,7 @@ function setup() {
     finish: vi.fn().mockResolvedValue(undefined),
   };
   const repository = {
+    createLoginChallenge: vi.fn().mockResolvedValue(true),
     findLoginChallenge: vi.fn().mockResolvedValue({
       id: randomUUID(),
       userId,
@@ -308,5 +309,17 @@ describe('the daily limit of failed second factors at sign-in (UL-924)', () => {
   it('leaves the checks of an open session their own budget', async () => {
     await spendLimit();
     await expect(h.service.verifyStepUp(userId, totpAt(secret, step()))).resolves.toBe(true);
+  });
+});
+
+describe('the challenge after an external provider (UL-565)', () => {
+  it('gives a ticket, or says that the account was closed meanwhile', async () => {
+    const h = setup();
+    await expect(h.service.createExternalLoginChallenge(userId)).resolves.toMatch(/^[\w-]{43}$/);
+    h.repository.createLoginChallenge.mockResolvedValue(false);
+    expect(await refusal(h.service.createExternalLoginChallenge(userId))).toMatchObject({
+      status: 403,
+      body: { code: 'auth.account_blocked' },
+    });
   });
 });

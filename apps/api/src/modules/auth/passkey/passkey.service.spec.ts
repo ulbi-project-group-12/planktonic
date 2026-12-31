@@ -30,6 +30,11 @@ const SCOPE = 'passkey:manage:user';
 /** The repository's contract over a Map, with its limit, uniqueness and counter binding. */
 class MemoryPasskeys {
   rows = new Map<string, PasskeyRow>();
+  deactivated = new Set<string>();
+
+  isOwnerDeactivated(userId: string): Promise<boolean> {
+    return Promise.resolve(this.deactivated.has(userId));
+  }
 
   list(userId: string): Promise<PasskeyRow[]> {
     return Promise.resolve([...this.rows.values()].filter((row) => row.userId === userId));
@@ -397,7 +402,7 @@ describe('PasskeyService', () => {
     });
   });
 
-  it('refuses an unknown credential and a deactivated account alike', async () => {
+  it('refuses an unknown credential and an account closed meanwhile alike', async () => {
     const stranger = new SoftAuthenticator({ origin: WEB, rpId: RP_ID });
     expect(await statusOf(signIn(context, stranger))).toEqual({
       status: 401,
@@ -410,6 +415,18 @@ describe('PasskeyService', () => {
       status: 401,
       code: 'auth.passkey_invalid',
     });
+  });
+
+  it('names a blocked account only to the holder of its key (UL-565)', async () => {
+    const { authenticator, user } = await registered(context);
+    context.repository.deactivated.add(user.id);
+    context.sessions.issueForPasskey.mockClear();
+
+    expect(await statusOf(signIn(context, authenticator))).toEqual({
+      status: 403,
+      code: 'auth.account_blocked',
+    });
+    expect(context.sessions.issueForPasskey).not.toHaveBeenCalled();
   });
 
   it('removes a passkey after re-authentication, and only the account’s own', async () => {

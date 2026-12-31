@@ -36,10 +36,16 @@ interface UserOptions {
   platformRole?: PlatformRole | null;
   twoFactor?: boolean;
   emailVerified?: boolean;
+  deactivated?: boolean;
 }
 
 async function createUser(name: string, options: UserOptions = {}) {
-  const { platformRole = null, twoFactor = true, emailVerified = true } = options;
+  const {
+    platformRole = null,
+    twoFactor = true,
+    emailVerified = true,
+    deactivated = false,
+  } = options;
   return stand.prisma.user.create({
     data: {
       name,
@@ -49,6 +55,7 @@ async function createUser(name: string, options: UserOptions = {}) {
       totpEnabledAt: twoFactor ? new Date() : null,
       totpSecretEncrypted: twoFactor ? 'sealed' : null,
       platformRole,
+      deactivatedAt: deactivated ? new Date() : null,
     },
     select: { id: true, email: true },
   });
@@ -98,6 +105,7 @@ describe('platform-admin CLI', () => {
   it.each([
     ['without 2FA', { twoFactor: false }, 'platform.two_factor_required'],
     ['with an unconfirmed email', { emailVerified: false }, 'platform.email_not_verified'],
+    ['with a banned account', { deactivated: true }, 'platform.user_deactivated'],
   ])('refuses a user %s with exit code 1 and writes nothing', async (_, options, errorCode) => {
     const user = await createUser('candidate', options);
     const io = capture();

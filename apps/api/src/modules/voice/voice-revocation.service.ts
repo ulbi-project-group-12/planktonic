@@ -58,7 +58,11 @@ export class VoiceRevocationService {
    * Pending rows are checked AFTER taking `FOR UPDATE` on state rows, and every `completed_at`
    * write holds the same state `FOR UPDATE` lock, so concurrent writers never race a completion.
    */
-  async record(tx: Prisma.TransactionClient, target: VoiceMembershipTarget): Promise<void> {
+  async record(
+    tx: Prisma.TransactionClient,
+    target: VoiceMembershipTarget,
+    { forced = false }: { forced?: boolean } = {},
+  ): Promise<void> {
     if (!this.enabled) return;
     const userId = target.userId.toLowerCase();
     const protocolVersion = voiceProtocolVersion(
@@ -74,6 +78,9 @@ export class VoiceRevocationService {
     const fresh = states.filter(
       (state) => !pendingExisting.has(revocationGenerationKey(state.channelId, state.generation)),
     );
+    if (forced && fresh.length < states.length) {
+      await this.repository.forcePending(tx, userId, states);
+    }
     if (fresh.length === 0) return;
 
     // Two inserts whatever the number of channels: a workspace removal records hundreds of rows
@@ -90,6 +97,7 @@ export class VoiceRevocationService {
         generation: state.generation,
         protocolVersion,
         jobId,
+        forced,
       };
     });
     await this.outbox.addMany(
@@ -103,6 +111,25 @@ export class VoiceRevocationService {
   /** Rotates generations when access is granted back to a user. */
   async rotate(tx: Prisma.TransactionClient, target: VoiceMembershipTarget): Promise<void> {
     await this.repository.rotateGenerations(tx, target.channelIds, target.userId.toLowerCase());
+  }
+
+  /**
+   * The account was closed or signed out everywhere (UL-565): a forced `record` for every channel the
+   * user could be on a call in. Call it last, with the user's row locked: token signing share-locks
+   * that row, so no state appears after.
+   */
+  async recordEverywhere(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const channelIds = await this.repository.listStateChannelIds(tx, userId);
+    await this.record(tx, { channelIds, userId }, { forced: true });
+  }
+
+  /**
+   * The person may join again, after an unban or a sign-out: a revocation still in the queue does not
+   * end a new call of a `generation` identity. After `recordEverywhere`, in the same transaction or a later one.
+   */
+  async rotateEverywhere(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const channelIds = await this.repository.listStateChannelIds(tx, userId);
+    await this.rotate(tx, { channelIds, userId });
   }
 
   /**
@@ -135,6 +162,8 @@ export class VoiceRevocationService {
    * The bare identity step, the same for both protocols, and `completed_at` in one transaction that
    * holds the voice state `FOR UPDATE`. The decision is made only on facts read under that lock:
    * - the user may read the channel now: skip, a bare session may be their new permitted call;
+   * - unless the revocation is forced (UL-565): the memberships stayed and the call must end. A person
+   *   who has joined again since, with a bare token, reconnects once;
    * - otherwise remove the bare identity and hold the lock until `cutoff + margin`, also when the
    *   call fails.
    *
@@ -148,8 +177,8 @@ export class VoiceRevocationService {
         row.channelId,
         row.userId,
         row.id,
-        async (tx, facts, cutoff) => {
-          if (this.access.canReadChannelFacts(facts)) return;
+        async (tx, facts, cutoff, forced) => {
+          if (!forced && this.access.canReadChannelFacts(facts)) return;
           try {
             await this.rooms.removeParticipant(
               row.channelId,

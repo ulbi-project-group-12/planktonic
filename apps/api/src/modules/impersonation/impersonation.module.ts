@@ -29,6 +29,6 @@ import { ImpersonationService } from './impersonation.service.js';
     { provide: ImpersonationRefusals, useExisting: ImpersonationAuditor },
     { provide: APP_INTERCEPTOR, useClass: ImpersonationRequestInterceptor },
   ],
-  exports: [ImpersonationAuditor, ImpersonationRefusals],
+  exports: [ImpersonationAuditor, ImpersonationRefusals, ImpersonationService],
 })
 export class ImpersonationModule {}

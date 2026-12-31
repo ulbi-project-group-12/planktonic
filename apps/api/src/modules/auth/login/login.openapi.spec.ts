@@ -105,7 +105,14 @@ it('documents the login request and responses', async () => {
         },
       },
     });
-    expect(Object.keys(login?.responses ?? {}).sort()).toEqual(['200', '400', '401', '429', '503']);
+    expect(Object.keys(login?.responses ?? {}).sort()).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '503',
+    ]);
   } finally {
     await app.close();
   }

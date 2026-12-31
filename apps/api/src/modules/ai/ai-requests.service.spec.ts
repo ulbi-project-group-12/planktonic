@@ -44,8 +44,10 @@ function setup(settings = settingsStub()) {
     return Promise.resolve({ row, created: true });
   });
   const findLastReadSeq = vi.fn<AiRequestsRepository['findLastReadSeq']>().mockResolvedValue(0n);
+  const listOpenIdsOf = vi.fn<AiRequestsRepository['listOpenIdsOf']>().mockResolvedValue([]);
   const repository = {
     insertOrFind,
+    listOpenIdsOf,
     findLastReadSeq,
     findOwn: (id: string) =>
       Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
@@ -85,6 +87,7 @@ function setup(settings = settingsStub()) {
     resolve,
     consume,
     insertOrFind,
+    listOpenIdsOf,
     findLastReadSeq,
     load,
     citationsFor,
@@ -402,5 +405,27 @@ describe('AiRequestsService and the sources of an answer (UL-397)', () => {
   it('is no answer at all to an api that does not know the sources yet', () => {
     // What `toAiRequest` did before: a rollback must not show what this version hides.
     expect(AiResult.safeParse(storedAnswer({ result, readScope })).success).toBe(false);
+  });
+});
+
+describe('cancelAllOf (UL-565)', () => {
+  it('goes on past a request that finished or failed to cancel, and never throws', async () => {
+    const { service, listOpenIdsOf } = setup();
+    listOpenIdsOf.mockResolvedValueOnce(['finished', 'broken', 'open']);
+    const cancel = vi
+      .spyOn(service, 'cancelRequest')
+      .mockRejectedValueOnce(apiError(409, 'ai.request_already_finished'))
+      .mockRejectedValueOnce(new Error('no redis'))
+      .mockResolvedValueOnce({} as Awaited<ReturnType<AiRequestsService['cancelRequest']>>);
+
+    await service.cancelAllOf('user');
+    expect(cancel.mock.calls).toEqual([
+      ['finished', 'user'],
+      ['broken', 'user'],
+      ['open', 'user'],
+    ]);
+
+    listOpenIdsOf.mockRejectedValueOnce(new Error('no database'));
+    await expect(service.cancelAllOf('user')).resolves.toBeUndefined();
   });
 });

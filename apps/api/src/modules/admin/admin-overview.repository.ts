@@ -177,6 +177,7 @@ export class AdminOverviewRepository {
         email: true,
         emailVerifiedAt: true,
         deactivatedAt: true,
+        deactivationReason: true,
         totpEnabledAt: true,
         platformRole: true,
         tz: true,

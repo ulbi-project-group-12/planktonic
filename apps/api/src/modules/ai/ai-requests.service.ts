@@ -150,6 +150,25 @@ export class AiRequestsService {
   }
 
   /**
+   * Cancels every unfinished request of an account that was closed (UL-565). The worker refuses a
+   * closed account before each model call anyway; this also stops the answer being written now.
+   * Never throws: the account is closed already.
+   */
+  async cancelAllOf(userId: string): Promise<void> {
+    try {
+      for (const id of await this.repository.listOpenIdsOf(userId)) {
+        await this.cancelRequest(id, userId).catch((error: unknown) => {
+          // It finished meanwhile.
+          if (error instanceof HttpException && error.getStatus() === 409) return;
+          this.logger.warn(`AI request ${id} was not cancelled: ${String(error)}`);
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`AI requests of user ${userId} were not cancelled: ${String(error)}`);
+    }
+  }
+
+  /**
    * The request as its author may read it now. The answer is a copy of what its scope and its
    * sources say, so it goes with the right to read the scope (lead's decision 2026-12-22) and every
    * source of its prompt, cited or not: without it the request stays `DONE` with no `result`.

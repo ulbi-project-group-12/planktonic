@@ -45,6 +45,21 @@ describe('OUTBOX_EVENTS', () => {
     expect(isOutboxEventType('file.unknown')).toBe(false);
   });
 
+  it('retries an account letter for hours, in a queue of its own, with ids only (UL-565)', () => {
+    const route = OUTBOX_EVENTS['user.account_letter'];
+    const queues = Object.values(OUTBOX_EVENTS).map(({ queue }) => queue);
+    expect(queues.filter((queue) => queue === route.queue)).toHaveLength(1);
+    expect(route.options).toEqual({
+      attempts: 10,
+      backoff: { type: 'exponential', delay: 30_000 },
+    });
+    const id = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    expect(route.payload.parse({ userId: id, auditId: id, reason: 'x', email: 'y' })).toEqual({
+      userId: id,
+      auditId: id,
+    });
+  });
+
   it('gives the command of a project the priority of the channel one, and more attempts (UL-1093)', () => {
     const channel = OUTBOX_EVENTS['ai.index.channel'].options;
     const project = OUTBOX_EVENTS['ai.index.project'].options;

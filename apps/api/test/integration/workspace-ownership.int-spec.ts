@@ -1,7 +1,12 @@
 // Transfer of a workspace to another member (UL-877): access, one owner under races, the repeat
 // after a lost answer, the journal and the event.
 import { randomUUIDv7 } from 'node:crypto';
-import { ProjectKey, WORKSPACE_CHANGED_EVENT, WorkspaceChangedEvent } from '@app/contracts';
+import {
+  ProjectKey,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
+  WorkspaceSlug,
+} from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
@@ -436,6 +441,31 @@ describe('POST /api/workspaces/:slug/members/:userId/ownership', () => {
     expect(await stand.prisma.invite.count({ where: { workspaceId } })).toBe(0);
     await setDeactivated(admin, null);
     expect(await invite()).toBe(true);
+  });
+
+  it('does not let an account deactivated after the check create or join a workspace', async () => {
+    const { workspaceId } = await setup();
+    const { id: guest } = await stand.prisma.user.create({
+      data: { name: 'guest', email: `g-${randomUUIDv7()}@users.invalid`, passwordHash: '!' },
+    });
+    const tokenHash = randomUUIDv7();
+    await stand.prisma.invite.create({
+      data: {
+        workspaceId,
+        createdById: owner,
+        role: WsRole.MEMBER,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    await setDeactivated(guest, new Date());
+    const repository = stand.apps[0]!.get(WorkspaceRepository);
+
+    const input = { name: 'Late', slug: WorkspaceSlug.parse(`late-${tokenHash.slice(-12)}`) };
+    await expect(repository.createWithOwner(input, guest)).rejects.toMatchObject({ status: 401 });
+    await expect(repository.acceptInvite(tokenHash, guest)).rejects.toMatchObject({ status: 401 });
+
+    expect(await stand.prisma.workspaceMember.count({ where: { userId: guest } })).toBe(0);
   });
 
   it('does not let an account deactivated after the check create a project', async () => {

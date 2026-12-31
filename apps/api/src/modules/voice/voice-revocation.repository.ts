@@ -83,6 +83,18 @@ export class VoiceRevocationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * The channels where the user has a voice state. Signing a token writes one, so these are all the
+   * channels whose calls the user may be in.
+   */
+  async listStateChannelIds(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
+    const states = await tx.voiceAccessState.findMany({
+      where: { userId },
+      select: { channelId: true },
+    });
+    return states.map(({ channelId }) => channelId);
+  }
+
+  /**
    * Ensures a state row exists for every channel and locks them `FOR UPDATE` in ascending
    * `channel_id` order. Must be called after channel and membership locks (lock order:
    * channel → memberships → voice_access_states). Also serializes all `record` writers, which
@@ -280,7 +292,7 @@ export class VoiceRevocationRepository {
 
   /**
    * Runs `run` while holding ONE row lock: the voice state `FOR UPDATE`. It passes `tx`, the access
-   * facts read after that lock, and a fresh DB clock cutoff. If `run` succeeds, sets `completed_at`
+   * facts and the revocation's `forced` read after that lock, and a fresh DB clock cutoff. If `run` succeeds, sets `completed_at`
    * in the same transaction, then commits. So `record`, which dedups under the same lock, never
    * races a half-finished completion.
    *
@@ -294,7 +306,12 @@ export class VoiceRevocationRepository {
     channelId: string,
     userId: string,
     revocationId: string,
-    run: (tx: Prisma.TransactionClient, facts: VoiceAccessFacts, cutoff: bigint) => Promise<void>,
+    run: (
+      tx: Prisma.TransactionClient,
+      facts: VoiceAccessFacts,
+      cutoff: bigint,
+      forced: boolean,
+    ) => Promise<void>,
   ): Promise<void> {
     await this.prisma.$transaction(
       async (tx) => {
@@ -306,8 +323,15 @@ export class VoiceRevocationRepository {
         `;
         const facts = await this.readAccessFacts(tx, channelId, userId);
         if (facts !== null) {
+          // Both may have changed since the job read the row (UL-565): `recordEverywhere` makes it
+          // forced, and another copy of the job completes it. A completed one is not run again: the
+          // person may have joined anew since.
+          const [row] = await tx.$queryRaw<{ forced: boolean; completed: boolean }[]>`
+            SELECT forced, completed_at IS NOT NULL AS completed
+            FROM voice_access_revocations WHERE id = ${revocationId}::uuid`;
+          if (row?.completed) return;
           const cutoff = await queryCutoff(tx);
-          await run(tx, facts, cutoff);
+          await run(tx, facts, cutoff, row?.forced ?? false);
         }
         await tx.$executeRaw`
           UPDATE voice_access_revocations
@@ -385,9 +409,29 @@ export class VoiceRevocationRepository {
       generation: bigint;
       protocolVersion: number;
       jobId: string;
+      forced: boolean;
     }[],
   ): Promise<void> {
     await tx.voiceRevocation.createMany({ data });
+  }
+
+  /**
+   * Makes the pending revocations of the states' current generations forced: `record` adds no second
+   * row for them. Under the same state locks as `insertRevocations`.
+   */
+  async forcePending(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    states: readonly VoiceAccessStateRow[],
+  ): Promise<void> {
+    await tx.voiceRevocation.updateMany({
+      where: {
+        userId,
+        completedAt: null,
+        OR: states.map(({ channelId, generation }) => ({ channelId, generation })),
+      },
+      data: { forced: true },
+    });
   }
 
   findById(id: string): Promise<VoiceRevocationRow | null> {

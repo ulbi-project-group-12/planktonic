@@ -34,6 +34,11 @@ export type AdminUser200 = {
    * @maximum 9007199254740991
    */
   workspaceCount: number;
+  /**
+   * Why an admin closed the account (UL-565); null while it is active.
+   * @nullable
+   */
+  deactivationReason: string | null;
   tz: string;
   /** @nullable */
   locale: string | null;

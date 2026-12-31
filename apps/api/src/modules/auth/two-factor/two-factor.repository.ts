@@ -62,15 +62,17 @@ export type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
  *
  * Under that lock a password challenge is written only while the hash it verified is still the
  * account's: false, and nothing written, when a reset replaced the password since (UL-811). The
- * other kinds carry no hash and are always written.
+ * other kinds carry no hash. None is written for an account closed meanwhile (UL-565).
  */
 export async function insertLoginChallenge(
   tx: Tx,
   challenge: LoginChallengeInsert,
 ): Promise<boolean> {
   const [user] = await tx.$queryRaw<{ password_hash: string }[]>`
-    SELECT password_hash FROM users WHERE id = ${challenge.userId}::uuid FOR UPDATE`;
-  if (challenge.passwordHash !== null && user?.password_hash !== challenge.passwordHash) {
+    SELECT password_hash FROM users
+    WHERE id = ${challenge.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+  if (!user) return false;
+  if (challenge.passwordHash !== null && user.password_hash !== challenge.passwordHash) {
     return false;
   }
   const now = new Date();
@@ -368,7 +370,7 @@ export class TwoFactorRepository {
     });
   }
 
-  /** False when the password this sign-in verified is no longer the account's. */
+  /** False when the account closed, or the password this sign-in verified is no longer its own. */
   createLoginChallenge(challenge: LoginChallengeInsert): Promise<boolean> {
     return this.prisma.$transaction((tx) => insertLoginChallenge(tx, challenge));
   }

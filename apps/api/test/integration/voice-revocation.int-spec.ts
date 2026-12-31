@@ -47,6 +47,7 @@ import {
   WsRole,
 } from '../../src/generated/prisma/client.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
@@ -146,8 +147,21 @@ function harness(
   return { repository, outboxRepository, service, roomsService, queue, processor, relay };
 }
 
+async function createSession(userId: string): Promise<string> {
+  const { id } = await stand.prisma.session.create({
+    data: {
+      userId,
+      refreshTokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** A user with a live session: a join token is signed for one (UL-565). */
 async function createUser(name: string, tag: string) {
-  return stand.prisma.user.create({
+  const user = await stand.prisma.user.create({
     data: {
       emailVerifiedAt: new Date(),
       name,
@@ -156,6 +170,7 @@ async function createUser(name: string, tag: string) {
     },
     select: { id: true, name: true },
   });
+  return { ...user, sessionId: await createSession(user.id) };
 }
 
 /**
@@ -256,11 +271,13 @@ async function fixture() {
 
 async function tokenSub(
   slug: string,
-  user: { id: string; name: string },
+  user: { id: string; name: string; sessionId: string },
   channelId: string,
 ): Promise<string> {
   const app = stand.apps[0]!;
-  const token = await app.get(VoiceService, { strict: false }).issueToken(slug, channelId, user);
+  const token = await app
+    .get(VoiceService, { strict: false })
+    .issueToken(slug, channelId, user, user.sessionId);
   const config = app.get(ConfigService<Env>);
   const claims = await new TokenVerifier(
     config.getOrThrow('LIVEKIT_API_KEY', { infer: true }),
@@ -864,8 +881,8 @@ describe('voice access revocation (UL-767)', () => {
         legacyConfig,
       );
       const genVoice = app.get(VoiceService, { strict: false });
-      const bareJwt = await legacyVoice.issueToken(slug, pub.id, member);
-      const genJwt = await genVoice.issueToken(slug, pub.id, member);
+      const bareJwt = await legacyVoice.issueToken(slug, pub.id, member, member.sessionId);
+      const genJwt = await genVoice.issueToken(slug, pub.id, member, member.sessionId);
       expect((await verifier.verify(bareJwt.token)).sub).toBe(member.id);
       expect((await verifier.verify(genJwt.token)).sub).toBe(`v2:${member.id}:1`);
 
@@ -998,7 +1015,7 @@ describe('voice access revocation (UL-767)', () => {
       });
       await ws.addProjectMember(slug, 'WEB', DEFAULT_AUTHOR_ID, member.id);
       // API rolled back to legacy: the new permitted token for `pub` carries BARE identity.
-      const rolledBackToken = await legacyVoice.issueToken(slug, pub.id, member);
+      const rolledBackToken = await legacyVoice.issueToken(slug, pub.id, member, member.sessionId);
       expect((await verifier.verify(rolledBackToken.token)).sub).toBe(member.id);
 
       fake.calls.length = 0;
@@ -1421,7 +1438,12 @@ describe('voice access revocation (UL-767)', () => {
         where: { channelId: b.priv.id, recipientId: b.member.id },
       });
       await channels.acceptInvite(b.slug, b.priv.id, invite.id, b.member.id);
-      const legacyJwt = await legacyVoiceService().issueToken(b.slug, b.priv.id, b.member);
+      const legacyJwt = await legacyVoiceService().issueToken(
+        b.slug,
+        b.priv.id,
+        b.member,
+        b.member.sessionId,
+      );
       const baseConfig = stand.apps[0]!.get(ConfigService<Env>);
       const claims = await new TokenVerifier(
         baseConfig.getOrThrow('LIVEKIT_API_KEY', { infer: true }),
@@ -1468,7 +1490,7 @@ describe('voice access revocation (UL-767)', () => {
       try {
         // Refused before the voice state lock: queueing there would hold the channel row too.
         const error: unknown = await legacyVoiceService()
-          .issueToken(slug, priv.id, member)
+          .issueToken(slug, priv.id, member, member.sessionId)
           .then(
             () => undefined,
             (reason: unknown) => reason,
@@ -1581,7 +1603,7 @@ describe('voice access revocation (UL-767)', () => {
         await stand.prisma.channelMember.create({
           data: { channelId: priv.id, userId: member.id, role: ChannelRole.MEMBER },
         });
-        const token = legacyVoiceService().issueToken(slug, priv.id, member);
+        const token = legacyVoiceService().issueToken(slug, priv.id, member, member.sessionId);
         tasks.push(token);
         await waitFor(async () => {
           if ((await lockWaiters()) === 0) {
@@ -1666,6 +1688,7 @@ describe('voice access revocation (UL-767)', () => {
         slug,
         priv.id,
         member,
+        member.sessionId,
       );
       const claims = await tokenVerifier().verify(token.token);
       expect(claims.sub).toBe(`v2:${member.id}:1`);
@@ -1847,7 +1870,7 @@ describe('voice access revocation (UL-767)', () => {
         return releaseToken.promise.then(() => originalToJwt.call(this));
       });
 
-      const tokenPromise = legacyVoiceService().issueToken(slug, priv.id, member);
+      const tokenPromise = legacyVoiceService().issueToken(slug, priv.id, member, member.sessionId);
       await signingEntered.promise;
 
       const fake = fakeLiveKit();
@@ -1933,7 +1956,12 @@ describe('voice access revocation (UL-767)', () => {
       expect(state.generation).toBe(1n);
 
       // User gets a new permitted bare token and joins with it (bare identity session).
-      const rejoinToken = await legacyVoiceService().issueToken(slug, priv.id, member);
+      const rejoinToken = await legacyVoiceService().issueToken(
+        slug,
+        priv.id,
+        member,
+        member.sessionId,
+      );
       const rejoinClaims = await tokenVerifier().verify(rejoinToken.token);
       expect(rejoinClaims.sub).toBe(member.id);
       live.add(member.id);
@@ -2000,7 +2028,12 @@ describe('voice access revocation (UL-767)', () => {
         ).generation,
       ).toBe(1n);
 
-      const rejoinToken = await legacyVoiceService().issueToken(slug, pub.id, member);
+      const rejoinToken = await legacyVoiceService().issueToken(
+        slug,
+        pub.id,
+        member,
+        member.sessionId,
+      );
       const rejoinClaims = await tokenVerifier().verify(rejoinToken.token);
       live.add(member.id);
 
@@ -2059,7 +2092,7 @@ describe('voice access revocation (UL-767)', () => {
         expect(st.generation).toBe(1n);
       }
 
-      const dmToken = await legacyVoiceService().issueToken(slug, dm.id, member);
+      const dmToken = await legacyVoiceService().issueToken(slug, dm.id, member, member.sessionId);
       expect((await tokenVerifier().verify(dmToken.token)).sub).toBe(member.id);
 
       // Second workspace removal: new pending revocations for DM and GROUP of same generation 1.
@@ -2093,7 +2126,12 @@ describe('voice access revocation (UL-767)', () => {
     async () => {
       const { slug, pub, member, ownerId } = await fixture();
       // Old permitted bare token issued BEFORE removal: must be covered by cutoff (nbf < cutoff).
-      const oldToken = await legacyVoiceService().issueToken(slug, pub.id, member);
+      const oldToken = await legacyVoiceService().issueToken(
+        slug,
+        pub.id,
+        member,
+        member.sessionId,
+      );
       const oldClaims = await tokenVerifier().verify(oldToken.token);
 
       const ws = stand.apps[0]!.get(WorkspaceService, { strict: false });
@@ -2140,7 +2178,7 @@ describe('voice access revocation (UL-767)', () => {
 
         const readdAndToken = ws
           .addProjectMember(slug, 'WEB', ownerId, member.id)
-          .then(() => legacyVoiceService().issueToken(slug, pub.id, member))
+          .then(() => legacyVoiceService().issueToken(slug, pub.id, member, member.sessionId))
           .finally(() => {
             readdSettled = true;
           });
@@ -2261,4 +2299,160 @@ describe('voice access revocation (UL-767)', () => {
       expect(typeof bareRpcs[0]?.revokeTokenTs).toBe('bigint');
     },
   );
+
+  it.each([
+    { protocol: 'legacy', rejoined: false },
+    { protocol: 'legacy', rejoined: true },
+    { protocol: 'generation', rejoined: false },
+    { protocol: 'generation', rejoined: true },
+  ] as const)(
+    '$protocol: a sign-out everywhere ends the call; joined anew: $rejoined (UL-565)',
+    { timeout: caseTimeout(1) },
+    async ({ protocol, rejoined }) => {
+      const { slug, pub, member } = await fixture();
+      const voice =
+        protocol === 'legacy'
+          ? legacyVoiceService()
+          : stand.apps[0]!.get(VoiceService, { strict: false });
+      const identity = async () => {
+        const { token } = await voice.issueToken(slug, pub.id, member, member.sessionId);
+        return (await tokenVerifier().verify(token)).sub;
+      };
+      const generation = (n: string) => `v2:${member.id}:${n}`;
+      expect(await identity()).toBe(protocol === 'legacy' ? member.id : generation('1'));
+
+      const fake = fakeLiveKit();
+      const h = harness(protocol, fake);
+      await stand.prisma.$transaction(async (tx) => {
+        await h.service.recordEverywhere(tx, member.id);
+        await h.service.rotateEverywhere(tx, member.id);
+      });
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: pub.id, userId: member.id },
+      });
+      expect(rev).toMatchObject({ generation: 1n, forced: true });
+      // The person signs in again and joins before the late job runs.
+      if (rejoined) {
+        expect(await identity()).toBe(protocol === 'legacy' ? member.id : generation('2'));
+      }
+
+      await expect(h.service.execute(rev.id)).resolves.toBe('completed');
+
+      // They may read the channel all along. A new call of `generation` is `v2:<user>:2`, never named.
+      expect(fake.calls.map((call) => call.identity)).toEqual([generation('1'), member.id]);
+    },
+  );
+
+  it.each(['legacy', 'generation'] as const)(
+    '%s: a session revoked while signing waits for the user gets no token (UL-565)',
+    { timeout: caseTimeout(1) },
+    async (protocol) => {
+      const { slug, pub, member, ownerId } = await fixture();
+      const voice =
+        protocol === 'legacy'
+          ? legacyVoiceService()
+          : stand.apps[0]!.get(VoiceService, { strict: false });
+      const toJwt = vi.spyOn(AccessToken.prototype, 'toJwt');
+      const refused = () =>
+        voice.issueToken(slug, pub.id, member, member.sessionId).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      let attempt: Promise<unknown> | undefined;
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid FROM users WHERE id = ${member.id}::uuid
+              FOR NO KEY UPDATE`;
+            attempt = refused();
+            await waitFor(async () => {
+              if ((await waitingOn(stand.prisma, holder!.pid)) === null) {
+                throw new Error('Token signing does not wait for the user row yet');
+              }
+            });
+            await tx.session.update({
+              where: { id: member.sessionId },
+              data: { revokedAt: new Date() },
+            });
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
+        expect(await attempt).toMatchObject({ status: 401 });
+      } finally {
+        await attempt;
+      }
+      // The same answer when the session had ended before the request got that far.
+      expect(await refused()).toMatchObject({ status: 401 });
+      // A live session of another person is no session of theirs.
+      const foreign = await createSession(ownerId);
+      await expect(voice.issueToken(slug, pub.id, member, foreign)).rejects.toMatchObject({
+        status: 401,
+      });
+      expect(toJwt).not.toHaveBeenCalled();
+
+      const sessionId = await createSession(member.id);
+      await expect(voice.issueToken(slug, pub.id, member, sessionId)).resolves.toBeDefined();
+    },
+  );
+
+  it('a sign-out makes a pending revocation of the same generation forced', async () => {
+    const { pub, member } = await fixture();
+    const h = harness('legacy');
+    const target = { channelIds: [pub.id], userId: member.id };
+    await stand.prisma.$transaction((tx) => h.service.record(tx, target));
+    await stand.prisma.$transaction((tx) => h.service.recordEverywhere(tx, member.id));
+
+    expect(
+      await stand.prisma.voiceRevocation.findMany({ where: { userId: member.id } }),
+    ).toMatchObject([{ channelId: pub.id, forced: true, completedAt: null }]);
+  });
+
+  it('a job that read the row before a sign-out made it forced still ends the call', async () => {
+    const { pub, member } = await fixture();
+    const fake = fakeLiveKit();
+    const h = harness('legacy', fake);
+    const target = { channelIds: [pub.id], userId: member.id };
+    await stand.prisma.$transaction((tx) => h.service.record(tx, target));
+    const { id } = await stand.prisma.voiceRevocation.findFirstOrThrow({
+      where: { userId: member.id },
+    });
+    // The generation step runs between the first read of the row and the state lock.
+    fake.setHandler(async (_room, identity) => {
+      if (identity === member.id) return;
+      await stand.prisma.$transaction((tx) => h.service.recordEverywhere(tx, member.id));
+    });
+
+    await expect(h.service.execute(id)).resolves.toBe('completed');
+
+    expect(fake.calls.map((call) => call.identity)).toEqual([`v2:${member.id}:1`, member.id]);
+  });
+
+  it('a second copy of a job does not end the call joined after the first completed', async () => {
+    const { slug, pub, member } = await fixture();
+    const fake = fakeLiveKit();
+    const h = harness('legacy', fake);
+    // Signing a token writes the voice state that the sign-out goes by.
+    await legacyVoiceService().issueToken(slug, pub.id, member, member.sessionId);
+    await stand.prisma.$transaction((tx) => h.service.recordEverywhere(tx, member.id));
+    const { id } = await stand.prisma.voiceRevocation.findFirstOrThrow({
+      where: { userId: member.id },
+    });
+    // Inside the first copy, between its read of the row and the state lock, another one finishes.
+    let nested = false;
+    fake.setHandler(async (_room, identity) => {
+      if (identity === member.id || nested) return;
+      nested = true;
+      await h.service.execute(id);
+    });
+
+    await h.service.execute(id);
+
+    expect(fake.calls.map((call) => call.identity)).toEqual([
+      `v2:${member.id}:1`,
+      `v2:${member.id}:1`,
+      member.id,
+    ]);
+  });
 });

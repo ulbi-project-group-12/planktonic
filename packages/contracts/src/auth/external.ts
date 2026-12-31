@@ -51,6 +51,7 @@ export const EXTERNAL_SIGNIN_REFUSAL_CODES = [
   'auth.external_email_ambiguous',
   'auth.external_unlinked',
   'auth.external_account_taken',
+  'auth.account_blocked',
 ] as const;
 
 /** `403`: the provider proved the identity, but it cannot sign in here. */

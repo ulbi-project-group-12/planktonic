@@ -33,6 +33,37 @@ function item(row: AdminUserRow): AdminUser {
   };
 }
 
+/** The card of one user; `sessionId` is the session of the admin who reads it. */
+export function userCard(
+  found: NonNullable<Awaited<ReturnType<AdminOverviewRepository['user']>>>,
+  sessionId: string,
+): AdminUserDetailsResponse {
+  return {
+    ...item(found),
+    deactivationReason: found.deactivationReason,
+    tz: found.tz,
+    locale: found.locale,
+    signIn: {
+      // Accounts made by a provider or an email link hold a placeholder, not a password.
+      password: found.passwordHash.startsWith('$argon2id$'),
+      passkeys: found.passkeys,
+      providers: found.providers.map((account) => ({
+        provider: account.provider,
+        login: account.providerLogin,
+      })),
+      twoFactorEnabled: found.totpEnabledAt !== null,
+    },
+    workspaces: found.memberships.map(({ role, workspace }) => ({ ...workspace, role })),
+    sessions: found.sessions.map((session) => ({
+      id: session.id,
+      createdAt: session.createdAt.toISOString(),
+      lastUsedAt: session.lastUsedAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+      current: session.id === sessionId,
+    })),
+  };
+}
+
 /** The admin overview (UL-564): counters, the users list and one user's card. */
 @Injectable()
 export class AdminOverviewService {
@@ -110,28 +141,6 @@ export class AdminOverviewService {
       });
       return user;
     });
-    return {
-      ...item(found),
-      tz: found.tz,
-      locale: found.locale,
-      signIn: {
-        // Accounts made by a provider or an email link hold a placeholder, not a password.
-        password: found.passwordHash.startsWith('$argon2id$'),
-        passkeys: found.passkeys,
-        providers: found.providers.map((account) => ({
-          provider: account.provider,
-          login: account.providerLogin,
-        })),
-        twoFactorEnabled: found.totpEnabledAt !== null,
-      },
-      workspaces: found.memberships.map(({ role, workspace }) => ({ ...workspace, role })),
-      sessions: found.sessions.map((session) => ({
-        id: session.id,
-        createdAt: session.createdAt.toISOString(),
-        lastUsedAt: session.lastUsedAt.toISOString(),
-        expiresAt: session.expiresAt.toISOString(),
-        current: session.id === sessionId,
-      })),
-    };
+    return userCard(found, sessionId);
   }
 }

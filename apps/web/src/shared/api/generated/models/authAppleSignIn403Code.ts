@@ -14,4 +14,5 @@ export const AuthAppleSignIn403Code = {
   authexternal_email_ambiguous: 'auth.external_email_ambiguous',
   authexternal_unlinked: 'auth.external_unlinked',
   authexternal_account_taken: 'auth.external_account_taken',
+  authaccount_blocked: 'auth.account_blocked',
 } as const;

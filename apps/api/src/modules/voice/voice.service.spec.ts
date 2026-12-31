@@ -22,6 +22,7 @@ const WORKSPACE_ID = '0193a4f2-0000-7000-8000-000000000001';
 const CHANNEL_ID = '0193A4F2-7C1D-7B3E-8F00-123456789ABC';
 const OTHER_CHANNEL_ID = '0193a4f2-7c1d-7b3e-8f00-999999999999';
 const USER = { id: '0193a4f2-0000-7000-8000-0000000000aa', name: 'Ada Lovelace' };
+const SESSION_ID = '0193a4f2-0000-7000-8000-0000000000cc';
 /** What the locked transaction reads: the access facts and the voice generation. */
 type LockedFacts = VoiceAccessFacts & { generation: bigint };
 const NOW = new Date('2026-12-10T12:00:00.000Z');
@@ -66,7 +67,7 @@ function setup(
       async (
         _slug: string,
         _channelId: string,
-        _userId: string,
+        _caller: { userId: string; sessionId: string },
         check: (input: VoiceAccessFacts) => void,
         sign: (input: VoiceAccessFacts, generation: bigint) => Promise<unknown>,
       ) => {
@@ -116,7 +117,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
   it('refuses a caller who cannot read the channel before the voice state is locked', async () => {
     const { service, access, lockState } = setup({ canRead: false });
 
-    expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
+    expect(await failure(service.issueToken('team', CHANNEL_ID, USER, SESSION_ID))).toEqual({
       status: 404,
       code: 'channel.not_found',
     });
@@ -130,13 +131,17 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     const pub = setup({
       facts: facts({ channel: { ...facts().channel, type: 'PUBLIC' }, channelRole: null }),
     });
-    await expect(pub.service.issueToken('team', CHANNEL_ID, USER)).resolves.toBeDefined();
+    await expect(
+      pub.service.issueToken('team', CHANNEL_ID, USER, SESSION_ID),
+    ).resolves.toBeDefined();
 
     // PRIVATE without channel membership (even a project member) → 404.
     const privMissing = setup({
       facts: facts({ channel: { ...facts().channel, type: 'PRIVATE' }, channelRole: null }),
     });
-    expect(await failure(privMissing.service.issueToken('team', CHANNEL_ID, USER))).toMatchObject({
+    expect(
+      await failure(privMissing.service.issueToken('team', CHANNEL_ID, USER, SESSION_ID)),
+    ).toMatchObject({
       status: 404,
     });
 
@@ -155,7 +160,9 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
         channelRole: 'MEMBER',
       }),
     });
-    expect(await failure(groupNoWs.service.issueToken('team', CHANNEL_ID, USER))).toMatchObject({
+    expect(
+      await failure(groupNoWs.service.issueToken('team', CHANNEL_ID, USER, SESSION_ID)),
+    ).toMatchObject({
       status: 404,
     });
 
@@ -173,12 +180,14 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
         channelRole: 'MEMBER',
       }),
     });
-    await expect(dmOk.service.issueToken('team', CHANNEL_ID, USER)).resolves.toBeDefined();
+    await expect(
+      dmOk.service.issueToken('team', CHANNEL_ID, USER, SESSION_ID),
+    ).resolves.toBeDefined();
   });
 
   it('answers 404 when no channel of this slug exists (null from withTokenAccess)', async () => {
     const { service, access } = setup({ facts: null });
-    expect(await failure(service.issueToken('other', CHANNEL_ID, USER))).toEqual({
+    expect(await failure(service.issueToken('other', CHANNEL_ID, USER, SESSION_ID))).toEqual({
       status: 404,
       code: 'channel.not_found',
     });
@@ -189,7 +198,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     const { service } = setup({
       facts: facts({ channel: { ...facts().channel, archivedAt: new Date('2026-12-01') } }),
     });
-    expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
+    expect(await failure(service.issueToken('team', CHANNEL_ID, USER, SESSION_ID))).toEqual({
       status: 403,
       code: 'voice.channel_archived',
     });
@@ -211,7 +220,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     ],
   ])('answers 503 when %s', async (_case, env) => {
     const { service } = setup({ env });
-    expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
+    expect(await failure(service.issueToken('team', CHANNEL_ID, USER, SESSION_ID))).toEqual({
       status: 503,
       code: 'voice.unavailable',
     });
@@ -219,7 +228,9 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
 
   it('does not reveal that voice is off to someone who cannot read the channel', async () => {
     const { service } = setup({ env: {}, canRead: false });
-    expect((await failure(service.issueToken('team', CHANNEL_ID, USER))).status).toBe(404);
+    expect((await failure(service.issueToken('team', CHANNEL_ID, USER, SESSION_ID))).status).toBe(
+      404,
+    );
   });
 
   it('issues a legacy 10-minute bare-identity token by default, signed before locks release', async () => {
@@ -231,7 +242,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
       return originalToJwt.call(this);
     });
     vi.mocked(repository.withTokenAccess).mockImplementationOnce(
-      async (_slug, _channelId, _userId, check, sign) => {
+      async (_slug, _channelId, _caller, check, sign) => {
         insideTransaction = true;
         try {
           check(facts());
@@ -243,7 +254,14 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     );
 
     const response = VoiceTokenResponseSchema.parse(
-      await service.issueToken('team', CHANNEL_ID, USER),
+      await service.issueToken('team', CHANNEL_ID, USER, SESSION_ID),
+    );
+    expect(repository.withTokenAccess).toHaveBeenCalledExactlyOnceWith(
+      'team',
+      CHANNEL_ID,
+      { userId: USER.id, sessionId: SESSION_ID },
+      expect.any(Function),
+      expect.any(Function),
     );
     const room = `staging:ch_${CHANNEL_ID.toLowerCase()}`;
     expect(response).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room });
@@ -282,11 +300,11 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     const first = await setup({
       protocol: 'generation',
       facts: facts({ generation: 7n }),
-    }).service.issueToken('team', CHANNEL_ID, { ...USER, id: USER.id.toUpperCase() });
+    }).service.issueToken('team', CHANNEL_ID, { ...USER, id: USER.id.toUpperCase() }, SESSION_ID);
     const second = await setup({
       protocol: 'generation',
       facts: facts({ generation: 7n }),
-    }).service.issueToken('team', CHANNEL_ID, USER);
+    }).service.issueToken('team', CHANNEL_ID, USER, SESSION_ID);
 
     expect((await verifier.verify(first.token)).sub).toBe(`v2:${USER.id}:7`);
     expect((await verifier.verify(second.token)).sub).toBe(`v2:${USER.id}:7`);
@@ -297,11 +315,11 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     const first = await setup({
       protocol: 'generation',
       facts: facts({ generation: 3n }),
-    }).service.issueToken('team', CHANNEL_ID, USER);
+    }).service.issueToken('team', CHANNEL_ID, USER, SESSION_ID);
     const second = await setup({
       protocol: 'generation',
       facts: facts({ generation: 4n, channel: { ...facts().channel, id: OTHER_CHANNEL_ID } }),
-    }).service.issueToken('team', OTHER_CHANNEL_ID, USER);
+    }).service.issueToken('team', OTHER_CHANNEL_ID, USER, SESSION_ID);
 
     const firstClaims = await verifier.verify(first.token);
     const secondClaims = await verifier.verify(second.token);
@@ -312,10 +330,10 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
   });
 
   it('uses the configured environment prefix and rejects a wrong signing secret', async () => {
-    const staging = await setup().service.issueToken('team', CHANNEL_ID, USER);
+    const staging = await setup().service.issueToken('team', CHANNEL_ID, USER, SESSION_ID);
     const prod = await setup({
       env: { ...LIVEKIT, LIVEKIT_ROOM_PREFIX: 'prod' },
-    }).service.issueToken('team', CHANNEL_ID, USER);
+    }).service.issueToken('team', CHANNEL_ID, USER, SESSION_ID);
 
     const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
     expect((await verifier.verify(staging.token)).video?.room).toBe(

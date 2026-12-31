@@ -479,6 +479,7 @@ describe('GET /admin/users/:userId', () => {
         'createdAt',
         'current',
         'deactivatedAt',
+        'deactivationReason',
         'email',
         'emailVerified',
         'expiresAt',

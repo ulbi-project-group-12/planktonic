@@ -13,6 +13,7 @@ import {
   type LoginRequest,
 } from '@app/contracts';
 import {
+  getApiErrorCode,
   getApiIssues,
   getWorkspaceListQueryOptions,
   hasApiStatus,
@@ -111,7 +112,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
         }
         await finishSignIn();
       } catch (error) {
-        if (hasApiStatus(error, 401)) {
+        if (hasApiStatus(error, 401) || getApiErrorCode(error)?.code === 'auth.account_blocked') {
           if (editsRef.current === editsAtSubmit)
             setSubmitError(apiErrorText(error, 'auth.invalid_credentials'));
           return;

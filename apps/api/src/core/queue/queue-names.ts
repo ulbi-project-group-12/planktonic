@@ -48,6 +48,8 @@ export const QUEUES = {
   aiRequestSweep: 'ai.request_sweep',
   /** Durable LiveKit voice access revocations and their recovery sweep (UL-767, ADR-0010). */
   voiceAccess: 'voice.access',
+  /** Letters to a user about a ban or an unban (UL-565, modules/admin). */
+  accountLetter: 'account.letter',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

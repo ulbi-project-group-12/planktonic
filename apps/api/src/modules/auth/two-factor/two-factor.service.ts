@@ -447,14 +447,17 @@ export class TwoFactorService {
    * The half-authenticated ticket after an external provider (Google, Apple, GitHub) proved the
    * identity. Its completion issues the session only while the verified second factor is still
    * the enabled one, like the email-link challenge: there is no password to re-check. `nextPath`
-   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it.
+   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it. An
+   * account closed since the provider answered (UL-565) is told so: the identity is proven.
    */
   async createExternalLoginChallenge(
     userId: string,
     nextPath: string | null = null,
   ): Promise<string> {
     const { ticket, challenge } = prepareExternalLoginChallenge(userId);
-    await this.repository.createLoginChallenge({ ...challenge, nextPath });
+    if (!(await this.repository.createLoginChallenge({ ...challenge, nextPath }))) {
+      throw apiError(403, 'auth.account_blocked');
+    }
     return ticket;
   }
 

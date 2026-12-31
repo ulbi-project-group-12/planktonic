@@ -90,6 +90,16 @@ voice_access_states.generation + 1`) runs inside the same transaction and only w
   - `ChannelsRepository.acceptInvite` (PRIVATE): the channel, only when `channel_members` was inserted;
   - `WorkspaceRepository.acceptInvite`: the user's `DM`/`GROUP` channels of the workspace, only when outcome is `joined`.
 
+**Forced revocations (UL-565).** A ban and a sign-out everywhere by a platform admin record for every
+channel where the user has a `voice_access_states` row, with `voice_access_revocations.forced = true`;
+a pending row of the same generation becomes forced. A sign-out rotates in the same transaction, after
+`record`; a ban leaves that to the unban. The memberships stay, so the bare step does not go by access:
+a forced row always removes the bare identity. The worker reads `forced` under the state lock, so an
+upgrade that commits while the job runs counts. In `generation` a person who has joined again is
+`v2:<user>:N+1` and stays. In `legacy` they have the same bare identity, so one who joined again before
+the job ran is disconnected once and asks for a new token; the cutoff also ends the tokens issued
+before the sign-out.
+
 Repositories accept these callbacks from services (`tx: Prisma.TransactionClient`) so no
 repository imports a service and every voice write rolls back with its membership write, including
 `40P01` retries (`withDeadlockRetry` re-runs the whole transaction).
@@ -154,8 +164,11 @@ Lock order is **channel row → membership rows (`workspace_members`, `project_m
   3. `VoiceService` checks `AccessService.canReadChannelFacts` (`404 channel.not_found` on denial) and
      the archive (`403 voice.channel_archived`). A refused caller never asks for the state lock: they
      would queue behind a running bare removal while holding the channel row.
-  4. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
-  5. LiveKit configuration (`503 voice.unavailable`), identity and `toJwt()`, **before** releasing
+  4. Read the request's session, in a statement after the lock on `users`: revoked or expired →
+     `401` (UL-565). A sign-out everywhere revokes the sessions and rotates under that lock, so a
+     request that passed the guard before it gets no token of the new generation.
+  5. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
+  6. LiveKit configuration (`503 voice.unavailable`), identity and `toJwt()`, **before** releasing
      locks.
 - Removals take channel `FOR UPDATE` (channel paths) or `workspace_members` / `project_members` `FOR
 UPDATE` on the target (workspace/project paths) first, delete memberships, then take
@@ -250,7 +263,9 @@ for the length of a removal, and two removals could still meet in opposite order
   token signed while a removal waited on locks. A fresh cutoff is safe because a v2 operation only
   removes identity generation `N` (whose issuance ended before the removal committed) and bare
   identity when policy allows; a v2 operation never touches generation `N+1`.
-- The processor skips a missing or already `completedAt` row. All `completed_at` writes happen
+- The processor skips a missing or already `completedAt` row, and reads `completed_at` again under the
+  state lock: a second copy of a job that started before the first one committed must not end a call
+  joined since (UL-565). All `completed_at` writes happen
   inside `withLockedBareRevocation` (under `voice_access_states` `FOR UPDATE`) with
   `COALESCE(completed_at, clock_timestamp())` — never outside state lock and never before required
   RPCs. The generation identity RPC (`v2:...:N`) runs before that transaction, outside locks, for rows

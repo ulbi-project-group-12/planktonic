@@ -31,7 +31,7 @@ const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
 const request = { email: 'ada@example.com', password: ' example-passphrase ' };
 const userId = '019a8f00-0000-7000-8000-000000000004';
-const findActiveByEmail = vi.fn<LoginRepository['findActiveByEmail']>();
+const findByEmail = vi.fn<LoginRepository['findByEmail']>();
 
 const attempts = {
   begin: vi.fn<LoginAttemptsStore['begin']>(),
@@ -59,7 +59,7 @@ beforeAll(async () => {
       run: (operation: (store: typeof attempts) => Promise<unknown>) => operation(attempts),
     })
     .overrideProvider(LoginRepository)
-    .useValue({ findActiveByEmail })
+    .useValue({ findByEmail })
     .overrideProvider(SessionRepository)
     .useValue({ createIfPasswordUnchanged: createSession })
     .overrideProvider(EmailLinkRepository)
@@ -105,7 +105,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  findActiveByEmail.mockReset();
+  findByEmail.mockReset();
   createSession.mockReset().mockResolvedValue(true);
   attempts.begin.mockReset().mockResolvedValue({ id: 'reservation' });
   attempts.finish.mockReset().mockResolvedValue(undefined);
@@ -138,12 +138,17 @@ describe('POST /api/auth/login', () => {
       message: 'Too many login attempts',
       retryAfterSeconds: 2,
     });
-    expect(findActiveByEmail).not.toHaveBeenCalled();
+    expect(findByEmail).not.toHaveBeenCalled();
     expect(attempts.finish).not.toHaveBeenCalled();
   });
 
   it('returns a signed access token and an httpOnly refresh cookie', async () => {
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
+    findByEmail.mockResolvedValue({
+      id: userId,
+      passwordHash,
+      totpEnabledAt: null,
+      deactivatedAt: null,
+    });
 
     const response = await login({ ...request, email: ` ${request.email} ` });
 
@@ -159,7 +164,7 @@ describe('POST /api/auth/login', () => {
     expect(claims).toMatchObject({ sub: userId });
     expect(claims.sid).toBeTypeOf('string');
     expect(claims.exp - claims.iat).toBe(15 * 60);
-    expect(findActiveByEmail).toHaveBeenCalledWith(request.email);
+    expect(findByEmail).toHaveBeenCalledWith(request.email);
     // No Accept-Language: an account without a saved language gets the default with the session.
     expect(createSession).toHaveBeenCalledWith(
       expect.objectContaining({ userId }),
@@ -177,9 +182,12 @@ describe('POST /api/auth/login', () => {
   });
 
   it('uses the same 401 response for an unknown email and a wrong password', async () => {
-    findActiveByEmail
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: userId, passwordHash, totpEnabledAt: null });
+    findByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: userId,
+      passwordHash,
+      totpEnabledAt: null,
+      deactivatedAt: null,
+    });
 
     const unknownEmail = await login({ ...request, email: 'unknown@example.com' });
     const wrongPassword = await login({ ...request, password: request.password.trim() });
@@ -195,7 +203,7 @@ describe('POST /api/auth/login', () => {
     expect(response.status).toBe(400);
     const error = ValidationErrorResponse.parse(await response.json());
     expect(error.issues.map(({ path }) => path)).toEqual(['email']);
-    expect(findActiveByEmail).not.toHaveBeenCalled();
+    expect(findByEmail).not.toHaveBeenCalled();
   });
 });
 

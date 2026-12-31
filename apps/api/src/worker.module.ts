@@ -19,6 +19,7 @@ import { QueueModule } from './core/queue/queue.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
+import { AccountLetterWorkerModule } from './modules/admin/account-letter.worker-module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
 import { AiRequestSweepModule } from './modules/ai/sweep/ai-request-sweep.module.js';
 import { AiCatalogClient } from './modules/ai/catalog/ai-catalog.client.js';
@@ -95,6 +96,8 @@ import { VoiceWorkerModule } from './modules/voice/voice.worker-module.js';
     AiRequestSweepModule,
     // Durable LiveKit voice access revocations and recovery (UL-767).
     VoiceWorkerModule,
+    // Letters about a ban and an unban (UL-565).
+    AccountLetterWorkerModule,
   ],
   providers: [
     WorkerMaintenance,

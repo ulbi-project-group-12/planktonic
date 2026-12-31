@@ -132,6 +132,28 @@ function invitationRoleAllowed(role: WsRole, targetRole: WsRole | undefined): bo
   return targetRole === MEMBER || (role === OWNER && targetRole === ADMIN);
 }
 
+/** What decides a platform route: the account and Admin Mode of the session that asks. */
+export interface PlatformAccount {
+  platformRole: string | null;
+  totpEnabledAt: Date | null;
+  adminModeUntil: Date | null;
+}
+
+/** The rule itself, for facts read by the guard or again under a lock (UL-565). */
+export function platformVerdict(
+  permission: PlatformPermission,
+  account: PlatformAccount | null,
+  adminMode: 'required' | 'optional' = 'required',
+): PlatformAccess {
+  const allowed: readonly string[] = platformRoles[permission];
+  if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
+  if (account.totpEnabledAt === null) return 'two_factor_required';
+  if (adminMode === 'optional') return 'granted';
+  // Admin Mode (ADR-0007 §4): only the session that re-entered its code, and only until then.
+  const until = account.adminModeUntil;
+  return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
+}
+
 @Injectable()
 export class AccessService {
   constructor(private readonly repository: AccessRepository) {}
@@ -151,14 +173,8 @@ export class AccessService {
     { sessionId, adminMode = 'required' }: PlatformAccessOptions = {},
   ): Promise<PlatformAccess> {
     if (!Object.hasOwn(platformRoles, permission)) return 'hidden';
-    const allowed: readonly string[] = platformRoles[permission as PlatformPermission];
     const account = await this.repository.findPlatformAccount(user.id, sessionId);
-    if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
-    if (account.totpEnabledAt === null) return 'two_factor_required';
-    if (adminMode === 'optional') return 'granted';
-    // Admin Mode (ADR-0007 §4): only the session that re-entered its code, and only until then.
-    const until = account.adminModeUntil;
-    return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
+    return platformVerdict(permission as PlatformPermission, account, adminMode);
   }
 
   /**

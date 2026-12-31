@@ -312,6 +312,21 @@ describe('AppleSignInService', () => {
     expect(h.repository.saveRefreshToken).not.toHaveBeenCalled();
   });
 
+  it('answers 403 auth.account_blocked for a deactivated linked account (UL-565)', async () => {
+    const h = harness();
+    h.data.set(NONCE_KEY, '1');
+    h.repository.findLinkWithUser.mockResolvedValue({
+      id: 'link',
+      userId: 'u',
+      user: { id: 'u', deactivatedAt: new Date() },
+    });
+
+    expect(await failure(h.signIn())).toMatchObject({
+      status: 403,
+      body: { code: 'auth.account_blocked' },
+    });
+  });
+
   it('is unavailable without a configured client id', async () => {
     const h = harness();
     h.verifier.isConfigured.mockReturnValue(false);

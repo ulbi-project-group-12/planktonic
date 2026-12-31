@@ -48,12 +48,19 @@ export class LoginService {
 
     let outcome: AttemptOutcome = 'cancelled';
     try {
-      const user = await this.repository.findActiveByEmail(email);
+      const user = await this.repository.findByEmail(email);
       const passwordHash = user?.passwordHash.startsWith('$argon2id$') ? user.passwordHash : null;
       const matches = await verify(passwordHash ?? DUMMY_PASSWORD_HASH, password);
       if (!user || !passwordHash || !matches) {
         outcome = 'failure';
         throw apiError(401, 'auth.invalid_credentials');
+      }
+
+      if (user.deactivatedAt) {
+        // Said only after the right password (UL-565), before the second factor: a wrong one gets
+        // the usual answer. Neither a failure nor a success, so the counters stay as they are.
+        outcome = 'challenge';
+        throw apiError(403, 'auth.account_blocked');
       }
 
       if (user.totpEnabledAt) {

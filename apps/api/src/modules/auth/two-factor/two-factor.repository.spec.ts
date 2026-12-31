@@ -44,6 +44,23 @@ it('locks the user before any challenge row, as a password reset does (UL-811)',
   );
 });
 
+it.each([
+  ['a password', preparePasswordLoginChallenge(USER_ID, 'hash')],
+  ['an emailed link', prepareEmailLinkLoginChallenge(USER_ID)],
+  ['a provider', prepareExternalLoginChallenge(USER_ID)],
+])('writes no challenge from %s for an account closed meanwhile (UL-565)', async (_name, made) => {
+  const { repository, order, lockUser } = setup('hash');
+  lockUser.mockImplementation(() => Promise.resolve([]));
+
+  await expect(repository.createLoginChallenge(made.challenge)).resolves.toBe(false);
+
+  expect(order).toEqual([]);
+  expect(lockUser).toHaveBeenCalledWith(
+    expect.arrayContaining([expect.stringContaining('deactivated_at IS NULL')]),
+    USER_ID,
+  );
+});
+
 it('writes no challenge from a password replaced since it was verified (UL-811)', async () => {
   const { repository, order } = setup('new hash');
   const { challenge } = preparePasswordLoginChallenge(USER_ID, 'old hash');

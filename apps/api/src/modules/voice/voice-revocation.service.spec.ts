@@ -43,8 +43,16 @@ function row(
   };
 }
 
-function setup(options: { protocol?: 'legacy' | 'generation'; voiceOff?: boolean } = {}) {
+function setup(
+  options: {
+    protocol?: 'legacy' | 'generation';
+    voiceOff?: boolean;
+    forcedUnderLock?: boolean;
+  } = {},
+) {
   const repository = {
+    listStateChannelIds: vi.fn().mockResolvedValue([]),
+    forcePending: vi.fn().mockResolvedValue(undefined),
     lockStatesForRecord: vi.fn().mockResolvedValue([]),
     listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Set<string>()),
     withLockedBareRevocation: vi.fn(),
@@ -68,7 +76,7 @@ function setup(options: { protocol?: 'legacy' | 'generation'; voiceOff?: boolean
       _channelId: string,
       _userId: string,
       revocationId: string,
-      run: (tx: unknown, facts: unknown, cutoff: bigint) => Promise<unknown>,
+      run: (tx: unknown, facts: unknown, cutoff: bigint, forced: boolean) => Promise<unknown>,
     ) => {
       await run(
         TX,
@@ -85,6 +93,7 @@ function setup(options: { protocol?: 'legacy' | 'generation'; voiceOff?: boolean
           channelRole: null,
         },
         CUTOFF,
+        options.forcedUnderLock ?? false,
       );
       await repository.markCompleted(revocationId);
     },
@@ -145,6 +154,7 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
             generation: 3n,
             protocolVersion: 1,
             jobId: OUTBOX_1,
+            forced: false,
           },
           {
             id: REV_ID_2,
@@ -153,6 +163,7 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
             generation: 1n,
             protocolVersion: 1,
             jobId: OUTBOX_2,
+            forced: false,
           },
         ],
       ],
@@ -240,6 +251,75 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
     await service.rotate(TX, { channelIds: [CHANNEL_A], userId: USER_ID.toUpperCase() });
     expect(repository.rotateGenerations).toHaveBeenCalledWith(TX, [CHANNEL_A], USER_ID);
   });
+});
+
+describe('VoiceRevocationService: every call of one user (UL-565)', () => {
+  it('records a forced end for each channel with a voice state', async () => {
+    const { service, repository } = setup();
+    repository.listStateChannelIds.mockResolvedValue([CHANNEL_A]);
+    repository.lockStatesForRecord.mockResolvedValue([
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 3n },
+    ]);
+
+    await service.recordEverywhere(TX, USER_ID);
+
+    expect(repository.listStateChannelIds).toHaveBeenCalledExactlyOnceWith(TX, USER_ID);
+    expect(repository.lockStatesForRecord).toHaveBeenCalledExactlyOnceWith(
+      TX,
+      [CHANNEL_A],
+      USER_ID,
+    );
+    expect(repository.insertRevocations).toHaveBeenCalledExactlyOnceWith(TX, [
+      expect.objectContaining({ channelId: CHANNEL_A, generation: 3n, forced: true }),
+    ]);
+    expect(repository.forcePending).not.toHaveBeenCalled();
+  });
+
+  it('makes a pending revocation of the same generation forced', async () => {
+    const { service, repository } = setup();
+    const states = [{ channelId: CHANNEL_A, userId: USER_ID, generation: 3n }];
+    repository.listStateChannelIds.mockResolvedValue([CHANNEL_A]);
+    repository.lockStatesForRecord.mockResolvedValue(states);
+    repository.listPendingRevocationGenerations.mockResolvedValue(new Set([`${CHANNEL_A}:3`]));
+
+    await service.recordEverywhere(TX, USER_ID);
+
+    expect(repository.forcePending).toHaveBeenCalledExactlyOnceWith(TX, USER_ID, states);
+    expect(repository.insertRevocations).not.toHaveBeenCalled();
+  });
+
+  it('rotates each channel with a voice state', async () => {
+    const { service, repository } = setup();
+    repository.listStateChannelIds.mockResolvedValue([CHANNEL_A, CHANNEL_B]);
+
+    await service.rotateEverywhere(TX, USER_ID);
+
+    expect(repository.rotateGenerations).toHaveBeenCalledExactlyOnceWith(
+      TX,
+      [CHANNEL_A, CHANNEL_B],
+      USER_ID,
+    );
+  });
+
+  // The row the job read first does not say it is forced: a sign-out may have upgraded it since.
+  it.each([1, 2])(
+    'protocol %i: ends the bare call of a person who may read when the row is forced under the lock',
+    async (protocolVersion) => {
+      const { service, repository, rooms, access } = setup({ forcedUnderLock: true });
+      repository.findById.mockResolvedValue(row({ protocolVersion, generation: 5n }));
+      access.canReadChannelFacts.mockReturnValue(true);
+
+      await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+
+      // Never the next generation, which a person who joined again has under `generation`.
+      expect(rooms.removeParticipant.mock.calls).toEqual([
+        [CHANNEL_A, `v2:${USER_ID}:5`, CUTOFF],
+        [CHANNEL_A, USER_ID, CUTOFF],
+      ]);
+      expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF);
+      expect(repository.markCompleted).toHaveBeenCalledExactlyOnceWith(REV_ID_1);
+    },
+  );
 });
 
 describe('VoiceRevocationService.execute (UL-767)', () => {

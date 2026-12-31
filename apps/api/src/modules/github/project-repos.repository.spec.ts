@@ -22,7 +22,9 @@ function setup(rules: object, order: string[] = []) {
   };
   const answers = [[{ role: 'MEMBER' }], [{ role: 'ADMIN' }], [repo], [channel], []];
   const tx = {
-    $queryRaw: () => Promise.resolve(answers.shift()),
+    // Answers in the order of the statements; the lock of the account's row (UL-565) answers nothing.
+    $queryRaw: (sql: TemplateStringsArray) =>
+      Promise.resolve(sql[0]?.includes('FROM users') ? [] : answers.shift()),
     projectRepo: { update },
   };
   const repository = new ProjectReposRepository({
@@ -107,7 +109,11 @@ describe('ProjectReposRepository, who sees the repository (UL-333)', () => {
       order.push('delete');
       return Promise.resolve({ count: 1 });
     });
-    const tx = { $queryRaw: () => Promise.resolve(answers.shift()), projectRepo: { deleteMany } };
+    const tx = {
+      $queryRaw: (sql: TemplateStringsArray) =>
+        Promise.resolve(sql[0]?.includes('FROM users') ? [] : answers.shift()),
+      projectRepo: { deleteMany },
+    };
     const repository = new ProjectReposRepository({
       $transaction: (work: (client: typeof tx) => unknown) => work(tx),
     } as unknown as PrismaService);

@@ -31,6 +31,12 @@ import type {
   AdminAuditExport403,
   AdminAuditExportBody,
   AdminAuditParams,
+  AdminBanUser200,
+  AdminBanUser400,
+  AdminBanUser401,
+  AdminBanUser403,
+  AdminBanUser404,
+  AdminBanUserBody,
   AdminEnterMode200,
   AdminEnterMode400,
   AdminEnterMode401,
@@ -52,6 +58,12 @@ import type {
   AdminSettings200,
   AdminSettings401,
   AdminSettings403,
+  AdminSignOutUser200,
+  AdminSignOutUser400,
+  AdminSignOutUser401,
+  AdminSignOutUser403,
+  AdminSignOutUser404,
+  AdminSignOutUserBody,
   AdminStartImpersonation201,
   AdminStartImpersonation400,
   AdminStartImpersonation401,
@@ -67,6 +79,12 @@ import type {
   AdminStopImpersonation401,
   AdminStopImpersonation403,
   AdminStopImpersonation404,
+  AdminUnbanUser200,
+  AdminUnbanUser400,
+  AdminUnbanUser401,
+  AdminUnbanUser403,
+  AdminUnbanUser404,
+  AdminUnbanUserBody,
   AdminUpdateSetting200,
   AdminUpdateSetting400,
   AdminUpdateSetting401,
@@ -192,6 +210,7 @@ import type {
   AuthListSessions401,
   AuthLogin400,
   AuthLogin401,
+  AuthLogin403,
   AuthLogin429,
   AuthLogin503,
   AuthLoginBody,
@@ -212,6 +231,7 @@ import type {
   AuthPasskeyList401,
   AuthPasskeyLogin400,
   AuthPasskeyLogin401,
+  AuthPasskeyLogin403,
   AuthPasskeyLogin429,
   AuthPasskeyLogin503,
   AuthPasskeyLoginBody,
@@ -1507,7 +1527,7 @@ export const authLogin = async (
 export const getAuthLoginMutationKey = () => ['authLogin'] as const;
 
 export const getAuthLoginMutationOptions = <
-  TError = ErrorType<AuthLogin400 | AuthLogin401 | AuthLogin429 | AuthLogin503>,
+  TError = ErrorType<AuthLogin400 | AuthLogin401 | AuthLogin403 | AuthLogin429 | AuthLogin503>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1545,13 +1565,13 @@ export const getAuthLoginMutationOptions = <
 export type AuthLoginMutationResult = NonNullable<Awaited<ReturnType<typeof authLogin>>>;
 export type AuthLoginMutationBody = AuthLoginBody;
 export type AuthLoginMutationError = ErrorType<
-  AuthLogin400 | AuthLogin401 | AuthLogin429 | AuthLogin503
+  AuthLogin400 | AuthLogin401 | AuthLogin403 | AuthLogin429 | AuthLogin503
 >;
 export type AuthLoginMutationVariables = { data: AuthLoginBody };
 
 /** @summary Sign in a user */
 export const useAuthLogin = <
-  TError = ErrorType<AuthLogin400 | AuthLogin401 | AuthLogin429 | AuthLogin503>,
+  TError = ErrorType<AuthLogin400 | AuthLogin401 | AuthLogin403 | AuthLogin429 | AuthLogin503>,
   TContext = unknown,
 >(
   options?: {
@@ -4505,7 +4525,11 @@ export const getAuthPasskeyLoginMutationKey = () => ['authPasskeyLogin'] as cons
 
 export const getAuthPasskeyLoginMutationOptions = <
   TError = ErrorType<
-    AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+    | AuthPasskeyLogin400
+    | AuthPasskeyLogin401
+    | AuthPasskeyLogin403
+    | AuthPasskeyLogin429
+    | AuthPasskeyLogin503
   >,
   TContext = unknown,
 >(options?: {
@@ -4546,7 +4570,11 @@ export type AuthPasskeyLoginMutationResult = NonNullable<
 >;
 export type AuthPasskeyLoginMutationBody = AuthPasskeyLoginBody;
 export type AuthPasskeyLoginMutationError = ErrorType<
-  AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+  | AuthPasskeyLogin400
+  | AuthPasskeyLogin401
+  | AuthPasskeyLogin403
+  | AuthPasskeyLogin429
+  | AuthPasskeyLogin503
 >;
 export type AuthPasskeyLoginMutationVariables = { data: AuthPasskeyLoginBody };
 
@@ -4556,7 +4584,11 @@ export type AuthPasskeyLoginMutationVariables = { data: AuthPasskeyLoginBody };
  */
 export const useAuthPasskeyLogin = <
   TError = ErrorType<
-    AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+    | AuthPasskeyLogin400
+    | AuthPasskeyLogin401
+    | AuthPasskeyLogin403
+    | AuthPasskeyLogin429
+    | AuthPasskeyLogin503
   >,
   TContext = unknown,
 >(
@@ -7271,6 +7303,348 @@ export function useAdminUser<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getAdminBanUserUrl = (userId: string) => {
+  return `/api/admin/users/${encodeURIComponent(String(userId))}/ban`;
+};
+
+/**
+ * Closes the account: every session ends, sockets close on all replicas, sign-in answers `auth.account_blocked`. Memberships and roles stay. The user gets a letter with the reason. Banning a banned user changes nothing.
+ * @summary Ban a user (journaled)
+ */
+export const adminBanUser = async (
+  userId: string,
+  adminBanUserBody: AdminBanUserBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminBanUser200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminBanUser200>(getAdminBanUserUrl(userId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminBanUserBody),
+  });
+};
+
+export const getAdminBanUserMutationKey = () => ['adminBanUser'] as const;
+
+export const getAdminBanUserMutationOptions = <
+  TError = ErrorType<AdminBanUser400 | AdminBanUser401 | AdminBanUser403 | AdminBanUser404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminBanUser>>,
+    TError,
+    AdminBanUserMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminBanUser>>,
+  TError,
+  AdminBanUserMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminBanUserMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminBanUser>>,
+    AdminBanUserMutationVariables
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return adminBanUser(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminBanUserMutationResult = NonNullable<Awaited<ReturnType<typeof adminBanUser>>>;
+export type AdminBanUserMutationBody = AdminBanUserBody;
+export type AdminBanUserMutationError = ErrorType<
+  AdminBanUser400 | AdminBanUser401 | AdminBanUser403 | AdminBanUser404
+>;
+export type AdminBanUserMutationVariables = { userId: string; data: AdminBanUserBody };
+
+/**
+ * Closes the account: every session ends, sockets close on all replicas, sign-in answers `auth.account_blocked`. Memberships and roles stay. The user gets a letter with the reason. Banning a banned user changes nothing.
+ * @summary Ban a user (journaled)
+ */
+export const useAdminBanUser = <
+  TError = ErrorType<AdminBanUser400 | AdminBanUser401 | AdminBanUser403 | AdminBanUser404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminBanUser>>,
+      TError,
+      AdminBanUserMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminBanUser>>,
+  TError,
+  AdminBanUserMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminBanUserMutationOptions(options), queryClient);
+};
+
+export const getAdminUnbanUserUrl = (userId: string) => {
+  return `/api/admin/users/${encodeURIComponent(String(userId))}/unban`;
+};
+
+/**
+ * The user can sign in again, with the memberships and roles from before; ended sessions stay ended. The user gets a letter. Unbanning an active user changes nothing.
+ * @summary Unban a user (journaled)
+ */
+export const adminUnbanUser = async (
+  userId: string,
+  adminUnbanUserBody: AdminUnbanUserBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUnbanUser200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminUnbanUser200>(getAdminUnbanUserUrl(userId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminUnbanUserBody),
+  });
+};
+
+export const getAdminUnbanUserMutationKey = () => ['adminUnbanUser'] as const;
+
+export const getAdminUnbanUserMutationOptions = <
+  TError = ErrorType<AdminUnbanUser400 | AdminUnbanUser401 | AdminUnbanUser403 | AdminUnbanUser404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUnbanUser>>,
+    TError,
+    AdminUnbanUserMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUnbanUser>>,
+  TError,
+  AdminUnbanUserMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminUnbanUserMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUnbanUser>>,
+    AdminUnbanUserMutationVariables
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return adminUnbanUser(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUnbanUserMutationResult = NonNullable<Awaited<ReturnType<typeof adminUnbanUser>>>;
+export type AdminUnbanUserMutationBody = AdminUnbanUserBody;
+export type AdminUnbanUserMutationError = ErrorType<
+  AdminUnbanUser400 | AdminUnbanUser401 | AdminUnbanUser403 | AdminUnbanUser404
+>;
+export type AdminUnbanUserMutationVariables = { userId: string; data: AdminUnbanUserBody };
+
+/**
+ * The user can sign in again, with the memberships and roles from before; ended sessions stay ended. The user gets a letter. Unbanning an active user changes nothing.
+ * @summary Unban a user (journaled)
+ */
+export const useAdminUnbanUser = <
+  TError = ErrorType<AdminUnbanUser400 | AdminUnbanUser401 | AdminUnbanUser403 | AdminUnbanUser404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminUnbanUser>>,
+      TError,
+      AdminUnbanUserMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminUnbanUser>>,
+  TError,
+  AdminUnbanUserMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminUnbanUserMutationOptions(options), queryClient);
+};
+
+export const getAdminSignOutUserUrl = (userId: string) => {
+  return `/api/admin/users/${encodeURIComponent(String(userId))}/sign-out`;
+};
+
+/**
+ * Ends every session of the user. The account stays active and can sign in again.
+ * @summary Sign a user out on every device (journaled)
+ */
+export const adminSignOutUser = async (
+  userId: string,
+  adminSignOutUserBody: AdminSignOutUserBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminSignOutUser200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminSignOutUser200>(getAdminSignOutUserUrl(userId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminSignOutUserBody),
+  });
+};
+
+export const getAdminSignOutUserMutationKey = () => ['adminSignOutUser'] as const;
+
+export const getAdminSignOutUserMutationOptions = <
+  TError = ErrorType<
+    AdminSignOutUser400 | AdminSignOutUser401 | AdminSignOutUser403 | AdminSignOutUser404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminSignOutUser>>,
+    TError,
+    AdminSignOutUserMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminSignOutUser>>,
+  TError,
+  AdminSignOutUserMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminSignOutUserMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminSignOutUser>>,
+    AdminSignOutUserMutationVariables
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return adminSignOutUser(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminSignOutUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminSignOutUser>>
+>;
+export type AdminSignOutUserMutationBody = AdminSignOutUserBody;
+export type AdminSignOutUserMutationError = ErrorType<
+  AdminSignOutUser400 | AdminSignOutUser401 | AdminSignOutUser403 | AdminSignOutUser404
+>;
+export type AdminSignOutUserMutationVariables = { userId: string; data: AdminSignOutUserBody };
+
+/**
+ * Ends every session of the user. The account stays active and can sign in again.
+ * @summary Sign a user out on every device (journaled)
+ */
+export const useAdminSignOutUser = <
+  TError = ErrorType<
+    AdminSignOutUser400 | AdminSignOutUser401 | AdminSignOutUser403 | AdminSignOutUser404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminSignOutUser>>,
+      TError,
+      AdminSignOutUserMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminSignOutUser>>,
+  TError,
+  AdminSignOutUserMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminSignOutUserMutationOptions(options), queryClient);
+};
+
 export const getAdminWorkspacesUrl = (params?: AdminWorkspacesParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -8142,6 +8516,359 @@ export const useAdminRestoreSetting = <
   return useMutation(getAdminRestoreSettingMutationOptions(options), queryClient);
 };
 
+export const getAiRequestCreateUrl = () => {
+  return `/api/ai/requests`;
+};
+
+/**
+ * @summary Ask the AI assistant: queue a request over a scope the caller may read
+ */
+export const aiRequestCreate = async (
+  aiRequestCreateBody: AiRequestCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AiRequest>(getAiRequestCreateUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(aiRequestCreateBody),
+  });
+};
+
+export const getAiRequestCreateMutationKey = () => ['aiRequestCreate'] as const;
+
+export const getAiRequestCreateMutationOptions = <
+  TError = ErrorType<
+    | AiRequestCreate400
+    | AiRequestCreate401
+    | AiRequestCreate403
+    | AiRequestCreate404
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
+    | AiRequestCreate503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof aiRequestCreate>>,
+    TError,
+    AiRequestCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof aiRequestCreate>>,
+  TError,
+  AiRequestCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAiRequestCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof aiRequestCreate>>,
+    AiRequestCreateMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return aiRequestCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AiRequestCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof aiRequestCreate>>
+>;
+export type AiRequestCreateMutationBody = AiRequestCreateBody;
+export type AiRequestCreateMutationError = ErrorType<
+  | AiRequestCreate400
+  | AiRequestCreate401
+  | AiRequestCreate403
+  | AiRequestCreate404
+  | RateLimitedResponse
+  | AiQuotaExhaustedResponse
+  | AiTokenBudgetExhaustedResponse
+  | AiDailyRequestsExhaustedResponse
+  | AiRequestCreate503
+>;
+export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
+
+/** @summary Ask the AI assistant: queue a request over a scope the caller may read */
+export const useAiRequestCreate = <
+  TError = ErrorType<
+    | AiRequestCreate400
+    | AiRequestCreate401
+    | AiRequestCreate403
+    | AiRequestCreate404
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
+    | AiRequestCreate503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof aiRequestCreate>>,
+      TError,
+      AiRequestCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof aiRequestCreate>>,
+  TError,
+  AiRequestCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getAiRequestCreateMutationOptions(options), queryClient);
+};
+
+export const getAiRequestGetUrl = (requestId: string) => {
+  return `/api/ai/requests/${encodeURIComponent(String(requestId))}`;
+};
+
+/**
+ * @summary Get an AI request of the caller with its status and result
+ */
+export const aiRequestGet = async (
+  requestId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  return apiFetch<AiRequest>(getAiRequestGetUrl(requestId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAiRequestGetQueryKey = (requestId: string) => {
+  return [`/api/ai/requests/${requestId}`] as const;
+};
+
+export const getAiRequestGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAiRequestGetQueryKey(requestId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof aiRequestGet>>> = ({ signal }) =>
+    aiRequestGet(requestId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: requestId !== null && requestId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AiRequestGetQueryResult = NonNullable<Awaited<ReturnType<typeof aiRequestGet>>>;
+export type AiRequestGetQueryError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>;
+
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof aiRequestGet>>,
+          TError,
+          Awaited<ReturnType<typeof aiRequestGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof aiRequestGet>>,
+          TError,
+          Awaited<ReturnType<typeof aiRequestGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAiRequestGetQueryOptions(requestId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAiRequestCancelUrl = (requestId: string) => {
+  return `/api/ai/requests/${encodeURIComponent(String(requestId))}/cancel`;
+};
+
+/**
+ * @summary Cancel a queued or running AI request of the caller
+ */
+export const aiRequestCancel = async (
+  requestId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  return apiFetch<AiRequest>(getAiRequestCancelUrl(requestId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAiRequestCancelMutationKey = () => ['aiRequestCancel'] as const;
+
+export const getAiRequestCancelMutationOptions = <
+  TError = ErrorType<
+    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof aiRequestCancel>>,
+    TError,
+    AiRequestCancelMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof aiRequestCancel>>,
+  TError,
+  AiRequestCancelMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAiRequestCancelMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof aiRequestCancel>>,
+    AiRequestCancelMutationVariables
+  > = (props) => {
+    const { requestId } = props ?? {};
+
+    return aiRequestCancel(requestId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AiRequestCancelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof aiRequestCancel>>
+>;
+
+export type AiRequestCancelMutationError = ErrorType<
+  AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+>;
+export type AiRequestCancelMutationVariables = { requestId: string };
+
+/** @summary Cancel a queued or running AI request of the caller */
+export const useAiRequestCancel = <
+  TError = ErrorType<
+    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof aiRequestCancel>>,
+      TError,
+      AiRequestCancelMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof aiRequestCancel>>,
+  TError,
+  AiRequestCancelMutationVariables,
+  TContext
+> => {
+  return useMutation(getAiRequestCancelMutationOptions(options), queryClient);
+};
+
 export const getAdminStartImpersonationUrl = () => {
   return `/api/admin/impersonations`;
 };
@@ -8664,6 +9391,115 @@ export const useAuthStopImpersonation = <
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof authStopImpersonation>>, TError, void, TContext> => {
   return useMutation(getAuthStopImpersonationMutationOptions(options), queryClient);
+};
+
+export const getVoiceCreateTokenUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/voice/token`;
+};
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const voiceCreateToken = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VoiceTokenResponse> => {
+  return apiFetch<VoiceTokenResponse>(getVoiceCreateTokenUrl(slug, channelId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getVoiceCreateTokenMutationKey = () => ['voiceCreateToken'] as const;
+
+export const getVoiceCreateTokenMutationOptions = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    TError,
+    VoiceCreateTokenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getVoiceCreateTokenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    VoiceCreateTokenMutationVariables
+  > = (props) => {
+    const { slug, channelId } = props ?? {};
+
+    return voiceCreateToken(slug, channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VoiceCreateTokenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof voiceCreateToken>>
+>;
+
+export type VoiceCreateTokenMutationError = ErrorType<
+  | VoiceCreateToken400
+  | VoiceCreateToken401
+  | VoiceCreateToken403
+  | VoiceCreateToken404
+  | VoiceCreateToken503
+>;
+export type VoiceCreateTokenMutationVariables = { slug: string; channelId: string };
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const useVoiceCreateToken = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof voiceCreateToken>>,
+      TError,
+      VoiceCreateTokenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  return useMutation(getVoiceCreateTokenMutationOptions(options), queryClient);
 };
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {
@@ -10667,115 +11503,6 @@ export const useChannelUpdate = <
   TContext
 > => {
   return useMutation(getChannelUpdateMutationOptions(options), queryClient);
-};
-
-export const getVoiceCreateTokenUrl = (slug: string, channelId: string) => {
-  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/voice/token`;
-};
-
-/**
- * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
- * @summary Get a join token for the channel's voice room
- */
-export const voiceCreateToken = async (
-  slug: string,
-  channelId: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<VoiceTokenResponse> => {
-  return apiFetch<VoiceTokenResponse>(getVoiceCreateTokenUrl(slug, channelId), {
-    ...options,
-    method: 'POST',
-  });
-};
-
-export const getVoiceCreateTokenMutationKey = () => ['voiceCreateToken'] as const;
-
-export const getVoiceCreateTokenMutationOptions = <
-  TError = ErrorType<
-    | VoiceCreateToken400
-    | VoiceCreateToken401
-    | VoiceCreateToken403
-    | VoiceCreateToken404
-    | VoiceCreateToken503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof voiceCreateToken>>,
-    TError,
-    VoiceCreateTokenMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof voiceCreateToken>>,
-  TError,
-  VoiceCreateTokenMutationVariables,
-  TContext
-> => {
-  const mutationKey = getVoiceCreateTokenMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof voiceCreateToken>>,
-    VoiceCreateTokenMutationVariables
-  > = (props) => {
-    const { slug, channelId } = props ?? {};
-
-    return voiceCreateToken(slug, channelId, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type VoiceCreateTokenMutationResult = NonNullable<
-  Awaited<ReturnType<typeof voiceCreateToken>>
->;
-
-export type VoiceCreateTokenMutationError = ErrorType<
-  | VoiceCreateToken400
-  | VoiceCreateToken401
-  | VoiceCreateToken403
-  | VoiceCreateToken404
-  | VoiceCreateToken503
->;
-export type VoiceCreateTokenMutationVariables = { slug: string; channelId: string };
-
-/**
- * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
- * @summary Get a join token for the channel's voice room
- */
-export const useVoiceCreateToken = <
-  TError = ErrorType<
-    | VoiceCreateToken400
-    | VoiceCreateToken401
-    | VoiceCreateToken403
-    | VoiceCreateToken404
-    | VoiceCreateToken503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof voiceCreateToken>>,
-      TError,
-      VoiceCreateTokenMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof voiceCreateToken>>,
-  TError,
-  VoiceCreateTokenMutationVariables,
-  TContext
-> => {
-  return useMutation(getVoiceCreateTokenMutationOptions(options), queryClient);
 };
 
 export const getFilesCreateUploadUrlUrl = () => {
@@ -21982,359 +22709,6 @@ export const useDecisionSupersede = <
   TContext
 > => {
   return useMutation(getDecisionSupersedeMutationOptions(options), queryClient);
-};
-
-export const getAiRequestCreateUrl = () => {
-  return `/api/ai/requests`;
-};
-
-/**
- * @summary Ask the AI assistant: queue a request over a scope the caller may read
- */
-export const aiRequestCreate = async (
-  aiRequestCreateBody: AiRequestCreateBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AiRequest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AiRequest>(getAiRequestCreateUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(aiRequestCreateBody),
-  });
-};
-
-export const getAiRequestCreateMutationKey = () => ['aiRequestCreate'] as const;
-
-export const getAiRequestCreateMutationOptions = <
-  TError = ErrorType<
-    | AiRequestCreate400
-    | AiRequestCreate401
-    | AiRequestCreate403
-    | AiRequestCreate404
-    | RateLimitedResponse
-    | AiQuotaExhaustedResponse
-    | AiTokenBudgetExhaustedResponse
-    | AiDailyRequestsExhaustedResponse
-    | AiRequestCreate503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof aiRequestCreate>>,
-    TError,
-    AiRequestCreateMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof aiRequestCreate>>,
-  TError,
-  AiRequestCreateMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAiRequestCreateMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof aiRequestCreate>>,
-    AiRequestCreateMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return aiRequestCreate(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AiRequestCreateMutationResult = NonNullable<
-  Awaited<ReturnType<typeof aiRequestCreate>>
->;
-export type AiRequestCreateMutationBody = AiRequestCreateBody;
-export type AiRequestCreateMutationError = ErrorType<
-  | AiRequestCreate400
-  | AiRequestCreate401
-  | AiRequestCreate403
-  | AiRequestCreate404
-  | RateLimitedResponse
-  | AiQuotaExhaustedResponse
-  | AiTokenBudgetExhaustedResponse
-  | AiDailyRequestsExhaustedResponse
-  | AiRequestCreate503
->;
-export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
-
-/** @summary Ask the AI assistant: queue a request over a scope the caller may read */
-export const useAiRequestCreate = <
-  TError = ErrorType<
-    | AiRequestCreate400
-    | AiRequestCreate401
-    | AiRequestCreate403
-    | AiRequestCreate404
-    | RateLimitedResponse
-    | AiQuotaExhaustedResponse
-    | AiTokenBudgetExhaustedResponse
-    | AiDailyRequestsExhaustedResponse
-    | AiRequestCreate503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof aiRequestCreate>>,
-      TError,
-      AiRequestCreateMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof aiRequestCreate>>,
-  TError,
-  AiRequestCreateMutationVariables,
-  TContext
-> => {
-  return useMutation(getAiRequestCreateMutationOptions(options), queryClient);
-};
-
-export const getAiRequestGetUrl = (requestId: string) => {
-  return `/api/ai/requests/${encodeURIComponent(String(requestId))}`;
-};
-
-/**
- * @summary Get an AI request of the caller with its status and result
- */
-export const aiRequestGet = async (
-  requestId: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AiRequest> => {
-  return apiFetch<AiRequest>(getAiRequestGetUrl(requestId), {
-    ...options,
-    method: 'GET',
-  });
-};
-
-export const getAiRequestGetQueryKey = (requestId: string) => {
-  return [`/api/ai/requests/${requestId}`] as const;
-};
-
-export const getAiRequestGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof aiRequestGet>>,
-  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
->(
-  requestId: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getAiRequestGetQueryKey(requestId);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof aiRequestGet>>> = ({ signal }) =>
-    aiRequestGet(requestId, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: requestId !== null && requestId !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type AiRequestGetQueryResult = NonNullable<Awaited<ReturnType<typeof aiRequestGet>>>;
-export type AiRequestGetQueryError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>;
-
-/** @summary Get an AI request of the caller with its status and result */
-export function useAiRequestGet<
-  TData = Awaited<ReturnType<typeof aiRequestGet>>,
-  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
->(
-  requestId: string,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof aiRequestGet>>,
-          TError,
-          Awaited<ReturnType<typeof aiRequestGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get an AI request of the caller with its status and result */
-export function useAiRequestGet<
-  TData = Awaited<ReturnType<typeof aiRequestGet>>,
-  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
->(
-  requestId: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof aiRequestGet>>,
-          TError,
-          Awaited<ReturnType<typeof aiRequestGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get an AI request of the caller with its status and result */
-export function useAiRequestGet<
-  TData = Awaited<ReturnType<typeof aiRequestGet>>,
-  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
->(
-  requestId: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get an AI request of the caller with its status and result */
-export function useAiRequestGet<
-  TData = Awaited<ReturnType<typeof aiRequestGet>>,
-  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
->(
-  requestId: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getAiRequestGetQueryOptions(requestId, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export const getAiRequestCancelUrl = (requestId: string) => {
-  return `/api/ai/requests/${encodeURIComponent(String(requestId))}/cancel`;
-};
-
-/**
- * @summary Cancel a queued or running AI request of the caller
- */
-export const aiRequestCancel = async (
-  requestId: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AiRequest> => {
-  return apiFetch<AiRequest>(getAiRequestCancelUrl(requestId), {
-    ...options,
-    method: 'POST',
-  });
-};
-
-export const getAiRequestCancelMutationKey = () => ['aiRequestCancel'] as const;
-
-export const getAiRequestCancelMutationOptions = <
-  TError = ErrorType<
-    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof aiRequestCancel>>,
-    TError,
-    AiRequestCancelMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof aiRequestCancel>>,
-  TError,
-  AiRequestCancelMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAiRequestCancelMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof aiRequestCancel>>,
-    AiRequestCancelMutationVariables
-  > = (props) => {
-    const { requestId } = props ?? {};
-
-    return aiRequestCancel(requestId, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AiRequestCancelMutationResult = NonNullable<
-  Awaited<ReturnType<typeof aiRequestCancel>>
->;
-
-export type AiRequestCancelMutationError = ErrorType<
-  AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
->;
-export type AiRequestCancelMutationVariables = { requestId: string };
-
-/** @summary Cancel a queued or running AI request of the caller */
-export const useAiRequestCancel = <
-  TError = ErrorType<
-    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof aiRequestCancel>>,
-      TError,
-      AiRequestCancelMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof aiRequestCancel>>,
-  TError,
-  AiRequestCancelMutationVariables,
-  TContext
-> => {
-  return useMutation(getAiRequestCancelMutationOptions(options), queryClient);
 };
 
 export const getUsersUpdateMeUrl = () => {

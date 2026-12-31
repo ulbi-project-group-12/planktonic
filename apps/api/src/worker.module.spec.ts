@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { OUTBOX_EVENTS } from './core/outbox/outbox-events.js';
 import { QUEUES } from './core/queue/queue-names.js';
+import { AccountLetterProcessor } from './modules/admin/account-letter.processor.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
 import { AiEmbedder } from './modules/ai/ai-embedder.js';
@@ -87,6 +88,7 @@ describe('processor registration', () => {
       AiIndexProcessor,
       AiRequestSweepProcessor,
       VoiceRevocationProcessor,
+      AccountLetterProcessor,
     ]);
   });
 });

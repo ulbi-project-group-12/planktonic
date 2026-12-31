@@ -153,6 +153,9 @@ describe('pnpm openapi:export', () => {
       'post /api/admin/impersonations Admin_startImpersonation',
       'post /api/admin/mode Admin_enterMode',
       'post /api/admin/settings/restore Admin_restoreSetting',
+      'post /api/admin/users/{userId}/ban Admin_banUser',
+      'post /api/admin/users/{userId}/sign-out Admin_signOutUser',
+      'post /api/admin/users/{userId}/unban Admin_unbanUser',
       'post /api/ai/requests AiRequest_create',
       'post /api/ai/requests/{requestId}/cancel AiRequest_cancel',
       'post /api/auth/apple Auth_appleSignIn',
@@ -517,7 +520,14 @@ describe('pnpm openapi:export', () => {
     const responsesOf = (path: string) =>
       Object.keys(document.paths[path]?.post?.responses ?? {}).sort();
 
-    expect(responsesOf('/api/auth/login/passkey')).toEqual(['200', '400', '401', '429', '503']);
+    expect(responsesOf('/api/auth/login/passkey')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '503',
+    ]);
     expect(responsesOf('/api/auth/login/passkey/options')).toEqual(['200', '429', '503']);
     // Authenticated: a failed check is a 403, so clients do not refresh and resend a spent challenge.
     expect(responsesOf('/api/auth/passkeys')).toEqual(['201', '400', '401', '403', '409', '503']);

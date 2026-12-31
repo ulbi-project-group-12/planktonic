@@ -23,6 +23,7 @@ export function mockAdminUser(n: number, part: Partial<MockAdminUser> = {}): Moc
     platformRole: null,
     lastActiveAt: '2026-11-20T10:00:00.000Z',
     workspaceCount: 0,
+    deactivationReason: null,
     tz: 'Europe/Berlin',
     locale: 'en',
     signIn: { password: true, passkeys: 0, providers: [], twoFactorEnabled: false },
@@ -84,6 +85,7 @@ export function defaultAdminUsers(): MockAdminUser[] {
     name: 'Clara Gone',
     email: 'clara@example.com',
     deactivatedAt: '2026-10-02T12:00:00.000Z',
+    deactivationReason: 'Spam in public channels',
   });
   return [anna, boris, clara];
 }

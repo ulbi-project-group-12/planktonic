@@ -219,6 +219,7 @@ export class PasskeyController {
   @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
   @ApiZodResponse(400, 'Invalid credential fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'The passkey could not be verified', HttpErrorResponse)
+  @ApiZodResponse(403, 'The account is blocked', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many passkey attempts', PasskeyRateLimitResponseSchema)
   @ApiZodResponse(503, 'Passkeys are unavailable', HttpErrorResponse)
   async signIn(

@@ -27,7 +27,7 @@ beforeAll(async () => {
 async function setup(
   options: { accessSecret?: string | null; refreshSecret?: string | null } = {},
 ) {
-  const findActiveByEmail = vi.fn<LoginRepository['findActiveByEmail']>();
+  const findByEmail = vi.fn<LoginRepository['findByEmail']>();
   const createSession = vi
     .fn<SessionRepository['createIfPasswordUnchanged']>()
     .mockResolvedValue(true);
@@ -60,7 +60,7 @@ async function setup(
           run: (operation: (store: LoginAttemptsStore) => Promise<unknown>) => operation(store),
         },
       },
-      { provide: LoginRepository, useValue: { findActiveByEmail } },
+      { provide: LoginRepository, useValue: { findByEmail } },
       {
         provide: SessionRepository,
         useValue: { createIfPasswordUnchanged: createSession },
@@ -72,7 +72,7 @@ async function setup(
   }).compile();
   return {
     service: moduleRef.get(LoginService),
-    findActiveByEmail,
+    findByEmail,
     createSession,
     createLoginChallenge,
     signAsync,
@@ -82,43 +82,84 @@ async function setup(
 
 describe('LoginService.login', () => {
   it('fails before looking up the account when the access secret is missing', async () => {
-    const { service, findActiveByEmail, signAsync } = await setup({ accessSecret: undefined });
+    const { service, findByEmail, signAsync } = await setup({ accessSecret: undefined });
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(findActiveByEmail).not.toHaveBeenCalled();
+    expect(findByEmail).not.toHaveBeenCalled();
     expect(signAsync).not.toHaveBeenCalled();
   });
 
   it('fails before looking up the account when the refresh secret is missing', async () => {
-    const { service, findActiveByEmail, signAsync } = await setup({ refreshSecret: undefined });
+    const { service, findByEmail, signAsync } = await setup({ refreshSecret: undefined });
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(findActiveByEmail).not.toHaveBeenCalled();
+    expect(findByEmail).not.toHaveBeenCalled();
     expect(signAsync).not.toHaveBeenCalled();
   });
 
   it('rejects an account with a disabled password without signing a token', async () => {
-    const { service, findActiveByEmail, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({
+    const { service, findByEmail, signAsync } = await setup();
+    findByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash: '!',
       totpEnabledAt: null,
+      deactivatedAt: null,
     });
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(signAsync).not.toHaveBeenCalled();
   });
 
+  it.each([null, new Date()])(
+    'names a blocked account after the right password only, before the second factor (UL-565)',
+    async (totpEnabledAt) => {
+      const { service, findByEmail, createSession, createLoginChallenge, store } = await setup();
+      findByEmail.mockResolvedValue({
+        id: '019a8f00-0000-7000-8000-000000000004',
+        passwordHash,
+        totpEnabledAt,
+        deactivatedAt: new Date(),
+      });
+
+      await expect(service.login(request, '127.0.0.1')).rejects.toMatchObject({
+        status: 403,
+        response: expect.objectContaining({ code: 'auth.account_blocked' }) as unknown,
+      });
+      expect(store.finish).toHaveBeenLastCalledWith(
+        request.email,
+        '127.0.0.1',
+        'reservation',
+        'challenge',
+      );
+
+      await expect(
+        service.login({ ...request, password: 'wrong-passphrase' }, '127.0.0.1'),
+      ).rejects.toMatchObject({
+        status: 401,
+        response: expect.objectContaining({ code: 'auth.invalid_credentials' }) as unknown,
+      });
+      expect(store.finish).toHaveBeenLastCalledWith(
+        request.email,
+        '127.0.0.1',
+        'reservation',
+        'failure',
+      );
+      expect(createSession).not.toHaveBeenCalled();
+      expect(createLoginChallenge).not.toHaveBeenCalled();
+    },
+  );
+
   it('answers a second-factor sign-in whose password was just replaced as a wrong password (UL-811)', async () => {
-    const { service, findActiveByEmail, createLoginChallenge, store } = await setup();
-    findActiveByEmail.mockResolvedValue({
+    const { service, findByEmail, createLoginChallenge, store } = await setup();
+    findByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
       totpEnabledAt: new Date(),
+      deactivatedAt: null,
     });
     createLoginChallenge.mockResolvedValue(null);
 
@@ -130,9 +171,9 @@ describe('LoginService.login', () => {
   });
 
   it('propagates unexpected repository errors without signing a token', async () => {
-    const { service, findActiveByEmail, signAsync, store } = await setup();
+    const { service, findByEmail, signAsync, store } = await setup();
     const failure = new Error('connection lost');
-    findActiveByEmail.mockRejectedValue(failure);
+    findByEmail.mockRejectedValue(failure);
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBe(failure);
     expect(store.finish).toHaveBeenCalledWith(
@@ -146,8 +187,13 @@ describe('LoginService.login', () => {
 
   it('creates a session and returns both tokens for valid credentials', async () => {
     const userId = '019a8f00-0000-7000-8000-000000000004';
-    const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
+    const { service, findByEmail, createSession, signAsync } = await setup();
+    findByEmail.mockResolvedValue({
+      id: userId,
+      passwordHash,
+      totpEnabledAt: null,
+      deactivatedAt: null,
+    });
     signAsync.mockImplementation((payload: { sub: string; sid: string }) =>
       Promise.resolve(`signed-${payload.sub}-${payload.sid}`),
     );
@@ -167,8 +213,13 @@ describe('LoginService.login', () => {
 
   it('gives an account without a saved language the one it signs in with (UL-451)', async () => {
     const userId = '019a8f00-0000-7000-8000-000000000004';
-    const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
+    const { service, findByEmail, createSession, signAsync } = await setup();
+    findByEmail.mockResolvedValue({
+      id: userId,
+      passwordHash,
+      totpEnabledAt: null,
+      deactivatedAt: null,
+    });
     signAsync.mockResolvedValue('signed-token');
 
     await service.login(request, '127.0.0.1', undefined, 'ru');
@@ -183,11 +234,12 @@ describe('LoginService.login', () => {
   });
 
   it('refuses the login when the password was dropped after it was verified (UL-158)', async () => {
-    const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({
+    const { service, findByEmail, createSession, signAsync } = await setup();
+    findByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
       totpEnabledAt: null,
+      deactivatedAt: null,
     });
     signAsync.mockResolvedValue('signed-token');
     // The first email-link sign-in replaced the hash between the check and the insert.
@@ -203,11 +255,12 @@ describe('LoginService.login', () => {
   });
 
   it('touches no language when the password is wrong', async () => {
-    const { service, findActiveByEmail, createSession } = await setup();
-    findActiveByEmail.mockResolvedValue({
+    const { service, findByEmail, createSession } = await setup();
+    findByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
       totpEnabledAt: null,
+      deactivatedAt: null,
     });
 
     await expect(
@@ -245,11 +298,12 @@ describe('LoginService browser detection', () => {
       'Firefox 133',
     ],
   ])('records %s without falling back to Chrome', async (_name, userAgent, browser) => {
-    const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({
+    const { service, findByEmail, createSession, signAsync } = await setup();
+    findByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
       totpEnabledAt: null,
+      deactivatedAt: null,
     });
     signAsync.mockResolvedValue('signed-token');
 

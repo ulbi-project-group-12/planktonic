@@ -42,6 +42,9 @@ model VoiceRevocation {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   /// Null while the operation is still pending; set under voice state FOR UPDATE after RPCs.
   completedAt     DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// The account was banned or signed out everywhere (UL-565): the bare session ends even though its
+  /// person may read the channel.
+  forced          Boolean   @default(false)
 
   state VoiceAccessState @relation(fields: [channelId, userId], references: [channelId, userId], onDelete: Cascade)
 

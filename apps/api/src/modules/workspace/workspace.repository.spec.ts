@@ -1,4 +1,4 @@
-import { CreateWorkspaceRequestSchema } from '@app/contracts';
+import { CreateWorkspaceRequestSchema, ProjectKey } from '@app/contracts';
 import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
@@ -77,6 +77,22 @@ describe('WorkspaceRepository.createWithOwner', () => {
     expect((refusal as HttpException).getResponse()).toMatchObject({
       code: 'platform.admin_has_no_workspace_roles',
     });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an account closed since the request was let in (UL-565)', async () => {
+    const { repository, create, lockUser } = setup();
+    lockUser.mockResolvedValue([]);
+
+    const refusal = await repository
+      .createWithOwner(input, userId)
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(HttpException);
+    expect((refusal as HttpException).getStatus()).toBe(401);
+    expect(lockUser).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('deactivated_at IS NULL')]),
+      userId,
+    );
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -183,4 +199,77 @@ describe('WorkspaceRepository.removeMember', () => {
       );
     },
   );
+});
+
+describe('the acting account is locked before its membership is read (UL-565)', () => {
+  const actorId = '019a8f00-0000-7000-8000-000000000006';
+  const targetId = '019a8f00-0000-7000-8000-000000000005';
+  const id = workspace.id;
+  const refuse = () => false;
+
+  it.each<[string, (repository: WorkspaceRepository) => Promise<unknown>]>([
+    ['updateWorkspace', (r) => r.updateWorkspace(id, actorId, { name: 'New' }, refuse)],
+    [
+      'removeMember',
+      (r) => r.removeMember(id, targetId, WsRole.MEMBER, actorId, refuse, () => 'member'),
+    ],
+    [
+      'changeMemberRole',
+      (r) => r.changeMemberRole(id, targetId, WsRole.MEMBER, WsRole.ADMIN, actorId, refuse),
+    ],
+    [
+      'createProjectWithAdmin',
+      (r) =>
+        r.createProjectWithAdmin(
+          id,
+          { name: 'P', key: ProjectKey.parse('WEB'), description: '' },
+          actorId,
+          refuse,
+        ),
+    ],
+    [
+      'updateProject',
+      (r) => r.updateProject(id, id, actorId, { name: 'P', description: '' }, refuse),
+    ],
+    [
+      'removeProjectMember',
+      (r) => r.removeProjectMember(id, id, actorId, targetId, 'admin_remove', refuse),
+    ],
+    [
+      'createInvite',
+      (r) =>
+        r.createInvite(
+          {
+            workspaceId: id,
+            createdById: actorId,
+            role: WsRole.MEMBER,
+            tokenHash: 'hash',
+            expiresAt: new Date(),
+          },
+          refuse,
+        ),
+    ],
+    ['revokeInvite', (r) => r.revokeInvite({ id, workspaceId: id }, actorId, refuse)],
+  ])('%s', async (_name, run) => {
+    const statements: { text: string; values: unknown[] }[] = [];
+    const tx = {
+      $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) => {
+        statements.push({ text: sql.join('?'), values });
+        return Promise.resolve([]);
+      },
+    };
+    const repository = new WorkspaceRepository({
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+    } as unknown as PrismaService);
+
+    await run(repository);
+
+    const locked = statements.findIndex(
+      ({ text, values }) =>
+        text.includes('FROM users WHERE id = ?::uuid FOR SHARE') && values[0] === actorId,
+    );
+    const read = statements.findIndex(({ text }) => text.includes('FROM workspace_members'));
+    expect(locked).toBeGreaterThanOrEqual(0);
+    expect(read).toBeGreaterThan(locked);
+  });
 });

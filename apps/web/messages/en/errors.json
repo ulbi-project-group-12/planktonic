@@ -93,6 +93,7 @@
       "external_email_ambiguous": "This email address matches more than one account here. Sign in another way.",
       "external_unlinked": "This account was unlinked. Sign in another way and link it again in the settings.",
       "external_account_taken": "This account is already linked to another user.",
+      "account_blocked": "This account is blocked. Contact support.",
       "invalid_credentials": "Wrong email or password",
       "password_compromised": "This password is too common or has appeared in a data breach. Choose another one.",
       "password_too_short": "Password must be at least {minimum, plural, one {# character} other {# characters}}.",
@@ -267,6 +268,7 @@
     },
     "admin": {
       "user_not_found": "There is no such user.",
+      "user_protected": "A platform admin cannot be banned or signed out here.",
       "workspace_not_found": "There is no such workspace."
     },
     "platform": {
