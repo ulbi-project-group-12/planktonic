@@ -2,42 +2,43 @@
 
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useBoard } from '@/entities/task';
+import type { BoardColumnWithTasks, BoardTask } from '@app/contracts';
+import { dueAtTimeZone, useBoard } from '@/entities/task';
 import { KanbanBoard } from '@/widgets/kanban-board';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
+import { Alert, Button, Typography } from '@/shared/ui';
+import { hasBoardFilters, matchesBoardFilters } from '../model/board-filters';
+import { useBoardFilters } from '../model/use-board-filters';
+import { useDueClock } from '../model/use-due-clock';
+import { BoardFilterPanel } from './board-filters';
+import { BoardSkeleton, boardPageClass as pageClass } from './board-skeleton';
 
 interface ProjectBoardProps {
   workspaceSlug: string;
   projectKey: string;
 }
 
-const pageClass = 'flex w-full min-w-0 flex-col gap-6 p-8';
 const linkClass = 'w-fit text-brand-text hover:underline';
 
 /**
  * The board page of a project (UL-293): the kanban board with loading, empty and no-access
  * states. The empty state still shows the columns, so a newcomer sees where tasks will go.
+ *
+ * The filters of the address (UL-302) only choose which cards are drawn: the board that is read,
+ * changed by events and moved on stays whole.
  */
 export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
   const t = useTranslations('task');
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const board = useBoard(workspaceSlug, projectKey);
+  const [filters, setFilters] = useBoardFilters();
+  // The card writes its deadline in this zone, so the due filter counts days in it too.
+  const timeZone = dueAtTimeZone();
+  const now = useDueClock(board.data, filters.due, timeZone);
 
-  if (board.isPending) {
-    return (
-      <main className={pageClass} role="status" aria-label={t('board.loading')}>
-        <Skeleton className="h-8 w-56" />
-        <div className="flex gap-4 overflow-hidden">
-          {[0, 1, 2, 3].map((index) => (
-            <Skeleton key={index} className="h-64 w-72 shrink-0" />
-          ))}
-        </div>
-      </main>
-    );
-  }
+  if (board.isPending) return <BoardSkeleton />;
 
   const notFound = board.isError && hasApiStatus(board.error, 404);
   const forbidden = board.isError && hasApiStatus(board.error, 403);
@@ -81,7 +82,14 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
     );
   }
 
-  const empty = board.data.columns.every((column) => column.tasks.length === 0);
+  const { columns } = board.data;
+  const empty = columns.every((column) => column.tasks.length === 0);
+  const isShown = (task: BoardTask, column: BoardColumnWithTasks) =>
+    matchesBoardFilters(task, column, filters, now, timeZone);
+  const nothingShown =
+    !empty &&
+    hasBoardFilters(filters) &&
+    !columns.some((column) => column.tasks.some((task) => isShown(task, column)));
   return (
     <main className={pageClass}>
       <div className="flex flex-col gap-1">
@@ -119,7 +127,30 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
           </Link>
         </div>
       ) : null}
-      <KanbanBoard board={board.data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+      <div className="flex flex-col gap-2">
+        <BoardFilterPanel
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          filters={filters}
+          onChange={setFilters}
+        />
+        {/* Always there, with the height of one line: what comes here moves nothing. */}
+        <Typography
+          as="p"
+          size="caption"
+          color="text-secondary"
+          role="status"
+          className="min-h-[1lh] truncate"
+        >
+          {nothingShown ? t('board.filters.noneOnBoard') : null}
+        </Typography>
+      </div>
+      <KanbanBoard
+        board={board.data}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        isShown={isShown}
+      />
     </main>
   );
 }

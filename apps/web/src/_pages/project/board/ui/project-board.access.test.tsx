@@ -18,6 +18,11 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectBoard } from './project-board';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/board',
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const project = { workspaceSlug: 'board-access', projectKey: 'WEB' };
 const BOARD_URL = '/api/workspaces/board-access/projects/WEB/board';
