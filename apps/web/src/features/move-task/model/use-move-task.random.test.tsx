@@ -565,7 +565,12 @@ afterEach(() => {
 
 describe('useMoveTask in random order', () => {
   // More of them: `RANDOM_ORDER_SEEDS=5000 pnpm --filter @app/web test use-move-task.random`.
-  const blockSize = Math.ceil(Number(process.env.RANDOM_ORDER_SEEDS ?? 80) / 8);
+  const seeds = Number(process.env.RANDOM_ORDER_SEEDS ?? 80);
+  if (!Number.isSafeInteger(seeds) || seeds < 1) {
+    // A mistyped number would leave the blocks empty, and they would pass.
+    throw new Error('RANDOM_ORDER_SEEDS must be a positive whole number');
+  }
+  const blockSize = Math.ceil(seeds / 8);
 
   it.each(Array.from({ length: 8 }, (_, block) => block))(
     'agrees with the plain model, seeds of block %i',
