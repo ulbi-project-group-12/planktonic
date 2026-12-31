@@ -26,6 +26,7 @@ import type { AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
 import type { AiRetrievalRequest, AiRetrievalService } from '../retrieval/ai-retrieval.service.js';
 import * as answerText from '../sources/ai-answer-text.js';
 import { AiMessageSources } from '../sources/ai-message-sources.js';
+import { AiTaskSources } from '../sources/ai-task-sources.js';
 import { QaHandler } from './qa.handler.js';
 import {
   AI_NOT_ENOUGH_TEXT,
@@ -35,6 +36,7 @@ import {
 } from './qa.prompt.js';
 
 type Row = Awaited<ReturnType<AiSourcesRepository['findSourceMessages']>>[number];
+type TaskSourceRow = Awaited<ReturnType<AiSourcesRepository['findSourceTasks']>>[number];
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const row = (n: number, bodyText: string, channelId = 'c1'): Row => ({
@@ -55,6 +57,24 @@ const hitAt = (distance: number | null, ...numbers: number[]) =>
     matchesText: distance === null,
   }) as unknown as AiRetrievalHit;
 const hit = (...numbers: number[]) => hitAt(0.5, ...numbers);
+const taskRow = (n: number, title: string, projectId = 'p1'): TaskSourceRow => ({
+  id: id(n),
+  number: n,
+  title,
+  description: '',
+  blockedReason: 'the vendor is silent',
+  projectId,
+  project: { key: 'WEB' },
+  column: { name: 'In progress' },
+});
+const taskHit = (n: number) =>
+  ({
+    sourceType: 'TASK',
+    sourceId: id(n),
+    messageIds: [],
+    distance: 0.5,
+    matchesText: false,
+  }) as unknown as AiRetrievalHit;
 
 const request = {
   id: 'request-1',
@@ -84,9 +104,16 @@ function setup({
   hits = [hit(...Array.from(rows, (_row, index) => index + 1))],
   answer = { answer: 'Because [1].', citations: [1], sufficient: true },
   locale = null,
-}: { rows?: Row[]; hits?: AiRetrievalHit[]; answer?: object; locale?: string | null } = {}) {
+  tasks = [],
+}: {
+  rows?: Row[];
+  hits?: AiRetrievalHit[];
+  answer?: object;
+  locale?: string | null;
+  tasks?: TaskSourceRow[];
+} = {}) {
   /** What the database and the access rules say now. */
-  const now = { rows, channels: ['c1', 'c2'] };
+  const now = { rows, channels: ['c1', 'c2'], tasks, projects: ['p1'] };
   const search = vi.fn<(request: AiRetrievalRequest) => Promise<AiRetrievalHit[]>>(
     async ({ confirmSend }) => {
       await confirmSend();
@@ -104,6 +131,17 @@ function setup({
   const sources = new AiMessageSources(repository, {
     listReadableChannelIds: () => Promise.resolve(now.channels),
   } as unknown as AccessService);
+  const taskSources = new AiTaskSources(
+    {
+      findSourceTasks: (_workspaceId: string, projectIds: string[], ids: string[]) =>
+        Promise.resolve(
+          now.tasks.filter((one) => projectIds.includes(one.projectId) && ids.includes(one.id)),
+        ),
+    } as unknown as AiSourcesRepository,
+    {
+      listContentReadableProjectIds: () => Promise.resolve(now.projects),
+    } as unknown as AccessService,
+  );
   /** The user messages that left the server. */
   const sent: string[] = [];
   /** One step for each model asked: its answer, or what it throws after it was asked. */
@@ -130,7 +168,9 @@ function setup({
     breaker as unknown as AiModelBreaker,
   );
   const confirmReadable = vi.fn<AiRetrievalService['confirmReadable']>((_user, _workspace, used) =>
-    used.every(({ channelId }) => now.channels.includes(channelId!))
+    used.every(({ channelId, projectId }) =>
+      channelId === null ? now.projects.includes(projectId!) : now.channels.includes(channelId),
+    )
       ? Promise.resolve()
       : Promise.reject(new AiAccessLostError()),
   );
@@ -139,6 +179,7 @@ function setup({
     sources,
     chain,
     repository,
+    taskSources,
   );
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -690,5 +731,71 @@ describe('QaHandler: failures', () => {
     await run();
     expect(search.mock.calls[0]![0].signal).toBe(controller.signal);
     expect(search.mock.calls[0]![0].confirmSend).toBe(confirmAccess);
+  });
+});
+
+describe('QaHandler: tasks (UL-391)', () => {
+  const answer = { answer: 'It waits for the vendor [1].', citations: [1], sufficient: true };
+
+  it('gives the model the live task and cites it, with its project as what was read', async () => {
+    const { run, sent } = setup({
+      rows: [],
+      hits: [taskHit(7)],
+      tasks: [taskRow(7, 'Release the app')],
+      answer,
+    });
+
+    const output = await run();
+
+    expect(sent[0]).toContain(
+      '<source id="1">{"task":"WEB-7","title":"Release the app","status":"In progress","blocked":"the vendor is silent","text":""}</source>',
+    );
+    expect(output.result).toMatchObject({
+      sufficient: true,
+      citations: [{ n: 1, sourceType: 'TASK', sourceId: id(7) }],
+    });
+    expect(output.readScope).toEqual({ channelIds: [], projectIds: ['p1'] });
+  });
+
+  it('keeps the order of the hits across messages and tasks', async () => {
+    const { run, sent } = setup({
+      rows: [row(1, 'It is small')],
+      hits: [taskHit(7), hit(1)],
+      tasks: [taskRow(7, 'Release the app')],
+      answer,
+    });
+
+    await run();
+
+    expect(sent[0]!.indexOf('Release the app')).toBeLessThan(sent[0]!.indexOf('It is small'));
+  });
+
+  it('asks no model about a task of a project the reader may not read', async () => {
+    const { run, sent } = setup({
+      rows: [],
+      hits: [taskHit(7)],
+      tasks: [taskRow(7, 'Secret release', 'p2')],
+      answer,
+    });
+
+    await expect(run()).resolves.toMatchObject(NOT_ENOUGH);
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing when the project is lost after its tasks were read', async () => {
+    const { run, sent, now, confirmReadable } = setup({
+      rows: [],
+      hits: [taskHit(7)],
+      tasks: [taskRow(7, 'Release the app')],
+      answer,
+    });
+    const check = confirmReadable.getMockImplementation()!;
+    confirmReadable.mockImplementationOnce((...args) => {
+      now.projects = [];
+      return check(...args);
+    });
+
+    expect(rootOf(await fail(run()))).toBeInstanceOf(AiAccessLostError);
+    expect(sent).toEqual([]);
   });
 });

@@ -30,11 +30,13 @@ import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
 import { AiIndexProcessor } from './index/ai-index.processor.js';
 import { ChannelIndexHandler } from './index/channel-index.handler.js';
 import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
+import { TaskIndexHandler } from './index/task-index.handler.js';
 import { ThreadIndexHandler } from './index/thread-index.handler.js';
 import { ProviderGate } from './provider-gate.js';
 import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 import { AiMessageSources } from './sources/ai-message-sources.js';
+import { AiTaskSources } from './sources/ai-task-sources.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -126,16 +128,18 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   ChannelIndexHandler,
   ChannelWindowsHandler,
   ThreadIndexHandler,
+  TaskIndexHandler,
   {
     provide: AI_INDEX_JOBS,
-    inject: [ChannelIndexHandler, ChannelWindowsHandler, ThreadIndexHandler],
+    inject: [ChannelIndexHandler, ChannelWindowsHandler, ThreadIndexHandler, TaskIndexHandler],
     useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
   },
   // The search over ai_chunks (UL-393), for the handlers of this module only.
   AiRetrievalRepository,
   AiRetrievalService,
-  // Messages as sources of a prompt (UL-946), for the handlers of this module only.
+  // Messages and tasks as sources of a prompt (UL-946, UL-391), for the handlers of this module only.
   AiMessageSources,
+  AiTaskSources,
   aiTokenBudgetProvider,
 ];
 

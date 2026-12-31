@@ -211,7 +211,7 @@ export async function seedAiEval(prisma: PrismaClient): Promise<void> {
 
 /**
  * Removes the eval workspace with everything in it, its users too. The index rows go with their
- * channels and the AI requests with the workspace; messages and tasks have to be deleted by hand, in
+ * channels and, those of tasks, with their projects, the AI requests with the workspace; messages and tasks have to be deleted by hand, in
  * the order their references allow.
  */
 export async function removeAiEval(prisma: PrismaClient): Promise<void> {

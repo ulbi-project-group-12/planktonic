@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { OutboxService } from '../../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { Prisma, PrState } from '../../../generated/prisma/client.js';
 import {
@@ -21,10 +22,12 @@ export interface AutomaticMoveResult {
  * Moves the tasks of a pull request (UL-326, UL-327, UL-328) to the end of the first column of the
  * category, each with its version and one event in its history. Call it inside the transaction that
  * wrote the pull request, after `syncTaskLinks`: that has locked these tasks by id. The column is
- * locked after them, as a move by a person does.
+ * locked after them, as a move by a person does. The column is in a task's chunk of the search index,
+ * so each move writes `ai.index.task` (UL-391).
  */
 export async function moveTasks(
   tx: Prisma.TransactionClient,
+  outbox: OutboxService,
   source: { projectId: string; pullRequestId: string; deliveryId: string },
   { taskIds, from, to, since, onlyIf }: AutomaticMove,
 ): Promise<AutomaticMoveResult> {
@@ -66,6 +69,7 @@ export async function moveTasks(
       deliveryId,
       pullRequestId,
     });
+    await outbox.add(tx, 'ai.index.task', { taskId: task.id });
     moved.push(task.id);
   }
   return { moved, noColumn: false };

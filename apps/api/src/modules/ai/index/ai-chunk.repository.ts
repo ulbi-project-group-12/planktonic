@@ -3,6 +3,7 @@ import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { type AiChunkSource, type ChannelType, Prisma } from '../../../generated/prisma/client.js';
 import { buildChannelChunks, windowEnd } from './channel-windows.js';
 import { chunkHash, type ChunkMessage, type SourceChunk } from './chunk-text.js';
+import { buildTaskChunk } from './task-chunks.js';
 import { buildThreadChunks, threadBlockEnd } from './thread-chunks.js';
 
 export interface IndexChannel {
@@ -20,7 +21,7 @@ export interface StoredChunk {
   model: string;
 }
 
-type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
+type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel' | 'task'>;
 
 /** Whose readers may find the chunks: those of the channel, or of the project without a channel. */
 export interface SourceScope {
@@ -30,7 +31,7 @@ export interface SourceScope {
 }
 
 /**
- * What the index is made from: a channel, a thread. It is cut into pieces, each named by its first
+ * What the index is made from: a channel, a thread, a task. It is cut into pieces, each named by its first
  * number (`window_seq`), so that a change touches a few of them.
  */
 export interface IndexSource {
@@ -309,6 +310,53 @@ export function threadSource(channelId: string, rootId: string): IndexSource {
       return {
         scope: channel,
         chunks: buildThreadChunks(channel.name, root, blocks, replies, model),
+      };
+    },
+  };
+}
+
+/**
+ * A task (UL-391): one chunk, found by the members of its project only, so it has no channel even
+ * when it was made from a message. Every change of its text updates its row, which `FOR SHARE` holds
+ * back.
+ */
+export function taskSource(taskId: string): IndexSource {
+  return {
+    type: 'TASK',
+    id: taskId,
+    label: `task ${taskId}`,
+    lock: (tx) => tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId}::uuid FOR SHARE`,
+    read: async (db, _pieces, model) => {
+      const task = await db.task.findUnique({
+        where: { id: taskId },
+        select: {
+          number: true,
+          title: true,
+          description: true,
+          blockedReason: true,
+          createdAt: true,
+          projectId: true,
+          project: { select: { key: true, workspaceId: true } },
+          column: { select: { name: true } },
+          events: { orderBy: { id: 'desc' }, take: 1, select: { createdAt: true } },
+        },
+      });
+      if (task === null) return null;
+      const { projectId, project, column, events } = task;
+      const chunk = buildTaskChunk(
+        {
+          key: `${project.key}-${String(task.number)}`,
+          title: task.title,
+          column: column.name,
+          blockedReason: task.blockedReason,
+          description: task.description,
+          updatedAt: events[0]?.createdAt ?? task.createdAt,
+        },
+        model,
+      );
+      return {
+        scope: { workspaceId: project.workspaceId, projectId, channelId: null },
+        chunks: [chunk],
       };
     },
   };

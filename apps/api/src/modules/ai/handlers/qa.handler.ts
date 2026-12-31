@@ -12,6 +12,7 @@ import { AiRetrievalService } from '../retrieval/ai-retrieval.service.js';
 import { cleanAnswerText } from '../sources/ai-answer-text.js';
 import { checkedCitations } from '../sources/ai-citations.js';
 import { AiMessageSources, type AiSourceDoc } from '../sources/ai-message-sources.js';
+import { AiTaskSources } from '../sources/ai-task-sources.js';
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_NOT_ENOUGH_TEXT,
@@ -28,7 +29,7 @@ type QaPrompt = ReturnType<typeof buildQaPrompt>;
 type Language = keyof typeof AI_NOT_ENOUGH_TEXT;
 
 /**
- * An answer to a question from the messages its author may read (UL-397). The search gives ids; the
+ * An answer to a question from the messages and tasks (UL-391) its author may read (UL-397). The search gives ids; the
  * texts are read by them right before each model is asked, so an edit, a deletion or a lost channel
  * counts until then. Of the answer only the numbers of those very sources become citations.
  *
@@ -49,6 +50,7 @@ export class QaHandler implements AiHandler {
     private readonly sources: AiMessageSources,
     private readonly chain: AiModelChain,
     private readonly repository: AiSourcesRepository,
+    private readonly tasks: AiTaskSources,
   ) {}
 
   async run(context: AiHandlerContext): Promise<AiHandlerOutput> {
@@ -58,13 +60,23 @@ export class QaHandler implements AiHandler {
     // Read first: a failure here costs no paid answer.
     const locale = await untilAborted(signal, this.repository.findUserLocale(userId));
     const language = languageOf(locale, question);
-    const hits = await this.search(question, context);
-    const messageIds = hits.flat();
-    if (messageIds.length === 0) return notEnough(language);
+    const found = await this.search(question, context);
+    const hits = found.map(({ ids }) => ids);
+    const sourceIds = [...new Set(hits.flat())];
+    if (sourceIds.length === 0) return notEnough(language);
+    const taskIds = found.flatMap(({ task, ids }) => (task ? ids : []));
+    const messageIds = found.flatMap(({ task, ids }) => (task ? [] : ids));
 
     let prompt: QaPrompt | undefined;
     const prepare = async () => {
-      const docs = await this.sources.read({ userId, workspaceId }, messageIds);
+      const reader = { userId, workspaceId };
+      const [messages, tasks] = await Promise.all([
+        this.sources.read(reader, messageIds),
+        this.tasks.read(reader, taskIds),
+      ]);
+      // In the order of the hits, whichever kind they are.
+      const byId = new Map([...messages, ...tasks].map((doc) => [doc.ref.id, doc]));
+      const docs = sourceIds.flatMap((id) => byId.get(id) ?? []);
       prompt = buildQaPrompt(question, docs, hits);
       // Access may have been lost while the messages were read.
       await this.retrieval.confirmReadable(userId, workspaceId, prompt.used);
@@ -102,11 +114,11 @@ export class QaHandler implements AiHandler {
     }
   }
 
-  /** The messages of each hit that may become a source, the best hit first. */
+  /** Of each hit that may become a source, the best first: the ids of its messages or its task. */
   private async search(
     question: string,
     { request, signal, confirmAccess }: AiHandlerContext,
-  ): Promise<string[][]> {
+  ): Promise<{ task: boolean; ids: string[] }[]> {
     try {
       const hits = await untilAborted(
         signal,
@@ -118,7 +130,13 @@ export class QaHandler implements AiHandler {
           signal,
         }),
       );
-      return hits.filter(isQaCandidate).map(({ messageIds }) => messageIds);
+      return hits
+        .filter(isQaCandidate)
+        .map(({ sourceType, sourceId, messageIds }) =>
+          sourceType === 'TASK'
+            ? { task: true, ids: [sourceId] }
+            : { task: false, ids: messageIds },
+        );
     } catch (error) {
       if (error instanceof AiEmbedNotConfiguredError) {
         this.logger.warn(`AI request ${request.id}: questions need the EMBED_* variables`);

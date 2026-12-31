@@ -1876,7 +1876,10 @@ describe('task assignee (UL-278)', () => {
       const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
       expect(task).toMatchObject({ assigneeId: null, version: 1 });
       expect(await stand.prisma.taskEvent.count()).toBe(0);
-      expect(await stand.prisma.outbox.count()).toBe(0);
+      // The row of the creation (UL-391) is not the patch's.
+      expect(await stand.prisma.outbox.count({ where: { type: { not: 'ai.index.task' } } })).toBe(
+        0,
+      );
     });
 
     it('gives one job when the relay retries after a crash', async () => {
