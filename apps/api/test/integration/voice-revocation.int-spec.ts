@@ -2347,7 +2347,7 @@ describe('voice access revocation (UL-767)', () => {
     '%s: a session revoked while signing waits for the user gets no token (UL-565)',
     { timeout: caseTimeout(1) },
     async (protocol) => {
-      const { slug, pub, member } = await fixture();
+      const { slug, pub, member, ownerId } = await fixture();
       const voice =
         protocol === 'legacy'
           ? legacyVoiceService()
@@ -2385,6 +2385,11 @@ describe('voice access revocation (UL-767)', () => {
       }
       // The same answer when the session had ended before the request got that far.
       expect(await refused()).toMatchObject({ status: 401 });
+      // A live session of another person is no session of theirs.
+      const foreign = await createSession(ownerId);
+      await expect(voice.issueToken(slug, pub.id, member, foreign)).rejects.toMatchObject({
+        status: 401,
+      });
       expect(toJwt).not.toHaveBeenCalled();
 
       const sessionId = await createSession(member.id);

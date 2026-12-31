@@ -40,6 +40,7 @@ it('signs for a live session, read after the user is locked (UL-565)', async () 
 
   expect(order).toEqual(['memberships and user', 'check', 'session', 'state', 'sign']);
   const [sql, ...values] = tx.$queryRaw.mock.calls[0] as unknown as [string[], ...unknown[]];
+  expect(sql.join('?')).toMatch(/WHERE id = \?::uuid AND user_id = \?::uuid/);
   expect(sql.join('?')).toMatch(/revoked_at IS NULL AND expires_at > clock_timestamp\(\)/);
   expect(values).toEqual([CALLER.sessionId, CALLER.userId]);
 });

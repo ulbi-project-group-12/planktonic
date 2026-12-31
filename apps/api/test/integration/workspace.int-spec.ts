@@ -1582,12 +1582,12 @@ describe('POST /api/workspaces', () => {
     expect(await stand.prisma.workspaceMember.count()).toBe(1);
   });
 
-  it('rolls back workspace creation when the owner record cannot be inserted', async () => {
+  it('creates no workspace for an account that does not exist', async () => {
     const repository = stand.apps[0]!.get(WorkspaceRepository);
 
     await expect(
       repository.createWithOwner(CreateWorkspaceRequestSchema.parse(request), randomUUID()),
-    ).rejects.toMatchObject({ code: 'P2003' });
+    ).rejects.toMatchObject({ status: 401 });
     expect(await stand.prisma.workspace.count()).toBe(0);
   });
 });
