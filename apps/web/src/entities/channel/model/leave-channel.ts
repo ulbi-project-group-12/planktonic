@@ -14,14 +14,12 @@ import {
   REACTION_CHANGED_EVENT,
   READ_UPDATED_EVENT,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
-  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   TASK_CREATED_EVENT,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
   TYPING_EVENT,
 } from '@app/contracts';
-import type { z } from 'zod';
 import {
   assertSessionStamp,
   channelGetById,
@@ -75,12 +73,19 @@ export const SIGN_EVENTS = [
   SCHEDULED_MESSAGES_CHANGED_EVENT,
 ] as const;
 
-interface NamesChannel {
-  channelId?: string;
-  message?: { channelId?: string };
-  reply?: { channelId?: string };
-  pin?: { channelId?: string };
-  notification?: { message: { channelId?: string } | null };
+const fieldsOf = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+
+/**
+ * The channel that a live event names. Not by the schema of the event: that refuses a newer server's
+ * event with a value this client does not know yet, and a missed sign could cost the draft.
+ */
+function channelNamedIn(payload: unknown): string | undefined {
+  const event = fieldsOf(payload);
+  const { message } = fieldsOf(event.notification);
+  return [event, event.message, event.reply, event.pin, message]
+    .map((holder) => fieldsOf(holder).channelId)
+    .find((channelId) => typeof channelId === 'string');
 }
 
 /** Whether the data of this query says that the person can read the channel (a lower-case id). */
@@ -113,18 +118,10 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
   let reads = 0;
   let live = 0;
   let isRemoved = false;
-  const stopLive = SIGN_EVENTS.map((event) => {
-    const schema: z.ZodType<NamesChannel> = SERVER_TO_CLIENT_EVENT_SCHEMAS[event];
-    const onLive = (payload: unknown) => {
-      const { data } = schema.safeParse(payload);
-      if (!data) return;
-      const { message, reply, pin, notification } = data;
-      const named = data.channelId ?? (message ?? reply ?? pin ?? notification?.message)?.channelId;
-      if (named?.toLowerCase() === id) live += 1;
-    };
-    socket.on(event, onLive);
-    return () => socket.off(event, onLive);
-  });
+  const onLive = (payload: unknown) => {
+    if (channelNamedIn(payload)?.toLowerCase() === id) live += 1;
+  };
+  for (const event of SIGN_EVENTS) socket.on(event, onLive);
   const stopLost = onChannelsLost(queryClient, (ids) => {
     if (!ids.includes(id)) return;
     isRemoved = true;
@@ -145,7 +142,7 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
     hasSign: () => reads + live > 0,
     isRemoved: () => isRemoved,
     stop: () => {
-      for (const stop of stopLive) stop();
+      for (const event of SIGN_EVENTS) socket.off(event, onLive);
       stopLost();
       stopReads();
     },

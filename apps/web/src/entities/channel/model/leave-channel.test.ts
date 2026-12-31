@@ -260,15 +260,69 @@ describe('a sign of membership during a leave (UL-1021)', () => {
     expect(asked).toEqual(['leave', 'read']);
   });
 
-  it.each(signs)('$event that is malformed is ignored', async ({ event, payload }) => {
-    const fields = payload as Record<string, unknown>;
-    const [first = ''] = Object.keys(fields);
+  it.each(signs)('$event that names no channel is ignored without an error', async ({ event }) => {
     const asked = await requestsWith(() => {
-      emit({ event, payload: null });
-      emit({ event, payload: { channelId: 7 } });
-      emit({ event, payload: { channelId: CHANNEL, message: { channelId: CHANNEL }, [first]: 7 } });
+      for (const holder of [null, undefined, 7, 'text', [], {}, { channelId: 7 }]) {
+        emit({ event, payload: holder });
+        emit({ event, payload: { message: holder, reply: holder, pin: holder } });
+        emit({ event, payload: { notification: holder } });
+        emit({ event, payload: { notification: { message: holder } } });
+      }
     });
     expect(asked).toEqual(['leave']);
+  });
+
+  // A newer server may send values that the schemas here refuse.
+  it.each(signs)('$event with other fields unknown here is a sign', async (sign) => {
+    /** The same names of the channel, and every other value replaced. */
+    const strange = (value: unknown, name = ''): unknown => {
+      if (name === 'channelId') return value;
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return { new: 1 };
+      return Object.fromEntries(
+        Object.entries(value).map(([key, field]) => [key, strange(field, key)]),
+      );
+    };
+    const payload = strange({ ...(sign.payload as object), fresh: 1 });
+    expect(
+      await requestsWith(() => {
+        emit({ event: sign.event, payload });
+      }),
+    ).toEqual(['leave', 'read']);
+  });
+
+  const ids = { messageId: CHANNEL, authorId: CHANNEL, channelId: CHANNEL };
+  const message = {
+    id: CHANNEL,
+    seq: '1',
+    channelId: CHANNEL,
+    authorId: CHANNEL,
+    clientMsgId: CHANNEL,
+    body: 'hi',
+    createdAt: '2026-12-31T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+  };
+  it.each<[string, string, unknown]>([
+    ['a field more, at two depths', 'message:new', { message: { ...message, fresh: 1 }, fresh: 1 }],
+    ['a new kind of mention', 'mention:new', { ...ids, seq: '1', kind: 'TEAM' }],
+    [
+      'a new status of a file',
+      'message:new',
+      { message: { ...message, attachments: [{ id: CHANNEL, status: 'SCANNING' }] } },
+    ],
+    [
+      'a new status of a task',
+      'task:created',
+      { ...ids, workspaceSlug: 'acme', version: 1, task: { key: 'WEB-1', status: 'BLOCKED' } },
+    ],
+  ])('%s of a newer server (%s): the channel is asked for', async (_, event, payload) => {
+    const asked = await requestsWith((queryClient) => {
+      void applyChannelRemoved(queryClient, { channelIds: [CHANNEL] });
+      emit({ event, payload });
+    });
+    expect(asked).toEqual(['leave', 'read']);
   });
 
   const read = (queryKey: string[], data: unknown) => (queryClient: QueryClient) =>
