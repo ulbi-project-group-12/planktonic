@@ -2,7 +2,7 @@ import { onlineManager, type QueryClient, QueryClientProvider } from '@tanstack/
 import { act, renderHook } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardResponse, BoardTask, MoveTaskRequest } from '@app/contracts';
 import { applyTaskMoved, taskKeys, useBoard } from '@/entities/task';
 import { createQueryClient } from '@/shared/api';
@@ -113,8 +113,10 @@ function createServer() {
       version: card.version,
     };
   };
-  const place = (taskId: string, columnId: string, slot: number) => {
+  const place = (taskId: string, columnId: string, wanted: number) => {
     const others = inColumn(columnId, taskId).map(([, { rank }]) => rank);
+    // Past the end is the end: with a slot that is not there two cards would get one key.
+    const slot = Math.min(wanted, others.length);
     const before = others[slot - 1] ?? 0;
     const card = cards.get(taskId)!;
     card.columnId = columnId;
@@ -143,20 +145,31 @@ interface Request {
   fail: () => void;
 }
 
+/**
+ * Only what the client reads of an answer. The body of a real `Response` is a stream: how many turns
+ * of the event loop it takes depends on the machine.
+ */
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
+  ({
+    ok: status < 400,
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: new Headers(),
+    text: () => Promise.resolve(JSON.stringify(body)),
+  }) as Response;
+
+/**
+ * Lets every promise and every batched render run, and `ms` of the clock pass. The clock is a fake
+ * one: on the real one a loaded machine got to a step before the board had drawn the last one.
+ */
+const settle = (ms = 5) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
   });
 
-/** Lets every promise and every batched render run. */
-const settle = () =>
-  act(async () => {
-    // Reading the body of an answer takes some turns of the event loop.
-    for (let turn = 0; turn < 5; turn += 1) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-  });
+/** A card of the cached board. */
+type Told = BoardTask & { placedVersion?: number };
+
+const placedOf = ({ version, placedVersion }: Told) => placedVersion ?? version;
 
 interface ModelDrop {
   taskId: string;
@@ -182,7 +195,8 @@ async function run(seed: number) {
         },
       };
       init?.signal?.addEventListener('abort', () => {
-        requests.splice(requests.indexOf(request), 1);
+        const index = requests.indexOf(request);
+        if (index !== -1) requests.splice(index, 1);
         reject(new DOMException('Aborted', 'AbortError'));
       });
       if (url.endsWith('/move')) {
@@ -202,6 +216,10 @@ async function run(seed: number) {
       requests.push(request);
     });
   });
+  // The wait before the board is read whole after an event (UL-909), and the time between the steps.
+  // Of its own numbers: the steps of a seed do not depend on how many waits it has.
+  const randomTime = randomFrom(-1 - seed);
+  vi.spyOn(Math, 'random').mockImplementation(() => randomTime(1_000) / 1_000);
   const queryClient: QueryClient = createQueryClient({ retry: false });
   const boardKey = taskKeys.board(SLUG, KEY);
   queryClient.setQueryData(boardKey, server.board());
@@ -228,21 +246,19 @@ async function run(seed: number) {
   /** The cached board, with the answers it could not take: they came after a read had failed. */
   const told = (): BoardResponse => {
     const { columns } = queryClient.getQueryData<BoardResponse>(boardKey)!;
-    const cards = columns.flatMap(({ id: columnId, tasks }) =>
-      (tasks as (BoardTask & { placedVersion?: number })[]).map((card) => {
-        const answer = answers.get(card.id);
-        const isNewer = answer && answer.card.version > (card.placedVersion ?? card.version);
-        return isNewer ? answer : { columnId, card };
-      }),
-    );
+    const held = new Map(columns.flatMap(({ tasks }) => tasks as Told[]).map((c) => [c.id, c]));
+    const newer = [...answers].filter(([id, { card }]) => card.version > placedOf(held.get(id)!));
     return {
-      columns: columns.map((column) => ({
-        ...column,
-        tasks: cards
-          .filter(({ columnId }) => columnId === column.id)
-          .map(({ card }) => card)
-          .sort((a, b) => (a.position < b.position ? -1 : 1)),
-      })),
+      columns: columns.map((column) => {
+        const tasks = column.tasks.filter(({ id }) => !newer.some(([other]) => other === id));
+        for (const [, { columnId, card }] of newer) {
+          if (columnId !== column.id) continue;
+          // Below a card with the same key, see `checkKeys`.
+          const next = tasks.findIndex(({ position }) => position > card.position);
+          tasks.splice(next === -1 ? tasks.length : next, 0, card);
+        }
+        return { ...column, tasks };
+      }),
     };
   };
   const cachedCard = (taskId: string) =>
@@ -250,6 +266,14 @@ async function run(seed: number) {
       .columns.flatMap(({ tasks }) => tasks)
       .find(({ id }) => id === taskId)!;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /**
+   * Whether a card stands in the place its user has chosen. Not when the card it was dropped next to
+   * has left: `put` then draws it at the end of the column, but nobody has chosen the end. The
+   * server has no such place either: `beforeId` and `afterId` have to be in the column.
+   */
+  const standsIn = (cards: Placed, { taskId, place }: Pick<ModelDrop, 'taskId' | 'place'>) =>
+    (!place.nextTo || (cards[place.columnId] ?? []).includes(place.nextTo.taskId)) &&
+    same(put(cards, taskId, place), cards);
   const toldPlace = (taskId: string) => ({
     columnId: told().columns.find(({ tasks }) => tasks.some(({ id }) => id === taskId))!.id,
     position: cachedCard(taskId).position,
@@ -278,20 +302,49 @@ async function run(seed: number) {
         (drop) =>
           drop.taskId === taskId &&
           drop.version + 1 === cachedCard(taskId).version &&
-          same(put(cards, taskId, drop.place), cards),
+          standsIn(cards, drop),
       )
     );
   };
   const onBoard = (drops: ModelDrop[]) =>
     drops.reduce((cards, { taskId, place }) => put(cards, taskId, place), idsOf(told()));
   const failureOf = (taskId: string) => now().failures.find((failure) => failure.taskId === taskId);
-  const toastsOf = (taskId: string) =>
-    vi.mocked(toast).mock.calls.filter(([{ title }]) => title.includes(keyOf(taskId))).length;
+  /** The messages about drops made on a board that was left since: the cards each has to name. */
+  let toasts: string[][] = [];
   const moveRequest = () => requests.find(({ taskId }) => taskId !== undefined);
   const newest = new Map<string, number>();
 
+  /**
+   * The cache is in the order of the keys. Two cards of a column have one key only while the board
+   * has not heard that one of them has moved: the api gives a key again once it is free
+   * (`generateKeyBetween` of the same neighbours; the index is unique among the cards as they are).
+   * Neither order of the two is known to be right then, and the board puts the newcomer below.
+   */
+  const checkKeys = (where: string) => {
+    for (const { id: columnId, tasks } of queryClient.getQueryData<BoardResponse>(boardKey)!
+      .columns) {
+      for (const [index, card] of tasks.entries()) {
+        const above = tasks[index - 1];
+        if (!above) continue;
+        expect(above.position <= card.position, where).toBe(true);
+        if (above.position !== card.position) continue;
+        const hasMoved = [above, card].some(({ id, position }) => {
+          const { columnId: column, position: key } = server.event(id);
+          return column !== columnId || key !== position;
+        });
+        expect(hasMoved, `${where}: two cards with one key`).toBe(true);
+      }
+    }
+  };
+
   const check = (step: string) => {
     const where = `seed ${String(seed)}, ${step}`;
+    checkKeys(where);
+    // Each failure on a board that was left is told once, with every card that went back.
+    const titles = vi.mocked(toast).mock.calls.map(([{ title }]) => title.match(/WEB-\d+/g));
+    expect(titles, where).toEqual(toasts);
+    vi.mocked(toast).mockClear();
+    toasts = [];
     // The screen: what the server and its events have said, with the waiting drops on top.
     expect(idsOf(now().board), where).toEqual(onBoard(waiting));
     expect(now().pendingTaskKeys, where).toEqual(waiting.map(({ taskId }) => keyOf(taskId)));
@@ -319,7 +372,8 @@ async function run(seed: number) {
   const skipUnsent = () => {
     while (waiting.length > now().pendingTaskKeys.length) {
       const head = waiting.shift()!;
-      if (!same(onBoard([head]), idsOf(told()))) giveUp(head);
+      // Without a request: the server would refuse a place next to a card that has left.
+      if (!standsIn(idsOf(told()), head)) giveUp(head);
     }
   };
   /** The model of a failure: later drops of the card and those beside it go with it. */
@@ -330,6 +384,7 @@ async function run(seed: number) {
       back.push(taskId);
       return false;
     });
+    if (failed.isLeft) toasts.push([...new Set(back)].map(keyOf));
   };
 
   const drop = async () => {
@@ -370,9 +425,10 @@ async function run(seed: number) {
     if (outcome === 'done') events.push(server.event(taskId));
     waiting.shift();
     const before = failureOf(taskId);
-    vi.mocked(toast).mockClear();
     if (outcome === 'done' && how > 2) {
       const card = cardOnServer(taskId);
+      // At the end: the answers are laid over the board in their order.
+      answers.delete(taskId);
       answers.set(taskId, { columnId: body.toColumnId, card });
       const place = { columnId: body.toColumnId, position: card.position, version: card.version };
       own.push({ taskId, ...place });
@@ -395,13 +451,11 @@ async function run(seed: number) {
       }
     }
     await settle();
-    const where = `seed ${String(seed)}, ${outcome}`;
-    const isTold = outcome !== 'done' || how <= 2;
-    expect(toastsOf(taskId), where).toBe(isTold && head.isLeft ? 1 : 0);
     if (outcome === 'conflict' && !head.isLeft && !before) {
       const isMaybeOwn = lost.some(
         (drop) => drop.taskId === taskId && drop.version === head.version,
       );
+      const where = `seed ${String(seed)}, ${outcome}`;
       expect(failureOf(taskId)?.changed, where).toBe(isMaybeOwn ? 'card' : 'others');
     }
   };
@@ -471,6 +525,8 @@ async function run(seed: number) {
     const action = random(25) === 0 ? leaveAndReturn : steps[kind];
     if (action) await action();
     else await answerMove(random(9));
+    // Now and then long enough for a delayed read to start.
+    if (randomTime(3) === 0) await settle(randomTime(1_000));
     skipUnsent();
     check(`step ${String(step)} ${action?.name ?? 'answerMove'}`);
   }
@@ -496,17 +552,38 @@ async function run(seed: number) {
   queryClient.clear();
 }
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 
 describe('useMoveTask in random order', () => {
+  // More of them: `RANDOM_ORDER_SEEDS=5000 pnpm --filter @app/web test use-move-task.random`.
+  const blockSize = Math.ceil(Number(process.env.RANDOM_ORDER_SEEDS ?? 80) / 8);
+
   it.each(Array.from({ length: 8 }, (_, block) => block))(
     'agrees with the plain model, seeds of block %i',
     async (block) => {
-      for (let seed = block * 10; seed < block * 10 + 10; seed += 1) await run(seed);
+      const first = block * blockSize;
+      for (let seed = first; seed < first + blockSize; seed += 1) await run(seed);
     },
-    30_000,
+    600_000,
   );
+
+  // UL-1094: in the first four the model was wrong about the server or the board, not the board.
+  it.each([
+    [715, 'tells of a drop that ended without a request on a board that was left'],
+    [1218, 'does not take a place for its own when the card beside it has left'],
+    [1861, 'gives up a drop next to a card that has left, at the end of the column too'],
+    [2906, 'puts a moved card below one whose key it has got, until the other move is heard of'],
+    [306, 'sends the next drop from the board with the answers it could not take'],
+  ])('seed %i: %s', async (seed) => {
+    await run(seed);
+  });
 });

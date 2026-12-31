@@ -70,6 +70,24 @@ describe('applyBoardEvent', () => {
     expect(order(applyBoardEvent(board([card('one', 'a0')]), event()))).toEqual([[], ['one']]);
   });
 
+  it('puts a card below one whose key it has got, until the move of that one is heard of', () => {
+    // The api gives a key again once it is free: «y» has moved, and its event is still on its way.
+    const next = applyBoardEvent(start, event({ position: 'a2' }))!;
+    expect(order(next)?.[1]).toEqual(['x', 'y', 'one']);
+
+    const move = { taskId: 'y', columnId: 'done', version: 2 };
+    expect(order(applyBoardEvent(next, { ...move, position: 'a1' }))?.[1]).toEqual([
+      'x',
+      'y',
+      'one',
+    ]);
+    expect(order(applyBoardEvent(next, { ...move, position: 'a3' }))?.[1]).toEqual([
+      'x',
+      'one',
+      'y',
+    ]);
+  });
+
   it('moves a card inside its own column and leaves the other column alone', () => {
     const next = applyBoardEvent(start, event({ columnId: 'todo', position: 'a2' }));
 
