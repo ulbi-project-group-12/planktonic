@@ -1,9 +1,9 @@
-import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, QueryObserver } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   CHANNEL_REMOVED_EVENT,
   MESSAGE_BODY_MAX_LENGTH,
@@ -772,6 +772,105 @@ describe('Access lost while the card is open', () => {
     expect(screen.getByText('Source preview')).toBeInTheDocument();
   });
 
+  it.each(['open', 'closed'])(
+    'asks once more when the refusal is older than what is shown, the card %s',
+    async (state) => {
+      const opened = await openCard(undefined, (server) => {
+        server.refuseSend = () => refusal(404, 'channel.not_found');
+      });
+      const { api, emit, queryClient, unmount } = opened;
+      await screen.findByText('reply 2');
+      api.holdSends = true;
+      await userEvent.type(field(), 'mine{Enter}');
+      await waitFor(() => {
+        expect(api.heldSends).toHaveLength(1);
+      });
+      api.stored = [reply(1), reply(2), reply(3)];
+      await emit('connect');
+      await screen.findByText('reply 3');
+      // Lost after that read: only another one can tell.
+      api.refuse = () => refusal(404, 'channel.not_found');
+      api.task = { ...task, sourceMessage: NO_SOURCE, thread: NO_THREAD };
+      const { taskReads } = api;
+      const reads = api.reads.length;
+      if (state === 'closed') unmount();
+      await release(api.heldSends);
+      await waitFor(() => {
+        expect(api.taskReads).toBeGreaterThan(taskReads);
+      });
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      await settle();
+      if (state === 'closed') {
+        expect([api.reads.length, api.taskReads]).toEqual([reads, taskReads + 1]);
+        await reopen(queryClient);
+      } else expect(api.reads.length).toBeLessThanOrEqual(reads + 1);
+      expect(screen.queryByText('Source preview')).toBeNull();
+      expect(bodies()).toEqual([]);
+      expect(within(block()).getByText(LOST_CHANNEL)).toBeInTheDocument();
+    },
+  );
+
+  it('asks once the connection is back when such a refusal is heard offline', async () => {
+    const opened = await openCard(undefined, (server) => {
+      server.refuseSend = () => refusal(404, 'channel.not_found');
+    });
+    const { api, queryClient } = opened;
+    await closeWhileSending(opened);
+    const second = await reopen(queryClient);
+    await screen.findByText('reply 2');
+    second.unmount();
+    // Another page of the app: the client goes on following the network.
+    const page = renderWithApi(<p>Another page</p>, { queryClient });
+    api.task = { ...task, sourceMessage: NO_SOURCE, thread: NO_THREAD };
+    const { taskReads } = api;
+    onlineManager.setOnline(false);
+    await release(api.heldSends);
+    await settle();
+    expect(api.taskReads).toBe(taskReads);
+    onlineManager.setOnline(true);
+    await waitFor(() => {
+      expect(api.taskReads).toBe(taskReads + 1);
+    });
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    await settle();
+    page.unmount();
+    await reopen(queryClient);
+    expect(screen.queryByText('Source preview')).toBeNull();
+    expect(api.taskReads).toBe(taskReads + 1);
+  });
+
+  it('counts a read by when it was asked for, not by when it was answered', async () => {
+    const opened = await openCard(undefined, (server) => {
+      server.refuseSend = () => refusal(404, 'channel.not_found');
+    });
+    const { api, emit, queryClient, unmount } = opened;
+    await screen.findByText('reply 2');
+    api.stored = [reply(1), reply(2), reply(3)];
+    api.holdReads = true;
+    await emit('connect');
+    await waitFor(() => {
+      expect(api.heldReads).toHaveLength(1);
+    });
+    api.holdSends = true;
+    await userEvent.type(field(), 'mine{Enter}');
+    await waitFor(() => {
+      expect(api.heldSends).toHaveLength(1);
+    });
+    await release(api.heldReads);
+    await screen.findByText('reply 3');
+    unmount();
+    // Nothing but the refusal itself may tell.
+    onlineManager.setOnline(false);
+    await release(api.heldSends);
+    await settle();
+    await reopen(queryClient);
+    expect(screen.queryByText('Source preview')).toBeNull();
+  });
+
   it('takes a refusal also once the draft is gone with the channel, not with the session', async () => {
     const opened = await openCard(undefined, (server) => {
       server.refuseSend = () => refusal(404, 'channel.not_found');
@@ -838,6 +937,7 @@ describe('Access lost while the card is open', () => {
       };
       api.holdSends = true;
       let answered = 0;
+      let isKnownLost = false;
       const log: string[] = [];
       const actions = [
         ...(['open', 'open', 'open', 'close', 'send', 'answer', 'answer', 'answer'] as const),
@@ -876,9 +976,21 @@ describe('Access lost while the card is open', () => {
             order += 1;
             refusedAt = order;
           }
-        } else if (action === 'access') hasAccess = !hasAccess;
-        else if (action === 'network') onlineManager.setOnline(!onlineManager.isOnline());
+          // Whatever it is older than, it is asked about.
+          if (one.isRefused && !hasAccess && onlineManager.isOnline()) isKnownLost = true;
+        } else if (action === 'access') {
+          hasAccess = !hasAccess;
+          isKnownLost = false;
+        } else if (action === 'network') {
+          onlineManager.setOnline(!onlineManager.isOnline());
+        }
         await settle(15);
+        if (isKnownLost) {
+          await waitFor(() => {
+            expect(screen.queryByText('Source preview'), log.join(' ')).toBeNull();
+            expect(bodies(), log.join(' ')).toEqual([]);
+          });
+        }
         if (view && refusedAt > taskReadAt) {
           expect(screen.queryByText('Source preview'), log.join(' ')).toBeNull();
           expect(bodies(), log.join(' ')).toEqual([]);
@@ -933,6 +1045,11 @@ describe('Access lost while the card is open', () => {
     await release(api.heldSends);
     expect(await screen.findByText('The reply was not sent')).toBeInTheDocument();
     expect(bodies()).toHaveLength(4);
+    // Asked once more, with what is shown left alone.
+    await settle();
+    expect(api.reads).toEqual([0, 0, 0]);
+    expect(bodies()).toHaveLength(4);
+    expect(screen.getByText('Source preview')).toBeInTheDocument();
     expect(field()).toHaveValue('mine');
   });
 
@@ -984,23 +1101,37 @@ describe('Access lost while the card is open', () => {
     expect(api.reads).toEqual([0, 0]);
   });
 
-  it('does not ask for ever when the read after a refusal fails', async () => {
-    const { api } = setUp();
-    let count = 0;
-    api.refuse = () => {
-      count += 1;
-      return count === 1
-        ? refusal(404, 'channel.not_found')
-        : new HttpResponse(null, { status: 500 });
-    };
-    renderWithApi(<TaskDiscussion workspaceSlug="alpha" thread={thread} />);
-    const check = await within(block()).findByRole('button', { name: 'Check again' });
-    await settle();
-    expect(api.reads).toEqual([0, 0]);
-    api.refuse = null;
-    await userEvent.click(check);
-    expect(await screen.findByText('reply 2')).toBeInTheDocument();
-  });
+  it.each(['cleared', 'kept'])(
+    'does not ask for ever when the read after a refusal fails, the entry %s',
+    async (entry) => {
+      const { api } = setUp();
+      let count = 0;
+      api.refuse = () => {
+        count += 1;
+        return count === 1
+          ? refusal(404, 'channel.not_found')
+          : new HttpResponse(null, { status: 500 });
+      };
+      const { queryClient } = renderWithApi(
+        <TaskDiscussion workspaceSlug="alpha" thread={thread} />,
+      );
+      if (entry === 'kept') {
+        // Something else holds the entry, so the refusal stays in it when the card lets it go.
+        const queryKey = ['task-thread', CHANNEL, ROOT];
+        expect(queryClient.getQueryState(queryKey)).toBeDefined();
+        const holder = new QueryObserver(queryClient, { queryKey, enabled: false });
+        onTestFinished(holder.subscribe(() => undefined));
+      }
+      const check = await within(block()).findByRole('button', {
+        name: entry === 'kept' ? 'Check again' : 'Retry',
+      });
+      await settle();
+      expect(api.reads).toEqual([0, 0]);
+      api.refuse = null;
+      await userEvent.click(check);
+      expect(await screen.findByText('reply 2')).toBeInTheDocument();
+    },
+  );
 
   it('goes with channel:removed at once and keeps the unsent text', async () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(140);

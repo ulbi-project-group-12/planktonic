@@ -26,6 +26,24 @@ export function dropTaskSources(
   ]).then(() => undefined);
 }
 
+/**
+ * Reads the task cards with a message of these channels (lower-case ids) again, closed ones too, and
+ * leaves them as they are until the answer: nothing says yet that the message may not be read.
+ */
+export function refreshTaskSources(
+  queryClient: QueryClient,
+  channelIds: readonly string[],
+): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey: [key], state }) => {
+      const task = state.data as TaskResponse | undefined;
+      if (typeof key !== 'string' || !TASK_KEY.test(key) || !task) return false;
+      return withoutChannels(task, channelIds) !== task;
+    },
+    refetchType: 'all',
+  });
+}
+
 /** `change` returns the same data when it has nothing to take out. */
 async function rewrite<Data>(
   queryClient: QueryClient,

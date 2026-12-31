@@ -18,7 +18,7 @@ import {
   ThreadReplyChangedEvent,
   type ThreadReplyResponse,
 } from '@app/contracts';
-import { dropTaskSources } from '@/entities/task';
+import { dropTaskSources, refreshTaskSources } from '@/entities/task';
 import {
   assertSessionStamp,
   getApiErrorCode,
@@ -153,8 +153,11 @@ export interface ThreadReader {
  * card lets the thread go, and shows it by that.
  *
  * With no card to do it, the cached tasks of the channel lose the message here: a card opened again
- * would show it from the cache, offline for as long as that lasts. Not when the thread was read
- * after the reply had left: that answer is the newer one.
+ * would show it from the cache, offline for as long as that lasts.
+ *
+ * When the thread was read after the reply had left, that answer may be the newer one, or access was
+ * lost after it. Then nothing is hidden, and the thread of an open card and the tasks are read once
+ * more. A read on its way is replaced: it too may be from before the loss.
  */
 export function refuseThread(
   queryClient: QueryClient,
@@ -162,10 +165,15 @@ export function refuseThread(
   sentAt: number,
 ): boolean {
   const readers = readersOf(channelId, rootId);
-  if (readers.length > 0) return readers.filter((reader) => reader.refuse(sentAt)).length > 0;
-  if ((shownAt.get(followingKey(channelId, rootId)) ?? 0) < sentAt) {
-    void dropTaskSources(queryClient, [channelId.toLowerCase()]);
+  const channelIds = [channelId.toLowerCase()];
+  if (readers.filter((reader) => reader.refuse(sentAt)).length > 0) return true;
+  if (readers.length === 0 && (shownAt.get(followingKey(channelId, rootId)) ?? 0) < sentAt) {
+    void dropTaskSources(queryClient, channelIds);
+    return false;
   }
+  // The cards of one thread share the entry, so one of them reads for all.
+  void readers[0]?.readAgain();
+  void refreshTaskSources(queryClient, channelIds);
   return false;
 }
 

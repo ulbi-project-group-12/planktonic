@@ -87,7 +87,10 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
       // The source message on the card is of the same thread. The task, read again, says what the
       // reader may see now, and nothing of the thread is asked for before that.
       void dropTaskSources(queryClient, [channelId.toLowerCase()]).finally(() => {
-        setChecks((count) => count - 1);
+        // In a timer, as the query client tells the card: the answer is on the card by then.
+        setTimeout(() => {
+          setChecks((count) => count - 1);
+        }, 0);
       });
     },
     [queryClient],
