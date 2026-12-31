@@ -49,6 +49,17 @@ async function lockUserWithoutPlatformRole(
 }
 
 /**
+ * Share-locks the acting user's row before their membership is read (UL-565). A deactivation of the
+ * account takes the same row, so either it waits for this write, or this write waits for it and
+ * the membership read that follows, a new statement, no longer finds an active account.
+ *
+ * Lock order: channels, then users, then memberships.
+ */
+async function lockActor(tx: Prisma.TransactionClient, actorId: string): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${actorId}::uuid FOR SHARE`;
+}
+
+/**
  * UL-772: the database clock, one for every api replica. Read right after a project membership is
  * written, under its row lock, so an end is never later than the start of the next membership.
  */
@@ -114,6 +125,7 @@ export class WorkspaceRepository {
   ) {
     return this.prisma.$transaction(async (tx) => {
       // Match the lock order of workspace member removal.
+      await lockActor(tx, userId);
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
         SELECT wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id
@@ -186,6 +198,7 @@ export class WorkspaceRepository {
       // that holds one of the target's tasks and assigns it to the actor (UL-771).
       const actorIdLower = actorId.toLowerCase();
       const targetIdLower = userId.toLowerCase();
+      await lockActor(tx, actorId);
       const roles = new Map<string, WsRole>();
       for (const id of [...new Set([actorIdLower, targetIdLower])].sort()) {
         const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
@@ -287,6 +300,7 @@ export class WorkspaceRepository {
     canChange: (actorRole: WsRole | null) => boolean,
   ) {
     return this.prisma.$transaction(async (tx) => {
+      await lockActor(tx, actorId);
       const actorIdLower = actorId.toLowerCase();
       const targetIdLower = userId.toLowerCase();
       let actorRole: WsRole | null = null;
@@ -319,6 +333,7 @@ export class WorkspaceRepository {
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await lockActor(tx, userId);
         const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
           SELECT wm.role FROM workspace_members wm
           JOIN users u ON u.id = wm.user_id
@@ -395,6 +410,7 @@ export class WorkspaceRepository {
   ) {
     return this.prisma.$transaction(async (tx) => {
       // Match the lock order of workspace member removal.
+      await lockActor(tx, userId);
       const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
         SELECT wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id
@@ -681,6 +697,7 @@ export class WorkspaceRepository {
         `;
       const adminChannelsBefore = await lockAdminChannels();
 
+      await lockActor(tx, actorIdLower);
       // Active workspace memberships of actor and target. FOR SHARE is enough: this method does
       // not change workspace membership, but it must verify it is still there. The order matches
       // workspace member removal (workspace_members before project_members) so the two paths cannot
@@ -839,6 +856,7 @@ export class WorkspaceRepository {
     canCreate: (role: WsRole | null) => boolean,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      await lockActor(tx, data.createdById);
       // FOR SHARE conflicts with the FOR UPDATE of removeMember and with a role change, so a
       // removal either sees this link (and revokes it) or commits first and no link is written.
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
@@ -891,6 +909,7 @@ export class WorkspaceRepository {
     canRevoke: (role: WsRole | null) => boolean,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      await lockActor(tx, actorId);
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
         SELECT wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id

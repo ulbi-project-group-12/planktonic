@@ -19,13 +19,15 @@ export interface ManagerRoles {
 /**
  * The second access check of a write to a project's GitHub connection: the roles re-read under
  * share locks, in the order member removal takes them, so a demotion that commits first is seen
- * and a later one waits. These are the first locks of every such transaction.
+ * and a later one waits. The account's own row goes first: a deactivation takes it too (UL-565).
+ * These are the first locks of every such transaction.
  */
 export async function lockManager(
   tx: Prisma.TransactionClient,
   { workspaceId, projectId, userId }: ManagerScope,
   canManage: CanManage,
 ): Promise<ManagerRoles | ManageRefusal> {
+  await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${userId}::uuid FOR SHARE`;
   const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
     SELECT wm.role FROM workspace_members wm
     JOIN users u ON u.id = wm.user_id
