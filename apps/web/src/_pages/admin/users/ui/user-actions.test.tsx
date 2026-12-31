@@ -2,7 +2,9 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { AdminHiddenContext } from '@/entities/platform-admin';
 import {
   getAdminAuditQueryKey,
   getAdminStatsQueryKey,
@@ -101,6 +103,9 @@ async function ban(reason = 'Spam') {
 
 const refusal = (statusCode: number, code: string) =>
   HttpResponse.json({ statusCode, code, message: 'x' }, { status: statusCode });
+const banAnswersWhenReleased = (handler: () => Promise<Response>) => {
+  server.use(http.post('*/api/admin/users/:id/ban', handler));
+};
 const banAnswers = (answer: () => Response) => {
   server.use(http.post('*/api/admin/users/:id/ban', answer));
 };
@@ -110,7 +115,7 @@ describe('actions on a user card', () => {
     await renderCard();
     await userEvent.click(button('Block'));
     expect(screen.getByRole('dialog', { name: 'Block this user?' })).toHaveTextContent(
-      'The person gets a letter which contains your reason.',
+      'If mail is on, the person gets a letter with your reason.',
     );
     await userEvent.type(reasonField(), '  Spam  ');
     await confirm('Block');
@@ -236,7 +241,7 @@ describe('actions on a user card', () => {
     await closed();
 
     expect(screen.getByRole('status')).toHaveTextContent(
-      'already blocked. Your reason was not recorded and no letter was sent.',
+      'already blocked. Your reason was not recorded and no new letter was sent.',
     );
     expect(button('Unblock')).toBeVisible();
   });
@@ -358,26 +363,41 @@ describe('actions on a user card', () => {
     });
   });
 
-  it.each([
-    ['while the action is on its way', false],
-    ['between the answer and its write to the cache', true],
-  ])('drops an answer when the session changes %s', async (_, afterAnswer) => {
-    const answer = holdAnswer(() => HttpResponse.json({ ...boris, name: 'Of the last admin' }));
-    server.use(http.post('*/api/admin/users/:id/ban', answer.handler));
+  const late = [
+    ['a success', () => HttpResponse.json({ ...boris, name: 'Of the last admin' })],
+    ['a deleted user', () => refusal(404, 'admin.user_not_found')],
+  ] as const;
+
+  it.each(late)('drops %s that comes after the session changed', async (_, respond) => {
+    const answer = holdAnswer(respond);
+    banAnswersWhenReleased(answer.handler);
     startTestSession();
     const { queryClient } = await renderCard();
-    const cancel = afterAnswer ? holdCancelQueries(queryClient) : undefined;
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
     await ban();
     await answer.asked;
-    if (cancel) {
-      answer.answer();
-      await waitFor(() => {
-        expect(cancel.cancel).toHaveBeenCalled();
-      });
-    }
     await act(() => leaveFromAnotherTab());
     answer.answer();
-    cancel?.release();
+    await settled(queryClient);
+
+    // Not even the reads of the new session are cancelled.
+    expect(cancel).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(getAdminUserQueryKey(boris.id))).toMatchObject({
+      name: 'Boris',
+    });
+  });
+
+  it.each(late)('drops %s when the session changes before its write', async (_, respond) => {
+    banAnswers(respond);
+    startTestSession();
+    const { queryClient } = await renderCard();
+    const cancel = holdCancelQueries(queryClient);
+    await ban();
+    await waitFor(() => {
+      expect(cancel.cancel).toHaveBeenCalled();
+    });
+    await act(() => leaveFromAnotherTab());
+    cancel.release();
     await settled(queryClient);
 
     expect(queryClient.getQueryData(getAdminUserQueryKey(boris.id))).toMatchObject({
@@ -385,11 +405,18 @@ describe('actions on a user card', () => {
     });
   });
 
-  it('does not bring back a card that was taken out meanwhile', async () => {
-    const answer = holdAnswer(() => HttpResponse.json(boris));
-    server.use(http.post('*/api/admin/users/:id/ban', answer.handler));
+  it.each([
+    ['ban', 'Block'],
+    ['sign-out', 'Sign out everywhere'],
+  ])('does not bring back a card taken out before the answer of a %s', async (path, name) => {
+    const answer = holdAnswer(() =>
+      HttpResponse.json(path === 'ban' ? boris : { revokedCount: 1 }),
+    );
+    server.use(http.post(`*/api/admin/users/:id/${path}`, answer.handler));
     const { queryClient, unmount } = await renderCard();
-    await ban();
+    await userEvent.click(button(name));
+    await userEvent.type(reasonField(), 'Spam');
+    await confirm(name);
     await answer.asked;
     unmount();
     queryClient.removeQueries({ queryKey: getAdminUserQueryKey(boris.id) });
@@ -399,12 +426,177 @@ describe('actions on a user card', () => {
     expect(queryClient.getQueryData(getAdminUserQueryKey(boris.id))).toBeUndefined();
   });
 
+  it('announces the outcome of each action although the dialog hides the page', async () => {
+    await renderCard();
+    for (const [name, text] of [
+      ['Sign out everywhere', '1 session ended.'],
+      ['Block', 'The account is blocked.'],
+      ['Unblock', 'The account is not blocked.'],
+    ] as const) {
+      await userEvent.click(button(name));
+      // Found by role without `hidden`: nothing above it is hidden from a screen reader.
+      expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+      await userEvent.type(reasonField(), 'Spam');
+      await confirm(name);
+      await closed();
+      expect(screen.getByRole('status')).toHaveTextContent(text);
+    }
+  });
+
+  it('shows the reason of a block, and none once unblocked', async () => {
+    userId = clara.id;
+    await renderCard();
+    expect(screen.getByRole('heading', { name: 'Reason for the block' })).toBeVisible();
+    expect(screen.getByText('Old reason')).toBeVisible();
+
+    await userEvent.click(button('Unblock'));
+    await userEvent.type(reasonField(), 'Appeal');
+    await confirm('Unblock');
+    await closed();
+
+    expect(screen.queryByText('Old reason')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reason for the block')).not.toBeInTheDocument();
+  });
+
+  it('keeps the dialog and the reason of one user away from another', async () => {
+    const view = await renderCard();
+    const show = async (id: string, name: string) => {
+      userId = id;
+      view.rerender(<AdminUserPage />);
+      await screen.findByRole('heading', { level: 1, name });
+    };
+    // Both cards cached, so the switch draws at once.
+    await show(clara.id, 'Clara');
+    await show(boris.id, 'Boris');
+    await userEvent.click(button('Sign out everywhere'));
+    await userEvent.type(reasonField(), 'for Boris');
+    await show(clara.id, 'Clara');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(button('Sign out everywhere'));
+    expect(reasonField()).toHaveValue('');
+  });
+
+  it('moves the focus to the text that says the user is gone', async () => {
+    await renderCard();
+    banAnswers(() => refusal(404, 'admin.user_not_found'));
+    await ban();
+
+    const text = await screen.findByText('There is no such user');
+    await waitFor(() => {
+      expect(text.parentElement).toHaveFocus();
+    });
+  });
+
+  it('keeps a Refresh asked before the action from bringing a deleted user back', async () => {
+    const answer = holdAnswer(() => HttpResponse.json(boris));
+    const { queryClient } = await renderCard();
+    server.use(http.get('*/api/admin/users/:id', answer.handler, { once: true }));
+    await userEvent.click(button('Refresh'));
+    await answer.asked;
+    banAnswers(() => refusal(404, 'admin.user_not_found'));
+    await ban();
+    await screen.findByText('There is no such user');
+    answer.answer();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(queryClient.getQueryData(getAdminUserQueryKey(boris.id))).toBeUndefined();
+    expect(screen.queryByText('boris@example.com')).not.toBeInTheDocument();
+  });
+
+  it('takes the outcome off the card at a Refresh', async () => {
+    await renderCard();
+    await ban();
+    await closed();
+    await userEvent.click(button('Refresh'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+  });
+
+  it('opens a dialog with no earlier outcome or refusal', async () => {
+    await renderCard();
+    banAnswers(() => refusal(429, 'request.rate_limited'));
+    await ban();
+    await within(dialog()).findByRole('alert');
+    await userEvent.keyboard('{Escape}');
+    await closed();
+    await userEvent.click(button('Block'));
+    expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(button('Sign out everywhere'));
+    await userEvent.type(reasonField(), 'Lost');
+    await confirm('Sign out everywhere');
+    await closed();
+    expect(screen.getByRole('status')).toHaveTextContent('1 session ended.');
+    await userEvent.click(button('Block'));
+    await userEvent.keyboard('{Escape}');
+    await closed();
+
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('keeps the field as it was sent while the answer is on its way', async () => {
+    const answer = holdAnswer(() => HttpResponse.json(boris));
+    server.use(http.post('*/api/admin/users/:id/ban', answer.handler));
+    await renderCard();
+    await ban();
+    await answer.asked;
+
+    expect(reasonField()).toHaveAttribute('readonly');
+    answer.answer();
+    await closed();
+  });
+
+  it('hides the dialog while the admin content is hidden, and brings it back', async () => {
+    function Gate() {
+      const [hidden, setHidden] = useState(false);
+      hide = setHidden;
+      return (
+        <AdminHiddenContext value={hidden}>
+          <AdminUserPage />
+        </AdminHiddenContext>
+      );
+    }
+    let hide: (value: boolean) => void = () => undefined;
+    renderWithApi(<Gate />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Block' }));
+    await userEvent.type(reasonField(), 'Spam');
+
+    act(() => {
+      hide(true);
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => {
+      hide(false);
+    });
+    expect(reasonField()).toHaveValue('Spam');
+  });
+
+  it('keeps the typed reason for longer than the cache keeps an unused entry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderWithApi(<AdminUserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Block' }));
+    await user.type(reasonField(), 'Spam');
+    await user.keyboard('{Escape}');
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
+    await user.click(button('Block'));
+
+    expect(reasonField()).toHaveValue('Spam');
+  });
+
   it('speaks Russian', async () => {
     renderWithApi(<AdminUserPage />, { locale: 'ru' });
     await userEvent.click(await screen.findByRole('button', { name: 'Заблокировать' }));
 
     expect(screen.getByRole('dialog', { name: 'Заблокировать пользователя?' })).toHaveTextContent(
-      'Человек получит письмо, в котором будет ваша причина.',
+      'Если почта на сервере включена, человек получит письмо с вашей причиной.',
     );
   });
 });

@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
+import { useEffect, useRef } from 'react';
 import {
   AdminLink,
   AdminLoadError,
@@ -30,6 +31,14 @@ export function AdminUserPage() {
   const user = useAdminUser(userId, { query: ON_DEMAND_READ });
   const missing = getApiErrorCode(user.error)?.code === 'admin.user_not_found';
   const data = missing ? undefined : user.data;
+  /** An action found the user deleted: the buttons that had the focus are gone with the card. */
+  const goneRef = useRef(false);
+  const goneTextRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!missing || !goneRef.current) return;
+    goneRef.current = false;
+    goneTextRef.current?.focus();
+  }, [missing]);
 
   const when = (value: string) => format.dateTime(new Date(value), 'dateTime');
   const yesNo = (value: boolean) => (value ? tCommon('yes') : tCommon('no'));
@@ -53,7 +62,11 @@ export function AdminUserPage() {
         )
       }
     >
-      {missing ? <NoSuchRecord text={t('notFound')} /> : null}
+      {missing ? (
+        <div ref={goneTextRef} tabIndex={-1}>
+          <NoSuchRecord text={t('notFound')} />
+        </div>
+      ) : null}
       {user.error && !missing ? (
         <AdminLoadError
           error={user.error}
@@ -76,7 +89,14 @@ export function AdminUserPage() {
             </div>
             {/* The api refuses both for a platform admin, and so for oneself: no buttons. */}
             {data.platformRole === null && !data.sessions.some((session) => session.current) ? (
-              <UserActions key={data.id} user={data} readAt={user.dataUpdatedAt} />
+              <UserActions
+                key={data.id}
+                user={data}
+                readAt={user.dataUpdatedAt}
+                onGone={() => {
+                  goneRef.current = true;
+                }}
+              />
             ) : null}
           </div>
           <div className="grid grid-cols-1 items-start gap-4 desktop-s:grid-cols-2">
@@ -158,6 +178,15 @@ export function AdminUserPage() {
                 </ul>
               )}
             </CardBlock>
+
+            {/* Last: it comes and goes with a block, and nothing under it can be moved. */}
+            {data.deactivatedAt === null || data.deactivationReason === null ? null : (
+              <CardBlock title={t('blockReason')}>
+                <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
+                  {data.deactivationReason}
+                </Typography>
+              </CardBlock>
+            )}
           </div>
         </>
       ) : null}

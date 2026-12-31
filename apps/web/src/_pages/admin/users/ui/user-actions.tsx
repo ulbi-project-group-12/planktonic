@@ -44,7 +44,16 @@ type Outcome =
  * Block, unblock and sign out everywhere on a user's card (UL-957). What the card shows afterwards
  * comes from the api's answer: a read of the card is a journal record, so nothing reads it again.
  */
-export function UserActions({ user, readAt }: Readonly<{ user: AdminUser200; readAt: number }>) {
+export function UserActions({
+  user,
+  readAt,
+  onGone,
+}: Readonly<{
+  user: AdminUser200;
+  readAt: number;
+  /** An action found that the user is deleted: the card and these buttons are about to go. */
+  onGone: () => void;
+}>) {
   const t = useTranslations('admin.users.actions');
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
@@ -124,12 +133,14 @@ export function UserActions({ user, readAt }: Readonly<{ user: AdminUser200; rea
     return true;
   };
 
-  const refused = async (error: unknown) => {
+  const refused = async (error: unknown, session: string) => {
     const code = getApiErrorCode(error)?.code;
     if (code === 'admin.user_not_found') {
       const queryKey = getAdminUserQueryKey(user.id);
       await queryClient.cancelQueries({ queryKey, exact: true });
+      if (session !== getSessionStamp()) return;
       dropOtherAdminReads(queryClient);
+      onGone();
       // The card shows "no such user" and nothing of them, as after a read that says so.
       queryClient
         .getQueryCache()
@@ -175,7 +186,7 @@ export function UserActions({ user, readAt }: Readonly<{ user: AdminUser200; rea
     try {
       if (await send(action, parsed.data.reason)) setOpen(false);
     } catch (error) {
-      if (session === getSessionStamp()) await refused(error);
+      if (session === getSessionStamp()) await refused(error, session);
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -212,16 +223,23 @@ export function UserActions({ user, readAt }: Readonly<{ user: AdminUser200; rea
           {t(banned ? 'unban' : 'ban')}
         </Button>
       </div>
-      {/* The place is kept: the message must not push the card down when it arrives. */}
-      <p role="status" className="min-h-8 text-caption text-fg-secondary desktop-s:min-h-4">
+      {/*
+        The place is kept: the message must not push the card down when it arrives. `aria-live`
+        is spelled out because the dialog hides the page from screen readers while it is open, and
+        the library that does it leaves such an element alone. So the outcome is announced.
+      */}
+      <p
+        role="status"
+        aria-live="polite"
+        className="min-h-8 text-caption text-fg-secondary desktop-s:min-h-4"
+      >
         {done?.readAt === readAt ? outcomeText(done.outcome) : null}
       </p>
 
       <Modal
         isShown={open && !hidden}
         onClose={close}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
+        onCloseAutoFocus={() => {
           openerRef.current?.focus();
         }}
         title={t(texts.title)}
