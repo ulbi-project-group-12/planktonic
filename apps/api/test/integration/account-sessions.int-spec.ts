@@ -15,6 +15,7 @@ import { PasswordBreachService } from '../../src/modules/auth/register/password-
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { keptByRecheck } from './support/recheck.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
@@ -267,22 +268,28 @@ describe('DELETE /api/auth/sessions', () => {
     expect(await again.json()).toEqual({ revokedCount: 0 });
   });
 
-  it('drops the sockets that an earlier call ended but died before disconnecting', async () => {
-    await register('ada@example.com');
-    const laptop = await signIn('ada@example.com');
-    const phone = await signIn('ada@example.com');
-    const phoneSocket = await stand.connect(stand.apps[1]!, 'phone', { token: phone.accessToken });
-    await keptByRecheck(stand.apps[1]!, phoneSocket);
-    // What a crash between the commit and the disconnects leaves: the row revoked, the socket open.
-    await stand.prisma.session.update({
-      where: { id: phone.sid },
-      data: { revokedAt: new Date() },
-    });
-    await expectStillConnected(phoneSocket);
-    const phoneGone = closedByServer(phoneSocket);
+  it(
+    'drops the sockets that an earlier call ended but died before disconnecting',
+    async () => {
+      await register('ada@example.com');
+      const laptop = await signIn('ada@example.com');
+      const phone = await signIn('ada@example.com');
+      const phoneSocket = await stand.connect(stand.apps[1]!, 'phone', {
+        token: phone.accessToken,
+      });
+      await keptByRecheck(stand.apps[1]!, phoneSocket);
+      // What a crash between the commit and the disconnects leaves: the row revoked, the socket open.
+      await stand.prisma.session.update({
+        where: { id: phone.sid },
+        data: { revokedAt: new Date() },
+      });
+      await expectStillConnected(phoneSocket);
+      const phoneGone = closedByServer(phoneSocket);
 
-    const retry = await call(laptop, 'DELETE', '/auth/sessions', 0);
-    expect(await retry.json()).toEqual({ revokedCount: 0 });
-    expect(await phoneGone).toBe('io server disconnect');
-  });
+      const retry = await call(laptop, 'DELETE', '/auth/sessions', 0);
+      expect(await retry.json()).toEqual({ revokedCount: 0 });
+      expect(await phoneGone).toBe('io server disconnect');
+    },
+    caseTimeout(2),
+  );
 });

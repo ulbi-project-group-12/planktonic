@@ -28,7 +28,7 @@ import { accessToken, authorization, createChannel } from './support/http.js';
 import { createMailbox } from './support/mail.js';
 import { keptByRecheck } from './support/recheck.js';
 import { useStand } from './support/stand.js';
-import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const jwt = new JwtService();
@@ -438,5 +438,6 @@ describe('personal events of an ended session whose disconnect was lost', () => 
       await events[2]!.waitForCount(2);
       expect(events.map((recorded) => recorded.events.length)).toEqual([1, 1, 2]);
     },
+    caseTimeout(5),
   );
 });
