@@ -424,3 +424,30 @@ it('answers 404 with its code for a record that does not exist', async () => {
     await expect(response.json()).resolves.toMatchObject({ code });
   }
 });
+
+it('bans, unbans and signs out as the api does', async () => {
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      users: [mockAdminUser(1), mockAdminUser(2, { platformRole: 'PLATFORM_ADMIN' })],
+    }),
+  );
+  await enterMode();
+  const act = async (n: number, action: string, reason = 'Spam') => {
+    const response = await adminFetch(`/admin/users/${mockAdminUser(n).id}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+
+  expect((await act(1, 'ban', '  ')).status).toBe(400);
+  expect((await act(1, 'ban')).body).toMatchObject({ deactivationReason: 'Spam' });
+  // A repeat changes and journals nothing.
+  expect((await act(1, 'ban', 'Again')).body).toMatchObject({ deactivationReason: 'Spam' });
+  expect((await act(1, 'unban')).body).toMatchObject({ deactivatedAt: null });
+  expect((await act(1, 'sign-out')).body).toEqual({ revokedCount: 0 });
+  expect((await act(2, 'sign-out')).body).toMatchObject({ code: 'admin.user_protected' });
+  expect((await act(3, 'ban')).body).toMatchObject({ code: 'admin.user_not_found' });
+  expect(await audit('?action=admin.user.*')).toHaveLength(3);
+});

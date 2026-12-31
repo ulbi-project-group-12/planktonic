@@ -16,11 +16,12 @@ import {
 import { getApiErrorCode, useAdminUser } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Chip, Typography } from '@/shared/ui';
+import { UserActions } from './user-actions';
 import { UserBadges } from './user-badges';
 
 const ROLE_LABELS = { OWNER: 'roleOwner', ADMIN: 'roleAdmin', MEMBER: 'roleMember' } as const;
 
-/** One user's card (UL-564). Reading it is journaled (`admin.user.view`). No actions here. */
+/** One user's card (UL-564). Reading it is journaled (`admin.user.view`). */
 export function AdminUserPage() {
   const t = useTranslations('admin.users');
   const tCommon = useTranslations('admin.common');
@@ -63,13 +64,20 @@ export function AdminUserPage() {
 
       {data ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <UserBadges platformRole={data.platformRole} deactivatedAt={data.deactivatedAt} />
-            {data.deactivatedAt === null ? null : (
-              <Typography size="caption" color="text-secondary">
-                {t('deactivatedSince', { date: when(data.deactivatedAt) })}
-              </Typography>
-            )}
+          <div className="flex flex-col gap-2">
+            {/* Two lines on a phone: a block adds them, and nothing under them may move. */}
+            <div className="flex min-h-12 flex-wrap content-center items-center gap-2 desktop-s:min-h-6">
+              <UserBadges platformRole={data.platformRole} deactivatedAt={data.deactivatedAt} />
+              {data.deactivatedAt === null ? null : (
+                <Typography size="caption" color="text-secondary">
+                  {t('deactivatedSince', { date: when(data.deactivatedAt) })}
+                </Typography>
+              )}
+            </div>
+            {/* The api refuses both for a platform admin, and so for oneself: no buttons. */}
+            {data.platformRole === null && !data.sessions.some((session) => session.current) ? (
+              <UserActions key={data.id} user={data} readAt={user.dataUpdatedAt} />
+            ) : null}
           </div>
           <div className="grid grid-cols-1 items-start gap-4 desktop-s:grid-cols-2">
             <CardBlock title={t('account')}>

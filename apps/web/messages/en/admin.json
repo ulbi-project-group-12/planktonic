@@ -365,7 +365,31 @@
     "deactivatedSince": "Deactivated on {date}",
     "roleOwner": "Owner",
     "roleAdmin": "Admin",
-    "roleMember": "Member"
+    "roleMember": "Member",
+    "actions": {
+      "ban": "Block",
+      "unban": "Unblock",
+      "signOut": "Sign out everywhere",
+      "banTitle": "Block this user?",
+      "unbanTitle": "Unblock this user?",
+      "signOutTitle": "Sign this user out everywhere?",
+      "banNote": "Every session ends, calls included, and signing in is refused until you unblock. Memberships and roles stay. The person gets a letter which contains your reason.",
+      "unbanNote": "The person can sign in again, with the same memberships and roles. They get a letter about it.",
+      "signOutNote": "Every session on every device ends, and calls end too. The account stays open: the person can sign in again.",
+      "reason": "Reason",
+      "banReasonHint": "{min} to {max} characters. The person reads it in the letter; it is also written to the audit journal.",
+      "unbanReasonHint": "{min} to {max} characters. Written to the audit journal; the letter does not quote it.",
+      "reasonHint": "{min} to {max} characters. Written to the audit journal.",
+      "reasonTooShort": "Enter a reason of at least {min} characters",
+      "reasonTooLong": "Keep the reason within {max} characters",
+      "failed": "The action was refused",
+      "unknown": "It may have been done. Repeating is safe, or close this window and press Refresh.",
+      "banned": "The account is blocked.",
+      "alreadyBanned": "The account was already blocked. Your reason was not recorded and no letter was sent.",
+      "unbanned": "The account is not blocked.",
+      "signedOut": "{count, plural, =0 {There were no sessions to end.} one {# session ended.} other {# sessions ended.}}",
+      "unknownTitle": "The result is unknown"
+    }
   },
   "workspaces": {
     "title": "Workspaces",

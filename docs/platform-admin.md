@@ -88,7 +88,8 @@ membership exists and `grant` refuses, or the role is set and the invite is refu
 
 `POST /admin/users/:userId/ban`, `/unban` and `/sign-out` take a `reason` of 3 to 500 characters and
 need Admin Mode. Another platform admin answers `403 admin.user_protected`: revoke the role with the
-CLI first.
+CLI first. In the web admin these are the buttons on a user's card (`/admin/users/<id>`); a platform
+admin's card has none.
 
 A ban sets `users.deactivated_at` and `deactivation_reason`. In the same transaction it revokes every
 session, ends support sign-ins into the account, drops started sign-ins (reset links, sign-in links,

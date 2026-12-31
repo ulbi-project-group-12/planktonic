@@ -3,6 +3,7 @@ import {
   AdminModeEnterRequestSchema,
   type AdminStatsResponse,
   AdminUserSchema,
+  AdminUserActionRequestSchema,
   AdminUsersQuerySchema,
   AdminWorkspaceSchema,
   AdminWorkspacesQuerySchema,
@@ -551,7 +552,7 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
     b.id.localeCompare(a.id),
   );
   let modeUntil: Date | null = options.modeUntil ?? null;
-  const users = options.users ?? defaultAdminUsers();
+  const users = [...(options.users ?? defaultAdminUsers())];
   const workspaces = options.workspaces ?? defaultAdminWorkspaces();
   const stats = options.stats ?? defaultAdminStats();
 
@@ -608,6 +609,29 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
     entries.unshift(row);
     entries.sort((a, b) => b.id.localeCompare(a.id));
     return row;
+  };
+
+  const aboutUser = (id: string) => ({ targetType: 'user', targetId: id, subjectUserId: id });
+
+  /** A ban, an unban or a sign-out: the refusals they share, then `change`. */
+  const userAction = async (
+    request: Request,
+    userId: string,
+    change: (user: MockAdminUser, reason: string) => { user: MockAdminUser; answer?: object },
+  ) => {
+    const denied = guarded(request);
+    if (denied) return denied;
+    const parsed = AdminUserActionRequestSchema.safeParse(await request.json());
+    if (!parsed.success) return validationFailed(parsed.error.issues);
+    const index = users.findIndex((item) => item.id === userId);
+    const user = users[index];
+    if (!user) return httpError(404, 'admin.user_not_found', 'There is no such user');
+    if (user.platformRole !== null) {
+      return httpError(403, 'admin.user_protected', 'A platform admin cannot be banned');
+    }
+    const changed = change(user, parsed.data.reason);
+    users[index] = changed.user;
+    return HttpResponse.json(changed.answer ?? changed.user);
   };
 
   /** The filters the journal page and the export share; a bare `targetId` filters nothing. */
@@ -872,6 +896,35 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       record('admin.user.view', { targetType: 'user', targetId: user.id, subjectUserId: user.id });
       return HttpResponse.json(user);
     }),
+    http.post('*/api/admin/users/:userId/ban', ({ request, params }) =>
+      userAction(request, String(params.userId), (user, reason) => {
+        if (user.deactivatedAt !== null) return { user };
+        record('admin.user.ban', { ...aboutUser(user.id), reason });
+        const banned = {
+          ...user,
+          deactivatedAt: new Date().toISOString(),
+          deactivationReason: reason,
+          sessions: [],
+        };
+        return { user: banned };
+      }),
+    ),
+    http.post('*/api/admin/users/:userId/unban', ({ request, params }) =>
+      userAction(request, String(params.userId), (user, reason) => {
+        if (user.deactivatedAt === null) return { user };
+        record('admin.user.unban', { ...aboutUser(user.id), reason });
+        return { user: { ...user, deactivatedAt: null, deactivationReason: null } };
+      }),
+    ),
+    http.post('*/api/admin/users/:userId/sign-out', ({ request, params }) =>
+      userAction(request, String(params.userId), (user, reason) => {
+        record('admin.user.sign_out', { ...aboutUser(user.id), reason });
+        return {
+          user: { ...user, sessions: [] },
+          answer: { revokedCount: user.sessions.length },
+        };
+      }),
+    ),
     http.get('*/api/admin/workspaces', ({ request }) => {
       const denied = guarded(request);
       if (denied) return denied;
