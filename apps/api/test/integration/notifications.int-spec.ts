@@ -26,6 +26,8 @@ import {
   type MentionCreatedPayload,
   MentionCreatedPayloadSchema,
 } from '../../src/core/outbox/outbox-events.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import {
   defaultRelayClientFactory,
@@ -67,7 +69,11 @@ afterEach(async () => {
 function writer() {
   const prisma = stand.prisma as unknown as PrismaService;
   const repository = new NotificationsRepository(prisma);
-  const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  const service = new NotificationService(
+    repository,
+    new NotificationLevelRepository(prisma),
+    new OutboxService(new OutboxRepository(prisma)),
+  );
   const center = new NotificationCenterService(
     repository,
     stand.apps[0]!.get(AccessService),

@@ -8,6 +8,7 @@ import {
   TaskDueSoonPayloadSchema,
 } from '../../core/outbox/outbox-events.js';
 import type { NotificationEventsService } from '../notifications/notification-events.service.js';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
 import { NotificationService } from '../notifications/notification.service.js';
 import type {
@@ -71,7 +72,7 @@ function setup(overrides: Partial<NotifiedTask> | null = {}, readable = true) {
       (known) => known.userId === row.userId && known.dedupeKey === row.dedupeKey,
     );
     if (isNew) rows.push(row);
-    return Promise.resolve(isNew);
+    return Promise.resolve(isNew ? row.dedupeKey : null);
   });
   const findTask = vi.fn().mockResolvedValue(task);
   const can = vi.fn().mockResolvedValue(readable);
@@ -82,6 +83,7 @@ function setup(overrides: Partial<NotifiedTask> | null = {}, readable = true) {
     new NotificationService(
       { insertUnlessDuplicate } as unknown as NotificationsRepository,
       {} as NotificationLevelRepository,
+      {} as OutboxService,
     ),
     { publishNew } as unknown as NotificationEventsService,
   );

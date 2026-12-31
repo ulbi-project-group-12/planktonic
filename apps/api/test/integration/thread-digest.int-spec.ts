@@ -20,6 +20,8 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MentionCreatedPayloadSchema } from '../../src/core/outbox/outbox-events.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { MentionNotificationProcessor } from '../../src/modules/notifications/mention-notification.processor.js';
@@ -58,7 +60,11 @@ function processors(afterChoice?: () => Promise<void>) {
     };
   }
   const repository = new NotificationsRepository(prisma);
-  const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  const service = new NotificationService(
+    repository,
+    new NotificationLevelRepository(prisma),
+    new OutboxService(new OutboxRepository(prisma)),
+  );
   // Events are covered in notifications.int-spec; here the announce is a no-op.
   const events = { publishNew: () => Promise.resolve() } as unknown as NotificationEventsService;
   return {

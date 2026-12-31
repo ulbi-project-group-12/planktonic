@@ -39,6 +39,7 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     environment: 'node',
+    setupFiles: ['test/no-telegram.setup.ts'],
     include: ['test/integration/**/*.int-spec.ts'],
     // One database and one Redis for every spec: run the files one after another.
     fileParallelism: false,
@@ -55,6 +56,9 @@ export default defineConfig({
       TWO_FACTOR_ENCRYPTION_KEYS: `v2:${Buffer.from('fedcba9876543210fedcba9876543210').toString('base64')},v1:${Buffer.from('int-test-two-factor-key-32-bytes').toString('base64')}`,
       // Pin the legacy spelling unset too: an exported developer key must not make tests ambiguous.
       TWO_FACTOR_ENCRYPTION_KEY: '',
+      // No bot, whatever the shell exports: a spec that needs one sets a fake token of its own.
+      TELEGRAM_BOT_TOKEN: '',
+      TELEGRAM_WEBHOOK_SECRET: '',
       // The store of the stand. The public address names the same gateway by another host, so the
       // storage spec proves a presigned link carries S3_PUBLIC_ENDPOINT and still works. The keys
       // and the bucket default to the dev stand's (compose.yaml), which the CI job uses too.

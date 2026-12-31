@@ -47,7 +47,11 @@ function worker() {
   const notifier = new TaskNotifierService(
     new TaskNotifierRepository(prisma),
     access,
-    new NotificationService(repository, new NotificationLevelRepository(prisma)),
+    new NotificationService(
+      repository,
+      new NotificationLevelRepository(prisma),
+      new OutboxService(new OutboxRepository(prisma)),
+    ),
     new NotificationEventsService(
       new NotificationCenterService(repository, access, realtime),
       repository,
