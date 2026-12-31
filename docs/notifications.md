@@ -18,11 +18,13 @@ jobs, the Idempotency column) and §11 (Notifications and the Telegram bot).
    `NotificationService.notify()` once per recipient with the `type`, `entityType`/`entityId`, the
    `payload`, the `dedupeKey` and, for a digest, the `groupKey`.
 3. `notify()` applies the level of the channel or its project (rule A4) and inserts the row. `UNIQUE(user_id,
-dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true })` or a caught
-   `P2002`, never "find, then create".
+dedupe_key)` makes a repeat a silent no-op (`createManyAndReturn` with `skipDuplicates`), never
+   "find, then create". A row that was created adds a `notification.created` outbox event in the same
+   transaction: the caller's when it passed one, else one of its own.
 4. The row is the in-app notification. It always exists, whatever happens to external delivery
    (Linear and Zulip work the same way). External delivery (Telegram, later web push) is a
-   separate `notify.deliver` step per channel that decides on its own and later (rules A5–A7).
+   separate `notify.deliver` step per channel that decides on its own and later (rules A5–A7,
+   [Delivery outside the app](#delivery-outside-the-app)).
 5. Once the rows are committed, the handler passes the ones it created to
    `NotificationEventsService.publishNew()`, which sends `notification:new` with the same item
    `GET /notifications` returns to the recipient's `user:{id}` room only. Never inside the
@@ -231,8 +233,8 @@ returns without writing when it equals the recipient. The scheduler and GitHub e
 linked sender have no actor. A test per source covers it.
 
 **A2. One row per `(user, dedupeKey)`.** Repeats are absorbed by the unique index, not by a check
-in code. External sends are absorbed by job ids: `notify.deliver` uses `jobId =
-notif:<notificationId>:<channel>`, `telegram.send` uses `jobId = tg:<notificationId>` (STACK §10).
+in code. External sends are absorbed by the state of the delivery row; the id of the `telegram.send`
+job, `tg-<notificationId>`, only keeps it single while it waits (BullMQ allows no `:` in a custom id).
 A digest is absorbed by BullMQ deduplication first and the unique index second. The index knows a key
 while its row is stored, 90 days (UL-910).
 
@@ -304,6 +306,51 @@ and read mark, and is full again with the access.
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both
 is their delivery settings, not a duplicate.
+
+## Delivery outside the app
+
+Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `task_blocked`,
+`task_due_soon` and `standup_reminder`; a type without a Telegram text stays in the center.
+
+1. The outbox relays `notification.created` to `notify.deliver`. When a bot is configured, the type has
+   a text and the person has a linked chat, it writes one `notification_deliveries` row (`PENDING`) and
+   adds the `telegram.send` job. A repeat of the event finds the row and only makes sure of the job.
+2. `telegram.send` reads everything again (rule A5), builds the text (rule A7), then takes the row
+   (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once.
+
+| State     | Meaning                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PENDING` | Waits for its job, or for the next of its 5 tries                                                                                                                                                                  |
+| `SENDING` | The call was started                                                                                                                                                                                               |
+| `SENT`    | Telegram took the message                                                                                                                                                                                          |
+| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                  |
+| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a worker that died): never made again |
+
+**At most one message.** The Bot API has no idempotency key, so a call without an answer may have
+delivered. It is not repeated: the row in the center is still there, and a message that comes twice is
+the worse mistake. Only a call that surely delivered nothing is tried again: Telegram answered with an
+error, or no connection was made.
+
+| The worker stops…                                | What the person gets                           |
+| ------------------------------------------------ | ---------------------------------------------- |
+| before the row is taken                          | one message: the job runs again                |
+| after the row is taken, before the call          | no message; the row ends `unknown_outcome`     |
+| after Telegram took it, before the row is `SENT` | one message; the row ends `unknown_outcome`    |
+| two workers have the same row                    | one message: only one `UPDATE` finds `PENDING` |
+
+`outdated` is what the center still lists and a phone need not ring for: an edit took the mention out,
+the task has another assignee, is not blocked any more, is done or has another deadline, or the day of
+the standup is over.
+
+**The sweep** runs every minute. A `PENDING` row two minutes past `send_after` whose job is gone gets
+a new one; a waiting or delayed job is left alone. `SENDING` for two minutes ends `unknown_outcome`,
+and `PENDING` for more than a day `gave_up`.
+
+**Only new notifications.** Nothing is sent for one that has no event, so for none made before this was
+deployed, and an event more than a day old is dropped. A worker of an older version writes no event,
+and leaves the events it finds in the outbox for a newer one.
+
+Deliveries are deleted with their notification. Logs name the notification and the state only.
 
 ## Not in phase 11
 
