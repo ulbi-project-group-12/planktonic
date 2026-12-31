@@ -341,6 +341,34 @@ export const OUTBOX_EVENTS = {
     deduplication: ({ taskId }) => ({ id: `ai-task:${taskId}`, keepLastIfActive: true }),
   }),
   /**
+   * A decision was saved, or replaced by another (UL-392): the worker builds its chunk again. For a
+   * replacement both rows are written, as the status of the old one is in its chunk. One job per
+   * decision, with the rules of `ai.index.windows`.
+   */
+  'ai.index.decision': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-decision',
+    payload: z.object({ decisionId: z.uuid() }),
+    options: AI_INDEX_CHANGE_OPTIONS,
+    deduplication: ({ decisionId }) => ({
+      id: `ai-decision:${decisionId}`,
+      keepLastIfActive: true,
+    }),
+  }),
+  /**
+   * A standup answer was sent or sent again, or its reply was edited in the thread (UL-392): the
+   * worker builds its chunk again. It names the reply, which the answer is read by. A deleted reply
+   * writes nothing: its chunk leaves in the transaction of the deletion. One job per reply, with the
+   * rules of `ai.index.windows`.
+   */
+  'ai.index.standup_answer': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-standup-answer',
+    payload: z.object({ messageId: z.uuid() }),
+    options: AI_INDEX_CHANGE_OPTIONS,
+    deduplication: ({ messageId }) => ({ id: `ai-standup:${messageId}`, keepLastIfActive: true }),
+  }),
+  /**
    * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
    * on outbox only means enqueued; `voice_access_revocations.completed_at` is set by the worker only
    * after LiveKit confirms (or answers 404 not_found), and recovery re-queues unfinished rows.

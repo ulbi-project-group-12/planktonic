@@ -148,6 +148,12 @@ them. A task changed while AI is off, or during a provider outage longer than th
 chunk, or has none, until its next change. Answers still use the live text of a task they find. UL-1093
 brings the command for tasks.
 
+Decisions and standup answers need no command either (UL-392): the worker sends their text to the
+embedding provider when a decision is saved or replaced, and when a standup answer is sent, sent again or
+edited in its thread. A decision goes as content of its project, also when its source message was in a
+private channel or has been deleted since. Those from before the update to a version with UL-392 are not
+in the index until one of these happens to them, and the command does not add them.
+
 Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
 it stopped half-way, run it again: it sends only what is missing.
 

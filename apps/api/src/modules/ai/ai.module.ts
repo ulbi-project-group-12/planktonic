@@ -30,11 +30,14 @@ import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
 import { AiIndexProcessor } from './index/ai-index.processor.js';
 import { ChannelIndexHandler } from './index/channel-index.handler.js';
 import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
+import { DecisionIndexHandler } from './index/decision-index.handler.js';
+import { StandupAnswerIndexHandler } from './index/standup-answer-index.handler.js';
 import { TaskIndexHandler } from './index/task-index.handler.js';
 import { ThreadIndexHandler } from './index/thread-index.handler.js';
 import { ProviderGate } from './provider-gate.js';
 import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
+import { AiDecisionSources } from './sources/ai-decision-sources.js';
 import { AiMessageSources } from './sources/ai-message-sources.js';
 import { AiTaskSources } from './sources/ai-task-sources.js';
 
@@ -129,17 +132,28 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   ChannelWindowsHandler,
   ThreadIndexHandler,
   TaskIndexHandler,
+  DecisionIndexHandler,
+  StandupAnswerIndexHandler,
   {
     provide: AI_INDEX_JOBS,
-    inject: [ChannelIndexHandler, ChannelWindowsHandler, ThreadIndexHandler, TaskIndexHandler],
+    inject: [
+      ChannelIndexHandler,
+      ChannelWindowsHandler,
+      ThreadIndexHandler,
+      TaskIndexHandler,
+      DecisionIndexHandler,
+      StandupAnswerIndexHandler,
+    ],
     useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
   },
   // The search over ai_chunks (UL-393), for the handlers of this module only.
   AiRetrievalRepository,
   AiRetrievalService,
-  // Messages and tasks as sources of a prompt (UL-946, UL-391), for the handlers of this module only.
+  // Messages, tasks and decisions as sources of a prompt (UL-946, UL-391, UL-392), for the handlers
+  // of this module only.
   AiMessageSources,
   AiTaskSources,
+  AiDecisionSources,
   aiTokenBudgetProvider,
 ];
 

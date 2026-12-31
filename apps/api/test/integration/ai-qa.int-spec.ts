@@ -33,6 +33,7 @@ import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-g
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
 import { AiMessageSources } from '../../src/modules/ai/sources/ai-message-sources.js';
+import { AiDecisionSources } from '../../src/modules/ai/sources/ai-decision-sources.js';
 import { AiTaskSources } from '../../src/modules/ai/sources/ai-task-sources.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FakeChat, says } from '../fixtures/fake-chat.js';
@@ -117,6 +118,7 @@ beforeEach(async () => {
         chain,
         new AiSourcesRepository(prisma),
         new AiTaskSources(new AiSourcesRepository(prisma), access),
+        new AiDecisionSources(new AiSourcesRepository(prisma), access),
       ),
     ],
     gate,

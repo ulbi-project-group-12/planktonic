@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { CreateDecisionRequest, SupersedeDecisionRequest } from '@app/contracts';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   type DecisionStatus,
@@ -98,7 +99,10 @@ const ONE_SNAPSHOT = { isolationLevel: Prisma.TransactionIsolationLevel.Repeatab
 /** Prisma access for project decisions (STACK §3.1). */
 @Injectable()
 export class DecisionsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
@@ -196,10 +200,13 @@ export class DecisionsRepository {
       `;
       if (sources.length === 0) return 'source_gone';
 
-      return tx.decision.create({
+      const decision = await tx.decision.create({
         data: { projectId, title, body, authorId: userId, sourceMessageId, clientRequestId },
         include: decisionInclude,
       });
+      // The AI search index (UL-392).
+      await this.outbox.add(tx, 'ai.index.decision', { decisionId: decision.id });
+      return decision;
     });
   }
 
@@ -243,6 +250,9 @@ export class DecisionsRepository {
           include: decisionInclude,
         });
         await tx.decision.update({ where: { id: decisionId }, data: { status: 'SUPERSEDED' } });
+        // Both chunks: the old one says its status (UL-392).
+        await this.outbox.add(tx, 'ai.index.decision', { decisionId: decision.id });
+        await this.outbox.add(tx, 'ai.index.decision', { decisionId });
         return decision;
       });
     } catch (error) {

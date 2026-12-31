@@ -414,7 +414,10 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     expect(edited.status).toBe(200);
 
     expect(await stand.prisma.mention.count()).toBe(0);
-    expect(await stand.prisma.outbox.count()).toBe(0);
+    // No notification: only the two events of the AI search index (UL-392).
+    const events = await stand.prisma.outbox.findMany({ select: { type: true, payload: true } });
+    const event = { type: 'ai.index.standup_answer', payload: { messageId: answer.messageId } };
+    expect(events).toEqual([event, event]);
   });
 
   it('leaves ordinary replies next to the answers as they were', async () => {
