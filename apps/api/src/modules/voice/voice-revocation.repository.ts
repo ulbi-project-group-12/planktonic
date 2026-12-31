@@ -95,7 +95,6 @@ export function revocationGenerationKey(channelId: string, generation: bigint): 
   return `${channelId.toLowerCase()}:${generation.toString(10)}`;
 }
 
-/** Fresh DB clock cutoff: end of the current second (`floor(epoch)+1`). */
 /**
  * A session has ended (UL-1098) that held the generation of revocation `r`, or that got the last token
  * of its state `st`. A session whose row the retention has deleted counts as ended.
@@ -105,6 +104,7 @@ const SESSION_ENDED = Prisma.sql`EXISTS (
   LEFT JOIN sessions s ON s.id = held.session_id
   WHERE held.session_id IS NOT NULL AND (s.id IS NULL OR s.revoked_at IS NOT NULL))`;
 
+/** Fresh DB clock cutoff: end of the current second (`floor(epoch)+1`). */
 async function queryCutoff(tx: Prisma.TransactionClient | PrismaService): Promise<bigint> {
   const [row] = await tx.$queryRaw<{ cutoff: bigint }[]>`
     SELECT floor(extract(epoch FROM clock_timestamp()))::bigint + 1 AS cutoff
@@ -220,7 +220,8 @@ export class VoiceRevocationRepository {
    * Postgres `READ COMMITTED` this new statement gets a fresh snapshot — so concurrent writers
    * and completions are both serialized by the state lock and never double-insert pending rows.
    *
-   * By generation key; `watched`: the job may be postponed, looking for an ended session (UL-1098).
+   * By generation key; `watched`: the job may be postponed, looking for an ended session (UL-1098),
+   * under either protocol: a legacy call may still be connected after the switch to `generation`.
    */
   async listPendingRevocationGenerations(
     tx: Prisma.TransactionClient,
@@ -233,7 +234,7 @@ export class VoiceRevocationRepository {
       (PendingGeneration & { channelId: string; generation: bigint })[]
     >`
       SELECT r.id::text AS id, r.channel_id AS "channelId", r.generation,
-             (r.protocol_version = 1 AND ${SESSION_ENDED}) AS watched
+             ${SESSION_ENDED} AS watched
       FROM voice_access_revocations r
       JOIN voice_access_states st ON st.channel_id = r.channel_id AND st.user_id = r.user_id
       WHERE r.user_id = ${userId.toLowerCase()}::uuid AND r.channel_id = ANY(${ids}::uuid[])

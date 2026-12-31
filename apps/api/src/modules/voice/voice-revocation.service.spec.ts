@@ -762,6 +762,14 @@ describe('VoiceRevocationService.execute after a session ended (UL-1098)', () =>
     expect(bareRemovals()).toEqual([[CHANNEL_A, USER_ID, CUTOFF]]);
   });
 
+  it('protocol 2: watches a legacy call that is still connected after the switch', async () => {
+    const { rooms, repository, bareRemovals, at } = look({}, 2);
+    rooms.findParticipant.mockResolvedValue(connected('2'));
+    repository.isGenerationLive.mockResolvedValue(true);
+    await expect(at(0)).resolves.toEqual({ began: START, since: START, seen: 'PA_1' });
+    expect(bareRemovals()).toEqual([]);
+  });
+
   it('protocol 2 has no bare tokens to wait for', async () => {
     const { service, bareRemovals } = look({}, 2);
     await expect(service.execute(REV_ID_1)).resolves.toBe('completed');

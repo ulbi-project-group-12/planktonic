@@ -2756,20 +2756,25 @@ describe('voice access revocation (UL-767)', () => {
     expect(fake.calls.map((call) => call.identity)).toContain(member.id);
   });
 
-  it.each(['removal', 'sign-out'])(
-    'legacy: a %s during a watch ends the call by a job of its own, also when a look is under way (UL-1098)',
+  // A legacy call may still be connected after the switch to `generation`: it is watched as well.
+  it.each([
+    ['removal', 'legacy'],
+    ['sign-out', 'legacy'],
+    ['removal', 'generation'],
+  ] as const)(
+    'a %s during a watch of a legacy call, under %s, ends the call by a job of its own, also when a look is under way (UL-1098)',
     { timeout: caseTimeout(2) },
-    async (kind) => {
+    async (kind, protocol) => {
       const { slug, pub, member } = await fixture();
-      const voice = voiceOf('legacy');
       const other = await createSession(member.id);
-      await voice.issueToken(slug, pub.id, member, member.sessionId);
-      await voice.issueToken(slug, pub.id, member, other);
+      await voiceOf('legacy').issueToken(slug, pub.id, member, member.sessionId);
+      await voiceOf(protocol).issueToken(slug, pub.id, member, other);
       const fake = fakeLiveKit();
-      const h = harness('legacy', fake);
+      const h = harness(protocol, fake);
       await endSession(member.id, other, h);
       fake.live.generation = '1';
       const row = (await revocationsOf(member.id)).find(({ sessionId }) => sessionId === other)!;
+      expect(row.protocolVersion).toBe(protocol === 'legacy' ? 1 : 2);
       await stand.prisma.outbox.deleteMany({ where: { type: 'voice.access_revoke_requested' } });
 
       // The look holds the state lock and has read the access from before the removal.

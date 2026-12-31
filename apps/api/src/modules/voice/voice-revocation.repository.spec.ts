@@ -67,3 +67,16 @@ it('looks for the generations of the ended sessions among those of this user onl
   ).toHaveLength(2);
   expect(values).toEqual(['user', ['s1', 's2'], 'user', ['s1', 's2']]);
 });
+
+it('takes an open revocation of either protocol for watched once a session has ended (UL-1098)', async () => {
+  const $queryRaw = vi
+    .fn<(sql: readonly string[], ...values: unknown[]) => Promise<unknown[]>>()
+    .mockResolvedValue([{ id: 'r', channelId: 'c', generation: 2n, watched: true }]);
+  const pending = await new VoiceRevocationRepository({} as never).listPendingRevocationGenerations(
+    { $queryRaw } as never,
+    'user',
+    ['c'],
+  );
+  expect(pending).toEqual(new Map([['c:2', { id: 'r', watched: true }]]));
+  expect($queryRaw.mock.calls[0]![0].join('?')).not.toContain('protocol_version');
+});
