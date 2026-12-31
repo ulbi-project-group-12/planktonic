@@ -193,6 +193,22 @@ The rows of threads need no step of their own any more. Only when the version yo
 UL-1089 (its log line has no `threads=`), the command leaves them out: delete them with
 `DELETE FROM ai_chunks WHERE source_type = 'THREAD';`, and run the command once the version is newer.
 
+The command does not look at standup answers, so a run that ends `DONE` says nothing about them. An answer
+that was sent again or edited through an api from before UL-392 can still have its old text in the index.
+Delete the rows that are older than their message:
+
+```sql
+DELETE FROM ai_chunks c
+WHERE c.source_type = 'STANDUP_ANSWER' AND NOT EXISTS (
+  SELECT 1 FROM standup_answers a JOIN messages m ON m.id = a.message_id
+  WHERE a.id = c.source_id AND m.deleted_at IS NULL
+    AND COALESCE(m.edited_at, m.created_at) = c.source_updated_at
+);
+```
+
+Such an answer is found again once it is sent again or edited. Until the rows are deleted only the search
+uses the old text: an answer of the AI quotes the live one.
+
 ## Locally
 
 With `pnpm services:up` and the root `.env`, after `pnpm --filter @app/api build`:

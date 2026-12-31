@@ -893,6 +893,16 @@ describe('QaHandler: decisions and standup answers (UL-392)', () => {
     expect(JSON.stringify(text).replaceAll('<', '\\u003c').length - 2).toBeLessThanOrEqual(2_000);
   });
 
+  it('keeps the start of any other long text and drops its end', async () => {
+    const long = `Starts here ${'x'.repeat(3_000)} ends here`;
+    const { run, sent } = setup({ rows: [row(1, long)], hits: [hit(1)], answer });
+
+    await run();
+
+    expect(sent[0]).toContain('Starts here');
+    expect(sent[0]).not.toContain('ends here');
+  });
+
   it('asks no model about an answer of a channel the reader may not read', async () => {
     const { run, sent } = setup({ rows: [row(1, 'Secret', 'c9')], hits: [answerHit(1)], answer });
 
