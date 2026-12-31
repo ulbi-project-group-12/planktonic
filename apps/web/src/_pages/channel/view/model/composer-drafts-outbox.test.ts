@@ -235,6 +235,212 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(seen('changed')).toBeUndefined();
   });
 
+  describe('a leave of the channel (UL-1021)', () => {
+    const THREAD = `thread:${ID_C}`;
+    const failure = { retryable: true, reason: 'offline' } as const;
+
+    it('takes the stored copies too, also of a reply whose thread was not opened since', async () => {
+      const first = await openPage();
+      first.drafts.noteThreadChannel(THREAD, CHANNEL.toUpperCase());
+      first.drafts.addPendingChannelSend(THREAD, pending(ID_A, 'a reply', 100));
+      first.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'hello', 200));
+      first.drafts.failPendingChannelSend(CHANNEL, ID_B, failure);
+      first.drafts.addPendingChannelSend(OTHER_CHANNEL, pending(ID_C, 'elsewhere', 300));
+      await closePage(first);
+
+      const second = await openPage();
+      const { deleteUnsent } = await import('./unsent');
+      expect(Object.keys(second.drafts.composerDraftsStore.getState().pendingSends)).toHaveLength(
+        3,
+      );
+      deleteUnsent(CHANNEL);
+      expect(bodies(await second.api.readStoredSends())).toEqual(['elsewhere']);
+      expect(second.drafts.getPendingChannelSend(THREAD, ID_A)).toBeUndefined();
+      await closePage(second);
+
+      const third = await openPage();
+      expect(third.drafts.getPendingChannelSend(CHANNEL, ID_B)).toBeUndefined();
+      expect(third.drafts.getPendingChannelSend(OTHER_CHANNEL, ID_C)).toBeDefined();
+    });
+
+    it('leaves the message of another open tab to that tab', async () => {
+      const other = await openPage();
+      other.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'of the other tab', 100));
+      await other.api.readStoredSends();
+      stubLiveTabs([other.api.OUTBOX_TAB_ID]);
+      const mine = await openPage();
+      const { deleteUnsent } = await import('./unsent');
+      mine.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'mine', 200));
+      deleteUnsent(CHANNEL);
+      expect(bodies(await mine.api.readStoredSends())).toEqual(['of the other tab']);
+    });
+
+    describe('while the stored sends are still being read', () => {
+      /** Storage has a message, a reply of the channel, and a message of another one. */
+      async function stored() {
+        const first = await openPage();
+        first.drafts.noteThreadChannel(THREAD, CHANNEL);
+        first.drafts.addPendingChannelSend(THREAD, pending(ID_A, 'a reply', 100));
+        first.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'hello', 200));
+        first.drafts.addPendingChannelSend(OTHER_CHANNEL, pending(ID_C, 'elsewhere', 300));
+        await closePage(first);
+      }
+
+      /** A page whose restore waits for the list of open tabs until `finish`. */
+      async function openSlowly(liveTabs: readonly string[] = []) {
+        const page = await loadPage();
+        const unsent = await import('./unsent');
+        let answer: () => void = () => undefined;
+        const asked = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        Object.defineProperty(navigator, 'locks', {
+          configurable: true,
+          value: {
+            request: () => new Promise(() => undefined),
+            query: () => asked.then(() => ({ held: liveTabs.map(lockOf), pending: [] })),
+          },
+        });
+        const restore = page.drafts.restorePendingSends(USER);
+        const finish = async () => {
+          answer();
+          await restore;
+        };
+        const shown = () =>
+          bodies(
+            Object.values(page.drafts.composerDraftsStore.getState().pendingSends)
+              .flat()
+              .map((row) => ({ row })),
+          );
+        return { ...page, ...unsent, finish, shown };
+      }
+
+      it('drops them, also a reply, and does not bring them back later', async () => {
+        await stored();
+        const page = await openSlowly();
+        page.deleteUnsent(CHANNEL.toUpperCase());
+        await page.finish();
+        expect(page.shown()).toEqual(['elsewhere']);
+        expect(bodies(await page.api.readStoredSends())).toEqual(['elsewhere']);
+      });
+
+      it('does so too when the leave ends while they are being taken over', async () => {
+        await stored();
+        const page = await openSlowly();
+        const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+          this: IDBObjectStore,
+          ...args
+        ) {
+          page.deleteUnsent(CHANNEL);
+          return this.put(...args);
+        });
+        await page.finish();
+        expect(put).toHaveBeenCalled();
+        expect(page.shown()).toEqual(['elsewhere']);
+        expect(bodies(await page.api.readStoredSends())).toEqual(['elsewhere']);
+      });
+
+      it('brings them all back when nothing was left, and the warning counts them', async () => {
+        await stored();
+        const page = await openSlowly();
+        const { renderHook, act } = await import('@testing-library/react');
+        const { result } = renderHook(() => page.useUnsent(CHANNEL));
+        expect(result.current.messages).toBe(0);
+        await act(page.finish);
+        expect(result.current.messages).toBe(2);
+        expect(page.shown()).toEqual(['a reply', 'elsewhere', 'hello']);
+      });
+
+      it('keeps what is sent after a return to the channel', async () => {
+        await stored();
+        const page = await openSlowly();
+        page.deleteUnsent(CHANNEL);
+        const key = OTHER_CHANNEL;
+        page.drafts.addPendingChannelSend(CHANNEL, pending(key, 'after the return', 400));
+        // Under the key of a deleted one.
+        page.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'again', 500));
+        await page.finish();
+        const kept = ['after the return', 'again', 'elsewhere'];
+        expect(page.shown()).toEqual(kept);
+        expect(bodies(await page.api.readStoredSends())).toEqual(kept);
+      });
+
+      it('keeps what a tab closed since had sent after a return', async () => {
+        const page = await loadPage();
+        const { deleteUnsent } = await import('./unsent');
+        deleteUnsent(CHANNEL);
+        const other = await openPage();
+        const later = Date.now() + 1000;
+        other.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'after the return', later));
+        await closePage(other);
+        await page.drafts.restorePendingSends(USER);
+        expect(page.drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(true);
+      });
+
+      it('leaves the message of another open tab to that tab', async () => {
+        const other = await openPage();
+        other.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'of the other tab', 100));
+        await other.api.readStoredSends();
+        const page = await openSlowly([other.api.OUTBOX_TAB_ID]);
+        page.deleteUnsent(CHANNEL);
+        await page.finish();
+        expect(page.shown()).toEqual([]);
+        expect(await page.api.readStoredSends()).toEqual([
+          expect.objectContaining({ tabId: other.api.OUTBOX_TAB_ID }),
+        ]);
+      });
+
+      it('forgets the leave with the session', async () => {
+        await stored();
+        const page = await openSlowly();
+        page.api.sessionStore.setState({ accessToken: tokenOf(USER) });
+        page.deleteUnsent(CHANNEL);
+        page.api.sessionStore.setState({ accessToken: undefined });
+        await page.finish();
+        await page.drafts.restorePendingSends(USER);
+        expect(page.shown()).toEqual(['a reply', 'elsewhere', 'hello']);
+      });
+
+      it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))(
+        'any order of a leave, a return, sends and the restore (seed %i)',
+        async (seed) => {
+          const random = chance(seed);
+          await stored();
+          const page = await openSlowly();
+          const expected = new Set(['a reply', 'hello', 'elsewhere']);
+          let sent = 0;
+          let finished: Promise<void> | undefined;
+          const steps: (() => unknown)[] = [
+            () => {
+              page.deleteUnsent(CHANNEL);
+              for (const body of expected) if (body !== 'elsewhere') expected.delete(body);
+            },
+            () => {
+              sent += 1;
+              const body = `new ${String(sent)}`;
+              const key = `0190f5a2-7c1e-7b3a-9f4d-1${String(sent).padStart(11, '0')}`;
+              page.drafts.addPendingChannelSend(CHANNEL, pending(key, body, Date.now()));
+              expected.add(body);
+            },
+            () => {
+              finished ??= page.finish();
+            },
+            // Lets storage go on by some steps.
+            async () => {
+              for (let turn = random() * 6; turn > 0; turn -= 1) {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+              }
+            },
+          ];
+          for (let step = 0; step < 12; step += 1) await steps[Math.floor(random() * 4)]?.();
+          await (finished ?? page.finish());
+          expect(page.shown()).toEqual([...expected].sort());
+          expect(bodies(await page.api.readStoredSends())).toEqual([...expected].sort());
+        },
+      );
+    });
+  });
+
   it('drops a send from storage once it is confirmed or removed by the user', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed', 100));

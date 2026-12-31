@@ -117,6 +117,19 @@ export async function openSeedUserApi(baseURL: string, user: SeedUser) {
       expect(created.status(), await created.text()).toBe(201);
       return ((await created.json()) as { id: string }).id;
     },
+    /** The id of the user of this session. */
+    async userId(): Promise<string> {
+      const me = await api.get('/api/auth/me', { headers });
+      expect(me.status(), await me.text()).toBe(200);
+      return ((await me.json()) as { id: string }).id;
+    },
+    async acceptInvite(channelId: string, inviteId: string): Promise<void> {
+      const accepted = await api.post(
+        `/api/workspaces/${seedWorkspace.slug}/channels/${channelId}/invites/${inviteId}/accept`,
+        { headers },
+      );
+      expect(accepted.status(), await accepted.text()).toBe(200);
+    },
     async send(channelId: string, body: string): Promise<void> {
       // Faster than a person types: over the per-user send limit (UL-417: 5 per 5 s).
       if (sent % 5 === 0) await resetMessageSendQuota();

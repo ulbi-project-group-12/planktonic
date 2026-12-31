@@ -18,6 +18,7 @@ import {
   useChannelUpdateMemberRole,
 } from '@/shared/api';
 import { applyChannelRemoved } from '../model/access-events';
+import { leaveChannel } from '../model/leave-channel';
 
 /** Generated query keys (UL-178), under the entity's names for cache work outside hooks. */
 export const channelKeys = {
@@ -158,27 +159,22 @@ export function useUpdateChannelMemberRole(slug: string, channelId: string) {
 }
 
 /**
- * Leaves a PRIVATE channel (UL-463) or a group conversation (UL-475). A 404 means the caller is
- * no longer in it (removed, or left in another tab), which is the outcome they asked for: it
- * counts as left. `onLeft` runs from the mutation's own callbacks, not the per-call ones of
- * `mutate`, so it still runs when the page unmounted first: `channel:removed` can arrive before
- * the POST answer and turn the open channel into its "not found" state. The cache tidy-up is not
- * awaited.
+ * Leaves a PRIVATE channel (UL-463) or a group conversation (UL-475). `onLeft` runs once it is
+ * certain that the person is out (`leaveChannel`); every other outcome is an error. It runs from the
+ * request itself, not from the per-call callbacks of `mutate`, so also when the page unmounted
+ * first: `channel:removed` can arrive before the POST answer and turn the open channel into its "not
+ * found" state. It does not run for an answer that comes after the session has ended. The cache
+ * tidy-up is not awaited.
  */
 export function useLeaveChannel({ onLeft }: { onLeft?: () => void } = {}) {
   const queryClient = useQueryClient();
-  const left = (channelId: string) => {
-    void applyChannelRemoved(queryClient, { channelIds: [channelId] });
-    onLeft?.();
-  };
   return useChannelLeave({
     mutation: {
-      onSuccess: (_, { channelId }) => {
-        left(channelId);
-      },
-      onError: (error, { channelId }) => {
-        if (hasApiStatus(error, 404)) left(channelId);
-      },
+      mutationFn: ({ slug, channelId }) =>
+        leaveChannel(queryClient, slug, channelId, () => {
+          void applyChannelRemoved(queryClient, { channelIds: [channelId] });
+          onLeft?.();
+        }),
     },
   });
 }

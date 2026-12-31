@@ -189,7 +189,9 @@ the owner, once, without repeating the message.
 `tests/unsent-messages.spec.ts` covers the same two tabs when a message could not be sent (UL-808):
 the owner opens the channel in the second one, does not see the member's unsent message, and the
 member still has it, with Retry, after the first tab loads again. When the member's session ends in
-both tabs (UL-837), signing in in one of them brings back the unsent messages of both, once each.
+both tabs (UL-837), signing in in one of them brings back the unsent messages of both, once each. When
+the member leaves a private channel after the warning (UL-1021), its unsent message is deleted: after a
+new invitation neither that tab, loaded again, nor a second one shows it.
 
 `tests/sign-out-other-tab.spec.ts` covers a sign-out in one of two tabs (UL-839): the other tab goes
 to the login screen by itself, an answer to the member's request that arrives only then leaves no

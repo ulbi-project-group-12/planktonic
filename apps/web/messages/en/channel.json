@@ -105,6 +105,9 @@
     "button": "Leave channel",
     "title": "Are you sure you want to leave this channel?",
     "description": "You’ll lose access to the channel and its message history.",
+    "unsentDraft": "Your unsent draft in this channel will be deleted.",
+    "unsentMessages": "{count, plural, one {# unsent message} other {# unsent messages}} in this channel will be deleted.",
+    "unsentBoth": "Your draft and {count, plural, one {# unsent message} other {# unsent messages}} in this channel will be deleted.",
     "confirm": "Leave",
     "pending": "Leaving…",
     "failed": "Couldn’t leave the channel. Try again."
@@ -113,6 +116,9 @@
     "button": "Leave group",
     "title": "Are you sure you want to leave this group conversation?",
     "description": "You’ll lose access to the conversation and its message history. Only a new group conversation can bring you back.",
+    "unsentDraft": "Your unsent draft in this group will be deleted.",
+    "unsentMessages": "{count, plural, one {# unsent message} other {# unsent messages}} in this group will be deleted.",
+    "unsentBoth": "Your draft and {count, plural, one {# unsent message} other {# unsent messages}} in this group will be deleted.",
     "confirm": "Leave",
     "pending": "Leaving…",
     "failed": "Couldn’t leave the group conversation. Try again."

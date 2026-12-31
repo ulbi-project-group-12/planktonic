@@ -57,6 +57,8 @@ interface ModalProps {
    * The rest of the page is no longer hidden from a screen reader by then.
    */
   onCloseAutoFocus?: (event: Event) => void;
+  /** The element of the body that a screen reader reads with the title when the window opens. */
+  descriptionId?: string;
   className?: string;
 }
 
@@ -79,6 +81,7 @@ function Modal({
   secondaryAction,
   children,
   onCloseAutoFocus,
+  descriptionId,
   className,
 }: ModalProps) {
   const t = useTranslations('ui.modal');
@@ -130,6 +133,7 @@ function Modal({
         <DialogPrimitive.Content
           data-slot="modal"
           onCloseAutoFocus={onCloseAutoFocus}
+          {...(descriptionId === undefined ? {} : { 'aria-describedby': descriptionId })}
           style={dragOffset > 0 ? { transform: `translateY(${String(dragOffset)}px)` } : undefined}
           className={cn(
             'fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-xl bg-surface text-body-s text-fg-primary outline-none',
