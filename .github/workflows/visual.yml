@@ -1,0 +1,113 @@
+# Screenshot tests of the key screens (UL-744, e2e/README.md "Screenshot tests"): the built
+# Storybook against the baselines in e2e/visual/__screenshots__. Not a required check on purpose,
+# and absent from .github/rulesets/main.json: a font drawn differently must not block the team.
+name: visual
+
+on:
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'packages/config/**'
+      - 'packages/contracts/**'
+      - 'e2e/visual/**'
+      - 'e2e/playwright.visual.config.ts'
+      - 'e2e/package.json'
+      - 'scripts/e2e-playwright-install.sh'
+      - '.github/actions/**'
+      - '.github/workflows/visual.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+  # Two pull requests that are each green can still leave the baselines stale together.
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/config/**'
+      - 'packages/contracts/**'
+      - 'e2e/visual/**'
+      - 'e2e/playwright.visual.config.ts'
+      - 'e2e/package.json'
+      - 'scripts/e2e-playwright-install.sh'
+      - '.github/actions/**'
+      - '.github/workflows/visual.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+  workflow_dispatch:
+    inputs:
+      update:
+        description: Make new baselines and upload them (nothing is committed)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# On main every commit has its own group: no run is cancelled, a waiting one included.
+concurrency:
+  group: visual-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HUSKY: '0'
+  TURBO_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  UPDATE: ${{ inputs.update || false }}
+
+jobs:
+  visual:
+    name: visual
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # As in ci.yml's e2e-shard: the browser is cached, its system libraries are not.
+      - id: playwright
+        name: Read the Playwright version
+        run: |
+          version=$(pnpm --filter @app/e2e exec playwright --version | awk '/^Version / {print $2}')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: scripts/e2e-playwright-install.sh install --with-deps
+      - name: Install the browser's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: scripts/e2e-playwright-install.sh install-deps
+      - run: pnpm --filter @app/web build-storybook
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: '1'
+      - name: Compare the screenshots
+        if: env.UPDATE != 'true'
+        run: pnpm --filter @app/e2e test:visual
+      - name: Make new baselines
+        if: env.UPDATE == 'true'
+        run: pnpm --filter @app/e2e test:visual --update-snapshots
+      # Expected, actual and diff of every screen that differs.
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-diff
+          path: |
+            e2e/playwright-report/visual/
+            e2e/test-results/visual/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload the new baselines
+        if: env.UPDATE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines
+          path: e2e/visual/__screenshots__/
+          if-no-files-found: error
+          retention-days: 7

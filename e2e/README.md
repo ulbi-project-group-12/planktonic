@@ -106,6 +106,36 @@ In CI this is the workflow `e2e-voice` (`.github/workflows/e2e-voice.yml`): on e
 `livekit-server --dev` with a test key pair. A failed run uploads `playwright-voice-artifacts`
 with the report, traces and the LiveKit log.
 
+## Screenshot tests (UL-744)
+
+`visual/visual.spec.ts` shoots the key screens in the built Storybook, light and dark, and compares
+them with the pictures in `visual/__screenshots__`: the message feed (also on a phone), a message
+row, the sidebar, the board, a board card, sign-in and the task card. They need no api and no
+database: every answer comes from the story's mocks. The list of screens is in the spec, by hand.
+
+In CI this is the workflow `visual`, run by pull requests that touch `apps/web`, `packages/config`,
+`packages/contracts`, the lockfile or the tests themselves, and by pushes to `main` that touch the
+same paths. It is **not a required check**: a red run does not block a merge, but look before you
+merge. The artifact `visual-diff` has the expected picture, the actual one and the difference.
+
+The tests run on Linux only and are skipped elsewhere, because other systems draw fonts
+differently. So baselines are never made on your machine:
+
+1. Start the workflow with "update": `gh workflow run visual.yml --ref <branch> -f update=true`.
+2. Download the pictures into an empty folder: `gh run download <run id> -n visual-baselines -D <folder>`.
+3. Copy the ones that changed into `e2e/visual/__screenshots__/` and commit them in the same pull
+   request. The workflow itself commits nothing.
+
+A picture differs when more than 30 pixels do (`threshold: 0.05`): do not raise the limit for all
+pictures because one of them is noisy, find the reason.
+
+Update them when a change is meant to alter a screen, after a Playwright upgrade, or after a change
+of the runner image (monospace text uses a system font). The author looks at every changed picture
+(right screen and theme, no error or skeleton, the app's font, no real person's data), and so does
+the reviewer: GitHub shows old and new side by side.
+
+On Linux, after `pnpm --filter @app/web build-storybook`: `pnpm --filter @app/e2e test:visual`.
+
 ## Seed users
 
 The dev seed creates two users with obviously dev-only credentials. They exist only for local

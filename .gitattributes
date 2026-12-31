@@ -2,3 +2,5 @@
 # Orval output: collapsed in GitHub diffs, still linted, typechecked and drift-checked in CI.
 apps/web/src/shared/api/generated/** linguist-generated=true
 apps/web/public/mockServiceWorker.js linguist-vendored=true
+# Screenshot baselines (UL-744): binary, made by CI, collapsed in GitHub diffs.
+e2e/visual/__screenshots__/** binary linguist-generated=true

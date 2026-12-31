@@ -120,7 +120,6 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
           }}
           status={tooLong ? 'error' : 'default'}
           message={tooLong ? t('tooLong', { max: CHECKLIST_ITEM_TEXT_MAX_LENGTH }) : undefined}
-          className="flex-1"
         />
         <Button type="submit" variant="secondary" disabled={text === '' || tooLong}>
           {t('add')}
