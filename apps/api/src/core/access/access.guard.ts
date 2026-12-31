@@ -8,7 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 import { AccessMetadata, type RouteAccess } from './access.metadata.js';
 import { AccessService } from './access.service.js';
-import { routeNotFound } from './route-not-found.js';
+import { platformRefusal } from './platform-refusal.js';
 import { apiError } from '../errors/api-error.js';
 
 interface AccessRequest {
@@ -46,9 +46,7 @@ export class AccessGuard implements CanActivate {
         sessionId: request.sessionId,
         adminMode: rule.adminMode ?? 'required',
       });
-      if (verdict === 'hidden') throw routeNotFound(request);
-      if (verdict === 'two_factor_required') throw apiError(403, 'platform.two_factor_required');
-      if (verdict === 'admin_mode_required') throw apiError(403, 'platform.admin_mode_required');
+      if (verdict !== 'granted') throw platformRefusal(verdict, request);
       return true;
     }
 

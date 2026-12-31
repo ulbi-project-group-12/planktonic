@@ -27,6 +27,21 @@ it('locks the row for a change of the user', async () => {
   );
 });
 
+it('locks the admin, then the session of the request, and reads both after the waits', async () => {
+  const { tx, repository } = setup();
+  const row = { platformRole: null, totpEnabledAt: null, adminModeUntil: null };
+  tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([row]);
+
+  await expect(repository.lockCaller(tx as never, 'admin', 'session')).resolves.toBe(row);
+
+  const [user, session, read] = tx.$queryRaw.mock.calls.map(([sql]) => (sql as string[]).join('?'));
+  expect(user).toMatch(/FROM users .*FOR SHARE/);
+  expect(session).toMatch(/FROM sessions\s[^]*FOR SHARE/);
+  expect(read).toContain('expires_at > clock_timestamp()');
+  expect(read).not.toContain('FOR SHARE');
+  await expect(repository.lockCaller(tx as never, 'admin', 'session')).resolves.toBeNull();
+});
+
 it('revokes every open session, an expired one too, and counts the live ones', async () => {
   const { tx, repository } = setup();
   tx.session.updateManyAndReturn.mockResolvedValue([

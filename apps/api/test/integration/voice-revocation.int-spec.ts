@@ -2428,4 +2428,31 @@ describe('voice access revocation (UL-767)', () => {
 
     expect(fake.calls.map((call) => call.identity)).toEqual([`v2:${member.id}:1`, member.id]);
   });
+
+  it('a second copy of a job does not end the call joined after the first completed', async () => {
+    const { slug, pub, member } = await fixture();
+    const fake = fakeLiveKit();
+    const h = harness('legacy', fake);
+    // Signing a token writes the voice state that the sign-out goes by.
+    await legacyVoiceService().issueToken(slug, pub.id, member, member.sessionId);
+    await stand.prisma.$transaction((tx) => h.service.recordEverywhere(tx, member.id));
+    const { id } = await stand.prisma.voiceRevocation.findFirstOrThrow({
+      where: { userId: member.id },
+    });
+    // Inside the first copy, between its read of the row and the state lock, another one finishes.
+    let nested = false;
+    fake.setHandler(async (_room, identity) => {
+      if (identity === member.id || nested) return;
+      nested = true;
+      await h.service.execute(id);
+    });
+
+    await h.service.execute(id);
+
+    expect(fake.calls.map((call) => call.identity)).toEqual([
+      `v2:${member.id}:1`,
+      `v2:${member.id}:1`,
+      member.id,
+    ]);
+  });
 });

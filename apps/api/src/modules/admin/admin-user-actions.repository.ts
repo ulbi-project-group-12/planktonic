@@ -9,10 +9,15 @@ import {
 
 export interface LockedUser {
   id: string;
-  email: string;
-  locale: string | null;
   deactivatedAt: Date | null;
   platformRole: string | null;
+}
+
+/** The admin of the request, for `platformVerdict`. */
+export interface LockedCaller {
+  platformRole: string | null;
+  totpEnabledAt: Date | null;
+  adminModeUntil: Date | null;
 }
 
 /** Writes of a ban, an unban and a sign-out by a platform admin (UL-565). */
@@ -22,23 +27,51 @@ export class AdminUserActionsRepository {
 
   /**
    * One change in one transaction, run again when Postgres picks it as a deadlock victim. `work`
-   * locks the user first (`lockUser`), then the support sign-ins into the account, then its
-   * sessions, and the voice states last.
+   * locks the admin first (`lockCaller`), then the user (`lockUser`), the support sign-ins into the
+   * account, its sessions, and the voice states last.
    */
   transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return withDeadlockRetry(() => this.prisma.$transaction(work));
   }
 
   /**
-   * Locks the account's row, the first lock of every action here. New sessions, a grant of the
+   * Locks the admin's row, then the session of the request, and reads them after both waits; `null`
+   * when the session has ended or the account is closed. A change of the role, of the second factor
+   * or of Admin Mode either came first and is seen here, or waits for this transaction. The user
+   * goes before the session as in a ban, and the session before the target as in a support sign-in.
+   * `SHARE`: two actions of one admin do not wait for each other. Two admins acting on each other
+   * can deadlock; the retry of `transaction` ends that with a refusal for both.
+   */
+  async lockCaller(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    sessionId: string,
+  ): Promise<LockedCaller | null> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM users WHERE id = ${userId}::uuid FOR SHARE`;
+    await tx.$queryRaw`
+      SELECT 1 AS locked FROM sessions
+      WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
+      FOR SHARE`;
+    // A statement of its own: the clock is read after the waits (`updateLocked` of the sessions).
+    const [caller] = await tx.$queryRaw<LockedCaller[]>`
+      SELECT u.platform_role::text AS "platformRole", u.totp_enabled_at AS "totpEnabledAt",
+        s.admin_mode_until AS "adminModeUntil"
+      FROM users u JOIN sessions s ON s.user_id = u.id
+      WHERE u.id = ${userId}::uuid AND u.deactivated_at IS NULL
+        AND s.id = ${sessionId}::uuid AND s.revoked_at IS NULL
+        AND s.expires_at > clock_timestamp()`;
+    return caller ?? null;
+  }
+
+  /**
+   * Locks the account's row, before anything of the account is read. New sessions, a grant of the
    * platform role and the writes that share-lock their author (sending, workspace changes, voice
    * tokens) wait for it, then see the outcome. `NO KEY`: a row that merely references the user
    * does not wait.
    */
   async lockUser(tx: Prisma.TransactionClient, userId: string): Promise<LockedUser | null> {
     const [user] = await tx.$queryRaw<LockedUser[]>`
-      SELECT id, email, locale, deactivated_at AS "deactivatedAt",
-        platform_role::text AS "platformRole"
+      SELECT id, deactivated_at AS "deactivatedAt", platform_role::text AS "platformRole"
       FROM users WHERE id = ${userId}::uuid
       FOR NO KEY UPDATE`;
     return user ?? null;

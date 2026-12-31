@@ -10,15 +10,21 @@ import {
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { argon2id, hash } from 'argon2';
+import type { Job } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
+import { MailService } from '../../src/core/mail/mail.service.js';
 import { PresenceConnection } from '../../src/core/realtime/presence/presence.connection.js';
 import {
   presenceEntriesKey,
   presenceStateKey,
 } from '../../src/core/realtime/presence/presence.store.js';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { PlatformRole, type WsRole } from '../../src/generated/prisma/client.js';
+import { AccountLetterProcessor } from '../../src/modules/admin/account-letter.processor.js';
+import { AccountLetterRepository } from '../../src/modules/admin/account-letter.repository.js';
+import { AccountLetterService } from '../../src/modules/admin/account-letter.service.js';
 import { ScheduledMessageSender } from '../../src/modules/scheduled-messages/scheduled-message-sender.js';
 import { barrier } from './support/barrier.js';
 import { recordEvents, waitForDisconnect } from './support/events.js';
@@ -381,7 +387,7 @@ describe('a banned person', () => {
     const { user } = await team();
     const support = await admin();
     await done(act(support.header, 'ban', user.id));
-    await mailbox.waitForCount(1);
+    for (const row of await letterRows(user.id)) await sendLetter(row);
 
     expect(await login(user.email)).toMatchObject({
       status: 403,
@@ -521,6 +527,25 @@ describe('an unban', () => {
   });
 });
 
+/** The letters waiting in the outbox for this user, oldest first. */
+async function letterRows(userId: string) {
+  const rows = await stand.prisma.outbox.findMany({
+    where: { type: 'user.account_letter' },
+    orderBy: { createdAt: 'asc' },
+  });
+  return rows.filter(({ payload }) => (payload as { userId: string }).userId === userId);
+}
+
+/** Runs the job of an outbox row, as the worker does. */
+function sendLetter({ payload }: { payload: unknown }): Promise<void> {
+  const letters = new AccountLetterService(
+    new AccountLetterRepository(stand.prisma as unknown as PrismaService),
+    app().get(MailService, { strict: false }),
+    app().get(SettingsService),
+  );
+  return new AccountLetterProcessor(letters).process({ data: payload } as Job);
+}
+
 describe('the journal and the letters', () => {
   it('records each change once with its reason, and writes to the user in letters only', async () => {
     const { user } = await team();
@@ -529,9 +554,16 @@ describe('the journal and the letters', () => {
 
     await done(act(support.header, 'ban', user.id));
     await done(act(support.header, 'ban', user.id, 'Another reason'));
+    const [banLetter, ...repeated] = await letterRows(user.id);
+    expect(repeated).toEqual([]);
+    await sendLetter(banLetter!);
     await done(act(support.header, 'unban', user.id, 'Appeal accepted'));
     await done(act(support.header, 'unban', user.id, 'Again'));
-    await mailbox.waitForCount(2);
+    const [, unbanLetter, ...more] = await letterRows(user.id);
+    expect(more).toEqual([]);
+    await sendLetter(unbanLetter!);
+    // A copy of the first job that comes late: the account is open again.
+    await sendLetter(banLetter!);
 
     const records = await changes(user.id);
     const actor = { actorKind: 'USER', actorUserId: support.id, targetId: user.id };
@@ -555,6 +587,9 @@ describe('the journal and the letters', () => {
     );
     expect(text).not.toContain(user.email);
 
+    expect([banLetter!.payload, unbanLetter!.payload]).toEqual(
+      records.map(({ id }) => ({ userId: user.id, auditId: id })),
+    );
     const letters = mailbox.letters.filter(({ to }) => to === user.email);
     expect(letters.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
       `account-blocked/${records[0]!.id}`,
@@ -592,6 +627,7 @@ describe('a sign-out everywhere', () => {
       { action: 'admin.user.sign_out', reason: REASON, meta: { revokedSessionCount: 1 } },
     ]);
     expect(mailbox.letters).toHaveLength(0);
+    expect(await letterRows(user.id)).toEqual([]);
   });
 });
 
@@ -653,5 +689,98 @@ describe('who may act, and on whom', () => {
     }
     const { deactivatedAt } = await stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(deactivatedAt).toBeNull();
+  });
+
+  it.each([
+    { action: 'ban', loss: 'role', status: 404 },
+    { action: 'ban', loss: 'second factor', status: 403, code: 'platform.two_factor_required' },
+    { action: 'ban', loss: 'Admin Mode', status: 403, code: 'platform.admin_mode_required' },
+    { action: 'ban', loss: 'session', status: 401 },
+    { action: 'unban', loss: 'role', status: 404 },
+    { action: 'sign-out', loss: 'role', status: 404 },
+  ] as const)(
+    '$action: refused when the admin lost the $loss while the request waited',
+    async ({ action, loss, status, ...rest }) => {
+      const { user } = await team();
+      const support = await admin();
+      await signIn(user.email);
+      const deactivatedAt = action === 'unban' ? new Date() : null;
+      await stand.prisma.user.update({ where: { id: user.id }, data: { deactivatedAt } });
+      const session = { where: { id: support.sessionId } };
+      const account = { where: { id: support.id } };
+      let request: Promise<Answer> | undefined;
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            // The guard reads without a lock and lets the request in; its transaction waits here.
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid FROM users WHERE id = ${support.id}::uuid FOR UPDATE`;
+            request = act(support.header, action, user.id);
+            await waitFor(async () => {
+              expect(await waitingOn(stand.prisma, holder!.pid)).not.toBeNull();
+            });
+            if (loss === 'role') await tx.user.update({ ...account, data: { platformRole: null } });
+            if (loss === 'second factor') {
+              await tx.user.update({ ...account, data: { totpEnabledAt: null } });
+            }
+            if (loss === 'Admin Mode') {
+              await tx.session.update({ ...session, data: { adminModeUntil: null } });
+            }
+            if (loss === 'session') {
+              await tx.session.update({ ...session, data: { revokedAt: new Date() } });
+            }
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
+        const answer = await request!;
+        expect(answer.status, answer.text).toBe(status);
+        if ('code' in rest) expect(answer.body.code).toBe(rest.code);
+      } finally {
+        await request?.catch(() => undefined);
+      }
+      expect(await stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({
+        deactivatedAt,
+      });
+      const open = { userId: user.id, revokedAt: null };
+      expect(await stand.prisma.session.count({ where: open })).toBe(1);
+      expect(await changes(user.id)).toEqual([]);
+      expect(await letterRows(user.id)).toEqual([]);
+    },
+  );
+
+  it('puts the loss of the role after a ban that already waits for the user', async () => {
+    const { user } = await team();
+    const support = await admin();
+    let ban: Promise<Answer> | undefined;
+    let revoke: Promise<unknown> | undefined;
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
+          ban = act(support.header, 'ban', user.id);
+          let banPid: number | null = null;
+          await waitFor(async () => {
+            banPid = await waitingOn(stand.prisma, holder!.pid);
+            expect(banPid).not.toBeNull();
+          });
+          revoke = stand.prisma.user
+            .update({ where: { id: support.id }, data: { platformRole: null } })
+            .then(() => undefined);
+          await waitFor(async () => {
+            expect(await waitingOn(stand.prisma, banPid!)).not.toBeNull();
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+      await done(ban!);
+      await revoke;
+    } finally {
+      await ban?.catch(() => undefined);
+      await revoke?.catch(() => undefined);
+    }
+    // The next request is refused: the role is gone.
+    expect((await act(support.header, 'unban', user.id)).status).toBe(404);
+    expect(await changes(user.id)).toMatchObject([{ action: 'admin.user.ban' }]);
   });
 });

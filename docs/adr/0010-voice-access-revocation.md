@@ -263,7 +263,9 @@ for the length of a removal, and two removals could still meet in opposite order
   token signed while a removal waited on locks. A fresh cutoff is safe because a v2 operation only
   removes identity generation `N` (whose issuance ended before the removal committed) and bare
   identity when policy allows; a v2 operation never touches generation `N+1`.
-- The processor skips a missing or already `completedAt` row. All `completed_at` writes happen
+- The processor skips a missing or already `completedAt` row, and reads `completed_at` again under the
+  state lock: a second copy of a job that started before the first one committed must not end a call
+  joined since (UL-565). All `completed_at` writes happen
   inside `withLockedBareRevocation` (under `voice_access_states` `FOR UPDATE`) with
   `COALESCE(completed_at, clock_timestamp())` — never outside state lock and never before required
   RPCs. The generation identity RPC (`v2:...:N`) runs before that transaction, outside locks, for rows

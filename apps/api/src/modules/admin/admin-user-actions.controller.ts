@@ -26,10 +26,21 @@ const unauthorizedResponse = HttpErrorResponse.pick({
   message: true,
 });
 
+type CallerRequest = AdminHttpRequest & { method?: string; originalUrl?: string };
+
 const INVALID = 'Invalid user id or reason';
 const FORBIDDEN =
   'The user is a platform admin, two-factor authentication is not enabled or Admin Mode is not open';
 const NOT_FOUND = 'No such user, or the caller is not a platform admin';
+
+function callerOf(admin: AuthenticatedUser, sessionId: string, request: CallerRequest) {
+  return {
+    userId: admin.id,
+    sessionId,
+    request: adminRequestFacts(request),
+    route: { method: request.method, originalUrl: request.originalUrl },
+  };
+}
 
 /** What a platform admin does to an account (UL-565): in Admin Mode, always with a reason. */
 @Controller('admin/users/:userId')
@@ -57,13 +68,9 @@ export class AdminUserActionsController {
     @Body({ schema: AdminUserActionRequestSchema }) { reason }: AdminUserActionRequest,
     @CurrentUser() admin: AuthenticatedUser,
     @CurrentSessionId() sessionId: string,
-    @Req() request: AdminHttpRequest,
+    @Req() request: CallerRequest,
   ): Promise<AdminUserDetailsResponse> {
-    return this.actions.ban(userId, reason, {
-      userId: admin.id,
-      sessionId,
-      request: adminRequestFacts(request),
-    });
+    return this.actions.ban(userId, reason, callerOf(admin, sessionId, request));
   }
 
   @Post('unban')
@@ -86,13 +93,9 @@ export class AdminUserActionsController {
     @Body({ schema: AdminUserActionRequestSchema }) { reason }: AdminUserActionRequest,
     @CurrentUser() admin: AuthenticatedUser,
     @CurrentSessionId() sessionId: string,
-    @Req() request: AdminHttpRequest,
+    @Req() request: CallerRequest,
   ): Promise<AdminUserDetailsResponse> {
-    return this.actions.unban(userId, reason, {
-      userId: admin.id,
-      sessionId,
-      request: adminRequestFacts(request),
-    });
+    return this.actions.unban(userId, reason, callerOf(admin, sessionId, request));
   }
 
   @Post('sign-out')
@@ -114,12 +117,8 @@ export class AdminUserActionsController {
     @Body({ schema: AdminUserActionRequestSchema }) { reason }: AdminUserActionRequest,
     @CurrentUser() admin: AuthenticatedUser,
     @CurrentSessionId() sessionId: string,
-    @Req() request: AdminHttpRequest,
+    @Req() request: CallerRequest,
   ): Promise<AdminSignOutUserResponse> {
-    return this.actions.signOut(userId, reason, {
-      userId: admin.id,
-      sessionId,
-      request: adminRequestFacts(request),
-    });
+    return this.actions.signOut(userId, reason, callerOf(admin, sessionId, request));
   }
 }

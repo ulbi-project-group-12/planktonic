@@ -45,6 +45,21 @@ describe('OUTBOX_EVENTS', () => {
     expect(isOutboxEventType('file.unknown')).toBe(false);
   });
 
+  it('retries an account letter for hours, in a queue of its own, with ids only (UL-565)', () => {
+    const route = OUTBOX_EVENTS['user.account_letter'];
+    const queues = Object.values(OUTBOX_EVENTS).map(({ queue }) => queue);
+    expect(queues.filter((queue) => queue === route.queue)).toHaveLength(1);
+    expect(route.options).toEqual({
+      attempts: 10,
+      backoff: { type: 'exponential', delay: 30_000 },
+    });
+    const id = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    expect(route.payload.parse({ userId: id, auditId: id, reason: 'x', email: 'y' })).toEqual({
+      userId: id,
+      auditId: id,
+    });
+  });
+
   it('routes voice.access_revoke_requested with bounded attempts, backoff and uuid payload (UL-767)', () => {
     const route = OUTBOX_EVENTS['voice.access_revoke_requested'];
     expect(route.queue).toBe(QUEUES.voiceAccess);

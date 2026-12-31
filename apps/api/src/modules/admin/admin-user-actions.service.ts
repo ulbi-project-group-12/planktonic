@@ -1,17 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { AdminSignOutUserResponse, AdminUserDetailsResponse, Locale } from '@app/contracts';
+import type { AdminSignOutUserResponse, AdminUserDetailsResponse } from '@app/contracts';
+import { platformVerdict } from '../../core/access/access.service.js';
+import { platformRefusal } from '../../core/access/platform-refusal.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MailService } from '../../core/mail/mail.service.js';
-import { letterLocale, type MailLocale } from '../../core/mail/mail-locale.js';
-import {
-  accountBlockedLetter,
-  accountUnblockedLetter,
-} from '../../core/mail/templates/account-status.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
-import { settingsProductName } from '../../core/settings/settings.product-name.js';
-import { SettingsService } from '../../core/settings/settings.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AiRequestsService } from '../ai/ai-requests.service.js';
 import { ImpersonationService } from '../impersonation/impersonation.service.js';
@@ -25,6 +20,8 @@ interface Caller {
   userId: string;
   sessionId: string;
   request: AdminRequestFacts;
+  /** Only for a refusal that hides the route: it names the path, as for a path nobody serves. */
+  route: { method?: string; originalUrl?: string };
 }
 
 interface EndedSessions {
@@ -56,7 +53,6 @@ export class AdminUserActionsService {
     private readonly voice: VoiceRevocationService,
     private readonly ai: AiRequestsService,
     private readonly mail: MailService,
-    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -65,13 +61,13 @@ export class AdminUserActionsService {
    */
   async ban(userId: string, reason: string, caller: Caller): Promise<AdminUserDetailsResponse> {
     const done = await this.repository.transaction(async (tx) => {
-      const user = await this.lockTarget(tx, userId);
+      const user = await this.lockTarget(tx, userId, caller);
       const now = new Date();
       if (user.deactivatedAt) {
         const ids = await this.repository.listRevokedSessionIds(tx, user.id, now);
         return {
           user,
-          auditId: null,
+          changed: false,
           disconnect: () => {
             this.disconnect(ids);
           },
@@ -87,30 +83,26 @@ export class AdminUserActionsService {
         after: { deactivatedAt: now.toISOString() },
         meta: { revokedSessionCount: count, ...this.mailMeta() },
       });
+      await this.writeLetter(tx, user.id, auditId);
       const card = await this.card(tx, user.id, now, caller);
       // The last locks of the transaction (ADR-0010).
       await this.voice.recordEverywhere(tx, user.id);
-      return { user, auditId, disconnect, card };
+      return { user, changed: true, disconnect, card };
     });
 
     done.disconnect();
     await this.ai.cancelAllOf(done.user.id);
-    if (done.auditId) {
-      this.logger.log(`User banned id=${done.user.id} admin=${caller.userId}`);
-      await this.send('account-blocked', done.auditId, done.user, (locale, productName) =>
-        accountBlockedLetter(locale, { productName, reason }),
-      );
-    }
+    if (done.changed) this.logger.log(`User banned id=${done.user.id} admin=${caller.userId}`);
     return done.card;
   }
 
   /** Lifts the ban. An account that is not banned stays as it is, with nothing journaled. */
   async unban(userId: string, reason: string, caller: Caller): Promise<AdminUserDetailsResponse> {
-    const { user, auditId, card } = await this.repository.transaction(async (tx) => {
-      const user = await this.lockTarget(tx, userId);
+    const { user, changed, card } = await this.repository.transaction(async (tx) => {
+      const user = await this.lockTarget(tx, userId, caller);
       const now = new Date();
       if (!user.deactivatedAt) {
-        return { user, auditId: null, card: await this.card(tx, user.id, now, caller) };
+        return { user, changed: false, card: await this.card(tx, user.id, now, caller) };
       }
       await this.repository.setDeactivated(tx, user.id, null);
       const { id: auditId } = await this.record(tx, 'admin.user.unban', user.id, reason, caller, {
@@ -118,24 +110,20 @@ export class AdminUserActionsService {
         after: { deactivatedAt: null },
         meta: this.mailMeta(),
       });
+      await this.writeLetter(tx, user.id, auditId);
       const card = await this.card(tx, user.id, now, caller);
       await this.voice.rotateEverywhere(tx, user.id);
-      return { user, auditId, card };
+      return { user, changed: true, card };
     });
 
-    if (auditId) {
-      this.logger.log(`User unbanned id=${user.id} admin=${caller.userId}`);
-      await this.send('account-unblocked', auditId, user, (locale, productName) =>
-        accountUnblockedLetter(locale, { productName }),
-      );
-    }
+    if (changed) this.logger.log(`User unbanned id=${user.id} admin=${caller.userId}`);
     return card;
   }
 
   /** Ends every session and call of the user; the account stays open. */
   async signOut(userId: string, reason: string, caller: Caller): Promise<AdminSignOutUserResponse> {
     const { id, count, disconnect } = await this.repository.transaction(async (tx) => {
-      const user = await this.lockTarget(tx, userId);
+      const user = await this.lockTarget(tx, userId, caller);
       const ended = await this.endSessions(tx, user.id, new Date(), caller);
       await this.record(tx, 'admin.user.sign_out', user.id, reason, caller, {
         meta: { revokedSessionCount: ended.count },
@@ -152,11 +140,30 @@ export class AdminUserActionsService {
   }
 
   /**
-   * The user, locked. Another platform admin, and the caller, are out of reach here: the role is
+   * The guard let the request in, but the admin may have lost the role, the second factor, Admin
+   * Mode or the session since: asked again under the lock, with the guard's own answers.
+   */
+  private async checkCaller(
+    tx: Prisma.TransactionClient,
+    { userId, sessionId, route }: Caller,
+  ): Promise<void> {
+    const caller = await this.repository.lockCaller(tx, userId, sessionId);
+    if (!caller) throw apiError(401, 'auth.unauthorized');
+    const verdict = platformVerdict('platform.users.manage', caller);
+    if (verdict !== 'granted') throw platformRefusal(verdict, route);
+  }
+
+  /**
+   * The user, locked, after the admin (`checkCaller`). Another platform admin, and the caller, are out of reach here: the role is
    * revoked first, on the server (ADR-0007 §2). Read under the lock, so of a ban and a grant of the
    * role that race, the second one is refused.
    */
-  private async lockTarget(tx: Prisma.TransactionClient, userId: string): Promise<LockedUser> {
+  private async lockTarget(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    caller: Caller,
+  ): Promise<LockedUser> {
+    await this.checkCaller(tx, caller);
     const user = await this.repository.lockUser(tx, userId);
     if (!user) throw apiError(404, 'admin.user_not_found');
     if (user.platformRole !== null) throw apiError(403, 'admin.user_protected');
@@ -249,28 +256,12 @@ export class AdminUserActionsService {
     return this.mail.enabled ? {} : { mailSent: false };
   }
 
-  /** After the commit. A letter that fails changes nothing: the account is closed or open already. */
-  private async send(
-    kind: 'account-blocked' | 'account-unblocked',
+  /** In the transaction of the change: the worker sends it, again and again while mail is down. */
+  private async writeLetter(
+    tx: Prisma.TransactionClient,
+    userId: string,
     auditId: string,
-    { id, email, locale }: LockedUser,
-    render: (
-      locale: MailLocale,
-      productName: string,
-    ) => { subject: string; text: string; html: string },
   ): Promise<void> {
-    if (!this.mail.enabled) return;
-    try {
-      // users_locale_check constrains the column, so the string is a Locale.
-      const letter = render(
-        letterLocale(locale as Locale | null, undefined),
-        await settingsProductName(this.settings),
-      );
-      await this.mail.send(kind, { to: email, ...letter, idempotencyKey: `${kind}/${auditId}` });
-    } catch (error) {
-      this.logger.warn(
-        `Letter ${kind} to user ${id} failed: ${error instanceof Error ? error.name : 'error'}`,
-      );
-    }
+    if (this.mail.enabled) await this.outbox.add(tx, 'user.account_letter', { userId, auditId });
   }
 }

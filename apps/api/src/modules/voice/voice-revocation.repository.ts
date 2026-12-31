@@ -323,9 +323,13 @@ export class VoiceRevocationRepository {
         `;
         const facts = await this.readAccessFacts(tx, channelId, userId);
         if (facts !== null) {
-          // `recordEverywhere` may have made the row forced since the job read it (UL-565).
-          const [row] = await tx.$queryRaw<{ forced: boolean }[]>`
-            SELECT forced FROM voice_access_revocations WHERE id = ${revocationId}::uuid`;
+          // Both may have changed since the job read the row (UL-565): `recordEverywhere` makes it
+          // forced, and another copy of the job completes it. A completed one is not run again: the
+          // person may have joined anew since.
+          const [row] = await tx.$queryRaw<{ forced: boolean; completed: boolean }[]>`
+            SELECT forced, completed_at IS NOT NULL AS completed
+            FROM voice_access_revocations WHERE id = ${revocationId}::uuid`;
+          if (row?.completed) return;
           const cutoff = await queryCutoff(tx);
           await run(tx, facts, cutoff, row?.forced ?? false);
         }

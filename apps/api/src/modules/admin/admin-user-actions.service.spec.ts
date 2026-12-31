@@ -1,7 +1,6 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { settingsStub } from '../../core/settings/settings.testing.js';
-import type { LockedUser } from './admin-user-actions.repository.js';
+import type { LockedCaller, LockedUser } from './admin-user-actions.repository.js';
 import { AdminUserActionsService } from './admin-user-actions.service.js';
 
 const USER_ID = '01936b2e-0000-7000-8000-000000000001';
@@ -14,22 +13,35 @@ const caller = {
   userId: '01936b2e-0000-7000-8000-000000000003',
   sessionId: '01936b2e-0000-7000-8000-000000000002',
   request: { requestId: 'req-1', ip: null, userAgent: null },
+  route: { method: 'POST', originalUrl: '/api/admin/users/x/ban' },
 };
+const LETTER = { userId: USER_ID, auditId: AUDIT_ID };
 const TX = { name: 'transaction' };
 
 const active: LockedUser = {
   id: USER_ID,
-  email: EMAIL,
-  locale: 'ru',
   deactivatedAt: null,
   platformRole: null,
 };
 const banned: LockedUser = { ...active, deactivatedAt: new Date('2026-12-01T00:00:00.000Z') };
 
+const inMode: LockedCaller = {
+  platformRole: 'PLATFORM_ADMIN',
+  totpEnabledAt: new Date('2026-12-01T00:00:00.000Z'),
+  adminModeUntil: new Date(Date.now() + 60 * 60 * 1000),
+};
+
 /** Every step in the order it ran; `commit` is where the transaction ends. */
 let steps: string[];
 
-function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
+function setup(
+  user: LockedUser | null,
+  {
+    live = [LIVE],
+    mail = true,
+    admin = inMode,
+  }: { live?: string[]; mail?: boolean; admin?: LockedCaller | null } = {},
+) {
   const step =
     <T>(name: string, value: T) =>
     () => {
@@ -42,6 +54,7 @@ function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
       steps.push('commit');
       return result;
     },
+    lockCaller: vi.fn(step('lock admin', admin)),
     lockUser: vi.fn(step('lock', user)),
     setDeactivated: vi.fn(step('set', undefined)),
     revokeSessions: vi.fn(step('revoke', { ids: live, live: live.length })),
@@ -73,7 +86,12 @@ function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
     ),
   };
   const audit = { record: vi.fn(step('audit', { id: AUDIT_ID })) };
-  const outbox = { add: vi.fn(step('outbox', undefined)) };
+  const outbox = {
+    add: vi.fn((...[, type]: [tx: unknown, type: string, payload: unknown]) => {
+      steps.push(`outbox ${type}`);
+      return Promise.resolve();
+    }),
+  };
   const sockets = { disconnectSession: vi.fn((id: string) => void steps.push(`disconnect ${id}`)) };
   const impersonations = {
     endAllInto: vi.fn(() => {
@@ -86,7 +104,6 @@ function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
     rotateEverywhere: vi.fn(step('voice rotate', undefined)),
   };
   const ai = { cancelAllOf: vi.fn(step('ai cancel', undefined)) };
-  const letters = { enabled: mail, send: vi.fn(step('mail', true)) };
   const service = new AdminUserActionsService(
     repository as never,
     overview as never,
@@ -96,11 +113,10 @@ function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
     impersonations as never,
     voice as never,
     ai as never,
-    letters as never,
-    settingsStub(),
+    { enabled: mail } as never,
   );
   const log = vi.spyOn(Logger.prototype, 'log').mockReset().mockReturnValue(undefined);
-  return { service, repository, audit, outbox, sockets, letters, log };
+  return { service, repository, audit, outbox, sockets, log };
 }
 
 async function refusal(promise: Promise<unknown>) {
@@ -115,26 +131,27 @@ beforeEach(() => {
 
 describe('AdminUserActionsService', () => {
   it('bans under the lock and reaches what is open only after the commit', async () => {
-    const { service, repository, audit, outbox, letters, log } = setup(active);
+    const { service, repository, audit, outbox, log } = setup(active);
 
     await service.ban(USER_ID, REASON, caller);
 
     expect(steps).toEqual([
+      'lock admin',
       'lock',
       'set',
       'end support sign-ins',
       'revoke',
-      'outbox',
+      'outbox user.sessions_revoked',
       'delete sign-ins',
       'cancel recoveries',
       'audit',
+      'outbox user.account_letter',
       'voice record',
       'commit',
       `disconnect ${LIVE}`,
       `disconnect ${ENDED_BEFORE}`,
       'announce support sign-ins',
       'ai cancel',
-      'mail',
     ]);
     const closed = { at: expect.any(Date) as Date, reason: REASON };
     expect(repository.setDeactivated).toHaveBeenCalledWith(TX, USER_ID, closed);
@@ -150,25 +167,20 @@ describe('AdminUserActionsService', () => {
       after: { deactivatedAt: expect.any(String) as string },
       meta: { revokedSessionCount: 1 },
     });
-    expect(letters.send).toHaveBeenCalledWith(
-      'account-blocked',
-      expect.objectContaining({
-        to: EMAIL,
-        idempotencyKey: `account-blocked/${AUDIT_ID}`,
-        text: expect.stringContaining(REASON) as string,
-      }),
-    );
+    expect(outbox.add).toHaveBeenCalledWith(TX, 'user.account_letter', LETTER);
+    expect(repository.lockCaller).toHaveBeenCalledWith(TX, caller.userId, caller.sessionId);
     // Neither the admin's words nor an address in the journal's facts or the logs.
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain(EMAIL);
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/Spam|ada@/);
   });
 
   it('repeats only the closing of what is open for a banned user', async () => {
-    const { service, audit, letters } = setup(banned);
+    const { service, audit, outbox } = setup(banned);
 
     await service.ban(USER_ID, REASON, caller);
 
     expect(steps).toEqual([
+      'lock admin',
       'lock',
       'commit',
       `disconnect ${LIVE}`,
@@ -176,23 +188,31 @@ describe('AdminUserActionsService', () => {
       'ai cancel',
     ]);
     expect(audit.record).not.toHaveBeenCalled();
-    expect(letters.send).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
-  it('unbans with a new voice generation and a letter without the reason', async () => {
-    const { service, repository, letters } = setup(banned);
+  it('unbans with a new voice generation and a letter that carries ids only', async () => {
+    const { service, repository, outbox } = setup(banned);
 
     await service.unban(USER_ID, REASON, caller);
 
-    expect(steps).toEqual(['lock', 'set', 'audit', 'voice rotate', 'commit', 'mail']);
+    expect(steps).toEqual([
+      'lock admin',
+      'lock',
+      'set',
+      'audit',
+      'outbox user.account_letter',
+      'voice rotate',
+      'commit',
+    ]);
     expect(repository.setDeactivated).toHaveBeenCalledWith(TX, USER_ID, null);
-    expect(JSON.stringify(letters.send.mock.calls)).not.toContain(REASON);
+    expect(outbox.add).toHaveBeenCalledExactlyOnceWith(TX, 'user.account_letter', LETTER);
   });
 
   it('changes nothing when an active user is unbanned', async () => {
     const { service } = setup(active);
     await service.unban(USER_ID, REASON, caller);
-    expect(steps).toEqual(['lock', 'commit']);
+    expect(steps).toEqual(['lock admin', 'lock', 'commit']);
   });
 
   it('signs out without closing the account or writing a letter', async () => {
@@ -201,10 +221,11 @@ describe('AdminUserActionsService', () => {
     await expect(service.signOut(USER_ID, REASON, caller)).resolves.toEqual({ revokedCount: 1 });
 
     expect(steps).toEqual([
+      'lock admin',
       'lock',
       'end support sign-ins',
       'revoke',
-      'outbox',
+      'outbox user.sessions_revoked',
       'audit',
       'voice record',
       'voice rotate',
@@ -256,7 +277,7 @@ describe('AdminUserActionsService', () => {
   });
 
   it('says in the journal that no letter went out while mail is off', async () => {
-    const { service, audit, letters } = setup(active, { mail: false });
+    const { service, audit, outbox } = setup(active, { mail: false });
 
     await service.ban(USER_ID, REASON, caller);
 
@@ -264,7 +285,7 @@ describe('AdminUserActionsService', () => {
       TX,
       expect.objectContaining({ meta: { revokedSessionCount: 1, mailSent: false } }),
     );
-    expect(letters.send).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalledWith(TX, 'user.account_letter', expect.anything());
   });
 
   it.each(['ban', 'unban', 'signOut'] as const)(
@@ -280,7 +301,27 @@ describe('AdminUserActionsService', () => {
         403,
         'admin.user_protected',
       ]);
-      expect(steps).toEqual(['lock', 'lock']);
+      expect(steps).toEqual(['lock admin', 'lock', 'lock admin', 'lock']);
+    },
+  );
+
+  it.each(['ban', 'unban', 'signOut'] as const)(
+    '%s asks for the rights of the admin again before it looks at the user',
+    async (action) => {
+      const losses: [LockedCaller | null, number, string | undefined][] = [
+        [null, 401, 'auth.unauthorized'],
+        // As a path nobody serves: without a code.
+        [{ ...inMode, platformRole: null }, 404, undefined],
+        [{ ...inMode, totpEnabledAt: null }, 403, 'platform.two_factor_required'],
+        [{ ...inMode, adminModeUntil: null }, 403, 'platform.admin_mode_required'],
+        [{ ...inMode, adminModeUntil: new Date() }, 403, 'platform.admin_mode_required'],
+      ];
+      for (const [admin, status, code] of losses) {
+        steps = [];
+        const { service } = setup(active, { admin });
+        expect(await refusal(service[action](USER_ID, REASON, caller))).toEqual([status, code]);
+        expect(steps).toEqual(['lock admin']);
+      }
     },
   );
 });

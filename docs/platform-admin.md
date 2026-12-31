@@ -93,9 +93,19 @@ CLI first.
 A ban sets `users.deactivated_at` and `deactivation_reason`. In the same transaction it revokes every
 session, ends support sign-ins into the account, drops started sign-ins (reset links, sign-in links,
 second-factor steps), cancels a started two-factor recovery, queues the end of calls and writes the
-audit row. After the commit it closes the sockets on every replica, cancels unfinished AI requests and
-mails the user the reason. The socket disconnects are also in the outbox, so they happen even if the
-api stops right after the commit.
+audit row. After the commit it closes the sockets on every replica and cancels unfinished AI requests.
+The socket disconnects are also in the outbox, so they happen even if the api stops right after the
+commit.
+
+Each of the three asks for the admin's rights again inside its transaction, with the admin's row and
+session locked: the role, the second factor, the session and Admin Mode. One of them lost while the
+request waited gives the usual refusal of the admin routes, and nothing is written.
+
+The letters about a ban (with the reason) and an unban are written to the outbox in the same
+transaction and sent by the worker (queue `account.letter`), retried for about four hours while mail
+is down. The job holds the user id and the audit id only. A letter that is no longer true is skipped: a
+ban letter goes out only while that ban holds, an unban letter only while the account is open. So
+someone banned and unbanned within moments may get only the second one.
 
 - A sign-out ends the sessions, support sign-ins and calls and leaves the account open: the person can
   sign in and join a call again. With `VOICE_ACCESS_PROTOCOL=legacy` one who joins within the moment
@@ -107,7 +117,7 @@ api stops right after the commit.
   external account). A wrong password, a password reset and a sign-in link answer as for any address.
 - Repeating a ban changes and records nothing, but closes sockets and cancels AI requests again.
 - Audit actions: `admin.user.ban`, `admin.user.unban`, `admin.user.sign_out`. `meta.mailSent: false`
-  means mail is off on this server and nobody wrote to the user. Logs hold ids only, never the reason.
+  means mail was off on this server and no letter was queued. Logs hold ids only, never the reason.
 
 ## Index a channel for the AI search
 

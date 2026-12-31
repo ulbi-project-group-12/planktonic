@@ -280,6 +280,17 @@ export const OUTBOX_EVENTS = {
     options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
+   * A ban or an unban (UL-565): the letter to the user, retried over some four hours while mail is
+   * down. Ids only: the worker reads the address and the reason when it sends. A queue of its own,
+   * which a worker of the previous version does not read.
+   */
+  'user.account_letter': route({
+    queue: QUEUES.accountLetter,
+    job: 'send',
+    payload: z.object({ userId: z.uuid(), auditId: z.uuid() }),
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 30_000 } },
+  }),
+  /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three
    * attempts with backoff for S3 or Redis hiccups; an image it cannot decode fails at once.
    */
