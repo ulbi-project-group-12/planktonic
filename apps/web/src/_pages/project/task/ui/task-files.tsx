@@ -212,24 +212,25 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
                   </Button>
                 </li>
               ) : (
-                <li key={file.id} className="group flex max-w-sm items-center gap-1">
+                <li key={file.id} className="group @container flex max-w-sm items-center gap-1">
                   <button
                     type="button"
                     aria-label={t('download', { name: file.name })}
                     onClick={() => {
                       download(file);
                     }}
-                    className="group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-left hover:bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+                    className="group flex min-w-0 flex-1 items-center gap-2 @max-[12rem]:flex-wrap rounded-md border border-line bg-surface px-2.5 py-2 text-left hover:bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
                   >
                     <AttachmentIcon mime={file.mime} />
-                    <span className="min-w-0 flex-1 truncate text-body-s text-fg-primary">
+                    {/* A line of its own where the size would leave no room for it (UL-1104). */}
+                    <span className="min-w-0 flex-1 truncate text-body-s text-fg-primary @max-[12rem]:basis-full">
                       {file.name}
                     </span>
                     <span className="shrink-0 text-caption text-fg-muted">
                       {format.number(...fileSizeParts(file.size))}
                     </span>
                     <Download
-                      className="size-4 shrink-0 text-fg-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      className="size-4 shrink-0 text-fg-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 @max-[12rem]:hidden"
                       aria-hidden
                     />
                   </button>

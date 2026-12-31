@@ -112,10 +112,11 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
       tabIndex={-1}
       role="group"
       aria-label={t('group')}
-      className="flex flex-col items-start gap-2 rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+      className="@container flex flex-col items-start gap-2 rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
       {/* The same height blocked or not; taller on a phone, where the actions have their own row. */}
-      <div className="flex h-28 w-full items-center sm:h-20">
+      {/* Taller again where large text stacks the actions (UL-1104), blocked or not alike. */}
+      <div className="flex h-28 w-full items-center sm:h-20 @max-[12rem]:h-44">
         {blockedReason === undefined ? null : !blockedReason ? (
           <Button
             type="button"
@@ -139,7 +140,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
                 tabIndex={0}
                 className="w-full overflow-y-auto mask-b-from-[calc(100%-1rem)] pb-4 text-body-s leading-5 outline-none"
               >
-                <p className="flex items-center gap-1 font-bold text-warning-hover dark:text-warning">
+                <p className="flex items-center gap-1 font-bold wrap-anywhere text-warning-hover dark:text-warning">
                   <Ban aria-hidden className="size-3.5 shrink-0" />
                   {t('title')}
                 </p>
