@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { MESSAGE_BODY_MAX_LENGTH, type TaskThread } from '@app/contracts';
 import { MessageRow } from '@/entities/message';
@@ -32,9 +32,17 @@ import {
 import { splitAtGap, type TaskThreadView, useTaskThread } from '../model/task-thread';
 import { useTaskReply } from '../model/use-task-reply';
 
+/** The task could not be asked whether its thread may still be read: `ask` does it again. */
+export interface SourceCheck {
+  isBusy: boolean;
+  ask: () => void;
+}
+
 interface TaskDiscussionProps {
   thread: TaskThread;
   workspaceSlug: string;
+  /** Only while the loss of the thread is not confirmed. */
+  check?: SourceCheck | null;
 }
 
 /**
@@ -57,7 +65,7 @@ const END_ZONE = 24;
  * the card moves when the thread is read, grows, is refused or a reply fails (UL-836). For a reader
  * without the channel it is one line; access that comes later opens the block only on a press.
  */
-export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
+export function TaskDiscussion({ thread, workspaceSlug, check = null }: TaskDiscussionProps) {
   const t = useTranslations('task.discussion');
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
@@ -87,10 +95,10 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
       // The source message on the card is of the same thread. The task, read again, says what the
       // reader may see now, and nothing of the thread is asked for before that.
       void dropTaskSources(queryClient, [channelId.toLowerCase()]).finally(() => {
-        // In a timer, as the query client tells the card: the answer is on the card by then.
-        setTimeout(() => {
+        // In the queue by which the query client tells the card: the answer is on it by then.
+        notifyManager.schedule(() => {
           setChecks((count) => count - 1);
-        }, 0);
+        });
       });
     },
     [queryClient],
@@ -98,6 +106,8 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
   const onOwnReply = useCallback(() => {
     isAtEndRef.current = true;
   }, []);
+  /** The task is asked first: the thread is read only once that says it may be. */
+  const taskCheck = thread.readable ? null : check;
   const mayRead = isOpen && thread.readable && checks === 0;
   const target = mayRead && refusals < MAX_REFUSALS ? thread : null;
   const { reader, query } = useTaskThread(target, onShown, onRefused, onOwnReply);
@@ -122,7 +132,8 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
   };
   const checkAgain = () => {
     setRefusals(0);
-    void reader?.readAgain();
+    if (taskCheck) taskCheck.ask();
+    else void reader?.readAgain();
   };
 
   useEffect(() => {
@@ -159,6 +170,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
   );
 
   if (!isOpen) {
+    const isOffered = thread.readable || taskCheck !== null;
     return (
       <section aria-label={t('title')} className="flex flex-col gap-2 wrap-anywhere">
         {title}
@@ -167,8 +179,8 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
           <Typography
             as="p"
             color="text-secondary"
-            aria-hidden={thread.readable}
-            className={cn(thread.readable && 'invisible')}
+            aria-hidden={isOffered}
+            className={cn(isOffered && 'invisible')}
           >
             {t('noAccess')}
           </Typography>
@@ -176,12 +188,13 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
             type="button"
             variant="secondary"
             size="s"
-            disabled={!thread.readable}
-            aria-hidden={!thread.readable}
-            className={cn(WRAPS, !thread.readable && 'invisible')}
+            disabled={!isOffered}
+            aria-hidden={!isOffered}
+            className={cn(WRAPS, !isOffered && 'invisible')}
             onClick={() => {
               hadFocusRef.current = true;
               setIsOpen(true);
+              taskCheck?.ask();
             }}
           >
             {t('show')}
@@ -270,14 +283,15 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
           ) : (
             <div className="flex flex-col items-start gap-2 p-3">
               <Typography as="p" color="text-secondary">
-                {view === undefined ? t('loadFailed') : t('noAccess')}
+                {view === undefined || taskCheck ? t('loadFailed') : t('noAccess')}
               </Typography>
-              {mayRead ? (
+              {mayRead || taskCheck ? (
                 <Button
                   type="button"
                   variant="secondary"
                   size="s"
                   className={WRAPS}
+                  loading={taskCheck?.isBusy}
                   onClick={() => {
                     focusList();
                     checkAgain();

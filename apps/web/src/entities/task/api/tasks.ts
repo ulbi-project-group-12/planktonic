@@ -28,6 +28,7 @@ import { keepNewerTasks } from '../model/task-view';
 import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
 import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
 import { refreshTaskQuery } from './refresh-task-query';
+import { confirmTaskSource } from './task-sources';
 import { taskMentionKeys } from './task-mentions';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
@@ -120,6 +121,7 @@ export function useTask(slug: string, key: string, taskKey: string) {
       queryFn: async ({ signal }) => {
         try {
           const read = await taskGetByKey(slug, key, taskKey, { signal });
+          if (!signal.aborted) confirmTaskSource(queryClient, detailKey);
           forgetFailedSaves(queryClient, detailKey, read);
           return withPendingEdits(queryClient, detailKey, read);
         } catch (error) {

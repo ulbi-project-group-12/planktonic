@@ -86,13 +86,20 @@ function union(
 
 /**
  * The view after an event about `reply`: a known reply changes in place, the next one is added, and
- * one past a gap only tells that there is more to read.
+ * one past a gap only tells that there is more to read. An own reply shows at once, also past a gap.
  */
-function withHeard(view: TaskThreadView, reply: ThreadReplyResponse): TaskThreadView {
+function withHeard(
+  view: TaskThreadView,
+  reply: ThreadReplyResponse,
+  isOwn: boolean,
+): TaskThreadView {
   const isKnown = view.replies.some(({ id }) => id === reply.id);
   const isNext = !view.hasMore && reply.threadSeq === endOf(view.replies) + 1;
-  if (isKnown || isNext) return { ...view, replies: union(view.replies, [reply]) };
-  return view.hasMore ? view : { ...view, hasMore: true };
+  const hasMore = view.hasMore || !(isKnown || isNext);
+  if (isOwn || isKnown || isNext) {
+    return { ...view, hasMore, replies: union(view.replies, [reply]) };
+  }
+  return view.hasMore ? view : { ...view, hasMore };
 }
 
 /** The card shows no reactions (their events are not followed here). */
@@ -188,7 +195,7 @@ export function createThreadReader(
 ): ThreadReader {
   const queryKey: QueryKey = ['task-thread', channelId, rootId];
   // What came while a read was on its way: its answer may be from before.
-  const heard = new Map<string, ThreadReplyResponse>();
+  const heard = new Map<string, { reply: ThreadReplyResponse; isOwn: boolean }>();
   let heardRoot: MessageResponse | null = null;
   /** The next read may start at the end of what is loaded. */
   let isTailRead = false;
@@ -212,7 +219,10 @@ export function createThreadReader(
       let after = isTailRead ? end : 0;
       isTailRead = false;
       goal = Math.max(goal, end);
-      heard.clear();
+      // An own reply waits for the first view: its field is cleared already, so it must show.
+      for (const [id, { isOwn }] of heard) {
+        if (!isOwn || before?.replies.some((reply) => reply.id === id)) heard.delete(id);
+      }
       heardRoot = null;
       const read: ThreadReplyResponse[] = [];
       try {
@@ -235,8 +245,8 @@ export function createThreadReader(
             askedAt,
             openedAtSeq: null,
           };
-          const news = [...heard.values()].sort((a, b) => a.threadSeq - b.threadSeq);
-          for (const reply of news) view = withHeard(view, reply);
+          const news = [...heard.values()].sort((a, b) => a.reply.threadSeq - b.reply.threadSeq);
+          for (const { reply, isOwn } of news) view = withHeard(view, reply, isOwn);
           const last = page.replies.at(-1)?.threadSeq ?? 0;
           // A page that brings nothing further, whatever it says of more, would be asked for for ever.
           const isStuck = last <= after;
@@ -275,12 +285,16 @@ export function createThreadReader(
 
   const apply = (reply: ThreadReplyResponse, isOwn: boolean) => {
     const other = heard.get(reply.id);
-    if (isReading() && !(other && isStaleCopy(other, reply))) heard.set(reply.id, reply);
     const view = cached();
+    const wasOwn = isOwn || other?.isOwn === true;
+    // An own reply is kept for a later read when there is nothing to show it in.
+    if (isReading() || (wasOwn && !view)) {
+      const isStale = other && isStaleCopy(other.reply, reply);
+      heard.set(reply.id, { reply: isStale ? other.reply : reply, isOwn: wasOwn });
+    }
     if (!view) return;
-    const next = withHeard(view, reply);
-    // An own reply shows at once, also past what is loaded.
-    write(isOwn ? { ...next, replies: union(next.replies, [reply]) } : next);
+    const next = withHeard(view, reply, isOwn);
+    write(next);
     if (next.hasMore && !view.hasMore) void runCatchUp(readTail);
   };
 

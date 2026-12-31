@@ -7,7 +7,7 @@ import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
 import { TaskBlockedField } from './task-blocked-field';
 import { TaskChecklist } from './task-checklist';
-import { TaskDiscussion } from './task-discussion';
+import { type SourceCheck, TaskDiscussion } from './task-discussion';
 import { TaskFiles } from './task-files';
 import { TaskStatusField } from './task-status-field';
 import { TaskTextField } from './task-text-field';
@@ -19,6 +19,7 @@ interface TaskCardProps {
   task: TaskResponse;
   workspaceSlug: string;
   projectKey: string;
+  sourceCheck?: SourceCheck | null;
 }
 
 /**
@@ -27,7 +28,7 @@ interface TaskCardProps {
  * other fields, the checklist, history, files and the branch arrive with their own slices
  * (UL-278+) and take the empty slots of this layout.
  */
-export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
+export function TaskCard({ task, workspaceSlug, projectKey, sourceCheck }: TaskCardProps) {
   const t = useTranslations('task');
   const format = useFormatter();
   const sourceRef = useKeptHeight<HTMLElement>(task.sourceMessage?.channelReadable === true);
@@ -112,7 +113,12 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
       ) : null}
 
       {task.thread ? (
-        <TaskDiscussion key={task.id} thread={task.thread} workspaceSlug={workspaceSlug} />
+        <TaskDiscussion
+          key={task.id}
+          thread={task.thread}
+          workspaceSlug={workspaceSlug}
+          check={sourceCheck}
+        />
       ) : null}
 
       <section aria-label={t('view.description')}>

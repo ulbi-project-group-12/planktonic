@@ -1,10 +1,48 @@
-import type { Query, QueryClient } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
+import {
+  hashKey,
+  notifyManager,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { ListTaskLinkedMessagesResponse, TaskResponse } from '@app/contracts';
 import { withoutChannels } from '../model/source-access';
 
 const TASK_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/tasks\/[A-Z][A-Z0-9]*-\d+$/;
 const LINKED_MESSAGES_KEY =
   /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/tasks\/[^/]+\/linked-messages$/;
+
+/** The tasks whose source was taken off here, until a read of the task has told what may be seen. */
+const unconfirmed = new WeakSet<Query>();
+
+/** A read of the task has brought what the reader may see now. */
+export function confirmTaskSource(queryClient: QueryClient, queryKey: QueryKey): void {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (query) unconfirmed.delete(query);
+}
+
+/**
+ * Whether the source of a task is hidden only because it was taken off here: the read that should
+ * have said whether it may be seen has failed. False while the first such read is on its way.
+ */
+export function useIsTaskSourceUnconfirmed(queryKey: QueryKey): boolean {
+  const cache = useQueryClient().getQueryCache();
+  const queryHash = hashKey(queryKey);
+  return useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) => cache.subscribe(notifyManager.batchCalls(onChange)),
+      [cache],
+    ),
+    () => {
+      const query = cache.get(queryHash);
+      if (!query || !unconfirmed.has(query)) return false;
+      return query.state.status === 'error' || query.state.fetchStatus === 'idle';
+    },
+    () => false,
+  );
+}
 
 /**
  * Takes the messages of the lost channels (lower-case ids) off the task cards at once, then reads
@@ -28,20 +66,23 @@ export function dropTaskSources(
 
 /**
  * Reads the task cards with a message of these channels (lower-case ids) again, closed ones too, and
- * leaves them as they are until the answer: nothing says yet that the message may not be read.
+ * leaves them as they are until the answer: nothing says yet that the message may not be read. A task
+ * that is being read is asked for anew: that answer may predate the loss.
  */
-export function refreshTaskSources(
+export async function refreshTaskSources(
   queryClient: QueryClient,
   channelIds: readonly string[],
 ): Promise<void> {
-  return queryClient.invalidateQueries({
-    predicate: ({ queryKey: [key], state }) => {
-      const task = state.data as TaskResponse | undefined;
-      if (typeof key !== 'string' || !TASK_KEY.test(key) || !task) return false;
-      return withoutChannels(task, channelIds) !== task;
-    },
-    refetchType: 'all',
-  });
+  const isAffected = ({ queryKey: [key], state }: Query) => {
+    if (typeof key !== 'string' || !TASK_KEY.test(key)) return false;
+    const task = state.data as TaskResponse | undefined;
+    return state.fetchStatus !== 'idle' || (task && withoutChannels(task, channelIds) !== task);
+  };
+  const affected = new Set(queryClient.getQueryCache().getAll().filter(isAffected));
+  const predicate = (query: Query) => affected.has(query);
+  // By hand: an invalidation alone joins a first read that is on its way.
+  await queryClient.cancelQueries({ predicate });
+  await queryClient.invalidateQueries({ predicate, refetchType: 'all' });
 }
 
 /** `change` returns the same data when it has nothing to take out. */
@@ -56,8 +97,10 @@ async function rewrite<Data>(
     if (typeof key !== 'string' || !pattern.test(key)) continue;
     const data = query.state.data as Data | undefined;
     const changed = data && change(data);
-    if (changed !== data) queryClient.setQueryData(query.queryKey, changed);
-    else if (query.state.fetchStatus === 'idle') continue;
+    if (changed !== data) {
+      if (pattern === TASK_KEY) unconfirmed.add(query);
+      queryClient.setQueryData(query.queryKey, changed);
+    } else if (query.state.fetchStatus === 'idle') continue;
     affected.add(query);
   }
   const predicate = (query: Query) => affected.has(query);

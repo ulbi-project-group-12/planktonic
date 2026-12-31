@@ -31,6 +31,7 @@ const ME = '0198e99f-5b4d-7b3f-b58f-0e675c876e04';
 const TASK_URL = '/api/workspaces/alpha/projects/WEB/tasks/WEB-12';
 const REPLIES_URL = `/api/channels/${CHANNEL}/messages/${ROOT}/replies`;
 const LOST_CHANNEL = 'The discussion is in a channel you cannot read.';
+const NOT_LOADED = 'Couldn’t load the discussion.';
 const thread = { readable: true, rootId: ROOT, channelId: CHANNEL };
 const NO_THREAD = { readable: false };
 const NO_SOURCE = {
@@ -152,6 +153,7 @@ function setUp(stored: ThreadReplyResponse[] = [reply(1), reply(2)]) {
     /** Answers with the first page always, and says that there is more. */
     ignoresCursor: false,
     refuse: null as (() => Response | null) | null,
+    refuseTask: null as (() => Response) | null,
     refuseSend: null as (() => Response) | null,
     taskReads: 0,
     reads: [] as number[],
@@ -166,7 +168,7 @@ function setUp(stored: ThreadReplyResponse[] = [reply(1), reply(2)]) {
   server.use(
     http.get(TASK_URL, async () => {
       api.taskReads += 1;
-      const answer = HttpResponse.json(api.task);
+      const answer = api.refuseTask?.() ?? HttpResponse.json(api.task);
       if (api.holdTasks) await new Promise<void>((resolve) => api.heldTasks.push(resolve));
       return answer;
     }),
@@ -237,6 +239,14 @@ async function openCard(
   await screen.findByRole('heading', { name: 'Launch' });
   return { ...all, ...view };
 }
+
+const reopen = async (queryClient: QueryClient) => {
+  const view = renderWithApi(<TaskView workspaceSlug="alpha" projectKey="WEB" taskKey="WEB-12" />, {
+    queryClient,
+  });
+  await screen.findByRole('heading', { name: 'Launch' });
+  return view;
+};
 
 const block = () => screen.getByRole('region', { name: 'Discussion' });
 const list = () => screen.getByRole('group', { name: 'Messages of the discussion' });
@@ -539,6 +549,75 @@ describe('A reply from the card', () => {
     expect(screen.getByRole('button', { name: 'Show later replies' })).toBeInTheDocument();
   });
 
+  it.each(['the answer alone', 'the answer, then its event', 'the event, then the answer'])(
+    'shows an own reply past the first page that comes before that page: %s',
+    async (order) => {
+      const { api, announce, queryClient, unmount } = await openCard(
+        [1, 2, 3].map((seq) => reply(seq)),
+        (server) => {
+          server.pageSize = 2;
+        },
+      );
+      await screen.findByText('reply 2');
+      api.holdSends = true;
+      await userEvent.type(field(), 'mine{Enter}');
+      await waitFor(() => {
+        expect(api.heldSends).toHaveLength(1);
+      });
+      // Closed and opened again: a reader with nothing loaded yet.
+      api.holdReads = true;
+      unmount();
+      await reopen(queryClient);
+      await waitFor(() => {
+        expect(api.heldReads).toHaveLength(1);
+      });
+      const own = reply(4, {
+        authorId: ME,
+        id: id(4, 'b'),
+        body: 'mine',
+        clientMsgId: api.sent[0]!.clientMsgId,
+      });
+      if (order.startsWith('the event')) await announce(own);
+      await release(api.heldSends);
+      await waitFor(() => {
+        expect(field()).toHaveValue('');
+      });
+      if (order.endsWith('its event')) await announce(own);
+      api.holdReads = false;
+      await release(api.heldReads);
+      expect(await within(list()).findByText('mine')).toBeInTheDocument();
+      expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', 'mine']);
+    },
+  );
+
+  it('keeps an own reply that comes before the first page when that read fails', async () => {
+    const { api, queryClient, unmount } = await openCard(
+      [1, 2, 3].map((seq) => reply(seq)),
+      (server) => {
+        server.pageSize = 2;
+      },
+    );
+    await screen.findByText('reply 2');
+    api.holdSends = true;
+    await userEvent.type(field(), 'mine{Enter}');
+    await waitFor(() => {
+      expect(api.heldSends).toHaveLength(1);
+    });
+    api.refuse = () => new HttpResponse(null, { status: 500 });
+    unmount();
+    await settle();
+    await reopen(queryClient);
+    const retry = await within(block()).findByRole('button', { name: 'Retry' });
+    await release(api.heldSends);
+    await waitFor(() => {
+      expect(field()).toHaveValue('');
+    });
+    api.refuse = null;
+    await userEvent.click(retry);
+    expect(await within(list()).findByText('mine')).toBeInTheDocument();
+    expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', 'mine']);
+  });
+
   it('keeps the text of a lost answer and its key, and gives a changed text a new one', async () => {
     const { api } = await openCard();
     await screen.findByText('reply 2');
@@ -634,8 +713,8 @@ describe('Access lost while the card is open', () => {
     expect(field()).toHaveValue('mine');
   });
 
-  const expectNothingShown = () => {
-    expect(within(block()).getByText(LOST_CHANNEL)).toBeInTheDocument();
+  const expectNothingShown = (reason = LOST_CHANNEL) => {
+    expect(within(block()).getByText(reason)).toBeInTheDocument();
     expect(bodies()).toEqual([]);
     expect(screen.queryByText('Source preview')).toBeNull();
     expect(within(block()).queryByRole('link')).toBeNull();
@@ -672,6 +751,79 @@ describe('Access lost while the card is open', () => {
     },
   );
 
+  it.each([
+    ['500', 500, 'server.internal'],
+    ['429', 429, 'rate_limit.exceeded'],
+  ])('offers to check the task again when that fails with a %s', async (_, status, code) => {
+    const { api, emit } = await openCard();
+    await screen.findByText('reply 2');
+    await userEvent.type(field(), 'unsent');
+    api.refuse = () => refusal(404, 'channel.not_found');
+    api.refuseTask = () => refusal(status, code);
+    await emit('connect');
+    const check = await within(block()).findByRole('button', { name: 'Check again' });
+    expectNothingShown(NOT_LOADED);
+    const reads = api.reads.length;
+
+    // It fails once more, then the access is back: the task is asked, and the thread after it.
+    await userEvent.click(check);
+    await settle();
+    expectNothingShown(NOT_LOADED);
+    api.refuse = null;
+    api.refuseTask = null;
+    api.holdTasks = true;
+    await userEvent.click(within(block()).getByRole('button', { name: 'Check again' }));
+    expect(list()).toHaveFocus();
+    await settle();
+    expectNothingShown(NOT_LOADED);
+    expect(api.reads).toHaveLength(reads);
+    await release(api.heldTasks);
+    expect(await screen.findByText('reply 2')).toBeInTheDocument();
+    expect(screen.getByText('Source preview')).toBeInTheDocument();
+    expect(field()).toHaveValue('unsent');
+  });
+
+  it('offers no check once a read of the task has confirmed the loss, also after a later failure', async () => {
+    const { api, emit, queryClient } = await openCard();
+    await screen.findByText('reply 2');
+    api.task = { ...task, sourceMessage: NO_SOURCE, thread: NO_THREAD };
+    await emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+    await within(block()).findByText(LOST_CHANNEL);
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    api.refuseTask = () => new HttpResponse(null, { status: 500 });
+    const { taskReads } = api;
+    await act(() => queryClient.invalidateQueries({ queryKey: [TASK_URL] }));
+    await settle();
+    expect(api.taskReads).toBe(taskReads + 1);
+    expect(within(block()).getByText(LOST_CHANNEL)).toBeInTheDocument();
+    expect(within(block()).queryByRole('button', { name: 'Check again' })).toBeNull();
+  });
+
+  it('offers the check also on a card opened after the loss', async () => {
+    const { api, emit, queryClient, unmount } = await openCard();
+    await screen.findByText('reply 2');
+    api.refuse = () => refusal(404, 'channel.not_found');
+    api.refuseTask = () => new HttpResponse(null, { status: 500 });
+    await emit('connect');
+    await within(block()).findByRole('button', { name: 'Check again' });
+    unmount();
+    await reopen(queryClient);
+    const show = await within(block()).findByRole('button', { name: 'Show the discussion' });
+    await settle();
+    api.refuse = null;
+    api.refuseTask = null;
+    const reads = api.reads.length;
+    api.holdTasks = true;
+    await userEvent.click(show);
+    await settle();
+    expectNothingShown(NOT_LOADED);
+    expect(api.reads).toHaveLength(reads);
+    await release(api.heldTasks);
+    expect(await screen.findByText('reply 2')).toBeInTheDocument();
+  });
+
   it('asks the reader after a second refusal instead of asking for ever', async () => {
     const { api, emit } = await openCard();
     await screen.findByText('reply 2');
@@ -699,14 +851,6 @@ describe('Access lost while the card is open', () => {
       expect(api.heldSends).toHaveLength(1);
     });
     unmount();
-  };
-  const reopen = async (queryClient: QueryClient) => {
-    const view = renderWithApi(
-      <TaskView workspaceSlug="alpha" projectKey="WEB" taskKey="WEB-12" />,
-      { queryClient },
-    );
-    await screen.findByRole('heading', { name: 'Launch' });
-    return view;
   };
 
   it.each([
