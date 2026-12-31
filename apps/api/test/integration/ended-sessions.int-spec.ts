@@ -390,6 +390,11 @@ describe('the voice call of an ended session (UL-1098)', () => {
     const email = await createUser('ada');
     const [one, two] = [await channelOf(email), await channelOf(email)];
     const gone = [await join(await signIn(email), one), await join(await signIn(email), two)];
+    // A call from before the session was stored ends too.
+    await stand.prisma.voiceAccessState.updateMany({
+      where: { channelId: two },
+      data: { sessionId: null },
+    });
 
     await resetPassword(email);
 

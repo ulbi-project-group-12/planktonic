@@ -20,6 +20,25 @@ export interface VoiceSigningState {
   sessionId: string | null;
 }
 
+/** A generation and the session its tokens were signed for, `null` when unknown (UL-1098). */
+export interface VoiceSessionGeneration {
+  channelId: string;
+  generation: bigint;
+  sessionId: string | null;
+}
+
+/** Why a bare call may have to end although its person can read the channel, read under the state lock. */
+export interface VoiceRevocationReason {
+  forced: boolean;
+  /**
+   * The session of the recorded generation, or the one that got the last token, has ended (UL-1098). One
+   * whose row the retention has deleted counts as ended.
+   */
+  sessionEnded: boolean;
+  /** The session that got the last token has not ended. */
+  holderLive: boolean;
+}
+
 export interface VoiceRevocationRow {
   id: string;
   channelId: string;
@@ -100,17 +119,52 @@ export class VoiceRevocationRepository {
     return states.map(({ channelId }) => channelId);
   }
 
-  /** The channels whose current generation belongs to one of these sessions (UL-1098). */
-  async listSessionChannelIds(
+  /**
+   * The newest generation each of the user's channels ever had for one of these sessions (UL-1098): the
+   * current one, or one that another session has replaced since. The replaced session may still be the
+   * one connected, however long ago that was.
+   */
+  async listSessionGenerations(
     tx: Prisma.TransactionClient,
     userId: string,
     sessionIds: readonly string[],
-  ): Promise<string[]> {
-    const states = await tx.voiceAccessState.findMany({
-      where: { userId, sessionId: { in: [...sessionIds] } },
-      select: { channelId: true },
-    });
-    return states.map(({ channelId }) => channelId);
+  ): Promise<VoiceSessionGeneration[]> {
+    return tx.$queryRaw<VoiceSessionGeneration[]>`
+      SELECT DISTINCT ON (g.channel_id)
+             g.channel_id AS "channelId", g.generation, g.session_id::text AS "sessionId"
+      FROM (
+        SELECT channel_id, generation, session_id FROM voice_access_states
+        WHERE user_id = ${userId}::uuid AND session_id = ANY(${[...sessionIds]}::uuid[])
+        UNION ALL
+        SELECT channel_id, generation, session_id FROM voice_access_revocations
+        WHERE user_id = ${userId}::uuid AND session_id = ANY(${[...sessionIds]}::uuid[])
+      ) g
+      ORDER BY g.channel_id, g.generation DESC
+    `;
+  }
+
+  /**
+   * Whether the tokens of this generation were signed for a session that has not ended. False when no
+   * session is known for it, or its row is gone. Under the state lock.
+   */
+  async isGenerationLive(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    userId: string,
+    generation: string,
+  ): Promise<boolean> {
+    const rows = await tx.$queryRaw<unknown[]>`
+      SELECT 1 AS live FROM sessions s
+      WHERE s.revoked_at IS NULL AND s.id IN (
+        SELECT session_id FROM voice_access_states
+        WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+          AND generation::text = ${generation}
+        UNION ALL
+        SELECT session_id FROM voice_access_revocations
+        WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+          AND generation::text = ${generation} AND session_id IS NOT NULL)
+      LIMIT 1`;
+    return rows.length > 0;
   }
 
   /**
@@ -123,7 +177,7 @@ export class VoiceRevocationRepository {
     tx: Prisma.TransactionClient,
     channelIds: readonly string[],
     userId: string,
-  ): Promise<VoiceAccessStateRow[]> {
+  ): Promise<(VoiceAccessStateRow & VoiceSessionGeneration)[]> {
     const ids = normalizedIds(channelIds);
     const userIdLower = userId.toLowerCase();
     if (ids.length === 0) return [];
@@ -134,8 +188,9 @@ export class VoiceRevocationRepository {
       ORDER BY 1
       ON CONFLICT (channel_id, user_id) DO NOTHING
     `;
-    return tx.$queryRaw<VoiceAccessStateRow[]>`
-      SELECT channel_id AS "channelId", user_id AS "userId", generation
+    return tx.$queryRaw<(VoiceAccessStateRow & VoiceSessionGeneration)[]>`
+      SELECT channel_id AS "channelId", user_id AS "userId", generation,
+             session_id::text AS "sessionId"
       FROM voice_access_states
       WHERE user_id = ${userIdLower}::uuid AND channel_id = ANY(${ids}::uuid[])
       ORDER BY channel_id
@@ -334,17 +389,16 @@ export class VoiceRevocationRepository {
 
   /**
    * Runs `run` while holding ONE row lock: the voice state `FOR UPDATE`. It passes `tx`, the access
-   * facts read after that lock, a fresh DB clock cutoff, and whether the bare call must end although
-   * its person may read the channel: the revocation is `forced`, or the session that got the last
-   * token here has ended (UL-1098). If `run` succeeds, sets `completed_at` in the same transaction,
-   * then commits. So `record`, which dedups under the same lock, never races a half-finished
-   * completion.
+   * facts read after that lock, a fresh DB clock cutoff, and why the bare call may have to end although
+   * its person can read the channel. If `run` succeeds, sets `completed_at` in the same transaction,
+   * then commits, unless `run` answers `watching`: then the row stays open and is run again. So
+   * `record`, which dedups under the same lock, never races a half-finished completion.
    *
    * `run` waits for LiveKit, so nothing that other people's requests need may be locked here: the
    * channel row (every message send takes it) and the membership rows are read with a plain
-   * `SELECT`. The state lock is enough: token signing takes it `FOR SHARE`, and `record` and
-   * `rotate` take it for writing, all as their LAST lock. This transaction waits for no other
-   * contended row once it holds the state, so it cannot be part of a deadlock (ADR-0010 §4).
+   * `SELECT`. The state lock is enough: token signing, `record` and `rotate` take it for writing, all
+   * as their LAST lock. This transaction waits for no other contended row once it holds the state, so
+   * it cannot be part of a deadlock (ADR-0010 §4).
    */
   async withLockedBareRevocation(
     channelId: string,
@@ -354,10 +408,10 @@ export class VoiceRevocationRepository {
       tx: Prisma.TransactionClient,
       facts: VoiceAccessFacts,
       cutoff: bigint,
-      mustEnd: boolean,
-    ) => Promise<void>,
-  ): Promise<void> {
-    await this.prisma.$transaction(
+      reason: VoiceRevocationReason,
+    ) => Promise<'done' | 'watching'>,
+  ): Promise<'completed' | 'watching'> {
+    return this.prisma.$transaction(
       async (tx) => {
         // The revocation's foreign key keeps the state row alive, so there is nothing to insert.
         await tx.$queryRaw`
@@ -369,29 +423,30 @@ export class VoiceRevocationRepository {
         if (facts !== null) {
           // Both may have changed since the job read the row (UL-565): `recordEverywhere` makes it
           // forced, and another copy of the job completes it. A completed one is not run again: the
-          // person may have joined anew since. The session is that of the state as it is now, not as
-          // recorded: a live session that has asked for a token since keeps its call.
-          const [row] = await tx.$queryRaw<
-            { forced: boolean; completed: boolean; sessionEnded: boolean }[]
-          >`
+          // person may have joined anew since.
+          const [row] = await tx.$queryRaw<(VoiceRevocationReason & { completed: boolean })[]>`
             SELECT r.forced, r.completed_at IS NOT NULL AS completed,
-                   s.revoked_at IS NOT NULL AS "sessionEnded"
+                   ((r.session_id IS NOT NULL AND (own.id IS NULL OR own.revoked_at IS NOT NULL))
+                     OR (st.session_id IS NOT NULL
+                         AND (holder.id IS NULL OR holder.revoked_at IS NOT NULL))) AS "sessionEnded",
+                   (holder.id IS NOT NULL AND holder.revoked_at IS NULL) AS "holderLive"
             FROM voice_access_revocations r
             JOIN voice_access_states st
               ON st.channel_id = r.channel_id AND st.user_id = r.user_id
-            LEFT JOIN sessions s ON s.id = st.session_id
+            LEFT JOIN sessions own ON own.id = r.session_id
+            LEFT JOIN sessions holder ON holder.id = st.session_id
             WHERE r.id = ${revocationId}::uuid`;
-          if (row?.completed) return;
-          const cutoff = await queryCutoff(tx);
-          await run(tx, facts, cutoff, row !== undefined && (row.forced || row.sessionEnded));
+          if (row === undefined || row.completed) return 'completed';
+          if ((await run(tx, facts, await queryCutoff(tx), row)) === 'watching') return 'watching';
         }
         await tx.$executeRaw`
           UPDATE voice_access_revocations
           SET completed_at = COALESCE(completed_at, clock_timestamp())
           WHERE id = ${revocationId}::uuid
         `;
+        return 'completed';
       },
-      // LiveKit RPC timeout is 3 s + cutoff wait ≤ ~1.1 s; 15 s bounds lock waits with margin.
+      // At most two LiveKit RPCs of 3 s each + cutoff wait ≤ ~1.1 s; 15 s bounds lock waits with margin.
       { timeout: 15_000 },
     );
   }
@@ -463,6 +518,7 @@ export class VoiceRevocationRepository {
       protocolVersion: number;
       jobId: string;
       forced: boolean;
+      sessionId: string | null;
     }[],
   ): Promise<void> {
     await tx.voiceRevocation.createMany({ data });
@@ -475,7 +531,7 @@ export class VoiceRevocationRepository {
   async forcePending(
     tx: Prisma.TransactionClient,
     userId: string,
-    states: readonly VoiceAccessStateRow[],
+    states: readonly VoiceSessionGeneration[],
   ): Promise<void> {
     await tx.voiceRevocation.updateMany({
       where: {
@@ -505,8 +561,8 @@ export class VoiceRevocationRepository {
    * so a token signed earlier in this second (`nbf` = whole current second) is strictly before it.
    * LiveKit rejects cutoffs older than 60 s, so historical timestamps are never reused.
    */
-  async freshRevokeCutoff(): Promise<bigint> {
-    return queryCutoff(this.prisma);
+  async freshRevokeCutoff(tx?: Prisma.TransactionClient): Promise<bigint> {
+    return queryCutoff(tx ?? this.prisma);
   }
 
   /** Unfinished revocations created before `olderThan`, keyset-paginated by `(createdAt, id)`. */

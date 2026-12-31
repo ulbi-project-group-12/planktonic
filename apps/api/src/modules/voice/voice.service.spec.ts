@@ -297,6 +297,9 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
 
     expect(claims.sub).toBe(USER.id);
     expect(claims.name).toBe(USER.name);
+    // All that tells one session of a person from another (UL-1098): everyone in the room can read it.
+    expect(claims.attributes).toEqual({ generation: '1' });
+    expect(claims.metadata).toBeUndefined();
     expect(claims.video).toEqual({
       room,
       roomJoin: true,

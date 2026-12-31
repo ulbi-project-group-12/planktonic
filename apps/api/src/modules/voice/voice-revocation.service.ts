@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { VOICE_TOKEN_TTL_SECONDS } from '@app/contracts';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { Env } from '../../core/config/env.js';
 import { AccessService } from '../../core/access/access.service.js';
@@ -8,14 +9,27 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import {
   generationVoiceIdentity,
   legacyVoiceIdentity,
+  VOICE_GENERATION_ATTRIBUTE,
   voiceProtocolVersion,
 } from './voice-identity.js';
 import {
   VoiceRevocationRepository,
   type VoiceRevocationRow,
+  type VoiceSessionGeneration,
   revocationGenerationKey,
 } from './voice-revocation.repository.js';
 import { VoiceRoomsService } from './voice-rooms.service.js';
+
+const SECOND = 1000;
+
+/**
+ * How long an ended session's bare call is looked for again (UL-1098), from the first look on. LiveKit
+ * signs a new token of 10 minutes on every connect and every 5 minutes, and refuses a revoked one with a
+ * minute of leeway. So once the call that stays has made it refuse older tokens, two looks more than a
+ * minute apart are enough. Until then the last token of the ended session has to expire.
+ */
+export const VOICE_WATCH_REVOKED_MS = 75 * SECOND;
+export const VOICE_WATCH_EXPIRED_MS = (VOICE_TOKEN_TTL_SECONDS + 60) * SECOND;
 
 export interface VoiceMembershipTarget {
   channelIds: readonly string[];
@@ -65,11 +79,21 @@ export class VoiceRevocationService {
   ): Promise<void> {
     if (!this.enabled) return;
     const userId = target.userId.toLowerCase();
+    const states = await this.repository.lockStatesForRecord(tx, target.channelIds, userId);
+    await this.insertMissing(tx, userId, states, forced);
+  }
+
+  /** The caller holds the state locks of these channels. */
+  private async insertMissing(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    states: readonly VoiceSessionGeneration[],
+    forced: boolean,
+  ): Promise<void> {
+    if (states.length === 0) return;
     const protocolVersion = voiceProtocolVersion(
       this.config.get('VOICE_ACCESS_PROTOCOL', { infer: true }),
     );
-    const states = await this.repository.lockStatesForRecord(tx, target.channelIds, userId);
-    if (states.length === 0) return;
     const pendingExisting = await this.repository.listPendingRevocationGenerations(
       tx,
       userId,
@@ -98,6 +122,7 @@ export class VoiceRevocationService {
         protocolVersion,
         jobId,
         forced,
+        sessionId: state.sessionId,
       };
     });
     await this.outbox.addMany(
@@ -124,12 +149,12 @@ export class VoiceRevocationService {
   }
 
   /**
-   * These sessions of the user have ended (UL-1098): a `record` for every channel whose current
-   * generation is theirs. Call it last, in the transaction that revoked them and with the user's row
-   * locked before that: token signing share-locks it, so a token signed first is seen here and one
-   * asked for later is refused. A call of another session has a generation of its own, so neither
-   * this nor a late or repeated job touches it. Nothing is rotated here: the next session to ask
-   * for a token does that.
+   * These sessions of the user have ended (UL-1098): a revocation in every channel where one of them
+   * ever got a token, for its newest generation there. Which session is connected is only known to
+   * LiveKit, so the worker decides (`completeBareUnderLock`). Call it last, in the transaction that
+   * revoked them and with the user's row locked before that: token signing share-locks it, so a token
+   * signed first is seen here and one asked for later is refused. Nothing is rotated here: the next
+   * session to ask for a token does that.
    */
   async recordSessions(
     tx: Prisma.TransactionClient,
@@ -137,8 +162,24 @@ export class VoiceRevocationService {
     sessionIds: readonly string[],
   ): Promise<void> {
     if (!this.enabled || sessionIds.length === 0) return;
-    const channelIds = await this.repository.listSessionChannelIds(tx, userId, sessionIds);
-    await this.record(tx, { channelIds, userId });
+    const user = userId.toLowerCase();
+    const ended = await this.repository.listSessionGenerations(tx, user, sessionIds);
+    if (ended.length === 0) return;
+    await this.repository.lockStatesForRecord(
+      tx,
+      ended.map(({ channelId }) => channelId),
+      user,
+    );
+    await this.insertMissing(tx, user, ended, false);
+  }
+
+  /**
+   * Every session of the user has ended (UL-1098), so every call ends, one of an unknown session
+   * included, and a new sign-in starts with a new generation. Under the same locks as `recordSessions`.
+   */
+  async recordAllSessions(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await this.recordEverywhere(tx, userId);
+    await this.rotateEverywhere(tx, userId);
   }
 
   /**
@@ -155,8 +196,13 @@ export class VoiceRevocationService {
    * error: errors are rethrown to BullMQ and recovery also keeps the row pending without limit.
    * While voice is off the row is left pending and quiet; the recovery sweep of a worker with voice
    * on runs it again.
+   *
+   * `watching` leaves the row open: run it again soon, with the time since the first such answer.
    */
-  async execute(revocationId: string): Promise<'completed' | 'skipped'> {
+  async execute(
+    revocationId: string,
+    watchedMs = 0,
+  ): Promise<'completed' | 'skipped' | 'watching'> {
     if (!this.enabled) return 'skipped';
     const row = await this.repository.findById(revocationId);
     // Missing row (optional chain yields undefined ≠ null) or already completed row: skip.
@@ -172,33 +218,42 @@ export class VoiceRevocationService {
       generationVoiceIdentity(row.userId, row.generation),
       cutoff,
     );
-    await this.completeBareUnderLock(row);
-    return 'completed';
+    return this.completeBareUnderLock(row, watchedMs);
   }
 
   /**
    * The bare identity step, the same for both protocols, and `completed_at` in one transaction that
    * holds the voice state `FOR UPDATE`. The decision is made only on facts read under that lock:
-   * - the user may read the channel now: skip, a bare session may be their new permitted call;
-   * - unless the revocation is forced (UL-565): the memberships stayed and the call must end. A person
+   * - the user may not read the channel: the call ends;
+   * - the revocation is forced (UL-565): the memberships stayed and the call ends all the same. A person
    *   who has joined again since, with a bare token, reconnects once;
-   * - or the session that got the last token of this channel has ended (UL-1098). When a live one has
-   *   asked for a token since, the bare call is taken to be its own and stays;
-   * - otherwise remove the bare identity and hold the lock until `cutoff + margin`, also when the
-   *   call fails.
+   * - a session of the person has ended (UL-1098): `lookForEndedCall` asks LiveKit who is connected;
+   * - otherwise skip, a bare session may be their new permitted call.
+   * Ending it means removing the bare identity and holding the lock until `cutoff + margin`, also when
+   * the call fails.
    *
-   * The generation plays no part. After a re-add and a second removal the user has no access, so
-   * ending the bare session is right, and the second removal may have no row of its own: it is not
-   * recorded while voice is off.
+   * For the first two the generation plays no part. After a re-add and a second removal the user has no
+   * access, so ending the bare session is right, and the second removal may have no row of its own: it
+   * is not recorded while voice is off.
    */
-  private async completeBareUnderLock(row: VoiceRevocationRow): Promise<void> {
-    await withDeadlockRetry(() =>
+  private completeBareUnderLock(
+    row: VoiceRevocationRow,
+    watchedMs: number,
+  ): Promise<'completed' | 'watching'> {
+    return withDeadlockRetry(() =>
       this.repository.withLockedBareRevocation(
         row.channelId,
         row.userId,
         row.id,
-        async (tx, facts, cutoff, mustEnd) => {
-          if (!mustEnd && this.access.canReadChannelFacts(facts)) return;
+        async (tx, facts, lockedCutoff, { forced, sessionEnded, holderLive }) => {
+          let cutoff = lockedCutoff;
+          if (!forced && this.access.canReadChannelFacts(facts)) {
+            if (!sessionEnded) return 'done';
+            const verdict = await this.lookForEndedCall(tx, row, holderLive, watchedMs);
+            if (verdict !== 'end') return verdict;
+            // LiveKit renews a token when its owner connects, which may be after the first cutoff.
+            cutoff = await this.repository.freshRevokeCutoff(tx);
+          }
           try {
             await this.rooms.removeParticipant(
               row.channelId,
@@ -213,8 +268,47 @@ export class VoiceRevocationService {
             throw error;
           }
           await this.repository.waitForBareCutoff(tx, cutoff);
+          return 'done';
         },
       ),
     );
+  }
+
+  /**
+   * All sessions of a person share the bare identity, so who is connected decides, not who asked for a
+   * token last (UL-1098). `end` when it is not known to be a session that is still live: an ended one,
+   * or a call from before the tokens carried their generation. Removing it also revokes every token of
+   * the identity. When a live session is connected, or could be about to, the ended one may still have a
+   * token that LiveKit accepts: `watching` until that is over.
+   */
+  private async lookForEndedCall(
+    tx: Prisma.TransactionClient,
+    row: VoiceRevocationRow,
+    holderLive: boolean,
+    watchedMs: number,
+  ): Promise<'end' | 'done' | 'watching'> {
+    const identity = legacyVoiceIdentity(row.userId);
+    const connected = await this.rooms.findParticipant(row.channelId, identity);
+    if (connected === null) {
+      if (!holderLive) return 'end';
+      // Under `generation` nobody gets a bare token: there is nothing to wait for.
+      if (row.protocolVersion !== 1) return 'done';
+      return watchedMs >= VOICE_WATCH_EXPIRED_MS ? 'done' : 'watching';
+    }
+    const generation = connected.attributes[VOICE_GENERATION_ATTRIBUTE];
+    const live =
+      generation !== undefined &&
+      (await this.repository.isGenerationLive(tx, row.channelId, row.userId, generation));
+    if (!live) return 'end';
+    // Best effort: without it the watch lasts until the tokens have expired.
+    const revoked =
+      connected.permission !== undefined &&
+      (await this.rooms.revokeOlderTokens(row.channelId, identity, connected.permission).then(
+        () => true,
+        () => false,
+      ));
+    return watchedMs >= (revoked ? VOICE_WATCH_REVOKED_MS : VOICE_WATCH_EXPIRED_MS)
+      ? 'done'
+      : 'watching';
   }
 }

@@ -16,10 +16,11 @@ export type EndSessionCalls = (
 ) => Promise<void> | undefined;
 
 /**
- * A voice revocation in progress may hold a state row of the user for about 4 s. Longer than
- * Prisma's default of 5 s, so that a slow LiveKit does not make a sign-out fail.
+ * The limit of a transaction that ends sessions and their calls (Prisma's default is 5 s). It locks the
+ * voice states of all the person's channels one after another, and the voice worker, which runs three
+ * jobs at a time, may hold each for about 7 s while LiveKit is slow. This covers all three in a row.
  */
-const REVOKE_TIMEOUT_MS = 15_000;
+export const REVOKE_TIMEOUT_MS = 30_000;
 
 /** The join row as postgres returns it, before camelCase mapping. */
 interface ActiveSessionJoinRow {

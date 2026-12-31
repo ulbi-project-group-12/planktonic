@@ -419,9 +419,9 @@ export class TwoFactorRecoveryService {
           await this.outbox?.add(tx, 'two_factor.recovery_disconnect_sessions', {
             sessionIds: state.revokedSessionIds,
           });
-          // The last locks of the transaction (ADR-0010).
-          await this.voice?.recordSessions(tx, state.userId, state.revokedSessionIds);
         }
+        // The last locks of the transaction (ADR-0010).
+        await this.voice?.recordAllSessions(tx, state.userId);
       } else {
         await this.audit?.record(tx, {
           actor: { kind: 'system', name: 'two-factor-recovery-worker' },

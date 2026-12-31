@@ -371,7 +371,7 @@ describe('PasswordResetRepository.consume', () => {
     // What remains is read after the sweep, so a removed passkey is not reported.
     expect(order(tx.passkey.deleteMany)).toBeLessThan(order(tx.passkey.count));
     // The calls of the revoked sessions, after every other statement: their locks go last (UL-1098).
-    expect(endCalls).toHaveBeenCalledExactlyOnceWith(tx, USER_ID, ['session-1']);
+    expect(endCalls).toHaveBeenCalledExactlyOnceWith(tx, USER_ID);
     expect(order(tx.externalAccount.findMany)).toBeLessThan(order(endCalls));
   });
 });

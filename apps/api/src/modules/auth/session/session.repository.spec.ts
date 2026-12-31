@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { SessionRepository } from './session.repository.js';
+import { PasswordResetRepository } from '../password-reset/password-reset.repository.js';
+import { TwoFactorRecoveryRepository } from '../two-factor/two-factor-recovery.repository.js';
+import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
+import { REVOKE_TIMEOUT_MS, SessionRepository } from './session.repository.js';
 
 const row = {
   id: '019a8f00-0000-7000-8000-000000000005',
@@ -249,4 +252,17 @@ describe('a revoke ends the calls of the sessions it ended (UL-1098)', () => {
     endCalls.mockRejectedValue(new Error('no outbox'));
     await expect(repository.revokeOwned(row.id, USER, now, endCalls)).rejects.toThrow('no outbox');
   });
+});
+
+it('every transaction that ends sessions and calls may wait for the voice worker (UL-1098)', async () => {
+  const $transaction = vi.fn().mockResolvedValue([]);
+  const prisma = { $transaction } as unknown as PrismaService;
+  const none = () => Promise.resolve();
+  await new SessionRepository(prisma).revokeOwned(row.id, row.userId, new Date(), none);
+  await new PasswordResetRepository(prisma).consume('token', 'hash', none, none);
+  await new TwoFactorRepository(prisma).enable(row.userId, 1, 1, [], row.id, none);
+  await new TwoFactorRecoveryRepository(prisma).complete(row.id, none);
+  expect($transaction.mock.calls.map((call) => call[1] as unknown)).toEqual(
+    Array(4).fill({ timeout: REVOKE_TIMEOUT_MS }),
+  );
 });

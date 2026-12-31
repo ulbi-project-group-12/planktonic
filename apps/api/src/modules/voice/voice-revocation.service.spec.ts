@@ -5,7 +5,11 @@ import type { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { VoiceRevocationRepository } from './voice-revocation.repository.js';
-import { VoiceRevocationService } from './voice-revocation.service.js';
+import {
+  VOICE_WATCH_EXPIRED_MS,
+  VOICE_WATCH_REVOKED_MS,
+  VoiceRevocationService,
+} from './voice-revocation.service.js';
 import type { VoiceRoomsService } from './voice-rooms.service.js';
 
 const TX = { tx: true } as unknown as Prisma.TransactionClient;
@@ -48,11 +52,15 @@ function setup(
     protocol?: 'legacy' | 'generation';
     voiceOff?: boolean;
     forcedUnderLock?: boolean;
+    /** A session of the user has ended; the one that got the last token has not. */
+    sessionEnded?: boolean;
+    holderLive?: boolean;
   } = {},
 ) {
   const repository = {
     listStateChannelIds: vi.fn().mockResolvedValue([]),
-    listSessionChannelIds: vi.fn().mockResolvedValue([]),
+    listSessionGenerations: vi.fn().mockResolvedValue([]),
+    isGenerationLive: vi.fn().mockResolvedValue(false),
     forcePending: vi.fn().mockResolvedValue(undefined),
     lockStatesForRecord: vi.fn().mockResolvedValue([]),
     listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Set<string>()),
@@ -77,9 +85,9 @@ function setup(
       _channelId: string,
       _userId: string,
       revocationId: string,
-      run: (tx: unknown, facts: unknown, cutoff: bigint, forced: boolean) => Promise<unknown>,
+      run: (tx: unknown, facts: unknown, cutoff: bigint, reason: unknown) => Promise<unknown>,
     ) => {
-      await run(
+      const outcome = await run(
         TX,
         {
           channel: {
@@ -94,15 +102,23 @@ function setup(
           channelRole: null,
         },
         CUTOFF,
-        options.forcedUnderLock ?? false,
+        {
+          forced: options.forcedUnderLock ?? false,
+          sessionEnded: options.sessionEnded ?? false,
+          holderLive: options.holderLive ?? false,
+        },
       );
+      if (outcome === 'watching') return outcome;
       await repository.markCompleted(revocationId);
+      return 'completed';
     },
   );
   const outbox = { addMany: vi.fn().mockResolvedValue(undefined) };
   const rooms = {
     enabled: options.voiceOff !== true,
     removeParticipant: vi.fn().mockResolvedValue(undefined),
+    findParticipant: vi.fn().mockResolvedValue(null),
+    revokeOlderTokens: vi.fn().mockResolvedValue(undefined),
   };
   const access = {
     assertCanRead: vi.fn(),
@@ -129,8 +145,8 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
   it('records one revocation per locked state with protocol 1 in legacy and jobId = outbox id', async () => {
     const { service, repository, outbox } = setup();
     repository.lockStatesForRecord.mockResolvedValue([
-      { channelId: CHANNEL_A, userId: USER_ID, generation: 3n },
-      { channelId: CHANNEL_B, userId: USER_ID, generation: 1n },
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 3n, sessionId: 'holder' },
+      { channelId: CHANNEL_B, userId: USER_ID, generation: 1n, sessionId: null },
     ]);
 
     await service.record(TX, { channelIds: [CHANNEL_B, CHANNEL_A], userId: USER_ID.toUpperCase() });
@@ -156,6 +172,7 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
             protocolVersion: 1,
             jobId: OUTBOX_1,
             forced: false,
+            sessionId: 'holder',
           },
           {
             id: REV_ID_2,
@@ -165,6 +182,7 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
             protocolVersion: 1,
             jobId: OUTBOX_2,
             forced: false,
+            sessionId: null,
           },
         ],
       ],
@@ -505,18 +523,20 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
   });
 });
 
-describe('VoiceRevocationService.recordSessions (UL-1098)', () => {
-  it('records the channels these sessions hold, not forced, and rotates nothing', async () => {
-    const { service, repository } = setup({ protocol: 'generation' });
-    repository.listSessionChannelIds.mockResolvedValue([CHANNEL_A]);
+describe('VoiceRevocationService: ended sessions (UL-1098)', () => {
+  it('records the generation the session had, not the current one, and rotates nothing', async () => {
+    const { service, repository } = setup();
+    repository.listSessionGenerations.mockResolvedValue([
+      { channelId: CHANNEL_A, generation: 4n, sessionId: 'ended' },
+    ]);
     repository.lockStatesForRecord.mockResolvedValue([
-      { channelId: CHANNEL_A, userId: USER_ID, generation: 4n },
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 5n, sessionId: 'live' },
     ]);
 
-    await service.recordSessions(TX, USER_ID, ['session']);
+    await service.recordSessions(TX, USER_ID.toUpperCase(), ['ended']);
 
-    expect(repository.listSessionChannelIds).toHaveBeenCalledExactlyOnceWith(TX, USER_ID, [
-      'session',
+    expect(repository.listSessionGenerations).toHaveBeenCalledExactlyOnceWith(TX, USER_ID, [
+      'ended',
     ]);
     expect(repository.lockStatesForRecord).toHaveBeenCalledExactlyOnceWith(
       TX,
@@ -524,7 +544,7 @@ describe('VoiceRevocationService.recordSessions (UL-1098)', () => {
       USER_ID,
     );
     expect(repository.insertRevocations.mock.calls[0]?.[1]).toMatchObject([
-      { channelId: CHANNEL_A, generation: 4n, forced: false },
+      { channelId: CHANNEL_A, generation: 4n, forced: false, sessionId: 'ended' },
     ]);
     expect(repository.rotateGenerations).not.toHaveBeenCalled();
   });
@@ -532,9 +552,118 @@ describe('VoiceRevocationService.recordSessions (UL-1098)', () => {
   it('reads nothing without a session or while voice is off', async () => {
     const on = setup();
     await on.service.recordSessions(TX, USER_ID, []);
-    expect(on.repository.listSessionChannelIds).not.toHaveBeenCalled();
+    expect(on.repository.listSessionGenerations).not.toHaveBeenCalled();
     const off = setup({ voiceOff: true });
     await off.service.recordSessions(TX, USER_ID, ['session']);
-    expect(off.repository.listSessionChannelIds).not.toHaveBeenCalled();
+    expect(off.repository.listSessionGenerations).not.toHaveBeenCalled();
   });
+
+  it('all sessions: ends every call, one of an unknown session included, then rotates', async () => {
+    const { service, repository } = setup();
+    repository.listStateChannelIds.mockResolvedValue([CHANNEL_A]);
+    repository.lockStatesForRecord.mockResolvedValue([
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 1n, sessionId: null },
+    ]);
+
+    await service.recordAllSessions(TX, USER_ID);
+
+    expect(repository.insertRevocations.mock.calls[0]?.[1]).toMatchObject([
+      { generation: 1n, forced: true },
+    ]);
+    expect(repository.rotateGenerations).toHaveBeenCalledExactlyOnceWith(TX, [CHANNEL_A], USER_ID);
+    expect(repository.insertRevocations.mock.invocationCallOrder[0]!).toBeLessThan(
+      repository.rotateGenerations.mock.invocationCallOrder[0]!,
+    );
+  });
+});
+
+describe('VoiceRevocationService.execute after a session ended (UL-1098)', () => {
+  const PERMISSION = { canPublish: true };
+  const connected = (generation?: string) => ({
+    attributes: generation === undefined ? {} : { generation },
+    permission: PERMISSION,
+  });
+
+  function look(options: Parameters<typeof setup>[0] = {}, protocolVersion = 1) {
+    const h = setup({ sessionEnded: true, holderLive: true, ...options });
+    h.access.canReadChannelFacts.mockReturnValue(true);
+    h.repository.findById.mockResolvedValue(row({ protocolVersion, generation: 1n }));
+    return { ...h, bareRemovals: () => h.rooms.removeParticipant.mock.calls.slice(1) };
+  }
+
+  it.each([
+    ['the generation of an ended session', '1'],
+    ['no generation (a call from before the tokens carried one)', undefined],
+  ])('ends a call with %s, though a live session asked for the last token', async (_n, g) => {
+    const { service, rooms, repository, bareRemovals } = look();
+    rooms.findParticipant.mockResolvedValue(connected(g));
+    // LiveKit renewed the token on connect: the cutoff is read after the look.
+    repository.freshRevokeCutoff.mockResolvedValueOnce(CUTOFF).mockResolvedValueOnce(CUTOFF + 2n);
+
+    await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+
+    expect(bareRemovals()).toEqual([[CHANNEL_A, USER_ID, CUTOFF + 2n]]);
+    expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF + 2n);
+  });
+
+  it.each([true, false])(
+    'keeps a live call and watches it while older tokens are refused; it got the last token: %s',
+    async (holderLive) => {
+      const { service, rooms, repository, bareRemovals } = look({ holderLive });
+      rooms.findParticipant.mockResolvedValue(connected('2'));
+      repository.isGenerationLive.mockResolvedValue(true);
+
+      await expect(service.execute(REV_ID_1)).resolves.toBe('watching');
+      await expect(service.execute(REV_ID_1, VOICE_WATCH_REVOKED_MS - 1)).resolves.toBe('watching');
+      expect(repository.markCompleted).not.toHaveBeenCalled();
+      await expect(service.execute(REV_ID_1, VOICE_WATCH_REVOKED_MS)).resolves.toBe('completed');
+
+      expect(repository.isGenerationLive).toHaveBeenCalledWith(TX, CHANNEL_A, USER_ID, '2');
+      expect(rooms.revokeOlderTokens).toHaveBeenCalledTimes(3);
+      expect(rooms.revokeOlderTokens).toHaveBeenCalledWith(CHANNEL_A, USER_ID, PERMISSION);
+      expect(rooms.removeParticipant).not.toHaveBeenCalledWith(
+        CHANNEL_A,
+        USER_ID,
+        expect.anything(),
+      );
+      expect(bareRemovals()).toHaveLength(2); // the repeated `v2:` calls only
+    },
+  );
+
+  it('watches until the tokens have expired when LiveKit does not refuse the older ones', async () => {
+    const { service, rooms, repository } = look();
+    rooms.findParticipant.mockResolvedValue(connected('2'));
+    rooms.revokeOlderTokens.mockRejectedValue(new Error('unavailable'));
+    repository.isGenerationLive.mockResolvedValue(true);
+    await expect(service.execute(REV_ID_1, VOICE_WATCH_REVOKED_MS)).resolves.toBe('watching');
+    await expect(service.execute(REV_ID_1, VOICE_WATCH_EXPIRED_MS)).resolves.toBe('completed');
+  });
+
+  it('nobody connected: waits for a live session that may be joining, for as long as a token lives', async () => {
+    const { service, rooms } = look();
+    await expect(service.execute(REV_ID_1, VOICE_WATCH_EXPIRED_MS - 1)).resolves.toBe('watching');
+    await expect(service.execute(REV_ID_1, VOICE_WATCH_EXPIRED_MS)).resolves.toBe('completed');
+    expect(rooms.removeParticipant).not.toHaveBeenCalledWith(CHANNEL_A, USER_ID, expect.anything());
+  });
+
+  it('nobody connected and nobody live asked for a token: revokes what is out there at once', async () => {
+    const { service, bareRemovals } = look({ holderLive: false });
+    await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+    expect(bareRemovals()).toEqual([[CHANNEL_A, USER_ID, CUTOFF]]);
+  });
+
+  it('protocol 2 has no bare tokens to wait for', async () => {
+    const { service, bareRemovals } = look({}, 2);
+    await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+    expect(bareRemovals()).toEqual([]);
+  });
+
+  it.each([{ sessionEnded: false }, { forcedUnderLock: true }])(
+    'asks LiveKit nothing when it does not matter who is connected: %o',
+    async (options) => {
+      const { service, rooms } = look(options);
+      await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+      expect(rooms.findParticipant).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -79,7 +79,7 @@ function setup(delaySeconds = 86_400) {
   const removeOrLeaveAsNoop = vi.fn().mockResolvedValue(undefined);
   const auditRecord = vi.fn<AuditService['record']>().mockResolvedValue({ id: 'audit-1' });
   const outboxAdd = vi.fn().mockResolvedValue({ id: 'outbox-1' });
-  const recordSessions = vi.fn().mockResolvedValue(undefined);
+  const recordAllSessions = vi.fn().mockResolvedValue(undefined);
   const disconnectSession = vi.fn();
   const disconnectSessionNow = vi.fn().mockResolvedValue(undefined);
   const config = new ConfigService({
@@ -110,7 +110,7 @@ function setup(delaySeconds = 86_400) {
     { add: outboxAdd } as unknown as OutboxService,
     { record: auditRecord } as unknown as AuditService,
     { disconnectSession, disconnectSessionNow },
-    { recordSessions } as unknown as VoiceRevocationService,
+    { recordAllSessions } as unknown as VoiceRevocationService,
   );
 
   return {
@@ -127,7 +127,7 @@ function setup(delaySeconds = 86_400) {
     removeOrLeaveAsNoop,
     auditRecord,
     outboxAdd,
-    recordSessions,
+    recordAllSessions,
     disconnectSession,
     disconnectSessionNow,
   };
@@ -450,7 +450,7 @@ describe('TwoFactorRecoveryService', () => {
       service,
       complete,
       outboxAdd,
-      recordSessions,
+      recordAllSessions,
       disconnectSession,
       disconnectSessionNow,
       executeAt,
@@ -479,8 +479,8 @@ describe('TwoFactorRecoveryService', () => {
       sessionIds,
     });
     expect(disconnectSession).toHaveBeenCalledWith(sessionIds[0]);
-    // Their calls end with the same commit (UL-1098).
-    expect(recordSessions).toHaveBeenCalledExactlyOnceWith(fakeTx, USER_ID, sessionIds);
+    // Every call of the user ends with the same commit (UL-1098).
+    expect(recordAllSessions).toHaveBeenCalledExactlyOnceWith(fakeTx, USER_ID);
 
     await expect(service.disconnectRevokedSessions(sessionIds)).resolves.toBeUndefined();
     expect(disconnectSessionNow).toHaveBeenCalledWith(sessionIds[0]);

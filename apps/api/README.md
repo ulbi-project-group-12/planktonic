@@ -956,10 +956,11 @@ every token signed after lock release (`nbf >= cutoff`) is not — a re-added us
 call (including after rollback to `legacy`) is never disconnected or left with a revoked token.
 v1 skip-or-remove is likewise decided **only** on `canReadChannelFacts` under that lock, never on an external `assertCanRead`
 that could go stale before lock acquisition. An ended
-session ends its call the same way (UL-1098): `voice_access_states.session_id` names the session that
-holds the generation, `VoiceRevocationService.recordSessions` is the last step of the transaction that
-revokes sessions, after the lock on the user's row, and the bare step also runs when the holder has been
-revoked. While voice is off (empty `LIVEKIT_*`) nothing is
+session ends its call the same way (UL-1098): `session_id` names the session a generation was signed for,
+`VoiceRevocationService.recordSessions` (all sessions: `recordAllSessions`) is the last step of the
+transaction that ends sessions, after the lock on the user's row, and in `legacy` the worker reads the
+generation of the connected participant from its attribute and looks again every 15 s until the ended
+session's tokens are refused or expired. While voice is off (empty `LIVEKIT_*`) nothing is
 recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
 rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
 live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in

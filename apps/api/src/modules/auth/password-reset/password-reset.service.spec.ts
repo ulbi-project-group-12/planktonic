@@ -70,7 +70,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
       .mockResolvedValue(undefined),
     removeJobs: vi.fn<TwoFactorRecoveryService['removeJobs']>().mockResolvedValue(undefined),
   };
-  const recordSessions = vi.fn().mockResolvedValue(undefined);
+  const recordAllSessions = vi.fn().mockResolvedValue(undefined);
   const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
   const moduleRef = await Test.createTestingModule({
     providers: [
@@ -85,7 +85,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
       { provide: SettingsService, useValue: settingsStub() },
       { provide: PasswordPolicyService, useValue: passwordPolicy },
       { provide: TwoFactorRecoveryService, useValue: recovery },
-      { provide: VoiceRevocationService, useValue: { recordSessions } },
+      { provide: VoiceRevocationService, useValue: { recordAllSessions } },
       ...(sockets ? [{ provide: SessionSockets, useValue: { disconnectSession } }] : []),
     ],
   }).compile();
@@ -96,7 +96,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
     limiter,
     passwordPolicy,
     recovery,
-    recordSessions,
+    recordAllSessions,
     disconnectSession,
   };
 }
@@ -259,15 +259,15 @@ describe('PasswordResetService.confirm', () => {
     expect(notice.text).not.toContain('two-factor authentication stays on');
   });
 
-  it('ends the calls of the revoked sessions in the reset transaction (UL-1098)', async () => {
-    const { service, repository, recordSessions } = await setup();
+  it('ends every call of the user in the reset transaction (UL-1098)', async () => {
+    const { service, repository, recordAllSessions } = await setup();
     const tx = {} as never;
     repository.consume.mockImplementation(async (_token, _hash, _record, endCalls) => {
-      await endCalls(tx, user.id, ['session-1']);
+      await endCalls(tx, user.id);
       return resetOutcome;
     });
     await service.confirm(validConfirm, context);
-    expect(recordSessions).toHaveBeenCalledExactlyOnceWith(tx, user.id, ['session-1']);
+    expect(recordAllSessions).toHaveBeenCalledExactlyOnceWith(tx, user.id);
   });
 
   it('audits a cancelled recovery, drops its jobs and tells the owner in the notice (UL-811)', async () => {

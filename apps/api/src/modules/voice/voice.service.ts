@@ -10,7 +10,11 @@ import { AccessToken, TrackSource, type VideoGrant } from 'livekit-server-sdk';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
+import {
+  generationVoiceIdentity,
+  legacyVoiceIdentity,
+  VOICE_GENERATION_ATTRIBUTE,
+} from './voice-identity.js';
 import { VoiceRevocationService } from './voice-revocation.service.js';
 import { VoiceRepository } from './voice.repository.js';
 
@@ -105,6 +109,9 @@ export class VoiceService {
         const token = new AccessToken(apiKey, apiSecret, {
           identity,
           name: user.name,
+          ...(protocol !== 'generation' && {
+            attributes: { [VOICE_GENERATION_ATTRIBUTE]: generation.toString(10) },
+          }),
           // Seconds. Without it the SDK signs for 6 hours.
           ttl: VOICE_TOKEN_TTL_SECONDS,
         });

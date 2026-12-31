@@ -437,6 +437,9 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
               calls.push({ identity, cutoff: opts?.revokeTokenTs });
               return Promise.resolve();
             },
+            // The removed member may not read the channel, so nobody asks who is connected.
+            getParticipant: () => Promise.reject(new Error('unexpected')),
+            updateParticipant: () => Promise.reject(new Error('unexpected')),
           },
           roomPrefix: 'int-test',
         });

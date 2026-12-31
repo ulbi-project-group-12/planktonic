@@ -225,7 +225,7 @@ export class PasswordResetService {
       tokenHash,
       passwordHash,
       (tx, recovery) => this.recovery.recordCancelled(tx, recovery, context, 'password_reset'),
-      (tx, userId, ids) => this.voice?.recordSessions(tx, userId, ids),
+      (tx, userId) => this.voice?.recordAllSessions(tx, userId),
     );
     if (outcome.outcome === 'invalid') throw invalidToken();
 

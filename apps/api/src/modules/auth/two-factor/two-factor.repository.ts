@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { REVOKE_TIMEOUT_MS } from '../session/session.repository.js';
 import { Injectable } from '@nestjs/common';
 import type {
   PlatformRole,
@@ -240,59 +241,64 @@ export class TwoFactorRepository {
     keepSessionId: string,
     record: (tx: Tx, revokedSessionIds: string[]) => Promise<unknown> = () => Promise.resolve(),
   ): Promise<EnablePendingSetupResult> {
-    return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<LockedPendingSetting[]>`
+    return this.prisma.$transaction(
+      async (tx) => {
+        const rows = await tx.$queryRaw<LockedPendingSetting[]>`
         SELECT totp_secret_encrypted, totp_pending_at, totp_enabled_at, totp_generation
         FROM users
         WHERE id = ${userId}::uuid
         FOR UPDATE`;
-      const locked = rows[0];
-      if (!locked) return { status: 'changed' };
-      if (locked.totp_enabled_at !== null || locked.totp_generation !== generation) {
-        return { status: 'changed' };
-      }
+        const locked = rows[0];
+        if (!locked) return { status: 'changed' };
+        if (locked.totp_enabled_at !== null || locked.totp_generation !== generation) {
+          return { status: 'changed' };
+        }
 
-      const now = new Date();
-      if (locked.totp_secret_encrypted === null) {
-        // The generation still matches, so this is not a restarted setup: a lazy expiry cleanup
-        // won the race while the caller was verifying the code. Report the real refusal reason.
-        return { status: pendingSetupExpired(locked.totp_pending_at, now) ? 'expired' : 'changed' };
-      }
-      if (pendingSetupExpired(locked.totp_pending_at, now)) {
-        await tx.user.updateMany({
-          where: { id: userId, totpGeneration: generation, totpEnabledAt: null },
-          data: { totpSecretEncrypted: null, totpPendingAt: null, totpLastStep: null },
+        const now = new Date();
+        if (locked.totp_secret_encrypted === null) {
+          // The generation still matches, so this is not a restarted setup: a lazy expiry cleanup
+          // won the race while the caller was verifying the code. Report the real refusal reason.
+          return {
+            status: pendingSetupExpired(locked.totp_pending_at, now) ? 'expired' : 'changed',
+          };
+        }
+        if (pendingSetupExpired(locked.totp_pending_at, now)) {
+          await tx.user.updateMany({
+            where: { id: userId, totpGeneration: generation, totpEnabledAt: null },
+            data: { totpSecretEncrypted: null, totpPendingAt: null, totpLastStep: null },
+          });
+          return { status: 'expired' };
+        }
+
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            totpEnabledAt: now,
+            totpPendingAt: null,
+            totpLastStep: BigInt(step),
+            totpGeneration: { increment: 1 },
+          },
         });
-        return { status: 'expired' };
-      }
-
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          totpEnabledAt: now,
-          totpPendingAt: null,
-          totpLastStep: BigInt(step),
-          totpGeneration: { increment: 1 },
-        },
-      });
-      await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
-      await tx.twoFactorBackupCode.createMany({
-        data: backupHashes.map((codeHash) => ({ userId, codeHash })),
-      });
-      const ended = await tx.session.updateManyAndReturn({
-        where: {
-          userId,
-          id: { not: keepSessionId },
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: { revokedAt: now },
-        select: { id: true },
-      });
-      const revokedSessionIds = ended.map((session) => session.id);
-      await record(tx, revokedSessionIds);
-      return { status: 'enabled', revokedSessionIds };
-    });
+        await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
+        await tx.twoFactorBackupCode.createMany({
+          data: backupHashes.map((codeHash) => ({ userId, codeHash })),
+        });
+        const ended = await tx.session.updateManyAndReturn({
+          where: {
+            userId,
+            id: { not: keepSessionId },
+            revokedAt: null,
+            expiresAt: { gt: now },
+          },
+          data: { revokedAt: now },
+          select: { id: true },
+        });
+        const revokedSessionIds = ended.map((session) => session.id);
+        await record(tx, revokedSessionIds);
+        return { status: 'enabled', revokedSessionIds };
+      },
+      { timeout: REVOKE_TIMEOUT_MS },
+    );
   }
 
   /** Atomically remembers the accepted step; equal or older steps are replay and do not update. */
