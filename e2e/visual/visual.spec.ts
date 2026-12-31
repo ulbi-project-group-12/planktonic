@@ -63,7 +63,7 @@ const FONT_STATE = `document.fonts.ready.then(() =>
     .filter((status) => status !== 'unloaded')
     .join())`;
 
-async function open(page: Page, story: string, theme: string): Promise<void> {
+async function open(page: Page, story: string, theme: string, locale = 'en'): Promise<void> {
   // A renamed or removed story must fail here, not turn into a picture of Storybook's error page.
   const index = (await (await page.request.get('/index.json')).json()) as {
     entries: Record<string, unknown>;
@@ -71,7 +71,9 @@ async function open(page: Page, story: string, theme: string): Promise<void> {
   expect(Object.keys(index.entries), 'the story id is in Storybook').toContain(story);
   // Before the deadline of every task in the stories, and after their messages.
   await page.clock.setFixedTime(new Date('2026-12-01T12:00:00.000Z'));
-  await page.goto(`/iframe.html?id=${story}&viewMode=story&globals=theme:${theme};locale:en`);
+  await page.goto(
+    `/iframe.html?id=${story}&viewMode=story&globals=theme:${theme};locale:${locale}`,
+  );
 }
 
 async function settle(page: Page, screen: Screen, theme: string): Promise<void> {
@@ -117,19 +119,43 @@ test.describe('phone', () => {
 test.describe('narrow', () => {
   test.use({ viewport: { width: 320, height: 640 } });
 
-  for (const story of ['pages-taskcard--default', 'pages-taskcard--crowded']) {
+  const OVERFLOW = 'document.documentElement.scrollWidth - document.documentElement.clientWidth';
+  /** Two frames: the layout of the last change is on screen. */
+  const PAINTED = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+
+  async function openCard(page: Page, story: string, locale: string, percent: number) {
+    await open(page, story, 'light', locale);
+    const card = page.getByRole('article', { name: 'WEB-12' });
+    // The whole card with its own font: a width measured earlier proves nothing.
+    await expect(card.locator('time').first()).toBeVisible();
+    await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+    await page.addStyleTag({ content: `html { font-size: ${String(percent)}% !important }` });
+    await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+    await page.evaluate(PAINTED);
+    return card;
+  }
+
+  for (const locale of ['en', 'ru']) {
     for (const percent of [100, 200]) {
-      test(`${story} at ${String(percent)}% text does not scroll sideways`, async ({ page }) => {
-        await open(page, story, 'light');
-        await expect(page.getByRole('article')).toBeVisible();
-        await page.addStyleTag({ content: `html { font-size: ${String(percent)}% !important }` });
-        await expect
-          .poll(() =>
-            page.evaluate<number>(
-              'document.documentElement.scrollWidth - document.documentElement.clientWidth',
-            ),
-          )
-          .toBe(0);
+      const at = `${locale} at ${String(percent)}% text`;
+
+      for (const story of ['pages-taskcard--default', 'pages-taskcard--crowded']) {
+        test(`${story} ${at} does not scroll sideways`, async ({ page }) => {
+          await openCard(page, story, locale, percent);
+          expect(await page.evaluate<number>(OVERFLOW)).toBe(0);
+        });
+      }
+
+      test(`a failed save ${at} stays readable and inside`, async ({ page }) => {
+        const card = await openCard(page, 'pages-taskcard--crowded', locale, percent);
+        const due = card.locator('input[type="datetime-local"]');
+        await due.fill('2027-01-15T12:00');
+        await due.press('Enter');
+        const text = card.getByRole('alert').locator('[data-slot="alert-description"]');
+        await expect(text).toBeVisible();
+        await page.evaluate(PAINTED);
+        expect(await page.evaluate<number>(OVERFLOW)).toBe(0);
+        expect((await text.boundingBox())?.width).toBeGreaterThan(150);
       });
     }
   }

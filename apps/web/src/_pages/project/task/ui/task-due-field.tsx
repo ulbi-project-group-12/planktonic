@@ -1,11 +1,15 @@
 'use client';
 
 import { type FocusEvent, type KeyboardEvent, useId, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { TaskDueDate } from '@/entities/task';
+import { dueAtTimeZone, TaskDueDate } from '@/entities/task';
+import { cn } from '@/shared/lib';
 import { Button, Input, Typography } from '@/shared/ui';
 import { dueAtToLocalInput, localInputToDueAt } from '../model/due-input';
+
+/** A date about as long as a date gets in either language: September, two digits everywhere. */
+const LONGEST_DATE = new Date('2000-09-28T22:58:00.000Z');
 
 interface TaskDueFieldProps {
   task: Pick<TaskResponse, 'dueAt' | 'status'>;
@@ -19,6 +23,7 @@ interface TaskDueFieldProps {
  */
 export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
   const t = useTranslations('task');
+  const format = useFormatter();
   const inputId = useId();
   const stored = dueAtToLocalInput(task.dueAt);
   // The draft follows the stored value until the reader starts typing; a server answer that
@@ -81,8 +86,27 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
           {t('view.due')}
         </Typography>
       </label>
-      <TaskDueDate task={task} className="flex-wrap justify-center text-caption" />
-      <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+      {/* In a narrow card (UL-1104) the line keeps the height of its longest state, an overdue
+          date, so a saved deadline does not move what is below (UL-836). The words of that
+          unseen twin are drawn by CSS: it is not text of the page. */}
+      <div className="grid justify-items-center">
+        <TaskDueDate
+          task={task}
+          className="flex-wrap justify-center text-caption [grid-area:1/1]"
+        />
+        <span
+          aria-hidden
+          className="invisible hidden flex-wrap content-start items-center justify-center gap-1 text-caption font-semibold [grid-area:1/1] @max-[19rem]:inline-flex"
+        >
+          <span className="size-3.5 shrink-0" />
+          <span
+            data-text={format.dateTime(LONGEST_DATE, 'dateTime', { timeZone: dueAtTimeZone() })}
+            className="before:content-[attr(data-text)]"
+          />
+          <span data-text={t('due.overdue')} className="before:content-[attr(data-text)]" />
+        </span>
+      </div>
+      <div className="flex max-w-full items-center justify-center gap-2 @max-[19rem]:flex-col">
         <div className="w-52 max-w-full">
           <Input
             id={inputId}
@@ -98,22 +122,24 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
             onKeyDown={onKeyDown}
           />
         </div>
-        {task.dueAt !== null ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            disabled={disabled}
-            data-due-clear=""
-            onClick={() => {
-              setDraft(null);
-              setInvalid(false);
-              onChange(null);
-            }}
-          >
-            {t('due.clear')}
-          </Button>
-        ) : null}
+        {/* Where it stands under the field it keeps its place without a deadline too. */}
+        <Button
+          type="button"
+          variant="secondary"
+          size="s"
+          disabled={disabled === true || task.dueAt === null}
+          aria-hidden={task.dueAt === null || undefined}
+          tabIndex={task.dueAt === null ? -1 : undefined}
+          className={cn(task.dueAt === null && 'invisible hidden @max-[19rem]:inline-flex')}
+          data-due-clear=""
+          onClick={() => {
+            setDraft(null);
+            setInvalid(false);
+            onChange(null);
+          }}
+        >
+          {t('due.clear')}
+        </Button>
       </div>
       {invalid ? (
         <Typography id={errorId} size="caption" color="danger" role="alert">

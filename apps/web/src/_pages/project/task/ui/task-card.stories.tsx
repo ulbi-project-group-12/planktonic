@@ -77,6 +77,11 @@ const loaders: NonNullable<Story['loaders']> = [
         http.get('*/api/workspaces/alpha-team/projects/WEB/assignees', () =>
           HttpResponse.json([ASSIGNEE, AUTHOR]),
         ),
+        // A save always fails here, to show what a failure looks like.
+        http.patch(
+          '*/api/workspaces/alpha-team/projects/WEB/tasks/WEB-12',
+          () => new HttpResponse(null, { status: 503 }),
+        ),
       ],
     });
     return {};
@@ -104,6 +109,8 @@ export const Crowded: Story = {
       ...task,
       title: `Release ${'unbreakable'.repeat(6)}`,
       description: 'unbreakable'.repeat(12),
+      // Before the clock of the screenshot tests, so it shows as overdue there.
+      dueAt: '2026-11-15T12:00:00.000Z',
       blockedReason: 'Waiting for the review',
       files: [
         file(1, 'quarterly-report-final-version-reviewed-by-everybody.pdf'),
