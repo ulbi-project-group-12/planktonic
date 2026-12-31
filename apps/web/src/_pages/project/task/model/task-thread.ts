@@ -199,6 +199,8 @@ export function createThreadReader(
   let heardRoot: MessageResponse | null = null;
   /** The next read may start at the end of what is loaded. */
   let isTailRead = false;
+  /** A read from the start has failed, so what is loaded may be out of date: the next one is it. */
+  let isWholeOwed = false;
   /** The reply a read must reach, if there is one. */
   let goal = 0;
 
@@ -216,16 +218,38 @@ export function createThreadReader(
       const askedAt = nextMoment();
       const before = cached();
       const end = before ? endOf(before.replies) : 0;
-      let after = isTailRead ? end : 0;
+      const isWhole = !isTailRead || isWholeOwed;
+      let after = isWhole ? 0 : end;
       isTailRead = false;
+      isWholeOwed = isWhole;
       goal = Math.max(goal, end);
       // An own reply waits for the first view: its field is cleared already, so it must show.
-      for (const [id, { isOwn }] of heard) {
-        if (!isOwn || before?.replies.some((reply) => reply.id === id)) heard.delete(id);
-      }
+      for (const [id, { isOwn }] of heard) if (!isOwn) heard.delete(id);
+      // Own replies the pages below do not reach. Their edit or delete may have been missed.
+      let apart = isWhole
+        ? union(
+            [...heard.values()].map(({ reply }) => reply),
+            before?.replies ?? [],
+          ).filter(({ threadSeq }) => threadSeq > goal)
+        : [];
       heardRoot = null;
       const read: ThreadReplyResponse[] = [];
       try {
+        while (apart[0]) {
+          const from = apart[0].threadSeq;
+          const page = await threadsList(
+            channelId,
+            rootId,
+            { afterThreadSeq: String(from - 1), limit: String(PAGE) },
+            { signal },
+          );
+          assertSessionStamp(stamp);
+          // Only these: past the gap stand own replies alone, the rest comes when it is read up to.
+          const ids = new Set(apart.map(({ id }) => id));
+          read.push(...page.replies.filter(({ id }) => ids.has(id)));
+          const last = Math.max(from, page.replies.at(-1)?.threadSeq ?? 0);
+          apart = apart.filter(({ threadSeq }) => threadSeq > last);
+        }
         for (;;) {
           const page = await threadsList(
             channelId,
@@ -255,6 +279,7 @@ export function createThreadReader(
           const isDone = isStuck || (page.hasMore && after >= goal);
           if (!view.hasMore || isDone) {
             shownAt.set(followingKey(channelId, rootId), askedAt);
+            isWholeOwed = false;
             onShown();
             const openedAtSeq = known?.openedAtSeq ?? (view.hasMore ? null : endOf(view.replies));
             return { ...view, openedAtSeq };

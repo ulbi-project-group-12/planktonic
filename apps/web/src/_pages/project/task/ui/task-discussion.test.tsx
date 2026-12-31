@@ -618,6 +618,166 @@ describe('A reply from the card', () => {
     expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', 'mine']);
   });
 
+  const ownOf = (seq: number, sent: Sent, change: Partial<ThreadReplyResponse> = {}) =>
+    reply(seq, {
+      authorId: ME,
+      id: id(seq, 'b'),
+      body: sent.body,
+      clientMsgId: sent.clientMsgId,
+      ...change,
+    });
+  const DELETED = { body: '', version: 2, deletedAt: root.createdAt };
+  const EDITED = { body: 'edited 6', version: 2, editedAt: root.createdAt };
+  const five = [1, 2, 3, 4, 5].map((seq) => reply(seq));
+
+  it.each([
+    ['deleted', DELETED, 'Message deleted'],
+    ['edited', EDITED, 'edited 6'],
+  ])(
+    'brings an own reply past the gap up to date when it was %s without the connection',
+    async (_, change, text) => {
+      const { api, emit } = await openCard(five, (server) => {
+        server.pageSize = 2;
+      });
+      await screen.findByText('reply 2');
+      await userEvent.type(field(), 'mine{Enter}');
+      await within(list()).findByText('mine');
+      await settle();
+      api.stored = [...five, ownOf(6, api.sent[0]!, change), reply(7)];
+      api.reads = [];
+      await emit('connect');
+      expect(await within(list()).findByText(text)).toBeInTheDocument();
+      // One request for it, and what is around it is still to be read.
+      expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', text]);
+      expect(api.reads).toEqual([5, 0]);
+      expect(screen.getByRole('button', { name: 'Show later replies' })).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['deleted', DELETED, 'Message deleted'],
+    ['edited', EDITED, 'edited 6'],
+  ])(
+    'brings an own reply from before the first page up to date when it was %s without the connection',
+    async (_, change, text) => {
+      const { api, emit, queryClient, unmount } = await openCard(five, (server) => {
+        server.pageSize = 2;
+      });
+      await screen.findByText('reply 2');
+      api.holdSends = true;
+      await userEvent.type(field(), 'mine{Enter}');
+      await waitFor(() => {
+        expect(api.heldSends).toHaveLength(1);
+      });
+      api.holdReads = true;
+      unmount();
+      await reopen(queryClient);
+      await waitFor(() => {
+        expect(api.heldReads).toHaveLength(1);
+      });
+      await release(api.heldSends);
+      await waitFor(() => {
+        expect(field()).toHaveValue('');
+      });
+      api.stored = [...five, ownOf(6, api.sent[0]!, change)];
+      api.holdReads = false;
+      await emit('connect');
+      expect(await within(list()).findByText(text)).toBeInTheDocument();
+      expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', text]);
+    },
+  );
+
+  it('does not take a reply of somebody else heard past the gap for an own one', async () => {
+    const { api, announce, emit } = await openCard(five, (server) => {
+      server.pageSize = 2;
+    });
+    await screen.findByText('reply 2');
+    api.holdReads = true;
+    await emit('connect');
+    await waitFor(() => {
+      expect(api.heldReads).toHaveLength(1);
+    });
+    await announce(reply(6));
+    api.stored = [...five, reply(6)];
+    api.holdReads = false;
+    await release(api.heldReads);
+    await settle();
+    api.reads = [];
+    await emit('connect');
+    await settle();
+    expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2']);
+    expect(api.reads).toEqual([0]);
+  });
+
+  it('asks once for own replies that stand together, and once more for one further on', async () => {
+    const { api, emit } = await openCard(five, (server) => {
+      server.pageSize = 2;
+    });
+    await screen.findByText('reply 2');
+    for (const seq of [6, 7, 10]) {
+      api.stored = Array.from({ length: seq - 1 }, (_, index) => reply(index + 1));
+      await userEvent.type(field(), 'mine{Enter}');
+      await waitFor(() => {
+        expect(bodies().filter((body) => body === 'mine')).toHaveLength(api.sent.length);
+      });
+    }
+    const own = new Map(
+      [6, 7, 10].map((seq, index) => [seq, ownOf(seq, api.sent[index]!, DELETED)]),
+    );
+    api.stored = Array.from({ length: 10 }, (_, index) => own.get(index + 1) ?? reply(index + 1));
+    await settle();
+    api.reads = [];
+    await emit('connect');
+    await waitFor(() => {
+      expect(bodies()).toEqual([
+        'Shall we launch?',
+        'reply 1',
+        'reply 2',
+        ...Array.from({ length: 3 }, () => 'Message deleted'),
+      ]);
+    });
+    expect(api.reads).toEqual([5, 9, 0]);
+  });
+
+  it.each([5, 0])(
+    'asks for an own reply past the gap again on a press when the read after %i failed',
+    async (failed) => {
+      const { api, emit } = await openCard(five, (server) => {
+        server.pageSize = 2;
+      });
+      await screen.findByText('reply 2');
+      await userEvent.type(field(), 'mine{Enter}');
+      await within(list()).findByText('mine');
+      await settle();
+      api.stored = [
+        reply(1, { body: 'edited 1', version: 2 }),
+        ...five.slice(1),
+        ownOf(6, api.sent[0]!, DELETED),
+      ];
+      api.refuse = () =>
+        api.reads.at(-1) === failed ? new HttpResponse(null, { status: 500 }) : null;
+      await emit('connect');
+      expect(await screen.findByText(NOT_LOADED)).toBeInTheDocument();
+      expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', 'mine']);
+      api.refuse = null;
+      await userEvent.click(screen.getByRole('button', { name: 'Show later replies' }));
+      expect(await within(list()).findByText('Message deleted')).toBeInTheDocument();
+      expect(bodies()).toEqual([
+        'Shall we launch?',
+        'edited 1',
+        'reply 2',
+        'reply 3',
+        'reply 4',
+        'Message deleted',
+      ]);
+      // Paid back: the next press reads on from the end.
+      api.reads = [];
+      await userEvent.click(screen.getByRole('button', { name: 'Show later replies' }));
+      await screen.findByText('reply 5');
+      expect(api.reads).toEqual([4]);
+    },
+  );
+
   it('keeps the text of a lost answer and its key, and gives a changed text a new one', async () => {
     const { api } = await openCard();
     await screen.findByText('reply 2');
@@ -1266,8 +1426,9 @@ describe('Access lost while the card is open', () => {
         const holder = new QueryObserver(queryClient, { queryKey, enabled: false });
         onTestFinished(holder.subscribe(() => undefined));
       }
+      // Not held, the entry goes in a timer of its own: before or after the next read is asked for.
       const check = await within(block()).findByRole('button', {
-        name: entry === 'kept' ? 'Check again' : 'Retry',
+        name: entry === 'kept' ? 'Check again' : /^(Check again|Retry)$/,
       });
       await settle();
       expect(api.reads).toEqual([0, 0]);
