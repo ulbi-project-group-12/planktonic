@@ -86,7 +86,7 @@ describe('TelegramSender (UL-356)', () => {
     await expect(setup(() => Promise.reject(real as Error)).send()).resolves.toMatchObject({
       kind: 'refused',
     });
-    for (const code of ['ENOTFOUND', 'EAI_AGAIN']) {
+    for (const code of ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']) {
       const error = new HttpError('failed', Object.assign(new Error('dns'), { code }));
       await expect(setup(() => Promise.reject(error)).send()).resolves.toMatchObject({
         kind: 'refused',

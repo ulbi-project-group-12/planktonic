@@ -41,12 +41,16 @@ function setup({
     });
   const deliveries = {
     find: vi.fn().mockResolvedValue(state === null ? null : { state, sendAfter }),
-    claim: step('claim', claimed),
+    claim: vi.fn((_id: string, chatId: bigint) => {
+      steps.push(`claim ${String(chatId)}`);
+      return Promise.resolve(claimed);
+    }),
     skip: step('skip', undefined),
     sent: step('sent', undefined),
     putBack: step('put back', undefined),
     fail: step('fail', true),
   };
+  const compose = step('compose', message);
   const sender = new TelegramSender({ get: () => token } as never);
   sender.api?.config.use(() => {
     steps.push('call');
@@ -54,7 +58,7 @@ function setup({
   });
   const processor = new TelegramSendProcessor(
     deliveries as unknown as NotificationDeliveryRepository,
-    { compose: step('compose', message) } as unknown as TelegramMessageService,
+    { compose } as unknown as TelegramMessageService,
     sender,
   );
   const job = (attemptsMade = 0) =>
@@ -64,7 +68,12 @@ function setup({
       attemptsMade,
       opts: telegramJobOptions(ID),
     }) as unknown as Job<TelegramSendJob, TelegramSendResult>;
-  return { steps, processor, run: (attemptsMade?: number) => processor.process(job(attemptsMade)) };
+  return {
+    steps,
+    compose,
+    processor,
+    run: (attemptsMade?: number) => processor.process(job(attemptsMade)),
+  };
 }
 
 let logged: () => string;
@@ -84,7 +93,7 @@ describe('TelegramSendProcessor (UL-356)', () => {
   it('claims the row as the last step before the call', async () => {
     const { steps, run } = setup();
     await expect(run()).resolves.toBe('sent');
-    expect(steps).toEqual(['compose', 'claim', 'call', 'sent']);
+    expect(steps).toEqual(['compose', 'claim 1', 'call', 'sent']);
   });
 
   it.each(['SENT', 'SKIPPED', 'FAILED', null] as const)('does nothing for %s', async (state) => {
@@ -102,7 +111,16 @@ describe('TelegramSendProcessor (UL-356)', () => {
   it('makes no call when another worker claimed the row first', async () => {
     const { steps, run } = setup({ claimed: false });
     await expect(run()).resolves.toBe('done');
-    expect(steps).toEqual(['compose', 'claim']);
+    expect(steps).toEqual(['compose', 'claim 1', 'compose']);
+  });
+
+  it('skips what changed between the text and the claim', async () => {
+    const { compose, steps, run } = setup({ claimed: false });
+    compose
+      .mockResolvedValueOnce({ chatId: 1n, text: TEXT })
+      .mockResolvedValueOnce({ skip: 'read' });
+    await expect(run()).resolves.toBe('skipped');
+    expect(steps).toEqual(['claim 1', 'skip read']);
   });
 
   it('skips without a claim what must not be sent', async () => {
@@ -134,7 +152,7 @@ describe('TelegramSendProcessor (UL-356)', () => {
     const timeout = new HttpError('failed', new Error('timed out after 10 seconds'));
     const { steps, run } = setup({ answer: () => Promise.reject(timeout) });
     await expect(run()).resolves.toBe('unknown_outcome');
-    expect(steps).toEqual(['compose', 'claim', 'call', 'fail unknown_outcome']);
+    expect(steps).toEqual(['compose', 'claim 1', 'call', 'fail unknown_outcome']);
   });
 
   it('a failed send logs neither the token nor the text', async () => {

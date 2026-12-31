@@ -316,7 +316,8 @@ Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `
    a text and the person has a linked chat, it writes one `notification_deliveries` row (`PENDING`) and
    adds the `telegram.send` job. A repeat of the event finds the row and only makes sure of the job.
 2. `telegram.send` reads everything again (rule A5), builds the text (rule A7), then takes the row
-   (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once.
+   (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once. The `UPDATE` also
+   requires that the notification is still unread and the chat still linked.
 
 | State     | Meaning                                                                                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -13,7 +13,13 @@ export type TelegramSendOutcome =
   | { kind: 'unknown'; reason: string };
 
 /** The connection was never made, so nothing of the request was sent. */
-const NEVER_CONNECTED: ReadonlySet<unknown> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+]);
 
 /**
  * Sends the worker's messages (UL-356). Only `sendMessage`: the webhook, the commands and linking stay

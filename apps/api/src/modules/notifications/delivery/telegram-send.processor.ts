@@ -48,7 +48,12 @@ export class TelegramSendProcessor extends QueueProcessor {
     const message = await this.messages.compose(notificationId);
     if ('skip' in message) return this.skip(notificationId, message.skip);
     // Nothing between the claim and the call: what fails before the claim is safe to repeat.
-    if (!(await this.deliveries.claim(notificationId))) return 'done';
+    if (!(await this.deliveries.claim(notificationId, message.chatId))) {
+      // Another worker's row, or something changed since: then compose says what. A skip moves only a
+      // PENDING row, and one that is still to be sent (a new chat) is queued again by the sweep.
+      const now = await this.messages.compose(notificationId);
+      return 'skip' in now ? this.skip(notificationId, now.skip) : 'done';
+    }
     const outcome = await this.sender.send(message.chatId, message.text);
 
     switch (outcome.kind) {

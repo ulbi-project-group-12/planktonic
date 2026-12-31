@@ -50,11 +50,18 @@ export class NotificationDeliveryRepository {
     });
   }
 
-  /** The last step before the call. False: another worker has it, or it is over. */
-  async claim(notificationId: string): Promise<boolean> {
+  /**
+   * The last step before the call. False: another worker has it, it is over, or since the message was
+   * composed the notification was read, the chat unlinked or changed, or the account closed.
+   */
+  async claim(notificationId: string, chatId: bigint): Promise<boolean> {
     const count = await this.prisma.$executeRaw`
       UPDATE notification_deliveries SET state = 'SENDING', updated_at = now()
-      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'`;
+      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
+        AND EXISTS (
+          SELECT 1 FROM notifications n JOIN users u ON u.id = n.user_id
+          WHERE n.id = ${notificationId}::uuid AND n.read_at IS NULL
+            AND u.telegram_chat_id = ${chatId}::bigint AND u.deactivated_at IS NULL)`;
     return count === 1;
   }
 

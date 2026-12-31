@@ -617,6 +617,7 @@ it('nothing people read hangs on a deleted row', async () => {
   expect(keys.map(({ key }) => key).sort()).toEqual([
     'impersonations.impersonations_parent_session_id_fkey SET NULL',
     'impersonations.impersonations_session_id_fkey SET NULL',
+    'notification_deliveries.notification_deliveries_notification_id_fkey CASCADE',
     'push_devices.push_devices_session_id_fkey CASCADE',
     'push_subscriptions.push_subscriptions_session_id_fkey CASCADE',
     'sessions.sessions_parent_session_id_fkey CASCADE',

@@ -447,7 +447,7 @@ describe('one notification, one message (UL-356)', () => {
     const { id } = await (await team()).mentioned('PUBLIC');
     const { deliver, send, deliveries } = worker();
     await deliver(id);
-    expect(await deliveries.claim(id)).toBe(true);
+    expect(await deliveries.claim(id, CHAT)).toBe(true);
     await expect(send(id)).resolves.toBe('unknown_outcome');
     expect(calls).toEqual([]);
     expect(await delivery(id)).toEqual({ state: 'FAILED', skipReason: 'unknown_outcome' });
@@ -592,6 +592,43 @@ describe('who gets no message (UL-356)', () => {
     const setup = await team();
     const { id } = await setup.standup();
     await skips(id, () => change(setup, id), reason);
+  });
+
+  it.each(person.slice(0, 3))(
+    'no message when, after the text was composed, %s',
+    async (_name, reason, change) => {
+      const setup = await team();
+      const { id } = await setup.mentioned('PUBLIC');
+      const { deliver, send, messages } = worker();
+      await deliver(id);
+      const compose = messages.compose.bind(messages);
+      vi.spyOn(messages, 'compose').mockImplementationOnce(async (notificationId) => {
+        const message = await compose(notificationId);
+        await change(setup, id);
+        return message;
+      });
+      await expect(send(id)).resolves.toBe('skipped');
+      expect(calls).toEqual([]);
+      expect(await delivery(id)).toEqual({ state: 'SKIPPED', skipReason: reason });
+    },
+  );
+
+  it('no message to a chat that was replaced after the text was composed', async () => {
+    const { bob, mentioned } = await team();
+    const { id } = await mentioned('PUBLIC');
+    const { deliver, send, messages } = worker();
+    await deliver(id);
+    const compose = messages.compose.bind(messages);
+    vi.spyOn(messages, 'compose').mockImplementationOnce(async (notificationId) => {
+      const message = await compose(notificationId);
+      await stand.prisma.user.update({ where: { id: bob }, data: { telegramChatId: CHAT + 1n } });
+      return message;
+    });
+    await expect(send(id)).resolves.toBe('done');
+    expect(calls).toEqual([]);
+    // The row still waits: the next try writes to the new chat.
+    await expect(send(id)).resolves.toBe('sent');
+    expect(calls[0]?.chat_id).toBe((CHAT + 1n).toString());
   });
 
   it('no message when the person left the private channel', async () => {

@@ -138,8 +138,12 @@ async function reply({ channelId, rootId }: Team, userId: string, body = 'hello'
 async function relay() {
   const { mention, digest } = processors();
   const rows = await stand.prisma.outbox.findMany({
-    // The root and the replies wrote events for the AI search index as well.
-    where: { processedAt: null, type: { notIn: ['ai.index.windows', 'ai.index.thread'] } },
+    // The root and the replies wrote events for the AI search index as well, and every notification
+    // one for its delivery (UL-356).
+    where: {
+      processedAt: null,
+      type: { notIn: ['ai.index.windows', 'ai.index.thread', 'notification.created'] },
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   for (const { id, type, payload } of rows) {
