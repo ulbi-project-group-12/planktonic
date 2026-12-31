@@ -631,6 +631,44 @@ describe('ChannelView', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('marks a blocked member, who can only be removed (UL-1106)', async () => {
+    const channel = await postChannel({ name: 'blocked member', type: 'PRIVATE' });
+    const active = { userId: uuidv7(), name: 'Anna', role: 'MEMBER', canRemove: true };
+    const blocked = { ...active, userId: uuidv7(), name: 'Boris', blocked: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    let members = [active, blocked];
+    server.use(
+      http.get(rosterUrl, ({ request }) =>
+        HttpResponse.json({
+          canInvite: true,
+          inviteCandidates: [],
+          members:
+            new URL(request.url).searchParams.get('includeBlocked') === 'true' ? members : [active],
+        }),
+      ),
+      http.delete(`${rosterUrl}/${blocked.userId}`, () => {
+        members = [active];
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await chooseInMenu(user, 'Members');
+    const window = screen.getByRole('dialog', { name: 'Channel members' });
+    const dialog = within(window);
+    expect(await dialog.findAllByText('Blocked')).toHaveLength(1);
+    expect(dialog.getByRole('button', { name: 'Change role for Anna' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Change role for Boris' })).toBeNull();
+
+    await user.click(dialog.getByRole('button', { name: 'Remove Boris' }));
+    await user.click(dialog.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => { expect(dialog.queryByText('Boris')).toBeNull(); });
+    expect(dialog.getByText('Anna')).toBeInTheDocument();
+    expect(window).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it('updates channel roles from the members menu and shows the last-admin conflict', async () => {
     const channel = await postChannel({ name: 'releases', type: 'PRIVATE' });
     const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;

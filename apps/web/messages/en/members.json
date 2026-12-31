@@ -4,6 +4,7 @@
     "ADMIN": "Admin",
     "MEMBER": "Member"
   },
+  "blocked": "Blocked",
   "page": {
     "title": "Members",
     "subtitle": "Roles, invitations and access to the workspace"
@@ -27,7 +28,14 @@
     "currentRole": ", current role",
     "changed": "Someone has just changed this member’s role. The list has been refreshed.",
     "left": "This person is no longer a member of the workspace. The list has been refreshed.",
-    "forbidden": "You don’t have the right to make this change, or the member’s role is already different. The list has been refreshed."
+    "forbidden": "You don’t have the right to make this change, or the member’s role is already different. The list has been refreshed.",
+    "remove": "Remove",
+    "removeMember": "Remove {name}",
+    "removeDialog": {
+      "title": "Remove from the workspace?",
+      "body": "{name} will lose access to the workspace, its projects and channels, and their tasks will have no assignee. They can come back by a new invitation once their account is unblocked.",
+      "failed": "Couldn’t remove the member"
+    }
   },
   "transfer": {
     "action": "Transfer the workspace…",
@@ -102,6 +110,7 @@
     "removeDialog": {
       "title": "Remove from project?",
       "body": "{name} will lose access to this project. They can be added back later.",
+      "bodyBlocked": "{name} will lose access to this project. They can be added back only after their account is unblocked.",
       "failed": "Couldn’t remove the member"
     },
     "leave": {

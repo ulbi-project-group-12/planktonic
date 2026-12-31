@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { type RefObject, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
-  useChannelMembers,
+  useChannelMembersToManage,
   useRemoveChannelMember,
   useUpdateChannelMemberRole,
 } from '@/entities/channel';
@@ -15,6 +15,7 @@ import { type DialogOpener, useExternalOpen } from './use-external-open';
 import {
   Alert,
   Button,
+  Chip,
   Dropdown,
   DropdownContent,
   DropdownItem,
@@ -39,6 +40,7 @@ export function ChannelMembers({
   openRef,
 }: ChannelMembersProps) {
   const t = useTranslations('channel');
+  const tMembers = useTranslations('members');
   const tCommon = useTranslations('common');
   const [open, setOpen] = useState(false);
   const [revokedInviteIds, setRevokedInviteIds] = useState<string[]>([]);
@@ -47,7 +49,7 @@ export function ChannelMembers({
   const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(
     null,
   );
-  const roster = useChannelMembers(workspaceSlug, channelId, open);
+  const roster = useChannelMembersToManage(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
   const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
   const errorText = useApiErrorText();
@@ -165,8 +167,15 @@ export function ChannelMembers({
             <ul className="divide-y divide-line">
               {roster.data.members.map((member) => (
                 <li key={member.userId} className="flex items-center justify-between gap-3 py-3">
-                  <Typography className="min-w-0 wrap-anywhere">{member.name}</Typography>
-                  {roster.data.canInvite || canManagePublicChannel ? (
+                  <div className="min-w-0">
+                    <Typography className="wrap-anywhere">{member.name}</Typography>
+                    {member.blocked ? (
+                      <Chip palette="danger" className="h-5 px-1.5">
+                        {tMembers('blocked')}
+                      </Chip>
+                    ) : null}
+                  </div>
+                  {!member.blocked && (roster.data.canInvite || canManagePublicChannel) ? (
                     <Dropdown>
                       <DropdownTrigger>
                         <Button

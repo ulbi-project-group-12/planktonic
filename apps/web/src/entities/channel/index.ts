@@ -2,6 +2,7 @@ export {
   channelKeys,
   useChannel,
   useChannelMembers,
+  useChannelMembersToManage,
   useChannels,
   useCreateChannel,
   useDirectMessages,

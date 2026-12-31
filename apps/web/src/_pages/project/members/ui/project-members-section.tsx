@@ -8,7 +8,7 @@ import {
   useChangeProjectMemberRole,
   useLeaveProject,
   useProject,
-  useProjectMembers,
+  useProjectMembersToManage,
   useRemoveProjectMember,
 } from '@/entities/project';
 import {
@@ -59,7 +59,8 @@ function errorDescription(
  * Project members screen (UL-573): roster table, add dialog, role menu, remove and leave
  * confirmations. Visibility of every control follows only the server capability flags
  * (`canManageMembers`, `canLeaveProject`); `useAuthMe` merely avoids offering Remove on one's
- * own row (own departure goes through the page's Leave button).
+ * own row (own departure goes through the page's Leave button). A member with a blocked account,
+ * whom the api lists only to managers, has a mark and can only be removed (UL-1106).
  */
 export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMembersSectionProps) {
   const t = useTranslations('members.project');
@@ -67,7 +68,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
-  const members = useProjectMembers(workspaceSlug, projectKey);
+  const members = useProjectMembersToManage(workspaceSlug, projectKey);
   const me = useAuthMe();
   const changeRole = useChangeProjectMemberRole(workspaceSlug, projectKey);
   const removeMember = useRemoveProjectMember(workspaceSlug, projectKey);
@@ -203,7 +204,14 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
             size="ml"
             shape="squircle"
           />
-          <span className="min-w-0 truncate font-medium">{member.name}</span>
+          <span className="flex min-w-0 flex-col items-start">
+            <span className="max-w-full truncate font-medium">{member.name}</span>
+            {member.blocked ? (
+              <Chip palette="danger" className="h-5 px-1.5">
+                {tRoles('blocked')}
+              </Chip>
+            ) : null}
+          </span>
         </div>
       ),
     },
@@ -213,7 +221,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
       width: 132,
       accessor: (member) => member.role,
       cell: (member) =>
-        canManage ? (
+        canManage && !member.blocked ? (
           <ProjectMemberRoleSelect
             memberName={member.name}
             role={member.role}
@@ -399,7 +407,9 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           {/* The room for a failure is kept, so it moves no button of the window (UL-836). */}
           <div className="flex min-h-48 flex-col gap-3" aria-busy={removeMember.isPending}>
             <Typography as="p" className="wrap-anywhere">
-              {t('removeDialog.body', { name: removal.member.name })}
+              {t(removal.member.blocked ? 'removeDialog.bodyBlocked' : 'removeDialog.body', {
+                name: removal.member.name,
+              })}
             </Typography>
             {removeMember.isError && removal.isShown ? (
               <Alert

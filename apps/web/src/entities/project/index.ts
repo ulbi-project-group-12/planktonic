@@ -12,6 +12,7 @@ export {
   useLeaveProject,
   useProjectMemberCandidates,
   useProjectMembers,
+  useProjectMembersToManage,
   useRemoveProjectMember,
 } from './api/project-members';
 export type { CreateProjectRequest, ProjectSummary } from './model/types';

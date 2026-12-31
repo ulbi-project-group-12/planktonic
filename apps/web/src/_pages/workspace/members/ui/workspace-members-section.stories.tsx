@@ -100,6 +100,39 @@ export const OwnerView: Story = {
   loaders: withApiMocks(...interactiveHandlers()),
 };
 
+/** The api lists the blocked only for a viewer who may remove them (UL-1106). */
+const blockedHandlers = (viewer: 'OWNER' | 'ADMIN') => {
+  let members: WorkspaceListMembers200Item[] = [
+    ...roster.map((item) =>
+      item.role === 'OWNER' && viewer === 'ADMIN' ? { ...item, blocked: true as const } : item,
+    ),
+    {
+      userId: '019a8f00-0000-7000-8000-000000000004',
+      name: 'Константин Константинопольский-Заречный',
+      role: 'MEMBER',
+      blocked: true,
+    },
+  ];
+  return [
+    viewerRoleHandler(viewer),
+    http.get(`*/api/workspaces/${SLUG}/members`, () => HttpResponse.json(members)),
+    http.delete(`*/api/workspaces/${SLUG}/members/:userId`, ({ params }) => {
+      members = members.filter(({ userId }) => userId !== params.userId);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ];
+};
+
+export const BlockedMember: Story = {
+  name: 'Blocked member — marked, can be removed',
+  loaders: withApiMocks(...blockedHandlers('OWNER')),
+};
+
+export const BlockedOwner: Story = {
+  name: 'Blocked owner — marked, no button',
+  loaders: withApiMocks(...blockedHandlers('ADMIN')),
+};
+
 export const AdminView: Story = {
   name: 'Admin — read only',
   loaders: withApiMocks(viewerRoleHandler('ADMIN'), membersHandler),

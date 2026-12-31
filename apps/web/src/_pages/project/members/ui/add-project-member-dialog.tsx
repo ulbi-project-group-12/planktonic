@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import {
   useAddProjectMember,
   useProjectMemberCandidates,
-  useProjectMembers,
+  useProjectMembersToManage,
 } from '@/entities/project';
 import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Modal, Select, Skeleton, Typography } from '@/shared/ui';
@@ -43,7 +43,7 @@ export function AddProjectMemberDialog({
     isShown && canManageMembers,
   );
   const add = useAddProjectMember(workspaceSlug, projectKey);
-  const members = useProjectMembers(workspaceSlug, projectKey);
+  const members = useProjectMembersToManage(workspaceSlug, projectKey);
   const selected = candidates.data?.find((candidate) => candidate.userId === userId);
 
   // Revoked rights: the parent closes the window, and nothing of the attempt is kept.

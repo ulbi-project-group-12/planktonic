@@ -202,6 +202,7 @@ function privateChannelStory(canManageChannel: boolean): Story {
     loaders: [
       async () => {
         let left = false;
+        let blockedRemoved = false;
         await startApiMocks({
           workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
           handlers: [
@@ -223,6 +224,10 @@ function privateChannelStory(canManageChannel: boolean): Story {
             http.post(`${channelUrl}/leave`, async () => {
               await delay(800);
               left = true;
+              return new HttpResponse(null, { status: 204 });
+            }),
+            http.delete(`${channelUrl}/members/:userId`, () => {
+              blockedRemoved = true;
               return new HttpResponse(null, { status: 204 });
             }),
             http.post(`${channelUrl}/invites`, async ({ request }) => {
@@ -255,6 +260,18 @@ function privateChannelStory(canManageChannel: boolean): Story {
                     role: canManageChannel ? 'MEMBER' : 'ADMIN',
                     canRemove: canManageChannel,
                   },
+                  // Listed only for whoever may remove them (UL-1106).
+                  ...(canManageChannel && !blockedRemoved
+                    ? [
+                        {
+                          userId: '019a8f00-0000-7000-8000-000000000203',
+                          name: 'Константин Константинопольский-Заречный',
+                          role: 'MEMBER',
+                          canRemove: true,
+                          blocked: true,
+                        },
+                      ]
+                    : []),
                 ],
               }),
             ),
