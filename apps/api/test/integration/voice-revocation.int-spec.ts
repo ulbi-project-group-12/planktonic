@@ -33,6 +33,7 @@ import { VoiceRevocationRepository } from '../../src/modules/voice/voice-revocat
 import {
   VOICE_WATCH_REVOKED_MS,
   VoiceRevocationService,
+  type VoiceWatch,
 } from '../../src/modules/voice/voice-revocation.service.js';
 import {
   VOICE_ROOMS,
@@ -71,6 +72,11 @@ interface FakeCall {
   revokeTokenTs?: bigint;
 }
 
+/** The fake participant of `fakeLiveKit` has been the connected one for so long (UL-1098). */
+function watchedFor(ms: number): VoiceWatch {
+  return { began: Date.now() - ms, since: Date.now() - ms, seen: 'PA_1' };
+}
+
 function fakeLiveKit() {
   const calls: FakeCall[] = [];
   let onRemove:
@@ -84,7 +90,11 @@ function fakeLiveKit() {
     getParticipant() {
       return live.generation === undefined
         ? Promise.reject(new ServerError('not_found', 'no participant', 404, 'not_found'))
-        : Promise.resolve({ attributes: { generation: live.generation }, permission: {} as never });
+        : Promise.resolve({
+            sid: 'PA_1',
+            attributes: { generation: live.generation },
+            permission: {} as never,
+          });
     },
     updateParticipant: () => Promise.resolve(),
   };
@@ -2548,12 +2558,12 @@ describe('voice access revocation (UL-767)', () => {
       expect(rows).toMatchObject([{ generation: 1n, forced: false }]);
       if (protocol === 'legacy') {
         // Watched until the tokens of the ended session are refused, then done; never removed.
-        await expect(h.service.execute(rows[0]!.id)).resolves.toBe('watching');
+        await expect(h.service.execute(rows[0]!.id)).resolves.toMatchObject({ seen: 'PA_1' });
         expect((await revocationsOf(member.id))[0]!.completedAt).toBeNull();
       }
-      await expect(h.service.execute(rows[0]!.id, VOICE_WATCH_REVOKED_MS)).resolves.toBe(
-        'completed',
-      );
+      await expect(
+        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_REVOKED_MS)),
+      ).resolves.toBe('completed');
       expect(new Set(fake.calls.map((call) => call.identity))).toEqual(
         new Set([`v2:${member.id}:1`]),
       );
@@ -2583,9 +2593,9 @@ describe('voice access revocation (UL-767)', () => {
       const rows = await revocationsOf(member.id);
       expect(rows).toMatchObject([{ generation: 1n }]);
       if (protocol === 'legacy') fake.live.generation = '2';
-      await expect(h.service.execute(rows[0]!.id, VOICE_WATCH_REVOKED_MS)).resolves.toBe(
-        'completed',
-      );
+      await expect(
+        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_REVOKED_MS)),
+      ).resolves.toBe('completed');
       await expect(h.service.execute(rows[0]!.id)).resolves.toBe('skipped');
       expect(fake.calls.map((call) => call.identity)).toEqual([`v2:${member.id}:1`]);
     },
@@ -2655,7 +2665,7 @@ describe('voice access revocation (UL-767)', () => {
     ]);
     fake.live.generation = '1';
     await expect(h.service.execute(open[0]!.id)).resolves.toBe('completed');
-    await expect(h.service.execute(open[1]!.id)).resolves.toBe('watching');
+    await expect(h.service.execute(open[1]!.id)).resolves.toMatchObject({ seen: 'PA_1' });
     expect(fake.calls.filter((call) => call.identity === member.id)).toMatchObject([
       { room: `int-test:ch_${pub.id}` },
     ]);
@@ -2723,6 +2733,28 @@ describe('voice access revocation (UL-767)', () => {
       expect(fake.calls.map((call) => call.identity)).toContain(member.id);
     },
   );
+
+  it('legacy: a live session that is away for a look may come back, though another got the last token (UL-1098)', async () => {
+    const { slug, pub, member } = await fixture();
+    const voice = voiceOf('legacy');
+    const other = await createSession(member.id);
+    await voice.issueToken(slug, pub.id, member, member.sessionId);
+    await voice.issueToken(slug, pub.id, member, other);
+    const fake = fakeLiveKit();
+    const h = harness('legacy', fake);
+    await endSession(member.id, other, h);
+    const row = (await revocationsOf(member.id)).find(({ sessionId }) => sessionId === other);
+
+    await expect(h.service.execute(row!.id)).resolves.toMatchObject({ seen: null });
+    expect(fake.calls.map((call) => call.identity)).not.toContain(member.id);
+    // Without a live session nobody is waited for.
+    await stand.prisma.session.updateMany({
+      where: { userId: member.id },
+      data: { revokedAt: new Date() },
+    });
+    await expect(h.service.execute(row!.id)).resolves.toBe('completed');
+    expect(fake.calls.map((call) => call.identity)).toContain(member.id);
+  });
 
   it('two sessions that ask for a token at once get two generations (UL-1098)', async () => {
     const { slug, pub, member } = await fixture();

@@ -40,7 +40,7 @@ and its acceptance, project `PUBLIC` by `addProjectMember`, and workspace `DM`/`
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `voice_access_states` (`VoiceAccessState`)         | PK `(channel_id, user_id)`; `generation BIGINT NOT NULL DEFAULT 1` (`CHECK (generation >= 1)`); FK `channel_id → channels.id ON DELETE CASCADE`, `user_id → users.id ON DELETE RESTRICT`; `session_id UUID NULL`, no FK (UL-1098, §3)                                                                                                                                             | Single monotonic voice generation source per pair. Survives membership removal, dies with its channel. Not stored on the three membership tables, which have different lifetimes (`channel_members` absent for `PUBLIC` readers, kept for `DM`/`GROUP`).                                                                                                                                                       |
 | `voice_access_revocations` (`VoiceRevocation`)     | `id UUID PK DEFAULT uuidv7()`; `(channel_id, user_id)` composite FK → `voice_access_states` `ON DELETE CASCADE`; `generation BIGINT` (`CHECK >= 1`); `protocol_version INT` (`CHECK IN (1, 2)`); `job_id UUID UNIQUE NOT NULL` (full unique index); `created_at TIMESTAMPTZ(3) DEFAULT CURRENT_TIMESTAMP`; `completed_at TIMESTAMPTZ(3)`; `session_id UUID NULL`, no FK (UL-1098) | Durable operations of ended generations. Several sequential completed rows MAY share `(channel_id, user_id, generation)` (e.g. re-grant without rotate by an old API during rolling). `job_id` is the outbox id and BullMQ job id (fresh `outbox.id` per new row). `completed_at` is set only after required LiveKit RPCs succeed (404 `not_found` counts), and only under `voice_access_states` `FOR UPDATE`. |
-| Partial indexes (raw SQL, noted in `voice.prisma`) | Partial UNIQUE `voice_access_revocations_pending_generation_key (channel_id, user_id, generation) WHERE completed_at IS NULL`; non-unique `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`                                                                                                                                                      | At most ONE **pending** revocation per generation (dedup without blocking a later act after completion); keyset scan for recovery. Full `UNIQUE(channel_id, user_id, generation)` was deliberately rejected: completed history must not suppress a new revocation.                                                                                                                                             |
+| Partial indexes (raw SQL, noted in `voice.prisma`) | Partial UNIQUE `voice_access_revocations_pending_generation_key (channel_id, user_id, generation) WHERE completed_at IS NULL`; non-unique `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`, `voice_access_revocations_session_idx (user_id, channel_id, generation) WHERE session_id IS NOT NULL` (UL-1098)                                     | At most ONE **pending** revocation per generation (dedup without blocking a later act after completion); keyset scan for recovery; the generations of a session and the session of a generation. Full `UNIQUE(channel_id, user_id, generation)` was deliberately rejected: completed history must not suppress a new revocation.                                                                               |
 
 `Outbox.processedAt` keeps its single meaning: the relay enqueued the row. Only
 `VoiceRevocation.completedAt` means LiveKit access was revoked.
@@ -125,22 +125,30 @@ participant cannot change them. The others in the room can read it: a small coun
 that a `generation` identity shows; never a session id. When a session has ended, the bare step reads
 the participant under the state lock:
 
-| Connected                                                   | What the worker does                                                                   |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| a generation of an ended session, or of one that is unknown | removes it; the cutoff also ends every older token of the identity. Done               |
-| no attribute (joined with a token from before this release) | the same: the ended session must not stay. A call of the session that stays drops once |
-| a generation of a live session                              | leaves it, has LiveKit refuse older tokens, looks again                                |
-| nobody, a live session got the last token                   | looks again: that session may be joining, and a cutoff would refuse its token          |
-| nobody, no live session got the last token                  | sends the cutoff at once. Done                                                         |
+| Connected                                                   | What the worker does                                                                                 |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| a generation of an ended session, or of one that is unknown | removes it; the cutoff also ends every older token of the identity. Done                             |
+| no attribute (joined with a token from before this release) | the same: the ended session must not stay. A call of the session that stays drops once               |
+| a generation of a live session                              | leaves it, has LiveKit refuse older tokens, looks again                                              |
+| nobody, but a live session ever got a token here            | looks again: that session may be joining or be back in a moment, and a cutoff would refuse its token |
+| nobody, and no live session ever got a token here           | sends the cutoff at once. Done                                                                       |
 
 **Looking again.** An ended session that was replaced in the room still has a token that LiveKit accepts:
 LiveKit signs one of 10 minutes on every connect and every 5 minutes. So the row stays open and its job is
-postponed by 15 s (`DelayedError`, no attempt spent). If the ended session comes back, it takes the place of
-the live one for at most those 15 s; then it is removed with all its tokens, and the live one can join again.
-`UpdateParticipant` with an unchanged permission makes LiveKit (checked in the source of v1.14.0) send the
-connected participant a new token and refuse those older than a minute, without a disconnect. So with a live
-call the watch ends after 75 s; without one, or if that call fails, after 11 minutes, when the last token has
-expired. The start of the watch is kept in the job; if Redis loses it, the watch starts anew.
+postponed by 15 s (`DelayedError`, no attempt spent). The job keeps the first look, the participant (`sid`,
+new with every join) and since when it has been the same one. If a look finds the ended session, it is
+removed with all its tokens, and the live one can join again. The watch ends in one of these ways:
+
+- **The same live participant for 75 s.** At each look `UpdateParticipant` with an unchanged permission makes
+  LiveKit (checked in the source of v1.14.0) send it a new token and refuse those older than a minute, without
+  a disconnect. One identity is connected once, so nobody else has joined in that time and got a newer token.
+  If that call fails, 11 minutes, when the last token has expired. Any other participant starts this anew.
+- **An empty room at every look for 11 minutes.** Then the bare identity is removed once more: that refuses
+  every token signed so far, one from between two looks included.
+- **30 minutes in all**, when the participant keeps changing. The bare identity is removed with all its
+  tokens: a live call drops once and can join again. So a row always closes, on a poor connection too.
+
+If Redis loses the job, the watch starts anew with the next look, which only makes it longer.
 
 What remains:
 
@@ -149,6 +157,8 @@ What remains:
 - When some sessions end, a call whose session is unknown (`session_id` is `NULL`: joined before the deploy
   and no token asked for since) is left alone. During a rolling deploy an api of the previous version signs
   tokens without the attribute and without updating the holder.
+- A removal refuses every token of the shared identity signed before it. A live session that is just
+  connecting at that moment fails once and joins with a new token.
 - The plain expiry of a session does not end its call. A session whose row the retention has deleted counts
   as ended.
 

@@ -22,10 +22,10 @@ export const VOICE_ACCESS_RECOVERY_MAX_ROWS = 10_000;
 /** How soon a call of an ended session that comes back is ended again (UL-1098). */
 export const VOICE_WATCH_EVERY_MS = 15_000;
 
-/** `watchedSince` (ms) is written by this processor; losing the job only starts the watch anew. */
+/** `watch` is written by this processor; losing the job only starts the watch anew. */
 const revocationPayloadSchema = z.object({
   revocationId: z.uuid(),
-  watchedSince: z.number().optional(),
+  watch: z.object({ began: z.number(), since: z.number(), seen: z.string().nullable() }).optional(),
 });
 
 export interface VoiceRecoveryResult {
@@ -95,11 +95,10 @@ export class VoiceRevocationProcessor
   async process(job: Job, token?: string): Promise<unknown> {
     if (job.name === VOICE_ACCESS_RECOVERY_JOB) return this.recover();
     if (job.name !== VOICE_REVOKE_JOB) return undefined;
-    const { revocationId, watchedSince } = revocationPayloadSchema.parse(job.data);
-    const now = Date.now();
+    const { revocationId, watch } = revocationPayloadSchema.parse(job.data);
     let outcome: Awaited<ReturnType<VoiceRevocationService['execute']>>;
     try {
-      outcome = await this.service.execute(revocationId, now - (watchedSince ?? now));
+      outcome = await this.service.execute(revocationId, watch);
     } catch (error) {
       // Sanitized reason only: never log token contents, LiveKit secrets or raw request payloads.
       const status = error instanceof Error && 'status' in error ? String(error.status) : undefined;
@@ -113,8 +112,8 @@ export class VoiceRevocationProcessor
         cause: error,
       });
     }
-    if (outcome !== 'watching') return outcome;
-    if (watchedSince === undefined) await job.updateData({ revocationId, watchedSince: now });
+    if (typeof outcome === 'string') return outcome;
+    await job.updateData({ revocationId, watch: outcome });
     await job.moveToDelayed(Date.now() + VOICE_WATCH_EVERY_MS, token);
     throw new DelayedError();
   }

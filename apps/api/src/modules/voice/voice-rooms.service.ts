@@ -14,7 +14,7 @@ export interface VoiceRoomClient {
   getParticipant(
     room: string,
     identity: string,
-  ): Promise<Pick<ParticipantInfo, 'attributes' | 'permission'>>;
+  ): Promise<Pick<ParticipantInfo, 'sid' | 'attributes' | 'permission'>>;
   updateParticipant(
     room: string,
     identity: string,
@@ -104,7 +104,7 @@ export class VoiceRoomsService {
   async findParticipant(
     channelId: string,
     identity: string,
-  ): Promise<Pick<ParticipantInfo, 'attributes' | 'permission'> | null> {
+  ): Promise<Pick<ParticipantInfo, 'sid' | 'attributes' | 'permission'> | null> {
     if (!this.rooms) throw new Error('LiveKit voice is not configured');
     try {
       return await this.rooms.client.getParticipant(

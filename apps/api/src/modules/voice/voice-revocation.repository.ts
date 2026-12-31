@@ -35,8 +35,8 @@ export interface VoiceRevocationReason {
    * whose row the retention has deleted counts as ended.
    */
   sessionEnded: boolean;
-  /** The session that got the last token has not ended. */
-  holderLive: boolean;
+  /** A session that has not ended ever got a token here: it may be joining, or be back in a moment. */
+  liveSession: boolean;
 }
 
 export interface VoiceRevocationRow {
@@ -429,7 +429,14 @@ export class VoiceRevocationRepository {
                    ((r.session_id IS NOT NULL AND (own.id IS NULL OR own.revoked_at IS NOT NULL))
                      OR (st.session_id IS NOT NULL
                          AND (holder.id IS NULL OR holder.revoked_at IS NOT NULL))) AS "sessionEnded",
-                   (holder.id IS NOT NULL AND holder.revoked_at IS NULL) AS "holderLive"
+                   EXISTS (
+                     SELECT 1 FROM sessions s
+                     WHERE s.revoked_at IS NULL AND s.id IN (
+                       SELECT st.session_id
+                       UNION ALL
+                       SELECT session_id FROM voice_access_revocations
+                       WHERE channel_id = st.channel_id AND user_id = st.user_id
+                         AND session_id IS NOT NULL)) AS "liveSession"
             FROM voice_access_revocations r
             JOIN voice_access_states st
               ON st.channel_id = r.channel_id AND st.user_id = r.user_id

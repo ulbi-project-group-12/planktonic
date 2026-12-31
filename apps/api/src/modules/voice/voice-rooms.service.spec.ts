@@ -164,7 +164,7 @@ describe('VoiceRoomsService: who is connected (UL-1098)', () => {
   it('finds the participant, answers null only for not_found, and throws on any other failure', async () => {
     const { rooms, getParticipant } = fakeClient();
     const service = new VoiceRoomsService(rooms);
-    const found = { attributes: { generation: '2' }, permission: undefined };
+    const found = { sid: 'PA_1', attributes: { generation: '2' }, permission: undefined };
     getParticipant.mockResolvedValueOnce(found);
     await expect(service.findParticipant(CHANNEL_ID, IDENTITY)).resolves.toBe(found);
     expect(getParticipant).toHaveBeenCalledExactlyOnceWith(ROOM, IDENTITY);

@@ -55,13 +55,14 @@ describe('VoiceRevocationProcessor.process (UL-767)', () => {
   it('executes a revoke job by revocationId', async () => {
     const { processor, service } = setup();
     await processor.process(job('revoke', { revocationId: REV_ID }, 2));
-    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, 0);
+    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, undefined);
   });
 
-  it('postpones a watched revocation, an attempt not spent, and keeps when the watch began (UL-1098)', async () => {
+  it('postpones a watched revocation, an attempt not spent, and keeps what the looks have seen (UL-1098)', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const { processor, service } = setup();
-    service.execute.mockResolvedValue('watching');
+    const watch = { began: 1, since: 2, seen: 'PA_1' };
+    service.execute.mockResolvedValue(watch);
     const updateData = vi.fn().mockResolvedValue(undefined);
     const moveToDelayed = vi.fn().mockResolvedValue(undefined);
     const run = (data: unknown) =>
@@ -71,14 +72,22 @@ describe('VoiceRevocationProcessor.process (UL-767)', () => {
       );
 
     await expect(run({ revocationId: REV_ID })).rejects.toBeInstanceOf(DelayedError);
-    const data = { revocationId: REV_ID, watchedSince: 1_000_000 };
+    const data = { revocationId: REV_ID, watch };
     expect(updateData).toHaveBeenCalledExactlyOnceWith(data);
+    expect(updateData.mock.invocationCallOrder[0]!).toBeLessThan(
+      moveToDelayed.mock.invocationCallOrder[0]!,
+    );
     expect(moveToDelayed).toHaveBeenLastCalledWith(1_000_000 + VOICE_WATCH_EVERY_MS, 'lock-token');
 
-    vi.setSystemTime(1_015_000);
+    const changed = { began: 1, since: 3, seen: null };
+    service.execute.mockResolvedValue(changed);
     await expect(run(data)).rejects.toBeInstanceOf(DelayedError);
-    expect(service.execute).toHaveBeenLastCalledWith(REV_ID, 15_000);
-    expect(updateData).toHaveBeenCalledOnce();
+    expect(service.execute).toHaveBeenLastCalledWith(REV_ID, watch);
+    expect(updateData).toHaveBeenLastCalledWith({ revocationId: REV_ID, watch: changed });
+    await expect(run({ revocationId: REV_ID, watch: changed })).rejects.toBeInstanceOf(
+      DelayedError,
+    );
+    expect(service.execute).toHaveBeenLastCalledWith(REV_ID, changed);
   });
 
   it('runs recovery for the sweep job name and ignores unknown job names', async () => {

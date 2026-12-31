@@ -3,7 +3,7 @@ import { VoiceRevocationRepository } from './voice-revocation.repository.js';
 
 const REVOCATION = '019a8f00-0000-7000-8000-000000000001';
 
-const REASON = { forced: false, sessionEnded: true, holderLive: true };
+const REASON = { forced: false, sessionEnded: true, liveSession: true };
 
 function setup(row: typeof REASON & { completed: boolean }, outcome: 'done' | 'watching' = 'done') {
   const tx = {

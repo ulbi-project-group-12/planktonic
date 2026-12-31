@@ -23,13 +23,30 @@ import { VoiceRoomsService } from './voice-rooms.service.js';
 const SECOND = 1000;
 
 /**
- * How long an ended session's bare call is looked for again (UL-1098), from the first look on. LiveKit
- * signs a new token of 10 minutes on every connect and every 5 minutes, and refuses a revoked one with a
- * minute of leeway. So once the call that stays has made it refuse older tokens, two looks more than a
- * minute apart are enough. Until then the last token of the ended session has to expire.
+ * How long an ended session's bare call is looked for again (UL-1098), counted from the first look that
+ * saw the participant connected now. LiveKit signs a new token of 10 minutes on every connect and every
+ * 5 minutes, and refuses a revoked one with a minute of leeway. A connect replaces the participant, so
+ * while it is the same one the ended session has got no new token: once the call that stays has made
+ * LiveKit refuse older tokens, two looks more than a minute apart are enough. Until then the last token
+ * of the ended session has to expire.
  */
 export const VOICE_WATCH_REVOKED_MS = 75 * SECOND;
 export const VOICE_WATCH_EXPIRED_MS = (VOICE_TOKEN_TTL_SECONDS + 60) * SECOND;
+/**
+ * The whole watch, however often the participant changes. Then the identity and all its tokens are
+ * removed, so the row closes safely; a live call is dropped once and can join again.
+ */
+export const VOICE_WATCH_MAX_MS = 30 * 60 * SECOND;
+
+/** What the looks have seen so far; times in ms. The processor keeps it between them. */
+export interface VoiceWatch {
+  /** The first look. */
+  began: number;
+  /** The first look that saw what every look since has seen. */
+  since: number;
+  /** LiveKit's id of the connected participant, new with every join; `null` when nobody was there. */
+  seen: string | null;
+}
 
 export interface VoiceMembershipTarget {
   channelIds: readonly string[];
@@ -197,12 +214,12 @@ export class VoiceRevocationService {
    * While voice is off the row is left pending and quiet; the recovery sweep of a worker with voice
    * on runs it again.
    *
-   * `watching` leaves the row open: run it again soon, with the time since the first such answer.
+   * A `VoiceWatch` leaves the row open: run it again soon, with that watch.
    */
   async execute(
     revocationId: string,
-    watchedMs = 0,
-  ): Promise<'completed' | 'skipped' | 'watching'> {
+    watch?: VoiceWatch,
+  ): Promise<'completed' | 'skipped' | VoiceWatch> {
     if (!this.enabled) return 'skipped';
     const row = await this.repository.findById(revocationId);
     // Missing row (optional chain yields undefined ≠ null) or already completed row: skip.
@@ -218,7 +235,7 @@ export class VoiceRevocationService {
       generationVoiceIdentity(row.userId, row.generation),
       cutoff,
     );
-    return this.completeBareUnderLock(row, watchedMs);
+    return this.completeBareUnderLock(row, watch);
   }
 
   /**
@@ -236,21 +253,26 @@ export class VoiceRevocationService {
    * access, so ending the bare session is right, and the second removal may have no row of its own: it
    * is not recorded while voice is off.
    */
-  private completeBareUnderLock(
+  private async completeBareUnderLock(
     row: VoiceRevocationRow,
-    watchedMs: number,
-  ): Promise<'completed' | 'watching'> {
-    return withDeadlockRetry(() =>
+    watch: VoiceWatch | undefined,
+  ): Promise<'completed' | VoiceWatch> {
+    let next: VoiceWatch | undefined;
+    const outcome = await withDeadlockRetry(() =>
       this.repository.withLockedBareRevocation(
         row.channelId,
         row.userId,
         row.id,
-        async (tx, facts, lockedCutoff, { forced, sessionEnded, holderLive }) => {
+        async (tx, facts, lockedCutoff, { forced, sessionEnded, liveSession }) => {
           let cutoff = lockedCutoff;
           if (!forced && this.access.canReadChannelFacts(facts)) {
             if (!sessionEnded) return 'done';
-            const verdict = await this.lookForEndedCall(tx, row, holderLive, watchedMs);
-            if (verdict !== 'end') return verdict;
+            const verdict = await this.lookForEndedCall(tx, row, liveSession, watch);
+            if (verdict === 'done') return verdict;
+            if (verdict !== 'end') {
+              next = verdict;
+              return 'watching';
+            }
             // LiveKit renews a token when its owner connects, which may be after the first cutoff.
             cutoff = await this.repository.freshRevokeCutoff(tx);
           }
@@ -272,6 +294,7 @@ export class VoiceRevocationService {
         },
       ),
     );
+    return outcome === 'watching' && next !== undefined ? next : 'completed';
   }
 
   /**
@@ -279,21 +302,31 @@ export class VoiceRevocationService {
    * token last (UL-1098). `end` when it is not known to be a session that is still live: an ended one,
    * or a call from before the tokens carried their generation. Removing it also revokes every token of
    * the identity. When a live session is connected, or could be about to, the ended one may still have a
-   * token that LiveKit accepts: `watching` until that is over.
+   * token that LiveKit accepts: a `VoiceWatch` until that is over.
+   *
+   * The ended session may have come and gone between two looks, with a new token. Next to a live call
+   * that shows as another participant, and the watch starts again. In an empty room it does not show, so
+   * there the watch ends with a removal, which refuses every token signed so far.
    */
   private async lookForEndedCall(
     tx: Prisma.TransactionClient,
     row: VoiceRevocationRow,
-    holderLive: boolean,
-    watchedMs: number,
-  ): Promise<'end' | 'done' | 'watching'> {
+    liveSession: boolean,
+    watch: VoiceWatch | undefined,
+  ): Promise<'end' | 'done' | VoiceWatch> {
     const identity = legacyVoiceIdentity(row.userId);
     const connected = await this.rooms.findParticipant(row.channelId, identity);
+    // Read after the look: what it saw is at least this old.
+    const now = Date.now();
+    const seen = connected?.sid ?? null;
+    const next = watch?.seen === seen ? watch : { began: watch?.began ?? now, since: now, seen };
+    const unchangedMs = now - next.since;
+    const tooLong = now - next.began >= VOICE_WATCH_MAX_MS;
     if (connected === null) {
-      if (!holderLive) return 'end';
+      if (!liveSession) return 'end';
       // Under `generation` nobody gets a bare token: there is nothing to wait for.
       if (row.protocolVersion !== 1) return 'done';
-      return watchedMs >= VOICE_WATCH_EXPIRED_MS ? 'done' : 'watching';
+      return tooLong || unchangedMs >= VOICE_WATCH_EXPIRED_MS ? 'end' : next;
     }
     const generation = connected.attributes[VOICE_GENERATION_ATTRIBUTE];
     const live =
@@ -307,8 +340,7 @@ export class VoiceRevocationService {
         () => true,
         () => false,
       ));
-    return watchedMs >= (revoked ? VOICE_WATCH_REVOKED_MS : VOICE_WATCH_EXPIRED_MS)
-      ? 'done'
-      : 'watching';
+    if (unchangedMs >= (revoked ? VOICE_WATCH_REVOKED_MS : VOICE_WATCH_EXPIRED_MS)) return 'done';
+    return tooLong ? 'end' : next;
   }
 }
