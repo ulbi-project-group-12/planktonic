@@ -106,6 +106,7 @@ function setup({
     new DeliveryScheduleService(
       deliveries as unknown as NotificationDeliveryRepository,
       sends as unknown as Queue<TelegramSendJob>,
+      {} as Queue,
     ),
     { upsertJobScheduler } as unknown as Queue,
     sends as unknown as Queue<TelegramSendJob>,
@@ -270,6 +271,23 @@ describe('a new notification in quiet time (UL-358)', () => {
       USER,
       expect.any(Date),
       expect.any(Date),
+    );
+  });
+});
+
+describe('a reschedule left to a job of its own (UL-358)', () => {
+  it('is the job of the event, with its tries', async () => {
+    const add = vi.fn().mockResolvedValue(undefined);
+    const schedules = new DeliveryScheduleService(
+      {} as NotificationDeliveryRepository,
+      {} as Queue<TelegramSendJob>,
+      { add } as unknown as Queue,
+    );
+    await schedules.rescheduleLater(USER);
+    expect(add).toHaveBeenCalledExactlyOnceWith(
+      'reschedule',
+      { userId: USER },
+      { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
     );
   });
 });

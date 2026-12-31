@@ -119,14 +119,17 @@ export class TelegramSendProcessor extends QueueProcessor {
     const sendAfter = await this.deliveries.hold(notificationId, userId, until);
     if (sendAfter === null) return 'done';
     await job.moveToDelayed(sendAfter.getTime(), token);
+    // The job sleeps already: a failure from here on would not run it again. A job that does run again
+    // looks instead, or this one could sleep until an end that was taken back.
+    const failed = (what: string) => (error: unknown) => {
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Telegram delivery ${notificationId}: ${what} (${why})`);
+    };
     try {
       await this.schedules.recheck(userId, quiet);
     } catch (error) {
-      // The job sleeps already: a failure now would not run it again, and it wakes by itself.
-      const why = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `Telegram delivery ${notificationId}: quiet time not checked again (${why})`,
-      );
+      failed('quiet time not checked again, left to a job')(error);
+      await this.schedules.rescheduleLater(userId).catch(failed('that job was not added'));
     }
     throw new DelayedError();
   }

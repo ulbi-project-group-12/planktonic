@@ -1,8 +1,10 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import type { Queue } from 'bullmq';
+import { OUTBOX_EVENTS, type QuietTimeChangedPayload } from '../../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../../core/queue/queue-names.js';
 import {
+  DELIVER_RESCHEDULE_JOB,
   LONGEST_BACKOFF_MS,
   planSend,
   type QuietSettings,
@@ -29,6 +31,7 @@ export class DeliveryScheduleService {
   constructor(
     private readonly deliveries: NotificationDeliveryRepository,
     @InjectQueue(QUEUES.telegramSend) private readonly sends: Queue<TelegramSendJob>,
+    @InjectQueue(QUEUES.notifyDeliver) private readonly queue: Queue,
   ) {}
 
   /** Adds the job of a row, to run at `sendAfter`. Does nothing when it has one. */
@@ -67,6 +70,16 @@ export class DeliveryScheduleService {
     const latest = await this.deliveries.findQuietSettings(userId);
     if (latest === null || sameSettings(used, latest)) return;
     await this.reschedule(userId);
+  }
+
+  /**
+   * Leaves a `reschedule` to a job of its own, repeated like the one of an event: for a caller whose own
+   * job will not run again soon. It lives in the Redis that has just taken the sleeping job.
+   */
+  async rescheduleLater(userId: string): Promise<void> {
+    const data: QuietTimeChangedPayload = { userId };
+    const { options } = OUTBOX_EVENTS['quiet_time.changed'];
+    await this.queue.add(DELIVER_RESCHEDULE_JOB, data, options);
   }
 
   /**

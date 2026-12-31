@@ -74,6 +74,10 @@ function setup({
     steps.push('recheck');
     return Promise.resolve();
   });
+  const rescheduleLater = vi.fn<DeliveryScheduleService['rescheduleLater']>(() => {
+    steps.push('later');
+    return Promise.resolve();
+  });
   const moveToDelayed = vi.fn<Job['moveToDelayed']>(() => {
     steps.push('sleep');
     return Promise.resolve();
@@ -87,7 +91,7 @@ function setup({
     deliveries as unknown as NotificationDeliveryRepository,
     { compose } as unknown as TelegramMessageService,
     sender,
-    { recheck } as unknown as DeliveryScheduleService,
+    { recheck, rescheduleLater } as unknown as DeliveryScheduleService,
   );
   const job = (attemptsMade = 0) =>
     ({
@@ -102,6 +106,7 @@ function setup({
     deliveries,
     compose,
     recheck,
+    rescheduleLater,
     moveToDelayed,
     processor,
     run: (attemptsMade?: number) => processor.process(job(attemptsMade), 'lock'),
@@ -283,11 +288,16 @@ describe('TelegramSendProcessor in quiet time (UL-358)', () => {
     expect(moveToDelayed).not.toHaveBeenCalled();
   });
 
-  it('a failed second look does not fail the job that sleeps already', async () => {
-    const { recheck, run } = setup({ quiet: [quietUntil(later())] });
+  it('a failed second look is left to a job of its own, and does not fail the one that sleeps', async () => {
+    const { recheck, rescheduleLater, run } = setup({ quiet: [quietUntil(later())] });
     recheck.mockRejectedValue(new Error('no database'));
     await expect(run()).rejects.toBeInstanceOf(DelayedError);
+    expect(rescheduleLater).toHaveBeenCalledExactlyOnceWith(USER);
+    // Nor does a Redis that did not take that job.
+    rescheduleLater.mockRejectedValue(new Error('no redis'));
+    await expect(run()).rejects.toBeInstanceOf(DelayedError);
     expect(logged()).toContain('no database');
+    expect(logged()).toContain('no redis');
   });
 
   it('a refused message is held when the next try falls into quiet time', async () => {

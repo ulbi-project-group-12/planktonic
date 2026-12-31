@@ -279,13 +279,13 @@ export const OUTBOX_EVENTS = {
   /**
    * Quiet time changed (UL-358), in the transaction of the setting: what waits for its end moves to the
    * new one. Every change has a job of its own, never shared: one made while an earlier job runs would
-   * be missed. Safe to repeat.
+   * be missed. Safe to repeat, and repeated for 40 minutes: nothing else notices a job that sleeps on.
    */
   'quiet_time.changed': route({
     queue: QUEUES.notifyDeliver,
     job: 'reschedule',
     payload: QuietTimeChangedPayloadSchema,
-    options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second

@@ -104,6 +104,10 @@ export class NotificationDeliveryRepository {
   /**
    * All waiting deliveries of a person. The held ones, oldest first, get new times from `from` on; one
    * whose time has come keeps it, as its job may be between two tries (UL-358).
+   *
+   * The same change may come twice, while the first messages leave. So the new times start a full step
+   * after the last one that is due, and not before a held one that is at most a step away: that one
+   * keeps its distance from a message that was sent already, which no index finds by its person.
    */
   moveHeld(userId: string, from: Date, now: Date): Promise<WaitingDelivery[]> {
     return this.withPlaces(
@@ -114,11 +118,19 @@ export class NotificationDeliveryRepository {
         FROM notification_deliveries
         WHERE user_id = ${userId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
         ORDER BY notification_id FOR UPDATE
+      ), step AS (
+        SELECT ${from.toISOString()}::timestamptz AS start,
+          ${HELD_SPACING_MS}::int * interval '1 millisecond' AS length
+      ), first AS (
+        SELECT greatest(
+          start,
+          (SELECT max(send_after) FROM waiting WHERE NOT held) + length,
+          (SELECT min(send_after) FROM waiting WHERE held AND send_after <= start + length)
+        ) AS at FROM step
       ), placed AS (
-        SELECT notification_id, ${from.toISOString()}::timestamptz
-          + (row_number() OVER (ORDER BY notification_id) - 1)
-            * ${HELD_SPACING_MS}::int * interval '1 millisecond' AS send_after
-        FROM waiting WHERE held
+        SELECT notification_id,
+          at + (row_number() OVER (ORDER BY notification_id) - 1) * length AS send_after
+        FROM waiting, first, step WHERE held
       ), moved AS (
         UPDATE notification_deliveries d SET send_after = placed.send_after
         FROM placed WHERE d.notification_id = placed.notification_id AND d.channel = 'TELEGRAM'

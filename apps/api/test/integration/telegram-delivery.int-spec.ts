@@ -107,7 +107,7 @@ function worker() {
   standIn(sender);
   const deliveries = new NotificationDeliveryRepository(prisma);
   const messages = new TelegramMessageService(deliveries, app.get(AccessService), config);
-  const schedules = new DeliveryScheduleService(deliveries, sends);
+  const schedules = new DeliveryScheduleService(deliveries, sends, {} as Queue);
   const deliver = new NotificationDeliveryProcessor(
     deliveries,
     sender,

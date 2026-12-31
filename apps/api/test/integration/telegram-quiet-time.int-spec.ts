@@ -46,10 +46,23 @@ const CHAT = 777_000_358n;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const WEEKDAYS = { days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' };
-/** A Friday, 10:00 in UTC. */
-const FRIDAY = Date.parse('2027-03-12T10:00:00.000Z');
+const DAY = 24 * HOUR;
+/**
+ * 10:00 in UTC on the Friday after next. Counted from the real clock: the sweep goes by the clock of the
+ * database, and to it what waits here must never be overdue. The zones that matter have no summer time.
+ */
+const FRIDAY = nextFriday(vi.getRealSystemTime() + 7 * DAY);
+const MONDAY_9 = FRIDAY + 3 * DAY - HOUR;
+
+function nextFriday(after: number): number {
+  const day = new Date(after);
+  day.setUTCDate(day.getUTCDate() + ((12 - day.getUTCDay()) % 7));
+  return day.setUTCHours(10, 0, 0, 0);
+}
 
 const calls: string[] = [];
+/** Jobs the send step left for `notify.deliver`; `relay` runs them. */
+const retries: { name: string; data: unknown }[] = [];
 let answer: () => Promise<unknown>;
 let sends: Queue<TelegramSendJob>;
 let taker: Worker<TelegramSendJob, TelegramSendResult>;
@@ -58,6 +71,7 @@ beforeEach(() => {
   // Only the clock: timers and sockets stay real.
   vi.useFakeTimers({ toFake: ['Date'], now: FRIDAY });
   calls.length = 0;
+  retries.length = 0;
   answer = () => Promise.resolve({ ok: true, result: {} });
   const connection = { url: process.env.REDIS_URL! };
   sends = new Queue(QUEUES.telegramSend, { connection });
@@ -85,7 +99,10 @@ function worker() {
   });
   const deliveries = new NotificationDeliveryRepository(prisma);
   const messages = new TelegramMessageService(deliveries, app.get(AccessService), config);
-  const schedules = new DeliveryScheduleService(deliveries, sends);
+  const notify = {
+    add: (name: string, data: unknown) => Promise.resolve(retries.push({ name, data })),
+  } as unknown as Queue;
+  const schedules = new DeliveryScheduleService(deliveries, sends, notify);
   const deliver = new NotificationDeliveryProcessor(
     deliveries,
     sender,
@@ -128,6 +145,7 @@ function worker() {
         await deliver.process({ name: 'reschedule', data: payload } as unknown as Job);
         await stand.prisma.outbox.update({ where: { id }, data: { processedAt: new Date() } });
       }
+      for (const job of retries.splice(0)) await deliver.process(job as unknown as Job);
       return events.length;
     },
   };
@@ -290,8 +308,8 @@ describe('a notification in quiet time (UL-358)', () => {
     wait(9 * HOUR);
     const evening = await notified();
     await deliver(evening);
-    expect((await delivery(evening)).sendAfter).toEqual(new Date('2027-03-15T09:00:00.000Z'));
-    vi.setSystemTime(Date.parse('2027-03-15T08:59:59.000Z'));
+    expect((await delivery(evening)).sendAfter).toEqual(new Date(MONDAY_9));
+    vi.setSystemTime(MONDAY_9 - 1_000);
     await sweep();
     await expect(runNext()).resolves.toBeUndefined();
     wait(1_000);
@@ -327,10 +345,8 @@ describe('a notification in quiet time (UL-358)', () => {
     expect(await times()).toEqual([0, 1, 2, 3].map((n) => HOUR + n * HELD_SPACING_MS));
     await dnd(FRIDAY + 3 * HOUR);
     await relay();
-    const moved = await times();
-    expect([...moved].sort((a, b) => a - b)).toEqual(
-      [0, 1, 2, 3].map((n) => 3 * HOUR + n * HELD_SPACING_MS),
-    );
+    // In the order they were made in, as before.
+    expect(await times()).toEqual([0, 1, 2, 3].map((n) => 3 * HOUR + n * HELD_SPACING_MS));
   });
 
   it('hundreds of them keep a time each', async () => {
@@ -355,6 +371,28 @@ describe('a notification in quiet time (UL-358)', () => {
     for (let n = 0; n < 8; n += 1) ids.push(await notified());
     await Promise.all(ids.map((id) => deliver(id)));
     expect(await spaced()).toEqual(ids.map((_id, n) => HOUR + n * HELD_SPACING_MS));
+  });
+
+  it('one is placed only after another that is being placed right now', async () => {
+    const { bob, notified, dnd } = await person();
+    const { deliveries } = worker();
+    const until = new Date(FRIDAY + HOUR);
+    await dnd(until.getTime());
+    const [first, second] = [await notified(), await notified()];
+    const row = { channel: 'TELEGRAM' as const, userId: bob, sendAfter: new Date() };
+    await stand.prisma.notificationDelivery.create({ data: { ...row, notificationId: second } });
+    let placed: Promise<Date | null> | undefined;
+    await stand.prisma.$transaction(async (tx) => {
+      // What the other worker does: the lock of the person, then its place.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`telegram_places:${bob}`}))`;
+      await tx.notificationDelivery.create({
+        data: { ...row, notificationId: first, sendAfter: until },
+      });
+      placed = deliveries.hold(second, bob, until);
+      // Long enough for a `hold` that does not wait to be over, without the row above.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    await expect(placed).resolves.toEqual(new Date(until.getTime() + HELD_SPACING_MS));
   });
 
   it('held again, or after one of them is gone, keep a time each', async () => {
@@ -410,21 +448,80 @@ describe('settings that change while a message waits (UL-358)', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('the same change handled again and again keeps the steps between the messages', async () => {
+    const { bob, notified, dnd } = await person();
+    const { deliver, relay, schedules, runNext } = worker();
+    await dnd(FRIDAY + 5 * HOUR);
+    const ids = [await notified(), await notified(), await notified()];
+    for (const id of ids) await deliver(id);
+    const times = async () =>
+      Promise.all(ids.map(async (id) => (await delivery(id)).sendAfter.getTime() - FRIDAY));
+    const steps = [0, 1, 2].map((n) => n * HELD_SPACING_MS);
+    // Two events at the same moment.
+    await dnd(null);
+    expect(await relay()).toBe(2);
+    expect(await times()).toEqual(steps);
+    // The first is due and not sent yet, then it is sent; then the second is due.
+    wait(100);
+    await schedules.reschedule(bob);
+    expect(await times()).toEqual(steps);
+    await expect(runNext()).resolves.toBe('sent');
+    wait(100);
+    await schedules.reschedule(bob);
+    expect(await times()).toEqual(steps);
+    await expect(runNext()).resolves.toBeUndefined();
+    wait(HELD_SPACING_MS);
+    await schedules.reschedule(bob);
+    expect(await times()).toEqual(steps);
+    await expect(runNext()).resolves.toBe('sent');
+    await expect(runNext()).resolves.toBeUndefined();
+    wait(HELD_SPACING_MS);
+    await expect(runNext()).resolves.toBe('sent');
+  });
+
+  it('the same change handled right after the first message left keeps the step to it', async () => {
+    const { bob, notified, dnd } = await person();
+    const { deliver, relay, schedules, runNext } = worker();
+    await dnd(FRIDAY + 5 * HOUR);
+    const [first, second] = [await notified(), await notified()];
+    await deliver(first);
+    await deliver(second);
+    await dnd(null);
+    await relay();
+    await expect(runNext()).resolves.toBe('sent');
+    // By the clock of the test this is the very moment it left.
+    await schedules.reschedule(bob);
+    expect((await delivery(second)).sendAfter).toEqual(new Date(FRIDAY + HELD_SPACING_MS));
+  });
+
+  it('a held message keeps a step from one that is due and was never held', async () => {
+    const { notified, dnd } = await person();
+    const { deliver, relay } = worker();
+    await deliver(await notified());
+    await dnd(FRIDAY + 5 * HOUR);
+    const held = await notified();
+    await deliver(held);
+    wait(100);
+    await dnd(null);
+    await relay();
+    expect((await delivery(held)).sendAfter).toEqual(new Date(FRIDAY + HELD_SPACING_MS));
+  });
+
   it('later working hours and another zone move the held job', async () => {
     const { notified, hours, zone } = await person();
     const { deliver, relay, runNext } = worker();
     await hours({ ...WEEKDAYS, start: '12:00' });
     const id = await notified();
     await deliver(id);
-    expect((await delivery(id)).sendAfter).toEqual(new Date('2027-03-12T12:00:00.000Z'));
+    expect((await delivery(id)).sendAfter).toEqual(new Date(FRIDAY + 2 * HOUR));
 
     await hours({ ...WEEKDAYS, start: '14:00' });
     await relay();
-    vi.setSystemTime(Date.parse('2027-03-12T13:00:00.000Z'));
+    wait(3 * HOUR);
     await expect(runNext()).resolves.toBeUndefined();
 
-    // 14:00 in Berlin is 13:00 in UTC: now.
-    await zone('Europe/Berlin');
+    // 14:00 in Lagos is 13:00 in UTC, all year: now.
+    await zone('Africa/Lagos');
     await relay();
     await expect(runNext()).resolves.toBe('sent');
   });
@@ -514,6 +611,27 @@ describe('settings that change while a message waits (UL-358)', () => {
       return until;
     });
     await expect(runNext()).resolves.toBe('asleep');
+    await expect(runNext()).resolves.toBe('sent');
+  });
+
+  it('"do not disturb" cleared at that moment sends soon, also when the second look fails', async () => {
+    const { notified, dnd } = await person();
+    const { deliver, deliveries, relay, runNext } = worker();
+    const id = await notified();
+    await deliver(id);
+    await dnd(FRIDAY + 5 * HOUR);
+    const hold = deliveries.hold.bind(deliveries);
+    vi.spyOn(deliveries, 'hold').mockImplementationOnce(async (...args) => {
+      const until = await hold(...args);
+      await dnd(null);
+      await relay();
+      vi.spyOn(deliveries, 'findQuietSettings').mockRejectedValueOnce(new Error('no database'));
+      return until;
+    });
+    await expect(runNext()).resolves.toBe('asleep');
+    await expect(runNext()).resolves.toBeUndefined();
+    // There is no event left: only what the send step asked for.
+    expect(await relay()).toBe(0);
     await expect(runNext()).resolves.toBe('sent');
   });
 
