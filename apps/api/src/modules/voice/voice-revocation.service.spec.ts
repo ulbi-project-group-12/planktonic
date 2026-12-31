@@ -64,7 +64,7 @@ function setup(
     isGenerationLive: vi.fn().mockResolvedValue(false),
     forcePending: vi.fn().mockResolvedValue(undefined),
     lockStatesForRecord: vi.fn().mockResolvedValue([]),
-    listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Set<string>()),
+    listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Map()),
     withLockedBareRevocation: vi.fn(),
     rotateGenerations: vi.fn().mockResolvedValue(undefined),
     mintIds: vi.fn((_tx: unknown, count: number) =>
@@ -222,7 +222,9 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
       { channelId: CHANNEL_A, userId: USER_ID, generation: 3n },
       { channelId: CHANNEL_B, userId: USER_ID, generation: 1n },
     ]);
-    repository.listPendingRevocationGenerations.mockResolvedValue(new Set([`${CHANNEL_A}:3`]));
+    repository.listPendingRevocationGenerations.mockResolvedValue(
+      new Map([[`${CHANNEL_A}:3`, { id: REV_ID_2, watched: false }]]),
+    );
 
     await service.record(TX, { channelIds: [CHANNEL_A, CHANNEL_B], userId: USER_ID });
 
@@ -243,7 +245,9 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
     repository.lockStatesForRecord.mockResolvedValue([
       { channelId: CHANNEL_A, userId: USER_ID, generation: 3n },
     ]);
-    repository.listPendingRevocationGenerations.mockResolvedValue(new Set([`${CHANNEL_A}:3`]));
+    repository.listPendingRevocationGenerations.mockResolvedValue(
+      new Map([[`${CHANNEL_A}:3`, { id: REV_ID_2, watched: false }]]),
+    );
 
     await service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
     expect(outbox.addMany).not.toHaveBeenCalled();
@@ -300,7 +304,9 @@ describe('VoiceRevocationService: every call of one user (UL-565)', () => {
     const states = [{ channelId: CHANNEL_A, userId: USER_ID, generation: 3n }];
     repository.listStateChannelIds.mockResolvedValue([CHANNEL_A]);
     repository.lockStatesForRecord.mockResolvedValue(states);
-    repository.listPendingRevocationGenerations.mockResolvedValue(new Set([`${CHANNEL_A}:3`]));
+    repository.listPendingRevocationGenerations.mockResolvedValue(
+      new Map([[`${CHANNEL_A}:3`, { id: REV_ID_2, watched: false }]]),
+    );
 
     await service.recordEverywhere(TX, USER_ID);
 
@@ -549,6 +555,29 @@ describe('VoiceRevocationService: ended sessions (UL-1098)', () => {
     ]);
     expect(repository.rotateGenerations).not.toHaveBeenCalled();
   });
+
+  it.each(['record', 'recordEverywhere'] as const)(
+    '%s that meets a watched revocation adds one job for it, and no second revocation',
+    async (how) => {
+      const { service, repository, outbox } = setup();
+      repository.listStateChannelIds.mockResolvedValue([CHANNEL_A]);
+      repository.lockStatesForRecord.mockResolvedValue([
+        { channelId: CHANNEL_A, userId: USER_ID, generation: 3n, sessionId: null },
+      ]);
+      repository.listPendingRevocationGenerations.mockResolvedValue(
+        new Map([[`${CHANNEL_A}:3`, { id: REV_ID_2, watched: true }]]),
+      );
+      repository.mintIds.mockResolvedValue([OUTBOX_2]);
+
+      if (how === 'record') await service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
+      else await service.recordEverywhere(TX, USER_ID);
+
+      expect(outbox.addMany).toHaveBeenCalledExactlyOnceWith(TX, 'voice.access_revoke_requested', [
+        { id: OUTBOX_2, payload: { revocationId: REV_ID_2, once: true } },
+      ]);
+      expect(repository.insertRevocations).not.toHaveBeenCalled();
+    },
+  );
 
   it('reads nothing without a session or while voice is off', async () => {
     const on = setup();

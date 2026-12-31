@@ -39,6 +39,12 @@ export interface VoiceRevocationReason {
   liveSession: boolean;
 }
 
+/** An open revocation as `record` finds it. */
+export interface PendingGeneration {
+  id: string;
+  watched: boolean;
+}
+
 export interface VoiceRevocationRow {
   id: string;
   channelId: string;
@@ -90,6 +96,15 @@ export function revocationGenerationKey(channelId: string, generation: bigint): 
 }
 
 /** Fresh DB clock cutoff: end of the current second (`floor(epoch)+1`). */
+/**
+ * A session has ended (UL-1098) that held the generation of revocation `r`, or that got the last token
+ * of its state `st`. A session whose row the retention has deleted counts as ended.
+ */
+const SESSION_ENDED = Prisma.sql`EXISTS (
+  SELECT 1 FROM unnest(ARRAY[r.session_id, st.session_id]) AS held (session_id)
+  LEFT JOIN sessions s ON s.id = held.session_id
+  WHERE held.session_id IS NOT NULL AND (s.id IS NULL OR s.revoked_at IS NOT NULL))`;
+
 async function queryCutoff(tx: Prisma.TransactionClient | PrismaService): Promise<bigint> {
   const [row] = await tx.$queryRaw<{ cutoff: bigint }[]>`
     SELECT floor(extract(epoch FROM clock_timestamp()))::bigint + 1 AS cutoff
@@ -204,21 +219,32 @@ export class VoiceRevocationRepository {
    * write also runs under the same state `FOR UPDATE` lock (`withLockedBareRevocation`), and in
    * Postgres `READ COMMITTED` this new statement gets a fresh snapshot — so concurrent writers
    * and completions are both serialized by the state lock and never double-insert pending rows.
+   *
+   * By generation key; `watched`: the job may be postponed, looking for an ended session (UL-1098).
    */
   async listPendingRevocationGenerations(
     tx: Prisma.TransactionClient,
     userId: string,
     channelIds: readonly string[],
-  ): Promise<Set<string>> {
+  ): Promise<Map<string, PendingGeneration>> {
     const ids = normalizedIds(channelIds);
-    if (ids.length === 0) return new Set();
-    const rows = await tx.$queryRaw<{ channelId: string; generation: bigint }[]>`
-      SELECT channel_id AS "channelId", generation
-      FROM voice_access_revocations
-      WHERE user_id = ${userId.toLowerCase()}::uuid AND channel_id = ANY(${ids}::uuid[])
-        AND completed_at IS NULL
+    if (ids.length === 0) return new Map();
+    const rows = await tx.$queryRaw<
+      (PendingGeneration & { channelId: string; generation: bigint })[]
+    >`
+      SELECT r.id::text AS id, r.channel_id AS "channelId", r.generation,
+             (r.protocol_version = 1 AND ${SESSION_ENDED}) AS watched
+      FROM voice_access_revocations r
+      JOIN voice_access_states st ON st.channel_id = r.channel_id AND st.user_id = r.user_id
+      WHERE r.user_id = ${userId.toLowerCase()}::uuid AND r.channel_id = ANY(${ids}::uuid[])
+        AND r.completed_at IS NULL
     `;
-    return new Set(rows.map((row) => revocationGenerationKey(row.channelId, row.generation)));
+    return new Map(
+      rows.map(({ id, watched, channelId, generation }) => [
+        revocationGenerationKey(channelId, generation),
+        { id, watched },
+      ]),
+    );
   }
 
   /**
@@ -426,9 +452,7 @@ export class VoiceRevocationRepository {
           // person may have joined anew since.
           const [row] = await tx.$queryRaw<(VoiceRevocationReason & { completed: boolean })[]>`
             SELECT r.forced, r.completed_at IS NOT NULL AS completed,
-                   ((r.session_id IS NOT NULL AND (own.id IS NULL OR own.revoked_at IS NOT NULL))
-                     OR (st.session_id IS NOT NULL
-                         AND (holder.id IS NULL OR holder.revoked_at IS NOT NULL))) AS "sessionEnded",
+                   ${SESSION_ENDED} AS "sessionEnded",
                    EXISTS (
                      SELECT 1 FROM sessions s
                      WHERE s.revoked_at IS NULL AND s.id IN (
@@ -440,8 +464,6 @@ export class VoiceRevocationRepository {
             FROM voice_access_revocations r
             JOIN voice_access_states st
               ON st.channel_id = r.channel_id AND st.user_id = r.user_id
-            LEFT JOIN sessions own ON own.id = r.session_id
-            LEFT JOIN sessions holder ON holder.id = st.session_id
             WHERE r.id = ${revocationId}::uuid`;
           if (row === undefined || row.completed) return 'completed';
           if ((await run(tx, facts, await queryCutoff(tx), row)) === 'watching') return 'watching';

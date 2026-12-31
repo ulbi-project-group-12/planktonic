@@ -121,6 +121,24 @@ export class VoiceRevocationService {
     if (forced && fresh.length < states.length) {
       await this.repository.forcePending(tx, userId, states);
     }
+    // The job of a watched one may be postponed (UL-1098): another job looks right after the commit, so
+    // a call that has to end now does not wait. It takes the state lock like any look, so it runs after
+    // one that is under way and has read the state from before this transaction.
+    const watched = states.flatMap(({ channelId, generation }) => {
+      const pending = pendingExisting.get(revocationGenerationKey(channelId, generation));
+      return pending?.watched ? [pending.id] : [];
+    });
+    if (watched.length > 0) {
+      const jobIds = await this.repository.mintIds(tx, watched.length);
+      await this.outbox.addMany(
+        tx,
+        'voice.access_revoke_requested',
+        watched.flatMap((revocationId, index) => {
+          const id = jobIds[index];
+          return id === undefined ? [] : [{ id, payload: { revocationId, once: true as const } }];
+        }),
+      );
+    }
     if (fresh.length === 0) return;
 
     // Two inserts whatever the number of channels: a workspace removal records hundreds of rows

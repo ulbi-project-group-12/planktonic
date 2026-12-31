@@ -76,6 +76,10 @@ describe('OUTBOX_EVENTS', () => {
     });
     const id = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
     expect(route.payload.safeParse({ revocationId: id }).success).toBe(true);
+    expect(route.payload.parse({ revocationId: id, once: true })).toEqual({
+      revocationId: id,
+      once: true,
+    });
     for (const bad of [{}, { revocationId: 'not-a-uuid' }, { revocationId: 42 }]) {
       expect(route.payload.safeParse(bad).success).toBe(false);
     }

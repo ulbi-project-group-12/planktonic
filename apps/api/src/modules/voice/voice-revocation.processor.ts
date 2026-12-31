@@ -40,6 +40,7 @@ export function voiceWatchPause(watch: VoiceWatch, now: number): number {
 /** `watch` is written by this processor; losing the job only starts the watch anew. */
 const revocationPayloadSchema = z.object({
   revocationId: z.uuid(),
+  once: z.literal(true).optional(),
   watch: z.object({ began: z.number(), since: z.number(), seen: z.string().nullable() }).optional(),
 });
 
@@ -110,7 +111,7 @@ export class VoiceRevocationProcessor
   async process(job: Job, token?: string): Promise<unknown> {
     if (job.name === VOICE_ACCESS_RECOVERY_JOB) return this.recover();
     if (job.name !== VOICE_REVOKE_JOB) return undefined;
-    const { revocationId, watch } = revocationPayloadSchema.parse(job.data);
+    const { revocationId, once, watch } = revocationPayloadSchema.parse(job.data);
     let outcome: Awaited<ReturnType<VoiceRevocationService['execute']>>;
     try {
       outcome = await this.service.execute(revocationId, watch);
@@ -128,6 +129,8 @@ export class VoiceRevocationProcessor
       });
     }
     if (typeof outcome === 'string') return outcome;
+    // The revocation's own job goes on with the watch.
+    if (once) return 'watching';
     await job.updateData({ revocationId, watch: outcome });
     const now = Date.now();
     await job.moveToDelayed(now + voiceWatchPause(outcome, now), token);

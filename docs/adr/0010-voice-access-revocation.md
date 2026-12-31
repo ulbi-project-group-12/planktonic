@@ -156,6 +156,13 @@ new token and refuse those older than a minute, without a disconnect. This is be
 LiveKit v1.14.0 answers with success also when it could not store the revocation (checked in the source).
 `RemoveParticipant` with `revoke_token_ts` does report that error, and the job is then retried.
 
+A removal, a ban or a sign-out everywhere may meet a watched row of the same generation, whose job is
+postponed. `record` then adds no second row but an outbox row for one more job on the same revocation
+(`once: true`), so the call ends as fast as after any other removal. That job runs after the commit and takes
+the state lock, so it also comes after a look that is under way. It never watches: it completes the row, or
+leaves the watch to the row's own job, which finds a completed row and stops. If it is lost or fails, the next
+look or the sweep ends the call.
+
 A look costs up to three LiveKit calls: about 130 in the first 11 minutes, then three a minute. If Redis loses
 the job, the watch starts anew with the next look, which only makes it longer.
 
@@ -188,7 +195,8 @@ pending rows**, never against completed ones:
    statement a fresh snapshot, so pending rows committed by a concurrent `record` while this
    transaction waited on the state lock are visible and skipped.
 3. It writes the outbox rows (`OutboxService.addMany`) and the `voice_access_revocations` rows (fresh
-   `id`, fresh `job_id = outbox.id`), each as one batch insert, **only** for states whose `(channelId, generation)` has no pending row.
+   `id`, fresh `job_id = outbox.id`), each as one batch insert, **only** for states whose `(channelId, generation)` has no pending row
+   (a watched pending row gets one more job, §3 "Looking again").
    Partial unique index `voice_access_revocations_pending_generation_key (channel_id, user_id,
 generation) WHERE completed_at IS NULL` backs this invariant in the database.
 

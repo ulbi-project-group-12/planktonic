@@ -59,6 +59,21 @@ describe('VoiceRevocationProcessor.process (UL-767)', () => {
     expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, undefined);
   });
 
+  it('a job for one more look never watches: it is neither postponed nor changed (UL-1098)', async () => {
+    const { processor, service } = setup();
+    service.execute.mockResolvedValue({ began: 1, since: 1, seen: null });
+    const updateData = vi.fn();
+    const moveToDelayed = vi.fn();
+    const once = Object.assign(job('revoke', { revocationId: REV_ID, once: true }), {
+      updateData,
+      moveToDelayed,
+    });
+    await expect(processor.process(once, 'lock-token')).resolves.toBe('watching');
+    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, undefined);
+    expect(updateData).not.toHaveBeenCalled();
+    expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+
   it('postpones a watched revocation, an attempt not spent, and keeps what the looks have seen (UL-1098)', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const { processor, service } = setup();

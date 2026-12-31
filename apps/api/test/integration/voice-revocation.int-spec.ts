@@ -2756,6 +2756,50 @@ describe('voice access revocation (UL-767)', () => {
     expect(fake.calls.map((call) => call.identity)).toContain(member.id);
   });
 
+  it.each(['removal', 'sign-out'])(
+    'legacy: a %s during a watch ends the call by a job of its own, also when a look is under way (UL-1098)',
+    { timeout: caseTimeout(2) },
+    async (kind) => {
+      const { slug, pub, member } = await fixture();
+      const voice = voiceOf('legacy');
+      const other = await createSession(member.id);
+      await voice.issueToken(slug, pub.id, member, member.sessionId);
+      await voice.issueToken(slug, pub.id, member, other);
+      const fake = fakeLiveKit();
+      const h = harness('legacy', fake);
+      await endSession(member.id, other, h);
+      fake.live.generation = '1';
+      const row = (await revocationsOf(member.id)).find(({ sessionId }) => sessionId === other)!;
+      await stand.prisma.outbox.deleteMany({ where: { type: 'voice.access_revoke_requested' } });
+
+      // The look holds the state lock and has read the access from before the removal.
+      const removal: { done?: Promise<unknown> } = {};
+      const { getParticipant } = fake.client;
+      fake.client.getParticipant = async (room, identity) => {
+        removal.done ??= stand.prisma.$transaction(async (tx) => {
+          if (kind === 'sign-out') return h.service.recordEverywhere(tx, member.id);
+          await tx.projectMember.deleteMany({ where: { userId: member.id } });
+          await tx.workspaceMember.deleteMany({ where: { userId: member.id } });
+          return h.service.record(tx, { channelIds: [pub.id], userId: member.id });
+        });
+        return getParticipant(room, identity);
+      };
+      await expect(h.service.execute(row.id)).resolves.toMatchObject({ seen: 'PA_1' });
+      await removal.done;
+      expect(fake.calls.map((call) => call.identity)).not.toContain(member.id);
+
+      const jobs = await stand.prisma.outbox.findMany({
+        where: { type: 'voice.access_revoke_requested' },
+      });
+      expect(jobs).toMatchObject([{ payload: { revocationId: row.id, once: true } }]);
+      const look = { id: jobs[0]!.id, name: 'revoke', data: jobs[0]!.payload, attemptsMade: 0 };
+      await expect(h.processor.process(look as unknown as Job)).resolves.toBe('completed');
+      expect(fake.calls.filter((call) => call.identity === member.id)).toHaveLength(1);
+      // The postponed job finds nothing left to do.
+      await expect(h.service.execute(row.id)).resolves.toBe('skipped');
+    },
+  );
+
   it('two sessions that ask for a token at once get two generations (UL-1098)', async () => {
     const { slug, pub, member } = await fixture();
     const voice = voiceOf('generation');
