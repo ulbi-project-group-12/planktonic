@@ -200,6 +200,7 @@ describe('a task in the index (UL-391)', () => {
   it('writes no event and makes no call for what is not in its text', async () => {
     const task = await createTask('Release');
     await rebuild();
+    fake.requests.length = 0;
 
     await patch(task, { priority: 'HIGH', assigneeId: DEFAULT_AUTHOR_ID });
     expect(await events()).toEqual([]);

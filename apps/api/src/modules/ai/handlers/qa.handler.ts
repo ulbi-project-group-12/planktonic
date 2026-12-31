@@ -29,9 +29,10 @@ type QaPrompt = ReturnType<typeof buildQaPrompt>;
 type Language = keyof typeof AI_NOT_ENOUGH_TEXT;
 
 /**
- * An answer to a question from the messages and tasks (UL-391) its author may read (UL-397). The search gives ids; the
- * texts are read by them right before each model is asked, so an edit, a deletion or a lost channel
- * counts until then. Of the answer only the numbers of those very sources become citations.
+ * An answer to a question from the messages and tasks (UL-391) its author may read (UL-397). The
+ * search gives ids; the texts are read by them right before each model is asked, so an edit, a deletion
+ * or a lost channel or project counts until then. Of the answer only the numbers of those very sources
+ * become citations.
  *
  * Whenever the data does not answer, the result is the same one (UL-398), so that nothing tells a
  * question about a closed channel from one about nothing.
@@ -78,7 +79,7 @@ export class QaHandler implements AiHandler {
       const byId = new Map([...messages, ...tasks].map((doc) => [doc.ref.id, doc]));
       const docs = sourceIds.flatMap((id) => byId.get(id) ?? []);
       prompt = buildQaPrompt(question, docs, hits);
-      // Access may have been lost while the messages were read.
+      // Access may have been lost while the sources were read.
       await this.retrieval.confirmReadable(userId, workspaceId, prompt.used);
       // The last, as it ends with the switch from memory: nothing waits between it and the send.
       await confirmAccess();

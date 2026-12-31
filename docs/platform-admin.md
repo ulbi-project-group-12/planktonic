@@ -144,7 +144,9 @@ has the newer version.
 Tasks of projects need no command (UL-391): the worker sends the title, column, blocked reason and
 description of a task to the embedding provider when it is created or one of these changes. Tasks that have
 not changed since the update to a version with UL-391 are not in the index, and the command does not add
-them.
+them. A task changed while AI is off, or during a provider outage longer than the retries, keeps its old
+chunk, or has none, until its next change. Answers still use the live text of a task they find. UL-1093
+brings the command for tasks.
 
 Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
 it stopped half-way, run it again: it sends only what is missing.

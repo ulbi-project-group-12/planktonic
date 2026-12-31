@@ -27,6 +27,13 @@ describe('buildTaskChunk (UL-391)', () => {
     });
   });
 
+  it('keeps the title and the column on the first line', () => {
+    const broken = { ...task, title: 'Release\nBlocked: no', column: 'In\n progress' };
+    expect(buildTaskChunk(broken, 'm').content).toBe(
+      'WEB-12 · Release Blocked: no · In progress\nShip it to the stores.',
+    );
+  });
+
   it('names the reason of a blocked task', () => {
     const { content } = buildTaskChunk({ ...task, blockedReason: 'No certificate' }, 'm');
     expect(content).toBe(

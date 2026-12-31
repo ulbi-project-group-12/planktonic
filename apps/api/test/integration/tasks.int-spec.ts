@@ -1892,6 +1892,8 @@ describe('task assignee (UL-278)', () => {
       );
       await createTask(workspace.slug, 'Relayed once');
       await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+      // The row of the creation (UL-391) goes to another queue, which this relay does not have.
+      await stand.prisma.outbox.deleteMany({ where: { type: 'ai.index.task' } });
 
       const queue = new Queue(QUEUES.taskAssigned, { connection: { url: process.env.REDIS_URL! } });
       try {
