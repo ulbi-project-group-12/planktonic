@@ -25,6 +25,7 @@ import {
   AiRetrievalService,
 } from '../../modules/ai/retrieval/ai-retrieval.service.js';
 import { AiMessageSources } from '../../modules/ai/sources/ai-message-sources.js';
+import { AiDecisionSources } from '../../modules/ai/sources/ai-decision-sources.js';
 import { AiTaskSources } from '../../modules/ai/sources/ai-task-sources.js';
 import type { CliOutput } from '../run-cli.js';
 import { EVAL_INDEXED_MESSAGES, EVAL_SCOPE } from './ai-eval-data.js';
@@ -77,6 +78,7 @@ export class AiEvalService {
     private readonly sources: AiMessageSources,
     private readonly sourceRows: AiSourcesRepository,
     private readonly taskSources: AiTaskSources,
+    private readonly decisionSources: AiDecisionSources,
     private readonly chain: AiModelChain,
     private readonly embedder: AiEmbedder,
   ) {}
@@ -193,6 +195,7 @@ export class AiEvalService {
       chain as unknown as AiModelChain,
       this.sourceRows,
       this.taskSources,
+      this.decisionSources,
     );
     return new AiGenerateProcessor(
       this.requestRows,

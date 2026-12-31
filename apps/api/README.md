@@ -1216,20 +1216,45 @@ from before UL-391 are not in the index until they change: `ai reindex-channel` 
 A question finds a task through the search and reads it again by id (`AiTaskSources`), filtered by the
 projects its author may read now; its citation opens the task.
 
-A next source (a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
+**Decisions (UL-392).** A decision is a row of the type `DECISION`, or a few parts when it is long:
+`source_id` is its id, `project_id` its project and `channel_id` null, whatever channel its source message
+was in, so members of the project find it and a workspace admin outside it does not. Its text goes to the
+providers as content of the project, also after that message is deleted or when it was in a private
+channel: the decision log keeps it. The text is `Decision · title · status`, the body and why it replaces
+an earlier one. A new decision writes `ai.index.decision`, a replacement writes it for both, as the status
+of the old one changed; there is no edit and no deletion. The write holds the decision row.
+
+**Standup answers (UL-392).** An answer is one row of the type `STANDUP_ANSWER`: `source_id` is the
+answer's id, `channel_id` the channel its reply is in, `message_ids` that reply, so readers of the channel
+find it and its deletion takes the row out in the same transaction. The text is `Standup <date> · author`
+and the text of the reply, as an edit in the thread left it; a text too long for a row loses its middle. A
+standup post or answer is in no window and no thread block, so an answer is in the index once. A sent,
+resent or in-thread edited answer writes `ai.index.standup_answer`; a resent or edited one also takes the
+old row out at once. The write holds the channel row. Delay, retries and the last read before a call are
+those of `ai.index.windows`; the job ids are `ai-decision:<id>` and `ai-standup:<reply id>`.
+
+A question finds them through the search and reads them again by id: a decision by `AiDecisionSources`,
+filtered by the projects its author may read now, an answer as the message that shows it, by the channels
+they may read now. An answer is cited as `STANDUP_ANSWER` with the id of that message.
+
+A next source (a pull request) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
 first, and one `read` that gives its scope and chunks. `SourceIndexer` and `writeSource` do the rest.
 
 All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
 variables only then. An older api accepts an edit or a deletion and leaves the old text in `ai_chunks`,
 without an event; an older worker can take a `reindex-windows` job from the shared queue and drop it, or
 (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
-`reindex-thread` job, one from before UL-391 a `reindex-task` job, and one from before UL-1089 ends a
-`reindex-channel` job without the threads. A later start of the newer version repairs neither. After a
+`reindex-thread` job, one from before UL-391 a `reindex-task` job, one from before UL-392 a
+`reindex-decision` or `reindex-standup-answer` job, and one from before UL-1089 ends a `reindex-channel`
+job without the threads. An api from before UL-392 writes no event for a decision or an answer, and leaves
+the old row of an answer that is sent again through the form. A later start of the newer version repairs neither. After a
 rollback, or a deploy that mixed the versions while something was indexed, run `ai reindex-channel` for
 every indexed channel once only the newer version runs: it checks every window and every block of a thread
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
 It does not repair tasks: a task whose job was lost keeps its old row, or has none, until its indexed text
-or its column changes (a command for them is UL-1093).
+or its column changes (a command for them is UL-1093). Nor does it build decisions or standup answers:
+those from before UL-392 are not in the index, apart from an answer that is sent again or edited, and a
+decision that is replaced.
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the

@@ -148,6 +148,12 @@ them. A task changed while AI is off, or during a provider outage longer than th
 chunk, or has none, until its next change. Answers still use the live text of a task they find. UL-1093
 brings the command for tasks.
 
+Decisions and standup answers need no command either (UL-392): the worker sends their text to the
+embedding provider when a decision is saved or replaced, and when a standup answer is sent, sent again or
+edited in its thread. A decision goes as content of its project, also when its source message was in a
+private channel or has been deleted since. Those from before the update to a version with UL-392 are not
+in the index until one of these happens to them, and the command does not add them.
+
 Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
 it stopped half-way, run it again: it sends only what is missing.
 
@@ -186,6 +192,23 @@ run it again.
 The rows of threads need no step of their own any more. Only when the version you run now is older than
 UL-1089 (its log line has no `threads=`), the command leaves them out: delete them with
 `DELETE FROM ai_chunks WHERE source_type = 'THREAD';`, and run the command once the version is newer.
+
+The command does not look at standup answers, so a run that ends `DONE` says nothing about them. An answer
+that was sent again or edited through an api from before UL-392 can still have its old text in the index.
+Delete the rows that are older than their message:
+
+```sql
+DELETE FROM ai_chunks c
+WHERE c.source_type = 'STANDUP_ANSWER' AND NOT EXISTS (
+  SELECT 1 FROM standup_answers a JOIN messages m ON m.id = a.message_id
+  WHERE a.id = c.source_id AND m.deleted_at IS NULL
+    AND COALESCE(m.edited_at, m.created_at) = c.source_updated_at
+);
+```
+
+This also takes the row of an answer whose last edit changed only its formatting. An answer without a row is
+found again once it is sent again or its text changes. Until the rows are deleted only the search uses the
+old text: an answer of the AI quotes the live one.
 
 ## Locally
 

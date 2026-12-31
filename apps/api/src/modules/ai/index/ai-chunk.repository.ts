@@ -3,6 +3,8 @@ import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { type AiChunkSource, type ChannelType, Prisma } from '../../../generated/prisma/client.js';
 import { buildChannelChunks, windowEnd } from './channel-windows.js';
 import { chunkHash, type ChunkMessage, type SourceChunk } from './chunk-text.js';
+import { buildDecisionChunks } from './decision-chunks.js';
+import { buildStandupAnswerChunk } from './standup-answer-chunks.js';
 import { buildTaskChunk } from './task-chunks.js';
 import { buildThreadChunks, threadBlockEnd } from './thread-chunks.js';
 
@@ -21,7 +23,10 @@ export interface StoredChunk {
   model: string;
 }
 
-type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel' | 'task'>;
+type Reader = Pick<
+  Prisma.TransactionClient,
+  'message' | 'aiChunk' | 'channel' | 'task' | 'decision' | 'standupAnswer'
+>;
 
 /** Whose readers may find the chunks: those of the channel, or of the project without a channel. */
 export interface SourceScope {
@@ -31,8 +36,8 @@ export interface SourceScope {
 }
 
 /**
- * What the index is made from: a channel, a thread, a task. It is cut into pieces, each named by its first
- * number (`window_seq`), so that a change touches a few of them.
+ * What the index is made from: a channel, a thread, a task, a decision, a standup answer. It is cut
+ * into pieces, each named by its first number (`window_seq`), so that a change touches a few of them.
  */
 export interface IndexSource {
   readonly type: AiChunkSource;
@@ -95,6 +100,15 @@ export class AiChunkRepository {
       where: { id },
       select: { type: true, name: true, lastSeq: true },
     });
+  }
+
+  /** The answer behind a reply, and where the reply is: neither ever changes for one reply. */
+  async findStandupAnswer(messageId: string): Promise<{ id: string; channelId: string } | null> {
+    const row = await this.prisma.standupAnswer.findUnique({
+      where: { messageId },
+      select: { id: true, message: { select: { channelId: true } } },
+    });
+    return row === null ? null : { id: row.id, channelId: row.message.channelId };
   }
 
   /** The root of a thread and how many replies it has had, the deleted ones included. */
@@ -358,6 +372,93 @@ export function taskSource(taskId: string): IndexSource {
         scope: { workspaceId: project.workspaceId, projectId, channelId: null },
         chunks: [chunk],
       };
+    },
+  };
+}
+
+/**
+ * A decision (UL-392): content of its project, whatever channel its source message was in, so it has
+ * no channel and no message ids: it stays when that message is deleted, as the decision does. A
+ * replacement updates the old row, which `FOR SHARE` holds back.
+ */
+export function decisionSource(decisionId: string): IndexSource {
+  return {
+    type: 'DECISION',
+    id: decisionId,
+    label: `decision ${decisionId}`,
+    lock: (tx) => tx.$queryRaw`SELECT id FROM decisions WHERE id = ${decisionId}::uuid FOR SHARE`,
+    read: async (db, _pieces, model) => {
+      const decision = await db.decision.findUnique({
+        where: { id: decisionId },
+        select: {
+          title: true,
+          body: true,
+          status: true,
+          supersedeReason: true,
+          createdAt: true,
+          projectId: true,
+          project: { select: { workspaceId: true } },
+          supersededBy: { select: { createdAt: true } },
+        },
+      });
+      if (decision === null) return null;
+      const { projectId, project, supersededBy, createdAt, ...text } = decision;
+      return {
+        scope: { workspaceId: project.workspaceId, projectId, channelId: null },
+        chunks: buildDecisionChunks(
+          { ...text, updatedAt: supersededBy?.createdAt ?? createdAt },
+          model,
+        ),
+      };
+    },
+  };
+}
+
+/**
+ * A standup answer (UL-392): one row, found by the readers of the channel its reply is in. The text is
+ * the reply's, as they see it, not the form's `answers`, which an edit in the thread leaves behind.
+ * Submit, edit and deletion lock the channel row first.
+ */
+export function standupAnswerSource(
+  channelId: string,
+  answerId: string,
+  messageId: string,
+): IndexSource {
+  return {
+    type: 'STANDUP_ANSWER',
+    id: answerId,
+    label: `standup answer ${answerId}`,
+    lock: (tx) => lockChannel(tx, channelId),
+    read: async (db, _pieces, model) => {
+      const channel = await readIndexedChannel(db, channelId);
+      if (channel === null) return null;
+      const answer = await db.standupAnswer.findFirst({
+        where: { id: answerId, messageId, message: { channelId, deletedAt: null } },
+        select: {
+          run: { select: { localDate: true } },
+          message: {
+            select: {
+              bodyText: true,
+              createdAt: true,
+              editedAt: true,
+              author: { select: { name: true } },
+            },
+          },
+        },
+      });
+      if (answer === null) return null;
+      const { bodyText, createdAt, editedAt, author } = answer.message;
+      const chunk = buildStandupAnswerChunk(
+        {
+          messageId,
+          localDate: answer.run.localDate,
+          authorName: author.name,
+          text: bodyText,
+          updatedAt: editedAt ?? createdAt,
+        },
+        model,
+      );
+      return { scope: channel, chunks: [chunk] };
     },
   };
 }

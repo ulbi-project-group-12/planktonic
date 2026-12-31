@@ -3,8 +3,10 @@ import { Injectable } from '@nestjs/common';
 import type { StandupAnswer, SubmitStandupAnswerRequest } from '@app/contracts';
 import { StandupAnswerSchema } from '@app/contracts';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import { ThreadsRepository } from '../threads/threads.repository.js';
@@ -96,6 +98,7 @@ export class StandupAnswersRepository {
     private readonly prisma: PrismaService,
     private readonly messages: MessagesRepository,
     private readonly threads: ThreadsRepository,
+    private readonly outbox: OutboxService,
   ) {}
 
   async findAnswer(runId: string, userId: string): Promise<StandupAnswerRow | null> {
@@ -149,6 +152,10 @@ export class StandupAnswersRepository {
           data: { answers, messageVersion: reply.version },
           select: answerSelect,
         });
+        // The old text leaves the AI search index now, as with any edit (UL-389), and the job builds
+        // the chunk of the new one (UL-392).
+        await removeMessageFromIndex(tx, reply.id);
+        await this.outbox.add(tx, 'ai.index.standup_answer', { messageId: reply.id });
         return { status: 'edited', answer: toStandupAnswer(saved), reply };
       }
 
@@ -170,6 +177,7 @@ export class StandupAnswersRepository {
         data: { runId, userId, messageId, answers, messageVersion: inserted.row.version },
         select: answerSelect,
       });
+      await this.outbox.add(tx, 'ai.index.standup_answer', { messageId });
       return { status: 'posted', answer: toStandupAnswer(saved), reply: inserted.row };
     });
   }

@@ -22,12 +22,15 @@ export function asData(value: Json): string {
   return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
+/** How many characters {@link asData} makes of a text, its quotes aside. */
+export const dataLength = (text: string): number => asData(text).length - 2;
+
 /**
  * A text cut to `max` characters, its `…` included, of what {@link asData} makes of it, where a `<` takes six and a
  * quote two: a text full of them must not take the place of the other sources.
  */
 export function clipData(text: string, max: number): string {
-  const lengthOf = (part: string) => asData(part).length - 2;
+  const lengthOf = dataLength;
   if (lengthOf(text) <= max) return text;
   let kept = '';
   let length = 0;
@@ -37,6 +40,29 @@ export function clipData(text: string, max: number): string {
     kept += character;
   }
   return `${kept}\u2026`;
+}
+
+/**
+ * A text of at most `max`, by `lengthOf`, that loses its middle, not its end, never half of a
+ * surrogate pair: the last question of a standup answer is usually the one about what blocks.
+ */
+export function keepEnds(
+  text: string,
+  max: number,
+  lengthOf: (part: string) => number = (part) => part.length,
+): string {
+  if (lengthOf(text) <= max) return text;
+  const mark = '\n\u2026\n';
+  const half = Math.floor((max - lengthOf(mark)) / 2);
+  const fitting = (characters: readonly string[]) => {
+    let length = 0;
+    const end = characters.findIndex((character) => (length += lengthOf(character)) > half);
+    return characters.slice(0, end);
+  };
+  const characters = Array.from(text);
+  const start = fitting(characters).join('');
+  const end = fitting(characters.toReversed()).toReversed().join('');
+  return `${start}${mark}${end}`;
 }
 
 /** What the sources of one prompt may take: `maxChars` counts the finished lines. */

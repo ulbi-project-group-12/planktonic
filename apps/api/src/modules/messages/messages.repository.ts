@@ -642,6 +642,10 @@ export class MessagesRepository {
         await this.queueReindex(tx, facts, row);
         // A standup answer is a reply that mentions nobody (UL-373), however it is edited.
         const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
+        // Edited in the thread: its chunk, taken out above, is built from the new text (UL-392).
+        if (isStandupAnswer && before?.body_text !== bodyText) {
+          await this.outbox.add(tx, 'ai.index.standup_answer', { messageId: row.id });
+        }
         if (mentions === undefined || isStandupAnswer) return row;
         const { id, channelId: channel, seq, authorId: author, parentId: parent } = row;
         const newMentions = await this.syncMentions(
@@ -745,7 +749,8 @@ export class MessagesRepository {
    * Has the worker build again what the AI search index makes from a new (UL-388) or changed (UL-389)
    * message: the windows of a channel message, the thread of a reply (UL-390), and both for the root
    * of a thread. Only what the index holds: no direct or group conversation, and in a thread only what
-   * a person wrote, so a standup answer changes nothing. Public for the thread reply transaction.
+   * a person wrote, so a standup answer changes nothing here: it has an event of its own (UL-392).
+   * Public for the thread reply transaction.
    */
   async queueReindex(
     tx: Prisma.TransactionClient,

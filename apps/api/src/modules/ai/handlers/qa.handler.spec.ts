@@ -25,6 +25,7 @@ import { AI_CHAT_GATE_KEY, ProviderGateBusyError } from '../provider-gate.js';
 import type { AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
 import type { AiRetrievalRequest, AiRetrievalService } from '../retrieval/ai-retrieval.service.js';
 import * as answerText from '../sources/ai-answer-text.js';
+import { AiDecisionSources } from '../sources/ai-decision-sources.js';
 import { AiMessageSources } from '../sources/ai-message-sources.js';
 import { AiTaskSources } from '../sources/ai-task-sources.js';
 import { QaHandler } from './qa.handler.js';
@@ -76,6 +77,21 @@ const taskHit = (n: number) =>
     matchesText: false,
   }) as unknown as AiRetrievalHit;
 
+type DecisionSourceRow = Awaited<ReturnType<AiSourcesRepository['findSourceDecisions']>>[number];
+const decisionRow = (n: number, title: string, projectId = 'p1'): DecisionSourceRow => ({
+  id: id(n),
+  title,
+  body: 'It is small',
+  status: 'SUPERSEDED',
+  supersedeReason: null,
+  createdAt: new Date('2026-12-01T10:00:00Z'),
+  projectId,
+});
+/** A hit of a source that is read by its own id. */
+const sourceHit = (sourceType: 'DECISION', n: number) =>
+  ({ ...taskHit(n), sourceType }) as AiRetrievalHit;
+const answerHit = (n: number) => ({ ...hit(n), sourceType: 'STANDUP_ANSWER' }) as AiRetrievalHit;
+
 const request = {
   id: 'request-1',
   userId: 'u',
@@ -105,15 +121,17 @@ function setup({
   answer = { answer: 'Because [1].', citations: [1], sufficient: true },
   locale = null,
   tasks = [],
+  decisions = [],
 }: {
   rows?: Row[];
   hits?: AiRetrievalHit[];
   answer?: object;
   locale?: string | null;
   tasks?: TaskSourceRow[];
+  decisions?: DecisionSourceRow[];
 } = {}) {
   /** What the database and the access rules say now. */
-  const now = { rows, channels: ['c1', 'c2'], tasks, projects: ['p1'] };
+  const now = { rows, channels: ['c1', 'c2'], tasks, decisions, projects: ['p1'] };
   const search = vi.fn<(request: AiRetrievalRequest) => Promise<AiRetrievalHit[]>>(
     async ({ confirmSend }) => {
       await confirmSend();
@@ -136,6 +154,17 @@ function setup({
       findSourceTasks: (_workspaceId: string, projectIds: string[], ids: string[]) =>
         Promise.resolve(
           now.tasks.filter((one) => projectIds.includes(one.projectId) && ids.includes(one.id)),
+        ),
+    } as unknown as AiSourcesRepository,
+    {
+      listContentReadableProjectIds: () => Promise.resolve(now.projects),
+    } as unknown as AccessService,
+  );
+  const decisionSources = new AiDecisionSources(
+    {
+      findSourceDecisions: (_workspaceId: string, projectIds: string[], ids: string[]) =>
+        Promise.resolve(
+          now.decisions.filter((one) => projectIds.includes(one.projectId) && ids.includes(one.id)),
         ),
     } as unknown as AiSourcesRepository,
     {
@@ -180,6 +209,7 @@ function setup({
     chain,
     repository,
     taskSources,
+    decisionSources,
   );
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -796,6 +826,87 @@ describe('QaHandler: tasks (UL-391)', () => {
     });
 
     expect(rootOf(await fail(run()))).toBeInstanceOf(AiAccessLostError);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('QaHandler: decisions and standup answers (UL-392)', () => {
+  const answer = { answer: 'Because of its size [1].', citations: [1], sufficient: true };
+
+  it('gives the model the live decision and cites it, with its project as what was read', async () => {
+    const { run, sent } = setup({
+      rows: [],
+      hits: [sourceHit('DECISION', 7)],
+      decisions: [decisionRow(7, 'Use the library')],
+      answer,
+    });
+
+    const output = await run();
+
+    expect(sent[0]).toContain(
+      '<source id="1">{"decision":"Use the library","status":"SUPERSEDED","at":"2026-12-01T10:00:00.000Z","text":"It is small"}</source>',
+    );
+    expect(output.result).toMatchObject({
+      sufficient: true,
+      citations: [{ n: 1, sourceType: 'DECISION', sourceId: id(7) }],
+    });
+    expect(output.readScope).toEqual({ channelIds: [], projectIds: ['p1'] });
+  });
+
+  it('asks no model about a decision of a project the reader may not read', async () => {
+    const { run, sent } = setup({
+      rows: [],
+      hits: [sourceHit('DECISION', 7)],
+      decisions: [decisionRow(7, 'Secret', 'p2')],
+      answer,
+    });
+
+    await expect(run()).resolves.toMatchObject(NOT_ENOUGH);
+    expect(sent).toEqual([]);
+  });
+
+  it('cites a standup answer as one, by its reply, with the channel as what was read', async () => {
+    const { run } = setup({
+      rows: [row(1, 'Blocked by the certificate')],
+      hits: [answerHit(1)],
+      answer,
+    });
+
+    const output = await run();
+
+    expect(output.result).toMatchObject({
+      citations: [{ n: 1, sourceType: 'STANDUP_ANSWER', sourceId: id(1) }],
+    });
+    expect(output.readScope).toEqual({ channelIds: ['c1'], projectIds: [] });
+  });
+
+  it('keeps the end of a long standup answer, where its blocker is, within the same limit', async () => {
+    const long = `Did <a lot> ${'"😀"'.repeat(900)} Blocked by the certificate`;
+    const { run, sent } = setup({ rows: [row(1, long)], hits: [answerHit(1)], answer });
+
+    await run();
+
+    const source = /<source id="1">(.*)<\/source>/.exec(sent[0]!)![1]!;
+    const { text } = JSON.parse(source) as { text: string };
+    expect(text).toMatch(/^Did <a lot> [\s\S]*\n…\n[\s\S]* Blocked by the certificate$/);
+    expect(text.isWellFormed()).toBe(true);
+    expect(JSON.stringify(text).replaceAll('<', '\\u003c').length - 2).toBeLessThanOrEqual(2_000);
+  });
+
+  it('keeps the start of any other long text and drops its end', async () => {
+    const long = `Starts here ${'x'.repeat(3_000)} ends here`;
+    const { run, sent } = setup({ rows: [row(1, long)], hits: [hit(1)], answer });
+
+    await run();
+
+    expect(sent[0]).toContain('Starts here');
+    expect(sent[0]).not.toContain('ends here');
+  });
+
+  it('asks no model about an answer of a channel the reader may not read', async () => {
+    const { run, sent } = setup({ rows: [row(1, 'Secret', 'c9')], hits: [answerHit(1)], answer });
+
+    await expect(run()).resolves.toMatchObject(NOT_ENOUGH);
     expect(sent).toEqual([]);
   });
 });

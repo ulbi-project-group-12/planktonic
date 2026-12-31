@@ -108,6 +108,24 @@ describe('OUTBOX_EVENTS', () => {
     });
   });
 
+  describe.each([
+    ['ai.index.decision', 'decisionId', 'ai-decision', 'reindex-decision'],
+    ['ai.index.standup_answer', 'messageId', 'ai-standup', 'reindex-standup-answer'],
+  ] as const)('%s (UL-392)', (type, key, prefix, job) => {
+    it('keeps one job per row, with the rules of a changed message', () => {
+      const route = OUTBOX_EVENTS[type];
+      const id = '0198c1a2-0000-7000-8000-000000000001';
+      const payload = route.payload.parse({ [key]: id }) as never;
+      expect(payload).toEqual({ [key]: id });
+      expect(route.deduplication!(payload)).toEqual({
+        id: `${prefix}:${id}`,
+        keepLastIfActive: true,
+      });
+      expect(route.job).toBe(job);
+      expect(route.options).toEqual(OUTBOX_EVENTS['ai.index.windows'].options);
+    });
+  });
+
   describe('ai.index.thread (UL-390)', () => {
     const { deduplication, options, payload } = OUTBOX_EVENTS['ai.index.thread'];
     const channelId = '0193a4f2-7c1d-7b3e-8f00-123456789abc';

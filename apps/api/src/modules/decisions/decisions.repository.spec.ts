@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { DecisionsRepository } from './decisions.repository.js';
@@ -15,7 +16,10 @@ function failingInsert(error: Error) {
     decision: { create: vi.fn(() => Promise.reject(error)), update },
   };
   const $transaction = (operation: (client: unknown) => Promise<unknown>) => operation(tx);
-  const repository = new DecisionsRepository({ $transaction } as unknown as PrismaService);
+  const repository = new DecisionsRepository(
+    { $transaction } as unknown as PrismaService,
+    { add: vi.fn() } as unknown as OutboxService,
+  );
   const replace = () =>
     repository.supersedeDecision(
       'workspace',
@@ -51,5 +55,59 @@ describe('DecisionsRepository.supersedeDecision', () => {
     ['another constraint', prismaError('P2003')],
   ])('rethrows a violation of %s', async (_name, error) => {
     await expect(failingInsert(error).replace()).rejects.toBe(error);
+  });
+});
+
+describe('DecisionsRepository and the AI search index (UL-392)', () => {
+  function setup() {
+    const add = vi.fn<(...args: unknown[]) => void>();
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ role: 'MEMBER' }])
+        .mockResolvedValueOnce([{ role: 'MEMBER' }])
+        // The source message, or the decision that is replaced.
+        .mockResolvedValueOnce([{ id: 'x', status: 'ACCEPTED' }]),
+      decision: { create: vi.fn().mockResolvedValue({ id: 'new' }), update: vi.fn() },
+    };
+    const $transaction = (operation: (client: unknown) => Promise<unknown>) => operation(tx);
+    const repository = new DecisionsRepository(
+      { $transaction } as unknown as PrismaService,
+      { add } as unknown as OutboxService,
+    );
+    const written = () => add.mock.calls.map(([client, ...event]) => [client === tx, ...event]);
+    return { repository, written };
+  }
+
+  it('writes the event of a new decision in its transaction', async () => {
+    const { repository, written } = setup();
+
+    await repository.createDecision(
+      'workspace',
+      'project',
+      { title: 'New', body: 'why', sourceMessageId: 'message' },
+      'user',
+      () => true,
+    );
+
+    expect(written()).toEqual([[true, 'ai.index.decision', { decisionId: 'new' }]]);
+  });
+
+  it('writes it for both sides of a replacement', async () => {
+    const { repository, written } = setup();
+
+    await repository.supersedeDecision(
+      'workspace',
+      'project',
+      'OLD',
+      { title: 'New', body: 'why', reason: 'changed' },
+      'user',
+      () => true,
+    );
+
+    expect(written()).toEqual([
+      [true, 'ai.index.decision', { decisionId: 'new' }],
+      [true, 'ai.index.decision', { decisionId: 'old' }],
+    ]);
   });
 });

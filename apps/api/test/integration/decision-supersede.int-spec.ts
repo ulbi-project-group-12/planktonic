@@ -14,6 +14,7 @@ import {
 } from '@app/contracts';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import type { OutboxService } from '../../src/core/outbox/outbox.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DecisionsRepository } from '../../src/modules/decisions/decisions.repository.js';
@@ -307,7 +308,8 @@ describe('replacing a decision (UL-379)', () => {
       return seen;
     };
     const repository = (client: PrismaClient) =>
-      new DecisionsRepository(client as unknown as PrismaService);
+      // Reads only, so no outbox.
+      new DecisionsRepository(client as unknown as PrismaService, {} as OutboxService);
 
     // The control: a plain read is torn exactly here, so the pause does hit the gap.
     const torn = await readDuringReplacement((client, id) =>

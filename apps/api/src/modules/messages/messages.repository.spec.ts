@@ -416,7 +416,10 @@ describe('MessagesRepository.update', () => {
         await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed, ROOT, resolve);
 
         expect(mention.createMany).not.toHaveBeenCalled();
-        expect(outbox.add).not.toHaveBeenCalled();
+        // Its only event is the one of the AI search index (UL-392).
+        expect(outbox.add.mock.calls.map(([, type]) => type as unknown)).toEqual([
+          'ai.index.standup_answer',
+        ]);
       });
     });
 
@@ -986,7 +989,6 @@ describe('the AI search index (UL-388, UL-389, UL-390)', () => {
   });
 
   it.each<[string, string, Partial<MessageRow>]>([
-    ['a standup answer', 'PUBLIC', { ...reply, kind: 'STANDUP' }],
     ['a reply in a direct conversation', 'DM', reply],
     ['a direct message with replies', 'DM', { replyCount: 2 }],
     ['a direct message', 'DM', {}],
@@ -999,6 +1001,28 @@ describe('the AI search index (UL-388, UL-389, UL-390)', () => {
 
     const edit = transaction(type, stored).repository;
     await edit.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, stored.parentId ?? null);
+    expect(outbox.add).not.toHaveBeenCalled();
+  });
+
+  const answer = { ...reply, kind: 'STANDUP' } as const;
+
+  it('queues the chunk of a standup answer that is edited in the thread (UL-392)', async () => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC', answer);
+
+    // The id of the URL may be in upper case; the event names the row.
+    await repository.update(CHANNEL, 'FROM-URL', AUTHOR, 'edited', 1, access, answer.parentId);
+
+    expect($executeRaw).toHaveBeenCalledOnce();
+    expect(outbox.add.mock.calls).toEqual([[tx, 'ai.index.standup_answer', { messageId: row.id }]]);
+  });
+
+  it('queues nothing for an answer edited to the same text, or deleted', async () => {
+    const same = transaction('PUBLIC', answer, 1, 'edited').repository;
+    await same.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, answer.parentId);
+    const { $executeRaw, repository } = transaction('PUBLIC', answer);
+    await repository.delete(CHANNEL, row.id, AUTHOR, access, answer.parentId);
+
+    expect($executeRaw).toHaveBeenCalledOnce();
     expect(outbox.add).not.toHaveBeenCalled();
   });
 
