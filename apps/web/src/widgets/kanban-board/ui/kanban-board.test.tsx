@@ -1152,8 +1152,8 @@ describe('moves of other people on the open board (UL-299)', () => {
   it('sends the version of the picture the user saw when a change of the card was missed', async () => {
     const api = serve(refusal(409, 'task.version_conflict'));
     await renderSignedIn();
-    const held = holdAnswer(() => HttpResponse.json(start));
-    server.use(http.get(boardUrl, held.handler));
+    const held = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    server.use(http.get('/api/workspaces/alpha-team/projects/WEB/tasks/WEB-1', held.handler));
 
     // Version 4 (another assignee, say) never came; version 5 is a move inside the column.
     moveArrives(first, { columnId: todoId, version: 5 });

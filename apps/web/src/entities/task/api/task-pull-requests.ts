@@ -6,7 +6,8 @@ import {
   useTaskPullRequestsList,
 } from '@/shared/api';
 import { withoutPullRequests } from './task-events';
-import { refreshTaskQuery, taskKeys } from './tasks';
+import { refreshTaskQuery } from './refresh-task-query';
+import { taskKeys } from './tasks';
 
 /** A pull request linked to a task, with how it was linked. */
 export type TaskPullRequest = TaskPullRequestsList200PullRequestsItem;

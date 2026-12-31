@@ -91,6 +91,16 @@ function createServer() {
       })),
     })),
   });
+  /** The task alone: with its column, without its position. */
+  const task = (taskId: string) => {
+    const column = board().columns.find(({ tasks }) => tasks.some(({ id }) => id === taskId))!;
+    return {
+      ...column.tasks.find(({ id }) => id === taskId)!,
+      position: undefined,
+      column: { id: column.id, name: column.name, category: column.category },
+      status: column.category,
+    };
+  };
   const event = (taskId: string) => {
     const card = cards.get(taskId)!;
     return {
@@ -121,7 +131,7 @@ function createServer() {
     place(taskId, toColumnId, slot);
     return 'done';
   };
-  return { cards, board, event, place, move };
+  return { cards, board, task, event, place, move };
 }
 
 interface Request {
@@ -183,7 +193,10 @@ async function run(seed: number) {
         // What the read says is decided now or when it is answered: both happen.
         if (random(2) === 0) request.board = server.board();
       } else {
-        resolve(json([]));
+        // The one task of an event that has skipped a version (UL-909).
+        const key = /tasks\/([^/]+)$/.exec(url)?.[1];
+        const taskId = cardIds.find((id) => keyOf(id) === key);
+        resolve(json(taskId ? server.task(taskId) : []));
         return;
       }
       requests.push(request);

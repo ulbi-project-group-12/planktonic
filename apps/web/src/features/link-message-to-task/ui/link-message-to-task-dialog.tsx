@@ -4,8 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useProjects } from '@/entities/project';
-import { TaskStatusChip } from '@/entities/task';
-import { getSessionStamp, isApiError, useApiErrorText, useTaskList } from '@/shared/api';
+import { TaskStatusChip, useTasks } from '@/entities/task';
+import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Field, Input, Modal, Select, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -49,7 +49,7 @@ export function LinkMessageToTaskDialog({
   const memberProjects = (projects.data ?? []).filter((project) => project.canCreateChannel);
   const projectKey = channelProjectKey ?? chosenProjectKey;
   // Until a DM's project is chosen there is nothing to search: no request for `/projects//tasks`.
-  const tasks = useTaskList(workspaceSlug, projectKey, { query: { enabled: projectKey !== '' } });
+  const tasks = useTasks(workspaceSlug, projectKey, { enabled: projectKey !== '' });
   const link = useLinkMessage();
   const matches = tasks.data ? matchTasks(tasks.data, query) : [];
 

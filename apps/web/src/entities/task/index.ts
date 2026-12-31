@@ -1,6 +1,5 @@
 export {
   refreshMyTasks,
-  refreshTaskQuery,
   taskKeys,
   useBoard,
   useBoardColumns,
@@ -9,6 +8,7 @@ export {
   useTask,
   useTasks,
 } from './api/tasks';
+export { refreshTaskQuery } from './api/refresh-task-query';
 export { clearPendingTaskEdits } from './api/pending-task-edits';
 export { columnLabel } from './model/column-label';
 export {
