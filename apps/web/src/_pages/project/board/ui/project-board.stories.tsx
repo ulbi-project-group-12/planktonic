@@ -59,7 +59,10 @@ function board(): BoardResponse {
   };
 }
 
-/** The address the page is opened with. */
+/**
+ * The address the page is opened with. Storybook's stand-in for the router does not hear a later
+ * change of the address, so a choice made in a story does not filter it: that is the app's router.
+ */
 const at = (query: Record<string, string>) => ({
   nextjs: {
     appDirectory: true,

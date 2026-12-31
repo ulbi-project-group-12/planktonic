@@ -22,12 +22,13 @@ import {
   NO_ASSIGNEE,
   NO_FILTERS,
 } from '../model/board-filters';
+import type { BoardFiltersChange } from '../model/use-board-filters';
 
 interface BoardFilterPanelProps {
   workspaceSlug: string;
   projectKey: string;
   filters: BoardFilters;
-  onChange: (next: BoardFilters) => void;
+  onChange: (change: BoardFiltersChange) => void;
 }
 
 /** The option value of «no filter». */
@@ -95,7 +96,7 @@ export function BoardFilterPanel({
           disabled={members.isPending}
           searchable={people.length > 7}
           onValueChange={([value]) => {
-            onChange({ ...filters, assignee: value === ANY ? undefined : value });
+            onChange((latest) => ({ ...latest, assignee: value === ANY ? undefined : value }));
           }}
         />
       </div>
@@ -128,10 +129,12 @@ export function BoardFilterPanel({
                 event.preventDefault();
               }}
               onCheckedChange={(checked) => {
-                const rest = priorities.filter((other) => other !== priority);
-                onChange({
-                  ...filters,
-                  priorities: inPriorityOrder(checked ? [...rest, priority] : rest),
+                onChange((latest) => {
+                  const rest = latest.priorities.filter((other) => other !== priority);
+                  return {
+                    ...latest,
+                    priorities: inPriorityOrder(checked ? [...rest, priority] : rest),
+                  };
                 });
               }}
             >
@@ -153,7 +156,8 @@ export function BoardFilterPanel({
           ]}
           value={[due ?? ANY]}
           onValueChange={([value]) => {
-            onChange({ ...filters, due: DUE_FILTERS.find((option) => option === value) });
+            const chosen = DUE_FILTERS.find((option) => option === value);
+            onChange((latest) => ({ ...latest, due: chosen }));
           }}
         />
       </div>
@@ -163,7 +167,7 @@ export function BoardFilterPanel({
         size="m"
         className={cn('h-10 justify-self-start', !hasBoardFilters(filters) && 'invisible')}
         onClick={() => {
-          onChange(NO_FILTERS);
+          onChange(() => NO_FILTERS);
         }}
       >
         {t('reset')}

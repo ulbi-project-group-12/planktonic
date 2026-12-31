@@ -1,33 +1,28 @@
 'use client';
 
-import { useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { type BoardFilters, boardFiltersQuery, parseBoardFilters } from './board-filters';
 
+/** A choice, made on the filters as the address has them at that moment. */
+export type BoardFiltersChange = (filters: BoardFilters) => BoardFilters;
+
 /**
- * The filters in the page address (UL-302). The address follows a choice only once the router has
- * navigated, so the choices on their way are kept here: the next one is built on the latest, and
- * the board is filtered at once. An address that was not written here (Back, a link) wins.
+ * The filters in the page address (UL-302). The address is rewritten with the browser's own
+ * `replaceState`, which the Next router takes into `useSearchParams` (its «Native History API»):
+ * no request, so it also works offline, and no history entry. A choice is made on the address,
+ * not on what is rendered, which may not have caught up with the choice before.
  */
-export function useBoardFilters(): [BoardFilters, (next: BoardFilters) => void] {
-  const router = useRouter();
-  const pathname = usePathname();
-  const query = useSearchParams().toString();
-  const [state, setState] = useState({ pathname, query, writes: [] as string[] });
+export function useBoardFilters(): [BoardFilters, (change: BoardFiltersChange) => void] {
+  const searchParams = useSearchParams();
 
-  if (state.pathname !== pathname || state.query !== query) {
-    const arrived = state.pathname === pathname ? state.writes.indexOf(query) : -1;
-    setState({ pathname, query, writes: arrived < 0 ? [] : state.writes.slice(arrived + 1) });
-  }
-  const latest = state.writes.at(-1) ?? query;
-
-  const write = (filters: BoardFilters) => {
-    const next = boardFiltersQuery(filters, latest);
-    if (next === latest) return;
-    setState((known) => ({ ...known, writes: [...known.writes, next] }));
-    // No history entry per click, and the page stays where it is.
-    router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+  const write = (change: BoardFiltersChange) => {
+    const { pathname, search, hash } = window.location;
+    const current = new URLSearchParams(search);
+    const query = boardFiltersQuery(change(parseBoardFilters(current)), current.toString());
+    if (query === current.toString()) return;
+    // `null`, not the router's own state: with that the router would not hear of the change.
+    window.history.replaceState(null, '', `${pathname}${query ? `?${query}` : ''}${hash}`);
   };
 
-  return [parseBoardFilters(new URLSearchParams(latest)), write];
+  return [parseBoardFilters(searchParams), write];
 }

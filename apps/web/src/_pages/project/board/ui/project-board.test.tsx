@@ -21,45 +21,65 @@ vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 // jsdom does not implement scrollIntoView; the board calls it after a move from a card's menu.
 Element.prototype.scrollIntoView = vi.fn();
 
-/** The address of the page: `replace` changes it at once, unless a test holds the navigation. */
-const address = vi.hoisted(() => {
+/**
+ * The address is the real one of jsdom. What is stood in for is the Next router alone: it hears
+ * `pushState`, `replaceState` with state of the caller's own and `popstate`, and only then does
+ * `useSearchParams` answer the new query. `held` keeps the news back, as a slow render would.
+ */
+const router = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const state = {
-    search: '',
     held: false,
-    set(search: string) {
-      state.search = search;
-      for (const listener of listeners) listener();
+    heard() {
+      if (!state.held) for (const listener of listeners) listener();
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    replace: vi.fn<(url: string, options?: { scroll: boolean }) => void>((url) => {
-      if (!state.held) state.set(url.split('?')[1] ?? '');
-    }),
-    push: vi.fn(),
   };
   return state;
 });
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/workspaces/board-page/projects/WEB/board',
-  useRouter: () => ({ replace: address.replace, push: address.push }),
   useSearchParams: () =>
     new URLSearchParams(
       useSyncExternalStore(
-        (listener) => address.subscribe(listener),
-        () => address.search,
+        (listener) => router.subscribe(listener),
+        () => window.location.search,
       ),
     ),
 }));
 
+const PATH = '/workspaces/board-page/projects/WEB/board';
+const nativePush = window.history.pushState.bind(window.history);
+const nativeReplace = window.history.replaceState.bind(window.history);
+const hearPop = () => {
+  router.heard();
+};
+const replaced = vi.fn<typeof nativeReplace>();
+
 beforeEach(() => {
-  address.search = '';
-  address.held = false;
-  address.replace.mockClear();
-  address.push.mockClear();
+  router.held = false;
+  nativeReplace(null, '', PATH);
+  replaced.mockClear();
+  // As `app-router.js` of Next does: a call that carries the router's own `__NA` is its own.
+  const patch =
+    (native: typeof nativeReplace, seen?: typeof replaced): typeof nativeReplace =>
+    (data, unused, address) => {
+      seen?.(data, unused, address);
+      native(data, unused, address);
+      if (!(data as { __NA?: boolean } | null)?.__NA) router.heard();
+    };
+  window.history.pushState = patch(nativePush);
+  window.history.replaceState = patch(nativeReplace, replaced);
+  window.addEventListener('popstate', hearPop);
+});
+
+afterEach(() => {
+  window.history.pushState = nativePush;
+  window.history.replaceState = nativeReplace;
+  window.removeEventListener('popstate', hearPop);
 });
 
 const SLUG = 'board-page';
@@ -285,7 +305,6 @@ describe('board filters (UL-302)', () => {
   const ANN = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
   const GONE = '0198e99f-5b4d-7b3f-b58f-0e675c876ec9';
   const ann = { id: ANN, name: 'Ann Lee' };
-  const path = '/workspaces/board-page/projects/WEB/board';
 
   const mine = { ...card(1, 'Mine urgent', 'a1'), priority: 'URGENT' as const, assignee: ann };
   const calm = { ...card(2, 'Mine calm', 'a2'), priority: 'LOW' as const, assignee: ann };
@@ -304,7 +323,8 @@ describe('board filters (UL-302)', () => {
   }
 
   async function open(search = '', board = () => boardWith([[mine, calm, free], [], [], []])) {
-    address.search = search;
+    // The entry carries the router's own state, as in the app.
+    nativeReplace({ __NA: true }, '', search ? `${PATH}?${search}` : PATH);
     serve(board);
     const view = renderWithApi(<ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />);
     await screen.findByRole('region', { name: 'Project board' });
@@ -316,7 +336,11 @@ describe('board filters (UL-302)', () => {
       return /WEB-\d+/.exec(link.textContent)?.[0];
     });
   const column = (name: string) => screen.getByRole('region', { name });
-  const written = () => decodeURIComponent(address.replace.mock.calls.at(-1)?.[0] ?? '');
+  /** The address as the browser has it. */
+  const address = () =>
+    decodeURIComponent(
+      `${window.location.pathname}${window.location.search}${window.location.hash}`,
+    );
 
   async function choose(user: ReturnType<typeof userEvent.setup>, field: RegExp, option: string) {
     await user.click(screen.getByRole('button', { name: field }));
@@ -335,47 +359,61 @@ describe('board filters (UL-302)', () => {
     expect(await screen.findByRole('button', { name: 'Assignee Ann Lee' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Priority: Urgent' })).toBeInTheDocument();
     expect(within(column('To do')).getByText('1 task')).toBeInTheDocument();
-    expect(address.replace).not.toHaveBeenCalled();
+    expect(replaced).not.toHaveBeenCalled();
   });
 
-  it('writes each choice to the address without a history entry', async () => {
+  it('writes each choice into the address, with no history entry', async () => {
     const user = userEvent.setup();
     await open('tab=1');
+    nativeReplace({ __NA: true }, '', `${PATH}?tab=1#top`);
+    const entries = window.history.length;
+
     await choose(user, /^Assignee/, 'No assignee');
     expect(shown()).toEqual(['WEB-3']);
-    expect(written()).toBe(`${path}?tab=1&assignee=none`);
-    expect(address.replace.mock.calls.at(-1)?.[1]).toEqual({ scroll: false });
+    expect(address()).toBe(`${PATH}?tab=1&assignee=none#top`);
     await choose(user, /^Due date/, 'No due date');
     await togglePriority(user, 'Medium');
-    expect(written()).toBe(`${path}?tab=1&assignee=none&due=none&priority=MEDIUM`);
-    expect(address.push).not.toHaveBeenCalled();
+    expect(address()).toBe(`${PATH}?tab=1&assignee=none&due=none&priority=MEDIUM#top`);
+    expect(window.history.length).toBe(entries);
+    // With state of the router's own in the call Next would not take the address in.
+    expect(replaced.mock.calls.map(([data]) => data as unknown)).toEqual([null, null, null]);
   });
 
-  it('keeps both when the priority is chosen before the address has the assignee', async () => {
+  it('keeps both choices when the second comes before the board has seen the first', async () => {
     const user = userEvent.setup();
     await open();
-    address.held = true;
-    await choose(user, /^Assignee/, 'Ann Lee');
+    router.held = true;
     await togglePriority(user, 'Low');
-    expect(written()).toBe(`${path}?assignee=${ANN}&priority=LOW`);
-    expect(shown()).toEqual(['WEB-2']);
-    // The first navigation arrives after the second choice: the second one stays.
+    await togglePriority(user, 'Urgent');
+    await choose(user, /^Assignee/, 'Ann Lee');
+    expect(address()).toBe(`${PATH}?priority=LOW,URGENT&assignee=${ANN}`);
+    router.held = false;
     act(() => {
-      address.set(`assignee=${ANN}`);
+      router.heard();
     });
-    expect(shown()).toEqual(['WEB-2']);
-    // An address from outside (Back, a link) wins.
+    expect(shown()).toEqual(['WEB-1', 'WEB-2']);
+  });
+
+  it('follows a link to the same board with other filters, and Back', async () => {
+    await open(`assignee=${ANN}`);
     act(() => {
-      address.set('assignee=none');
+      window.history.pushState(null, '', `${PATH}?assignee=none`);
     });
     expect(shown()).toEqual(['WEB-3']);
+    act(() => {
+      window.history.back();
+    });
+    await waitFor(() => {
+      expect(shown()).toEqual(['WEB-1', 'WEB-2']);
+    });
+    expect(screen.getByRole('button', { name: 'Assignee Ann Lee' })).toBeInTheDocument();
   });
 
   it('clears everything with Reset, which keeps its place while no filter is on', async () => {
     const user = userEvent.setup();
     await open(`assignee=${ANN}&due=today&tab=1`);
     await user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(written()).toBe(`${path}?tab=1`);
+    expect(address()).toBe(`${PATH}?tab=1`);
     expect(shown()).toEqual(['WEB-1', 'WEB-2', 'WEB-3']);
     expect(screen.getByText('Reset').closest('button')).toHaveClass('invisible');
   });
@@ -390,7 +428,7 @@ describe('board filters (UL-302)', () => {
     expect(screen.getByText('No tasks match the filters')).toBeInTheDocument();
     expect(within(column('To do')).getByText('Nothing matches')).toBeInTheDocument();
     expect(within(column('In progress')).getByText('No tasks')).toBeInTheDocument();
-    expect(address.replace).not.toHaveBeenCalled();
+    expect(replaced).not.toHaveBeenCalled();
   });
 
   it('hides and shows cards that a live event changes', async () => {
