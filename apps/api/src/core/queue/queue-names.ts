@@ -28,6 +28,10 @@ export const QUEUES = {
   notifyMention: 'notify.mention',
   /** Thread digests (UL-347): a reply opens a 10-minute window, its delayed job notifies. */
   notifyDigest: 'notify.digest',
+  /** A new notification (UL-356): which channels outside the app carry it, plus the sweep. */
+  notifyDeliver: 'notify.deliver',
+  /** One Telegram message per notification (UL-356): the worker checks, builds and sends it. */
+  telegramSend: 'telegram.send',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */

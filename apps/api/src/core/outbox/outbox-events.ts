@@ -114,6 +114,14 @@ export const ThreadReplyCreatedPayloadSchema = z.object({
 export type ThreadReplyCreatedPayload = z.infer<typeof ThreadReplyCreatedPayloadSchema>;
 
 /**
+ * `notification.created` (UL-356): a notification was written, of any type; the delivery step
+ * decides if it leaves the app. The id only: what it says is read right before a send.
+ */
+export const NotificationCreatedPayloadSchema = z.object({ notificationId: z.uuid() });
+
+export type NotificationCreatedPayload = z.infer<typeof NotificationCreatedPayloadSchema>;
+
+/**
  * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
  * the transaction that disabled 2FA. The recovery row is already final when the job runs, so the
  * letter is a pure notification; the idempotency key deduplicates a retried send.
@@ -248,6 +256,17 @@ export const OUTBOX_EVENTS = {
     job: 'reply',
     payload: ThreadReplyCreatedPayloadSchema,
     options: { attempts: 8, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A notification was written (UL-356), in the transaction of its row. Safe to repeat: the
+   * `notification_deliveries` row decides. A queue of its own, which a worker of the previous version
+   * does not read; that version leaves the event waiting.
+   */
+  'notification.created': route({
+    queue: QUEUES.notifyDeliver,
+    job: 'created',
+    payload: NotificationCreatedPayloadSchema,
+    options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second
