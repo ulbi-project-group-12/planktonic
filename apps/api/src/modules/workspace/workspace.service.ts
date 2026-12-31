@@ -205,7 +205,8 @@ export class WorkspaceService {
         throw apiError(404, 'workspace.not_found');
       }
       const workspaceId = ws.id;
-      const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
+      // A member whose account is blocked is removed like any other one (UL-1097).
+      const targetRole = await this.repository.findMemberRole(workspaceId, targetUserId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
       if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
         throw apiError(403, 'workspace.member_remove_forbidden');
@@ -231,7 +232,10 @@ export class WorkspaceService {
         message: 'Workspace membership changed concurrently',
       });
     }
-    if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
+    // Joined with those read under the locks, as for a project: a blocked member reads nothing by
+    // the access rule, and may be unblocked and back before this removal ends.
+    const lost = [...new Set([...(readableBefore ?? []), ...outcome.readableChannelIds])];
+    if (lost.length > 0) await this.announceLostChannels(workspace.id, userId, lost);
     // Voice revocations for every workspace channel committed with the membership removal and
     // are executed durably by the worker (UL-767); no post-commit voice list is needed.
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);

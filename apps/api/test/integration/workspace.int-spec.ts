@@ -1187,7 +1187,6 @@ describe('workspace members', () => {
       const { users, remove, memberIds } = await setupRemoval({
         Admin: WsRole.ADMIN,
         Foreign: null,
-        Gone: WsRole.MEMBER,
       });
       // The fixture owner is only a member of the second workspace, where Foreign is an admin.
       const other = await stand.prisma.workspace.create({
@@ -1202,17 +1201,11 @@ describe('workspace members', () => {
           },
         },
       });
-      await stand.prisma.user.update({
-        where: { id: users('Gone') },
-        data: { deactivatedAt: new Date() },
-      });
       const before = await memberIds();
 
       for (const actor of [owner, users('Admin')]) {
         expect((await remove(actor, users('Foreign'))).status).toBe(404);
         expect((await remove(actor, randomUUID())).status).toBe(404);
-        // A deactivated member is not listed and cannot be addressed either.
-        expect((await remove(actor, users('Gone'))).status).toBe(404);
       }
 
       expect(await memberIds()).toEqual(before);

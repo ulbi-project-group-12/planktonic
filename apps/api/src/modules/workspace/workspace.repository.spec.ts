@@ -178,6 +178,7 @@ describe('WorkspaceRepository.removeMember', () => {
         handedOver: [],
         affectedTasks: [],
         lostProjectKeys: ['WEB'],
+        readableChannelIds: ['channel-a', 'channel-b'],
         removedAt,
       });
 
@@ -271,5 +272,77 @@ describe('the acting account is locked before its membership is read (UL-565)', 
     const read = statements.findIndex(({ text }) => text.includes('FROM workspace_members'));
     expect(locked).toBeGreaterThanOrEqual(0);
     expect(read).toBeGreaterThan(locked);
+  });
+});
+
+describe('a removal reads the state of the acting account only (UL-1097)', () => {
+  const actorId = '019a8f00-0000-7000-8000-000000000006';
+  const targetId = '019a8f00-0000-7000-8000-000000000005';
+  const id = workspace.id;
+
+  function setupRemoval() {
+    const roles: Record<string, string> = { [actorId]: WsRole.ADMIN, [targetId]: WsRole.MEMBER };
+    const reads: Prisma.Sql[] = [];
+    const none = vi.fn().mockResolvedValue([]);
+    const gone = vi.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = Prisma.sql(strings, ...values);
+        if (sql.text.includes('clock_timestamp')) return Promise.resolve([{ now: new Date(0) }]);
+        if (!/FROM (workspace|project)_members/.test(sql.text)) return Promise.resolve([]);
+        reads.push(sql);
+        const ids = sql.values.map(String).filter((value) => value in roles);
+        return Promise.resolve(ids.map((user) => ({ user_id: user, role: roles[user] })));
+      },
+      workspaceMember: { deleteMany: gone },
+      projectMember: { deleteMany: gone },
+      project: { findMany: none },
+      channel: { findMany: none },
+      channelMember: { deleteMany: gone },
+      channelInvite: { deleteMany: gone },
+      invite: { updateMany: gone },
+    };
+    const repository = new WorkspaceRepository({
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+    } as unknown as PrismaService);
+    return { repository, reads };
+  }
+
+  /** Every read asks for an open account of the actor, and of nobody else. */
+  function expectOnlyActorChecked(reads: readonly Prisma.Sql[]) {
+    expect(reads.length).toBeGreaterThan(0);
+    for (const { text, values } of reads) {
+      const spared = /deactivated_at IS NULL OR \w+\.user_id <> \$(\d+)/.exec(text);
+      if (spared) expect(values[Number(spared[1]) - 1]).toBe(actorId);
+      else expect(text.includes('deactivated_at IS NULL')).toBe(values.includes(actorId));
+    }
+  }
+
+  it('from the workspace', async () => {
+    const { repository, reads } = setupRemoval();
+    const removed = await repository.removeMember(
+      id,
+      targetId,
+      WsRole.MEMBER,
+      actorId,
+      (role) => role === WsRole.ADMIN,
+      () => 'member',
+    );
+    expect(removed).toMatchObject({ handedOver: [], affectedTasks: [] });
+    expectOnlyActorChecked(reads);
+  });
+
+  it('from a project', async () => {
+    const { repository, reads } = setupRemoval();
+    const removed = await repository.removeProjectMember(
+      id,
+      id,
+      actorId,
+      targetId,
+      'admin_remove',
+      (role) => role === WsRole.ADMIN,
+    );
+    expect(removed).toMatchObject({ handedOver: [], affectedTasks: [] });
+    expectOnlyActorChecked(reads);
   });
 });
