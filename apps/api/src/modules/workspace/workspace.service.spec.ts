@@ -791,35 +791,45 @@ describe('WorkspaceService.removeMember', () => {
     expect(removeMember).not.toHaveBeenCalled();
   });
 
-  it('returns 403 without writing when the access matrix refuses the removal', async () => {
-    const { service, findBySlug, can, findMemberRole, removeMember } = setup();
+  it.each([
+    ['an active member', 'OWNER', apiError(403, 'workspace.member_remove_forbidden')],
+    // The lists hide them, so the answer is the one about somebody who left (ADR-0002, rule P-4).
+    ['a blocked member', null, apiError(404, 'workspace.member_not_found')],
+  ] as const)('refuses the removal of %s without the right to it', async (_name, role, error) => {
+    const { service, findBySlug, can, findMemberRole, getWorkspaceRole, removeMember } = setup();
+    getWorkspaceRole.mockResolvedValue(role);
     findBySlug.mockResolvedValue(workspace);
     can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
     findMemberRole.mockResolvedValue('OWNER');
 
-    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
-      apiError(403, 'workspace.member_remove_forbidden'),
-    );
+    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(error);
+    expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: targetId }, workspace.id);
     expect(removeMember).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['forbidden', apiError(403, 'workspace.member_remove_forbidden')],
+    ['forbidden', 'MEMBER', apiError(403, 'workspace.member_remove_forbidden')],
+    ['forbidden', null, apiError(404, 'workspace.member_not_found')],
     [
       'conflict',
+      'MEMBER',
       apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
       }),
     ],
-  ] as const)('maps the %s outcome of the locked re-check to its error', async (outcome, error) => {
-    const { service, findBySlug, can, findMemberRole, removeMember } = setup();
-    findBySlug.mockResolvedValue(workspace);
-    can.mockResolvedValue(true);
-    findMemberRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue(outcome);
+  ] as const)(
+    'maps the %s outcome of the locked re-check for the visible role %s',
+    async (outcome, role, error) => {
+      const { service, findBySlug, can, findMemberRole, getWorkspaceRole, removeMember } = setup();
+      getWorkspaceRole.mockResolvedValue(role);
+      findBySlug.mockResolvedValue(workspace);
+      can.mockResolvedValue(true);
+      findMemberRole.mockResolvedValue('MEMBER');
+      removeMember.mockResolvedValue(outcome);
 
-    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(error);
-  });
+      await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(error);
+    },
+  );
 });
 
 describe('WorkspaceService.changeMemberRole', () => {

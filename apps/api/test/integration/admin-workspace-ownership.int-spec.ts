@@ -247,10 +247,14 @@ describe('POST /api/admin/workspaces/:workspaceId/ownership', () => {
     const ways = [
       call('POST', `/workspaces/${slug}/members/${admin}/ownership`, inside),
       call('POST', `/workspaces/${slug}/members/${member}/ownership`, inside),
-      call('DELETE', `/workspaces/${slug}/members/${owner}`, inside),
       call('PATCH', `/workspaces/${slug}/members/${member}/role`, inside, { role: 'ADMIN' }),
     ];
     for (const { status } of await Promise.all(ways)) expect(status).toBe(403);
+    // As for somebody who left: the lists do not show a blocked owner.
+    expect(await call('DELETE', `/workspaces/${slug}/members/${owner}`, inside)).toMatchObject({
+      status: 404,
+      code: 'workspace.member_not_found',
+    });
 
     expect(await roles(workspaceId)).toEqual(before);
     expect(await journal()).toEqual([]);

@@ -781,9 +781,9 @@ export class WorkspaceRepository {
           FOR SHARE OF pm
         `;
         const [targetMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
-          SELECT user_id, role FROM project_members
-          WHERE project_id = ${projectId}::uuid AND user_id = ${targetUserIdLower}::uuid
-          FOR UPDATE
+          SELECT pm.user_id, pm.role FROM project_members pm
+          WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${targetUserIdLower}::uuid
+          FOR UPDATE OF pm
         `;
         actorProjectRole = actorMembership?.role ?? null;
         targetProjectRole = targetMembership?.role ?? null;

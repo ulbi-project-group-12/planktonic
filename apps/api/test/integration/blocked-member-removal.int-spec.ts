@@ -297,19 +297,25 @@ describe.each([
       (await call('DELETE', `${path}/${user}`, await authorization(app(), actor))).status;
     const { workspace, project, channel } = paths(world);
 
-    for (const path of [workspace, project, channel]) {
-      expect(await as(peer, path)).toBe(path === channel ? 404 : 403);
-      expect(await as(outsider, path)).toBe(404);
+    // The lists hide a blocked member, so nobody without the right may tell them from one who left.
+    const refused = blocked ? 404 : 403;
+    expect(await as(peer, workspace)).toBe(refused);
+    expect(await as(peer, workspace, outsider)).toBe(404);
+    // Here the right is asked before the target: the same answer about anybody.
+    for (const user of [target, outsider]) {
+      expect(await as(peer, project, user)).toBe(403);
+      expect(await as(peer, channel, user)).toBe(404);
     }
+    for (const path of [workspace, project, channel]) expect(await as(outsider, path)).toBe(404);
     // A workspace admin is not in the PRIVATE channel, and removes neither an admin nor the owner.
     expect(await as(admin, channel)).toBe(404);
     await stand.prisma.workspaceMember.update({
       where: { workspaceId_userId: { workspaceId, userId: target } },
       data: { role: WsRole.ADMIN },
     });
-    expect(await as(admin, workspace)).toBe(403);
+    expect(await as(admin, workspace)).toBe(refused);
     await setBlocked(owner, blocked);
-    expect(await as(admin, workspace, owner)).toBe(403);
+    expect(await as(admin, workspace, owner)).toBe(refused);
 
     expect(await state(world)).toEqual(before);
     expect(await stand.prisma.workspaceMember.count({ where: { workspace: { slug } } })).toBe(5);

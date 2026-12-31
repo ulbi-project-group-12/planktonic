@@ -194,6 +194,16 @@ export class WorkspaceService {
     return WorkspacePresenceResponseSchema.parse({ onlineUserIds });
   }
 
+  /**
+   * To somebody who may not remove the member. The member lists hide a blocked one, so the answer is
+   * the one about a person who left: it must not tell that the account is blocked (rule P-4).
+   */
+  private async removalRefusal(workspaceId: string, targetUserId: string) {
+    return (await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId))
+      ? apiError(403, 'workspace.member_remove_forbidden')
+      : apiError(404, 'workspace.member_not_found');
+  }
+
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {
     const actor = { id: actorId };
     const userId = targetUserId.toLowerCase();
@@ -209,7 +219,7 @@ export class WorkspaceService {
       const targetRole = await this.repository.findMemberRole(workspaceId, targetUserId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
       if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
-        throw apiError(403, 'workspace.member_remove_forbidden');
+        throw await this.removalRefusal(workspaceId, targetUserId);
       }
 
       // What the user may read here before the removal: `channel:removed` lists only channels from
@@ -226,7 +236,7 @@ export class WorkspaceService {
       );
       return { workspace: ws, readableBefore: before, outcome: removed };
     });
-    if (outcome === 'forbidden') throw apiError(403, 'workspace.member_remove_forbidden');
+    if (outcome === 'forbidden') throw await this.removalRefusal(workspace.id, targetUserId);
     if (outcome === 'conflict') {
       throw apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
