@@ -180,7 +180,7 @@ export function TaskHistory({ workspaceSlug, projectKey, taskKey, version }: Tas
         <Button
           type="button"
           variant="secondary"
-          className={cn('w-fit', wrappingButtonClass)}
+          className={cn('w-fit', wrappingButtonClass, 'min-h-9 desktop-s:min-h-10')}
           loading={history.isFetchingNextPage}
           onClick={() => {
             void history.fetchNextPage();
