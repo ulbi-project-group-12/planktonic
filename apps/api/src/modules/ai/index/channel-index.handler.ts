@@ -225,7 +225,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     const models = await this.chunks.storedModels(channelId);
     // Not one text of a few: the model name or the provider is wrong.
     if (refused > 0 && !models.includes(model)) {
-      throw new AiIndexNothingStoredError(channelId, refused);
+      throw new AiIndexNothingStoredError(`channel ${channelId}`, refused);
     }
     if (refused > 0 || unsettled > 0) return 'PARTIAL';
     if (models.every((name) => name === model)) return 'DONE';

@@ -16,4 +16,8 @@ export class AiIndexCommandRepository {
   ): Promise<{ type: ChannelType; name: string | null } | null> {
     return tx.channel.findUnique({ where: { id }, select: { type: true, name: true } });
   }
+
+  findProject(tx: Prisma.TransactionClient, id: string): Promise<{ key: string } | null> {
+    return tx.project.findUnique({ where: { id }, select: { key: true } });
+  }
 }

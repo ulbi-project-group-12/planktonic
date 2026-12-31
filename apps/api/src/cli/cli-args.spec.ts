@@ -43,6 +43,15 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('parses ai reindex-project (UL-1093)', () => {
+    const id = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    expect(parseCliArgs(['ai', 'reindex-project', id.toUpperCase(), '--reason', 'update'])).toEqual(
+      { kind: 'ai.reindex-project', projectId: id, reason: 'update' },
+    );
+    expect(() => parseCliArgs(['ai', 'reindex-project', 'WEB'])).toThrow('not a project id: WEB');
+    expect(() => parseCliArgs(['ai', 'reindex-project'])).toThrow('exactly one project id');
+  });
+
   it('parses ai eval and ai eval --retrieval (UL-400)', () => {
     expect(parseCliArgs(['ai', 'eval'])).toEqual({
       kind: 'ai.eval',

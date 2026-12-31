@@ -31,6 +31,7 @@ import { AiIndexProcessor } from './index/ai-index.processor.js';
 import { ChannelIndexHandler } from './index/channel-index.handler.js';
 import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { DecisionIndexHandler } from './index/decision-index.handler.js';
+import { ProjectIndexHandler } from './index/project-index.handler.js';
 import { StandupAnswerIndexHandler } from './index/standup-answer-index.handler.js';
 import { TaskIndexHandler } from './index/task-index.handler.js';
 import { ThreadIndexHandler } from './index/thread-index.handler.js';
@@ -134,6 +135,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   TaskIndexHandler,
   DecisionIndexHandler,
   StandupAnswerIndexHandler,
+  ProjectIndexHandler,
   {
     provide: AI_INDEX_JOBS,
     inject: [
@@ -143,6 +145,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
       TaskIndexHandler,
       DecisionIndexHandler,
       StandupAnswerIndexHandler,
+      ProjectIndexHandler,
     ],
     useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
   },

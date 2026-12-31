@@ -45,14 +45,19 @@ function table(admins: readonly PlatformAdminRow[]): string[] {
 
 /** The `ai` commands; refusals and exit codes as in {@link runCommand}. */
 export async function runAiCommand(
-  command: Extract<CliCommand, { kind: 'ai.reindex-channel' }>,
+  command: Extract<CliCommand, { kind: 'ai.reindex-channel' | 'ai.reindex-project' }>,
   service: AiIndexCommandService,
   actor: CliActor,
   output: CliOutput,
 ): Promise<number> {
   try {
-    const { name } = await service.reindexChannel({ ...command, actor });
-    output.out(`Indexing of #${name} (${command.channelId}) is queued.`);
+    if (command.kind === 'ai.reindex-channel') {
+      const { name } = await service.reindexChannel({ ...command, actor });
+      output.out(`Indexing of #${name} (${command.channelId}) is queued.`);
+    } else {
+      const { key } = await service.reindexProject({ ...command, actor });
+      output.out(`Indexing of the project ${key} (${command.projectId}) is queued.`);
+    }
     output.out(
       'Nothing is sent while the AI is switched off or the worker has no EMBED_* variables.',
     );

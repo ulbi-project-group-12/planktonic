@@ -1,6 +1,6 @@
 /** Counts only: BullMQ keeps a job's result in Redis, so it never holds a text. */
 export interface AiIndexCounts {
-  /** Windows of a channel and blocks of threads that were read. */
+  /** Windows of a channel, blocks of threads and sources of a project that were read. */
   windows: number;
   /** Chunks embedded and stored. */
   embedded: number;
@@ -16,10 +16,9 @@ export interface AiIndexCounts {
 
 /** The provider gave nothing usable for a whole channel. Final: a retry would pay for it again. */
 export class AiIndexNothingStoredError extends Error {
-  constructor(channelId: string, refused: number) {
-    super(
-      `AI index: nothing of the channel ${channelId} is in the index, chunks left out: ${String(refused)}`,
-    );
+  /** `what`: `channel <id>` or `project <id>`. */
+  constructor(what: string, refused: number) {
+    super(`AI index: nothing of the ${what} is in the index, chunks left out: ${String(refused)}`);
     this.name = 'AiIndexNothingStoredError';
   }
 }
@@ -47,6 +46,10 @@ export interface AiIndexResult {
   counts?: AiIndexCounts;
   /** Of a channel: the threads the whole job has done, each with all its blocks. */
   threads?: number;
+  /** Of a project: the sources the whole job has done, by kind. */
+  tasks?: number;
+  decisions?: number;
+  answers?: number;
   /** With `DONE` and `PARTIAL` of a channel: the messages up to this `seq` were read. */
   upToSeq?: string;
 }

@@ -123,6 +123,18 @@ export class WindowProgress {
     this.tries.clear();
   }
 
+  /**
+   * The source in work is gone, and so is what was left out of it: it no longer counts. For a job
+   * that goes through sources one by one, where nothing reads that place again.
+   */
+  drop(): void {
+    this.counts.refused -= this.refused.length;
+    this.counts.unsettled -= [...this.tries.values()].filter(
+      (count) => count > AI_INDEX_MAX_TRIES,
+    ).length;
+    this.next();
+  }
+
   /** The job gets another attempt: what kept changing is tried anew. */
   forgetTries(): void {
     this.tries.clear();

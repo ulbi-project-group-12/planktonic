@@ -9,6 +9,7 @@ export type CliCommand =
   | { kind: 'platform-admin.reset-2fa'; email: string; reason: string | null }
   | { kind: 'platform-admin.list' }
   | { kind: 'ai.reindex-channel'; channelId: string; reason: string | null }
+  | { kind: 'ai.reindex-project'; projectId: string; reason: string | null }
   | { kind: 'ai.eval'; retrievalOnly: boolean; target: string | null };
 
 export class CliUsageError extends Error {
@@ -35,7 +36,12 @@ Commands:
   ai reindex-channel <channel id> [--reason <text>]
       Index the messages and threads of a public or private channel for the AI search. The worker
       does it in the background; what is already indexed and unchanged is not sent to the model
-      again.
+      again. Texts the provider refused are sent again by every run.
+  ai reindex-project <project id> [--reason <text>]
+      Index the tasks, decisions and standup answers of a project for the AI search, and drop the
+      chunks of those that are gone. As with a channel, the worker does it in the background and
+      what is already indexed and unchanged is not sent again. Texts the provider refused are
+      sent again by every run.
   ai eval [--retrieval] [--target <host>]
       Ask the reference questions of the workspace ai-eval and print how they were answered;
       --retrieval runs the search only. Run in the worker's environment. Anywhere but a local
@@ -112,13 +118,20 @@ function parseEval(args: readonly string[]): CliCommand {
 }
 
 function parseAiCommand(sub: string | undefined, rest: readonly string[]): CliCommand {
-  if (sub === undefined) throw new CliUsageError('ai needs a subcommand: reindex-channel or eval');
+  if (sub === undefined) {
+    throw new CliUsageError('ai needs a subcommand: reindex-channel, reindex-project or eval');
+  }
   if (sub === 'eval') return parseEval(rest);
-  if (sub !== 'reindex-channel') throw new CliUsageError(`unknown ai subcommand ${sub}`);
-  const { given, reason } = oneAndReason('ai reindex-channel', 'channel id', rest);
-  const channelId = given.trim().toLowerCase();
-  if (!UUID.test(channelId)) throw new CliUsageError(`not a channel id: ${given}`);
-  return { kind: 'ai.reindex-channel', channelId, reason };
+  if (sub !== 'reindex-channel' && sub !== 'reindex-project') {
+    throw new CliUsageError(`unknown ai subcommand ${sub}`);
+  }
+  const what = sub === 'reindex-channel' ? 'channel' : 'project';
+  const { given, reason } = oneAndReason(`ai ${sub}`, `${what} id`, rest);
+  const id = given.trim().toLowerCase();
+  if (!UUID.test(id)) throw new CliUsageError(`not a ${what} id: ${given}`);
+  return sub === 'reindex-channel'
+    ? { kind: 'ai.reindex-channel', channelId: id, reason }
+    : { kind: 'ai.reindex-project', projectId: id, reason };
 }
 
 /** Parses `process.argv.slice(2)`. Throws CliUsageError on anything it does not know. */
