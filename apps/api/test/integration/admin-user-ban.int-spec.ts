@@ -1,7 +1,7 @@
 // A platform admin bans, unbans and signs out a user (UL-565) on real Postgres and Redis with two
 // api replicas: everything the person has open ends, nothing lets them back in until the unban, and
 // the unban gives back what they had. Run with `pnpm test:integration`.
-import { randomUUID, randomUUIDv7 } from 'node:crypto';
+import { createHash, randomUUID, randomUUIDv7 } from 'node:crypto';
 import {
   AdminSignOutUserResponseSchema,
   AdminUserDetailsResponseSchema,
@@ -491,9 +491,10 @@ describe('an unban', () => {
     const { id: recoveryId } = await stand.prisma.twoFactorRecovery.create({
       data: {
         userId: user.id,
-        cancelTokenHash: randomUUID(),
+        cancelTokenHash: createHash('sha256').update(user.id).digest('hex'),
         totpGeneration: 1,
         status: 'PENDING',
+        activatedAt: new Date(),
         executeAt: data.expiresAt,
       },
     });

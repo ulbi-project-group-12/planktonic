@@ -44,10 +44,20 @@ async function lockWaiters(): Promise<number> {
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
 async function createUser(name: string) {
-  return stand.prisma.user.create({
+  const user = await stand.prisma.user.create({
     data: { emailVerifiedAt: new Date(), name, email: `${name}@users.invalid`, passwordHash: '!' },
     select: { id: true, name: true },
   });
+  // A join token is signed for a live session (UL-565).
+  const { id: sessionId } = await stand.prisma.session.create({
+    data: {
+      userId: user.id,
+      refreshTokenHash: user.id,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    },
+    select: { id: true },
+  });
+  return { ...user, sessionId };
 }
 
 /**
@@ -278,10 +288,10 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
       legacyConfig,
     );
 
-    const bare = await legacyVoice.issueToken('team', privateChannel.id, admin);
+    const bare = await legacyVoice.issueToken('team', privateChannel.id, admin, admin.sessionId);
     const gen = await app
       .get(VoiceService, { strict: false })
-      .issueToken('team', privateChannel.id, admin);
+      .issueToken('team', privateChannel.id, admin, admin.sessionId);
     expect((await verifier().verify(bare.token)).sub).toBe(admin.id);
     expect((await verifier().verify(gen.token)).sub).toBe(`v2:${admin.id}:1`);
   });
@@ -328,7 +338,7 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
 
         let tokenSettled = false;
         const tokenAttempt = voice
-          .issueToken('team', privateChannel.id, member)
+          .issueToken('team', privateChannel.id, member, member.sessionId)
           .catch((error: unknown) => {
             tokenSettled = true;
             return error;
@@ -383,7 +393,7 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
         return barrier.then(() => originalToJwt.call(this));
       });
 
-      const tokenPromise = voice.issueToken('team', privateChannel.id, member);
+      const tokenPromise = voice.issueToken('team', privateChannel.id, member, member.sessionId);
       await entered;
       try {
         let removalSettled = false;

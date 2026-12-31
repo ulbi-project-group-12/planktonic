@@ -125,7 +125,7 @@ export class VoiceRevocationService {
 
   /**
    * The person may join again, after an unban or a sign-out: a revocation still in the queue does not
-   * end a new call. After `recordEverywhere`, in the same transaction or a later one.
+   * end a new call of a `generation` identity. After `recordEverywhere`, in the same transaction or a later one.
    */
   async rotateEverywhere(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     const channelIds = await this.repository.listStateChannelIds(tx, userId);
@@ -162,13 +162,12 @@ export class VoiceRevocationService {
    * The bare identity step, the same for both protocols, and `completed_at` in one transaction that
    * holds the voice state `FOR UPDATE`. The decision is made only on facts read under that lock:
    * - the user may read the channel now: skip, a bare session may be their new permitted call;
-   * - unless the revocation is forced (UL-565): then only a token signed for a later generation is a
-   *   sign of a new call. Signing notes its generation under this same lock, and joining with the
-   *   same identity ends the old session;
+   * - unless the revocation is forced (UL-565): the memberships stayed and the call must end. A person
+   *   who has joined again since, with a bare token, reconnects once;
    * - otherwise remove the bare identity and hold the lock until `cutoff + margin`, also when the
    *   call fails.
    *
-   * Otherwise the generation plays no part. After a re-add and a second removal the user has no access, so
+   * The generation plays no part. After a re-add and a second removal the user has no access, so
    * ending the bare session is right, and the second removal may have no row of its own: it is not
    * recorded while voice is off.
    */
@@ -178,9 +177,8 @@ export class VoiceRevocationService {
         row.channelId,
         row.userId,
         row.id,
-        async (tx, facts, cutoff, signedGeneration) => {
-          const joinedAnew = signedGeneration !== null && signedGeneration > row.generation;
-          if (this.access.canReadChannelFacts(facts) && (!row.forced || joinedAnew)) return;
+        async (tx, facts, cutoff, forced) => {
+          if (!forced && this.access.canReadChannelFacts(facts)) return;
           try {
             await this.rooms.removeParticipant(
               row.channelId,

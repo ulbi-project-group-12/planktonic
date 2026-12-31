@@ -98,7 +98,8 @@ mails the user the reason. The socket disconnects are also in the outbox, so the
 api stops right after the commit.
 
 - A sign-out ends the sessions, support sign-ins and calls and leaves the account open: the person can
-  sign in and join a call again (ADR-0010 §3 on how the new call is told from the old one).
+  sign in and join a call again. With `VOICE_ACCESS_PROTOCOL=legacy` one who joins within the moment
+  before the job runs is disconnected once more (ADR-0010 §3).
 - Memberships and roles stay. A workspace whose only owner is banned keeps working; its ownership can
   be transferred only after an unban.
 - Scheduled messages that come due during the ban become `FAILED` and are not sent by an unban.

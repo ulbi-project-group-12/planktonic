@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { apiError } from '../../core/errors/api-error.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { VoiceRevocationRepository, type VoiceAccessFacts } from './voice-revocation.repository.js';
 
@@ -12,20 +13,24 @@ export class VoiceRepository {
   /**
    * Runs `check` and then `sign` inside one transaction that serializes token signing with access
    * removal, re-adding and bare revocation (UL-767, ADR-0010 §4). Lock order: channel →
-   * `workspace_members` / active `users` → `project_members` → `channel_members`, all `FOR SHARE`,
-   * then `voice_access_states` for writing. A removal either waits until after signing (and then
+   * `workspace_members` / active `users` → `project_members` → `channel_members` →
+   * `voice_access_states`, all `FOR SHARE`. A removal either waits until after signing (and then
    * revokes the signed token) or commits first (and the memberships read here deny signing).
    *
    * `check` throws for a caller who gets no token, BEFORE the voice state is locked. The worker may
    * hold that state while it waits for LiveKit, and a refused caller queueing behind it would keep
    * the channel row locked and stop everyone from sending there.
    *
+   * The session is read again after the lock on the user (UL-565), 401 when it has ended: a sign-out
+   * everywhere holds that lock while it revokes the sessions and rotates the generation, and a request
+   * that passed the guard before it must not get a token of the new generation.
+   *
    * Returns `null` when no channel of that id exists under `slug`.
    */
   async withTokenAccess<T>(
     slug: string,
     channelId: string,
-    userId: string,
+    { userId, sessionId }: { userId: string; sessionId: string },
     check: (facts: VoiceAccessFacts) => void,
     sign: (facts: VoiceAccessFacts, generation: bigint) => Promise<T>,
   ): Promise<T | null> {
@@ -33,6 +38,12 @@ export class VoiceRepository {
       const facts = await this.voiceStates.lockAccessFactsForSigning(tx, slug, channelId, userId);
       if (facts === null) return null;
       check(facts);
+      // A statement of its own: READ COMMITTED shows it what was committed while the lock was awaited.
+      const live = await tx.$queryRaw<unknown[]>`
+        SELECT 1 AS live FROM sessions
+        WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
+          AND revoked_at IS NULL AND expires_at > clock_timestamp()`;
+      if (live.length === 0) throw apiError(401, 'auth.unauthorized');
       const generation = await this.voiceStates.lockStateForSigning(tx, facts.channel.id, userId);
       return sign(facts, generation);
     });

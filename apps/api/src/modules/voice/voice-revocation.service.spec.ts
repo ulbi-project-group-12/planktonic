@@ -28,7 +28,6 @@ function row(
     protocolVersion: number;
     jobId: string;
     completedAt: Date | null;
-    forced: boolean;
   }> = {},
 ) {
   return {
@@ -40,7 +39,6 @@ function row(
     jobId: OUTBOX_1,
     createdAt: new Date('2026-12-25T10:00:00.000Z'),
     completedAt: null,
-    forced: false,
     ...overrides,
   };
 }
@@ -49,7 +47,7 @@ function setup(
   options: {
     protocol?: 'legacy' | 'generation';
     voiceOff?: boolean;
-    signedGeneration?: bigint;
+    forcedUnderLock?: boolean;
   } = {},
 ) {
   const repository = {
@@ -78,12 +76,7 @@ function setup(
       _channelId: string,
       _userId: string,
       revocationId: string,
-      run: (
-        tx: unknown,
-        facts: unknown,
-        cutoff: bigint,
-        signedGeneration: bigint | null,
-      ) => Promise<unknown>,
+      run: (tx: unknown, facts: unknown, cutoff: bigint, forced: boolean) => Promise<unknown>,
     ) => {
       await run(
         TX,
@@ -100,7 +93,7 @@ function setup(
           channelRole: null,
         },
         CUTOFF,
-        options.signedGeneration ?? null,
+        options.forcedUnderLock ?? false,
       );
       await repository.markCompleted(revocationId);
     },
@@ -308,37 +301,25 @@ describe('VoiceRevocationService: every call of one user (UL-565)', () => {
     );
   });
 
-  it.each([
-    { protocolVersion: 1, signed: 5n, bareEnds: true, state: 'no token since' },
-    { protocolVersion: 2, signed: 5n, bareEnds: true, state: 'no token since' },
-    { protocolVersion: 1, signed: undefined, bareEnds: true, state: 'no token on record' },
-    { protocolVersion: 1, signed: 6n, bareEnds: false, state: 'a token for a new call' },
-    { protocolVersion: 2, signed: 6n, bareEnds: false, state: 'a token for a new call' },
-  ])(
-    'protocol $protocolVersion, $state: a person who may read has the bare call ended: $bareEnds',
-    async ({ protocolVersion, signed, bareEnds }) => {
-      const { service, repository, rooms, access } = setup({ signedGeneration: signed });
-      repository.findById.mockResolvedValue(row({ protocolVersion, generation: 5n, forced: true }));
+  // The row the job read first does not say it is forced: a sign-out may have upgraded it since.
+  it.each([1, 2])(
+    'protocol %i: ends the bare call of a person who may read when the row is forced under the lock',
+    async (protocolVersion) => {
+      const { service, repository, rooms, access } = setup({ forcedUnderLock: true });
+      repository.findById.mockResolvedValue(row({ protocolVersion, generation: 5n }));
       access.canReadChannelFacts.mockReturnValue(true);
 
       await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
 
+      // Never the next generation, which a person who joined again has under `generation`.
       expect(rooms.removeParticipant.mock.calls).toEqual([
         [CHANNEL_A, `v2:${USER_ID}:5`, CUTOFF],
-        ...(bareEnds ? [[CHANNEL_A, USER_ID, CUTOFF]] : []),
+        [CHANNEL_A, USER_ID, CUTOFF],
       ]);
+      expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF);
       expect(repository.markCompleted).toHaveBeenCalledExactlyOnceWith(REV_ID_1);
     },
   );
-
-  it('ends the bare call of a person without access, whatever was signed', async () => {
-    const { service, repository, rooms } = setup({ signedGeneration: 6n });
-    repository.findById.mockResolvedValue(row({ generation: 5n, forced: true }));
-
-    await service.execute(REV_ID_1);
-
-    expect(rooms.removeParticipant).toHaveBeenCalledWith(CHANNEL_A, USER_ID, CUTOFF);
-  });
 });
 
 describe('VoiceRevocationService.execute (UL-767)', () => {

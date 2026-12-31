@@ -11,6 +11,7 @@ import {
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentSessionId } from '../auth/decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { VoiceService } from './voice.service.js';
 
@@ -40,7 +41,8 @@ export class VoiceController {
   createToken(
     @Param({ schema: VoiceTokenParamsSchema }) { slug, channelId }: VoiceTokenParams,
     @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
   ): Promise<VoiceTokenResponse> {
-    return this.voiceService.issueToken(slug, channelId, user);
+    return this.voiceService.issueToken(slug, channelId, user, sessionId);
   }
 }

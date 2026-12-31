@@ -23,8 +23,6 @@ export interface VoiceRevocationRow {
   jobId: string;
   createdAt: Date;
   completedAt: Date | null;
-  /** Ends the bare session although its person may read the channel (UL-565). */
-  forced: boolean;
 }
 
 export interface PendingVoiceRevocation {
@@ -56,7 +54,6 @@ const revocationSelect = {
   jobId: true,
   createdAt: true,
   completedAt: true,
-  forced: true,
 } satisfies Prisma.VoiceRevocationSelect;
 
 function normalizedIds(channelIds: readonly string[]): string[] {
@@ -231,9 +228,9 @@ export class VoiceRevocationRepository {
   }
 
   /**
-   * Ensures the state row and locks it, the last lock of token signing: it waits for a bare removal
-   * in progress and holds off `record`, `rotate` and the worker until the token is signed. Notes the
-   * generation it signs for (`signed_generation`, UL-565) and returns it.
+   * Ensures the state row and locks it `FOR SHARE`, the last lock of token signing: it waits for a
+   * bare removal in progress and holds off `record`, `rotate` and the worker until the token is
+   * signed. Returns the current generation.
    */
   async lockStateForSigning(
     tx: Prisma.TransactionClient,
@@ -242,11 +239,15 @@ export class VoiceRevocationRepository {
   ): Promise<bigint> {
     const channelIdLower = channelId.toLowerCase();
     const userIdLower = userId.toLowerCase();
+    await tx.$executeRaw`
+      INSERT INTO voice_access_states (channel_id, user_id, generation)
+      VALUES (${channelIdLower}::uuid, ${userIdLower}::uuid, 1)
+      ON CONFLICT (channel_id, user_id) DO NOTHING
+    `;
     const [state] = await tx.$queryRaw<{ generation: bigint }[]>`
-      INSERT INTO voice_access_states AS s (channel_id, user_id, generation, signed_generation)
-      VALUES (${channelIdLower}::uuid, ${userIdLower}::uuid, 1, 1)
-      ON CONFLICT (channel_id, user_id) DO UPDATE SET signed_generation = s.generation
-      RETURNING s.generation
+      SELECT generation FROM voice_access_states
+      WHERE channel_id = ${channelIdLower}::uuid AND user_id = ${userIdLower}::uuid
+      FOR SHARE
     `;
     if (state === undefined) throw new Error('Voice access state missing after insert');
     return state.generation;
@@ -291,15 +292,15 @@ export class VoiceRevocationRepository {
 
   /**
    * Runs `run` while holding ONE row lock: the voice state `FOR UPDATE`. It passes `tx`, the access
-   * facts read after that lock, a fresh DB clock cutoff and the generation of the last signed token.
-   * If `run` succeeds, sets `completed_at` in the same transaction, then commits. So `record`, which
-   * dedups under the same lock, never races a half-finished completion.
+   * facts and the revocation's `forced` read after that lock, and a fresh DB clock cutoff. If `run` succeeds, sets `completed_at`
+   * in the same transaction, then commits. So `record`, which dedups under the same lock, never
+   * races a half-finished completion.
    *
    * `run` waits for LiveKit, so nothing that other people's requests need may be locked here: the
    * channel row (every message send takes it) and the membership rows are read with a plain
-   * `SELECT`. The state lock is enough: token signing, `record` and `rotate` take it for writing,
-   * all as their LAST lock. This transaction waits for no other contended row once it holds the
-   * state, so it cannot be part of a deadlock (ADR-0010 §4).
+   * `SELECT`. The state lock is enough: token signing takes it `FOR SHARE`, and `record` and
+   * `rotate` take it for writing, all as their LAST lock. This transaction waits for no other
+   * contended row once it holds the state, so it cannot be part of a deadlock (ADR-0010 §4).
    */
   async withLockedBareRevocation(
     channelId: string,
@@ -309,21 +310,24 @@ export class VoiceRevocationRepository {
       tx: Prisma.TransactionClient,
       facts: VoiceAccessFacts,
       cutoff: bigint,
-      signedGeneration: bigint | null,
+      forced: boolean,
     ) => Promise<void>,
   ): Promise<void> {
     await this.prisma.$transaction(
       async (tx) => {
         // The revocation's foreign key keeps the state row alive, so there is nothing to insert.
-        const [state] = await tx.$queryRaw<{ signedGeneration: bigint | null }[]>`
-          SELECT signed_generation AS "signedGeneration" FROM voice_access_states
+        await tx.$queryRaw`
+          SELECT 1 AS locked FROM voice_access_states
           WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
           FOR UPDATE
         `;
         const facts = await this.readAccessFacts(tx, channelId, userId);
         if (facts !== null) {
+          // `recordEverywhere` may have made the row forced since the job read it (UL-565).
+          const [row] = await tx.$queryRaw<{ forced: boolean }[]>`
+            SELECT forced FROM voice_access_revocations WHERE id = ${revocationId}::uuid`;
           const cutoff = await queryCutoff(tx);
-          await run(tx, facts, cutoff, state?.signedGeneration ?? null);
+          await run(tx, facts, cutoff, row?.forced ?? false);
         }
         await tx.$executeRaw`
           UPDATE voice_access_revocations

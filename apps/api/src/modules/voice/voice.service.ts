@@ -70,6 +70,7 @@ export class VoiceService {
     slug: string,
     channelId: string,
     user: { id: string; name: string },
+    sessionId: string,
   ): Promise<VoiceTokenResponse> {
     const protocol = this.config.get('VOICE_ACCESS_PROTOCOL', { infer: true });
     const url = this.config.get('LIVEKIT_URL', { infer: true });
@@ -81,7 +82,7 @@ export class VoiceService {
     const response = await this.repository.withTokenAccess(
       slug,
       channelId,
-      user.id,
+      { userId: user.id, sessionId },
       (facts) => {
         if (!this.access.canReadChannelFacts(facts)) throw apiError(404, 'channel.not_found');
         // An archive keeps the history readable but closes the channel to new activity (ADR-0002 §5).
