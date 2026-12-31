@@ -20,8 +20,9 @@ createServer((request, response) => {
   try {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     file = normalize(join(root, decodeURIComponent(pathname)));
+    if (file.includes('\0')) throw new Error('null byte');
   } catch {
-    // A malformed address or escape (`/%zz`).
+    // A malformed address or escape (`/%zz`, `/%00`).
     response.writeHead(400).end();
     return;
   }

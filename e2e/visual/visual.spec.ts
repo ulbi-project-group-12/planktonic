@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { t } from '../support/messages.js';
 
 // Baselines are made on Linux only (the CI image): other systems draw fonts differently.
 test.skip(
@@ -48,7 +49,7 @@ const SCREENS: Screen[] = [
     ready: ['Show the deadline on the board card'],
     element: '#storybook-root',
   },
-  { name: 'login', story: 'pages-loginpage--default', ready: ['Sign in with a passkey'] },
+  { name: 'login', story: 'pages-loginpage--default', ready: [t('auth.login.passkey.button')] },
   {
     name: 'task-card',
     story: 'pages-taskcard--default',
