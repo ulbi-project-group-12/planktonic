@@ -1228,6 +1228,8 @@ without an event; an older worker can take a `reindex-windows` job from the shar
 rollback, or a deploy that mixed the versions while something was indexed, run `ai reindex-channel` for
 every indexed channel once only the newer version runs: it checks every window and every block of a thread
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
+It does not repair tasks: a task whose job was lost keeps its old row, or has none, until its indexed text
+or its column changes (a command for them is UL-1093).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
