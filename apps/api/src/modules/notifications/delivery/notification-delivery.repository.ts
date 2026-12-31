@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { findMentionNames } from '../../messages/mention-names.repository.js';
-import type { FailReason, SkipReason } from './delivery.js';
+import type { DeliveryPlan } from '../quiet-time.js';
+import {
+  type FailReason,
+  HELD_SPACING_MS,
+  type QuietSettings,
+  type SkipReason,
+} from './delivery.js';
 
 /** The channel of every row here until web push has a delivery of its own (UL-362). */
 const TELEGRAM = 'TELEGRAM';
@@ -12,7 +19,7 @@ const GAVE_UP = 'gave_up' satisfies FailReason;
 /**
  * The state of Telegram deliveries (UL-356), and the reads a send is decided on. Every change names
  * the state it starts from, in one statement, so of two workers with one row only the first moves it.
- * Times are the database's.
+ * Times are the database's, but for `send_after`: the worker counts it, with the delay of the job.
  */
 @Injectable()
 export class NotificationDeliveryRepository {
@@ -29,39 +36,153 @@ export class NotificationDeliveryRepository {
         createdAt: true,
         readAt: true,
         actor: { select: { name: true } },
-        user: { select: { telegramChatId: true, deactivatedAt: true, locale: true, tz: true } },
+        user: {
+          select: {
+            telegramChatId: true,
+            deactivatedAt: true,
+            locale: true,
+            dndUntil: true,
+            tz: true,
+            workHours: true,
+          },
+        },
       },
     });
   }
 
-  /** Writes the delivery unless it exists, and returns its state either way. */
-  async open(notificationId: string, userId: string) {
-    await this.prisma.notificationDelivery.createMany({
-      data: [{ notificationId, channel: TELEGRAM, userId }],
+  /** Writes the delivery unless it exists, and returns it either way. An existing one keeps its time. */
+  async open(notificationId: string, userId: string, { external, sendAt }: DeliveryPlan) {
+    const { count } = await this.prisma.notificationDelivery.createMany({
+      data: [{ notificationId, channel: TELEGRAM, userId, sendAfter: sendAt }],
       skipDuplicates: true,
     });
-    return this.find(notificationId);
+    const created = count === 1;
+    if (created && external === 'deferred') await this.hold(notificationId, userId, sendAt);
+    const delivery = await this.find(notificationId);
+    return delivery && { ...delivery, created };
+  }
+
+  /** What quiet time is decided on right now; null when the person is gone. */
+  findQuietSettings(userId: string): Promise<QuietSettings | null> {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { dndUntil: true, tz: true, workHours: true },
+    });
+  }
+
+  /**
+   * Lets a waiting delivery wait until quiet time ends, at the first moment from then on that is a full
+   * step away from every other waiting delivery of the person (UL-358). A count of them or the last one
+   * would not do: rows leave, are held again, or still wait for another end. Returns its new time, or
+   * null when it does not wait any more.
+   */
+  async hold(notificationId: string, userId: string, until: Date): Promise<Date | null> {
+    const from = until.toISOString();
+    return this.withPlaces(userId, async (tx) => {
+      const [held] = await tx.$queryRaw<{ sendAfter: Date }[]>`
+        WITH step AS (
+          SELECT ${from}::timestamptz AS start,
+            ${HELD_SPACING_MS}::int * interval '1 millisecond' AS length
+        ), taken AS (
+          SELECT send_after AS at, lead(send_after) OVER (ORDER BY send_after) AS next
+          FROM notification_deliveries, step
+          WHERE user_id = ${userId}::uuid AND state = 'PENDING' AND channel = 'TELEGRAM'
+            AND notification_id <> ${notificationId}::uuid AND send_after > start - length
+        ), free AS (
+          SELECT start AS at FROM step
+          WHERE NOT EXISTS (SELECT 1 FROM taken WHERE taken.at < start + length)
+          UNION ALL
+          SELECT at + length FROM taken, step WHERE next IS NULL OR next >= at + 2 * length
+        )
+        UPDATE notification_deliveries SET send_after = (SELECT min(at) FROM free)
+        WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
+        RETURNING send_after AS "sendAfter"`;
+      return held?.sendAfter ?? null;
+    });
+  }
+
+  /**
+   * All waiting deliveries of a person. The held ones, oldest first, get new times from `from` on; one
+   * whose time has come keeps it, as its job may be between two tries (UL-358).
+   *
+   * The same change may come twice, while the first messages leave. So the new times start a full step
+   * after the last one that is due, and not before a held one that is at most a step away: that one
+   * keeps its distance from a message that was sent already, which no index finds by its person.
+   */
+  moveHeld(userId: string, from: Date, now: Date): Promise<WaitingDelivery[]> {
+    return this.withPlaces(
+      userId,
+      (tx) => tx.$queryRaw<WaitingDelivery[]>`
+      WITH waiting AS (
+        SELECT notification_id, send_after, send_after > ${now.toISOString()}::timestamptz AS held
+        FROM notification_deliveries
+        WHERE user_id = ${userId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
+        ORDER BY notification_id FOR UPDATE
+      ), step AS (
+        SELECT ${from.toISOString()}::timestamptz AS start,
+          ${HELD_SPACING_MS}::int * interval '1 millisecond' AS length
+      ), first AS (
+        SELECT greatest(
+          start,
+          (SELECT max(send_after) FROM waiting WHERE NOT held) + length,
+          (SELECT min(send_after) FROM waiting WHERE held AND send_after <= start + length)
+        ) AS at FROM step
+      ), placed AS (
+        SELECT notification_id,
+          at + (row_number() OVER (ORDER BY notification_id) - 1) * length AS send_after
+        FROM waiting, first, step WHERE held
+      ), moved AS (
+        UPDATE notification_deliveries d SET send_after = placed.send_after
+        FROM placed WHERE d.notification_id = placed.notification_id AND d.channel = 'TELEGRAM'
+        RETURNING d.notification_id, d.send_after
+      )
+      SELECT notification_id::text AS "notificationId", send_after AS "sendAfter", true AS held
+      FROM moved
+      UNION ALL
+      SELECT notification_id::text, send_after, false FROM waiting WHERE NOT held`,
+    );
+  }
+
+  /**
+   * One at a time gives out times to a person's deliveries: two at once would not see each other's. The
+   * lock is a statement of its own, so the next one reads what the holder before it wrote.
+   */
+  private withPlaces<T>(
+    userId: string,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`telegram_places:${userId}`}))`;
+      return work(tx);
+    });
   }
 
   find(notificationId: string) {
     return this.prisma.notificationDelivery.findUnique({
       where: { notificationId_channel: { notificationId, channel: TELEGRAM } },
-      select: { state: true, sendAfter: true },
+      select: { userId: true, state: true, sendAfter: true },
     });
   }
 
   /**
    * The last step before the call. False: another worker has it, it is over, or since the message was
    * composed the notification was read, the chat unlinked or changed, or the account closed.
+   *
+   * Nor if any setting of quiet time differs from the ones the caller decided on (UL-358). Equality, not
+   * `dnd_until <= now()`: it covers the hours and the zone too, and does not compare two clocks.
    */
-  async claim(notificationId: string, chatId: bigint): Promise<boolean> {
+  async claim(notificationId: string, chatId: bigint, quiet: QuietSettings): Promise<boolean> {
+    const workHours = quiet.workHours === null ? null : JSON.stringify(quiet.workHours);
     const count = await this.prisma.$executeRaw`
       UPDATE notification_deliveries SET state = 'SENDING', updated_at = now()
       WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
         AND EXISTS (
           SELECT 1 FROM notifications n JOIN users u ON u.id = n.user_id
           WHERE n.id = ${notificationId}::uuid AND n.read_at IS NULL
-            AND u.telegram_chat_id = ${chatId}::bigint AND u.deactivated_at IS NULL)`;
+            AND u.telegram_chat_id = ${chatId}::bigint AND u.deactivated_at IS NULL
+            AND u.dnd_until IS NOT DISTINCT FROM ${quiet.dndUntil?.toISOString() ?? null}::timestamptz
+            AND u.tz = ${quiet.tz}
+            AND NULLIF(u.work_hours, 'null'::jsonb) IS NOT DISTINCT FROM ${workHours}::jsonb)`;
     return count === 1;
   }
 
@@ -214,6 +335,11 @@ export class NotificationDeliveryRepository {
 export interface OverdueDelivery {
   notificationId: string;
   sendAfter: Date;
+}
+
+export interface WaitingDelivery extends OverdueDelivery {
+  /** Its time had not come yet, and is a new one now. */
+  held: boolean;
 }
 
 const FIRST: OverdueDelivery = {

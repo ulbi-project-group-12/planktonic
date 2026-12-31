@@ -3,6 +3,7 @@ import { AccessModule } from '../../core/access/access.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
 import { TelegramWorkerModule } from '../telegram/telegram.worker-module.js';
+import { DeliveryScheduleService } from './delivery/delivery-schedule.service.js';
 import { NotificationDeliveryProcessor } from './delivery/notification-delivery.processor.js';
 import { NotificationDeliveryRepository } from './delivery/notification-delivery.repository.js';
 import { TelegramMessageService } from './delivery/telegram-message.service.js';
@@ -40,6 +41,7 @@ import { ThreadDigestRepository } from './thread-digest.repository.js';
     // Delivery outside the app (UL-356): Telegram.
     NotificationDeliveryRepository,
     TelegramMessageService,
+    DeliveryScheduleService,
     NotificationDeliveryProcessor,
     TelegramSendProcessor,
   ],

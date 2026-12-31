@@ -122,6 +122,14 @@ export const NotificationCreatedPayloadSchema = z.object({ notificationId: z.uui
 export type NotificationCreatedPayload = z.infer<typeof NotificationCreatedPayloadSchema>;
 
 /**
+ * `quiet_time.changed` (UL-358): a person set or cleared "do not disturb", or changed the working hours
+ * or the time zone. The id only: the settings are read again when it is handled.
+ */
+export const QuietTimeChangedPayloadSchema = z.object({ userId: z.uuid() });
+
+export type QuietTimeChangedPayload = z.infer<typeof QuietTimeChangedPayloadSchema>;
+
+/**
  * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
  * the transaction that disabled 2FA. The recovery row is already final when the job runs, so the
  * letter is a pure notification; the idempotency key deduplicates a retried send.
@@ -267,6 +275,17 @@ export const OUTBOX_EVENTS = {
     job: 'created',
     payload: NotificationCreatedPayloadSchema,
     options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Quiet time changed (UL-358), in the transaction of the setting: what waits for its end moves to the
+   * new one. Every change has a job of its own, never shared: one made while an earlier job runs would
+   * be missed. Safe to repeat, and repeated for 40 minutes: nothing else notices a job that sleeps on.
+   */
+  'quiet_time.changed': route({
+    queue: QUEUES.notifyDeliver,
+    job: 'reschedule',
+    payload: QuietTimeChangedPayloadSchema,
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second

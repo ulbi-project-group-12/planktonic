@@ -77,8 +77,10 @@ happens after a failure is in [notifications.md](notifications.md#delivery-outsi
   direct message" with the link: no text, no author.
 - The worker needs the same two variables as the api. Without them it writes no delivery.
 - Specs never reach Telegram: `apps/api/test/no-telegram.setup.ts` refuses the call in every test run.
-- Not here yet: Do not disturb and working hours (UL-358), the limits of the Bot API and a person who
-  blocked the bot while the webhook was away (UL-357).
+- In Do not disturb and outside working hours a message waits for the next allowed moment (UL-358,
+  [rule A6](notifications.md#rules-for-every-type)).
+- Not here yet: the limits of the Bot API and a person who blocked the bot while the webhook was away
+  (UL-357).
 
 ## Variables
 

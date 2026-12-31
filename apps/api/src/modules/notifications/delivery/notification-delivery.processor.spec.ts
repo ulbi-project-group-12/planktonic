@@ -1,14 +1,18 @@
 // Which notifications get a Telegram delivery, and what the sweep repairs (UL-356), with fakes.
 import { Logger } from '@nestjs/common';
-import type { Job, Queue } from 'bullmq';
+import type { Job, JobsOptions, Queue } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelegramSender } from '../../telegram/telegram-sender.js';
+import type { DeliveryPlan } from '../quiet-time.js';
 import {
   DELIVERY_MAX_AGE_MS,
+  LONGEST_BACKOFF_MS,
+  type QuietSettings,
   type TelegramSendJob,
   telegramJobId,
   telegramJobOptions,
 } from './delivery.js';
+import { DeliveryScheduleService } from './delivery-schedule.service.js';
 import {
   DELIVERY_SWEEP_GRACE_MS,
   DELIVERY_SWEEP_MAX_ROWS,
@@ -29,7 +33,13 @@ const stored = {
   type: 'mention',
   readAt: null as Date | null,
   createdAt: new Date(),
-  user: { telegramChatId: 1n as bigint | null, deactivatedAt: null as Date | null },
+  user: {
+    telegramChatId: 1n as bigint | null,
+    deactivatedAt: null as Date | null,
+    dndUntil: null as Date | null,
+    tz: 'UTC',
+    workHours: null as unknown,
+  },
 };
 
 function setup({
@@ -38,16 +48,32 @@ function setup({
   enabled = true,
   overdue = [],
   jobState = 'unknown',
+  created = true,
+  held = true,
+  jobDelay = 0,
+  latest = row?.user,
 }: {
   row?: typeof stored | null;
   state?: string;
   enabled?: boolean;
   overdue?: OverdueDelivery[];
   jobState?: string;
+  /** False: an earlier run opened the row. */
+  created?: boolean;
+  held?: boolean;
+  jobDelay?: number;
+  /** The settings as they are after the job was added. */
+  latest?: QuietSettings;
 } = {}) {
   const deliveries = {
     findNotification: vi.fn().mockResolvedValue(row),
-    open: vi.fn().mockResolvedValue({ state, sendAfter: new Date() }),
+    open: vi.fn((_id: string, _user: string, { sendAt }: DeliveryPlan) =>
+      Promise.resolve({ state, sendAfter: sendAt, created }),
+    ),
+    findQuietSettings: vi.fn().mockResolvedValue(latest),
+    moveHeld: vi.fn((_user: string, from: Date) =>
+      Promise.resolve([{ notificationId: ID, sendAfter: from, held }]),
+    ),
     failInterrupted: vi.fn().mockResolvedValue(0),
     giveUpOld: vi.fn().mockResolvedValue(0),
     listOverdue: vi.fn<NotificationDeliveryRepository['listOverdue']>((_ms, limit, after) => {
@@ -56,6 +82,7 @@ function setup({
     }),
   };
   const calls: string[] = [];
+  const changeDelay = vi.fn().mockResolvedValue(undefined);
   const sends = {
     add: vi.fn((_name: string, data: TelegramSendJob) => {
       calls.push(`add ${data.notificationId}`);
@@ -66,17 +93,27 @@ function setup({
       return Promise.resolve(1);
     }),
     getJobState: vi.fn().mockResolvedValue(jobState),
+    getJob: vi.fn().mockResolvedValue({
+      delay: jobDelay,
+      changeDelay,
+      isDelayed: () => Promise.resolve(jobState === 'delayed'),
+    }),
   };
   const upsertJobScheduler = vi.fn().mockResolvedValue(undefined);
   const processor = new NotificationDeliveryProcessor(
     deliveries as unknown as NotificationDeliveryRepository,
     { enabled } as TelegramSender,
+    new DeliveryScheduleService(
+      deliveries as unknown as NotificationDeliveryRepository,
+      sends as unknown as Queue<TelegramSendJob>,
+      {} as Queue,
+    ),
     { upsertJobScheduler } as unknown as Queue,
     sends as unknown as Queue<TelegramSendJob>,
   );
   const run = (name: string) =>
-    processor.process({ name, data: { notificationId: ID } } as unknown as Job);
-  return { processor, deliveries, sends, calls, upsertJobScheduler, run };
+    processor.process({ name, data: { notificationId: ID, userId: USER } } as unknown as Job);
+  return { processor, deliveries, sends, calls, changeDelay, upsertJobScheduler, run };
 }
 
 beforeEach(() => {
@@ -92,7 +129,11 @@ describe('a new notification (UL-356)', () => {
   it('opens a delivery and queues one job under the id of the notification', async () => {
     const { deliveries, sends, run } = setup();
     await run('created');
-    expect(deliveries.open).toHaveBeenCalledExactlyOnceWith(ID, USER);
+    expect(deliveries.open).toHaveBeenCalledExactlyOnceWith(
+      ID,
+      USER,
+      expect.objectContaining({ external: 'now' }),
+    );
     expect(sends.add).toHaveBeenCalledExactlyOnceWith(
       'send',
       { notificationId: ID },
@@ -145,6 +186,134 @@ describe('a new notification (UL-356)', () => {
   });
 });
 
+describe('a new notification in quiet time (UL-358)', () => {
+  const weekdays = { days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' };
+  const HOUR_MS = 60 * 60_000;
+
+  /** Delivers at `now` and returns when the job runs, as UTC. */
+  async function runsAt(now: string, user: Partial<QuietSettings>): Promise<string> {
+    vi.useFakeTimers({ now: new Date(now) });
+    const row = { ...stored, createdAt: new Date(now), user: { ...stored.user, ...user } };
+    const { sends, deliveries, run } = setup({ row });
+    await run('created');
+    const [, , options] = sends.add.mock.calls[0] as unknown as [string, unknown, JobsOptions];
+    const at = new Date(Date.now() + (options.delay ?? 0));
+    // The row and the job name the same moment.
+    expect(deliveries.open.mock.calls[0]?.[2].sendAt).toEqual(at);
+    return at.toISOString();
+  }
+
+  it('inside working hours without "do not disturb" the job has no delay', async () => {
+    const now = '2026-12-10T10:00:00.000Z';
+    await expect(runsAt(now, { workHours: weekdays })).resolves.toBe(now);
+  });
+
+  it('during "do not disturb" the job is delayed to its end', async () => {
+    const dndUntil = new Date('2026-12-10T12:30:00.000Z');
+    await expect(runsAt('2026-12-10T10:00:00.000Z', { dndUntil })).resolves.toBe(
+      dndUntil.toISOString(),
+    );
+  });
+
+  it.each([
+    // 23:00 on Thursday in Tokyo is the afternoon in UTC.
+    ['Asia/Tokyo', '2026-12-10T14:00:00.000Z', '2026-12-11T00:00:00.000Z'],
+    // Friday evening, and Monday morning after the clocks went forward on Sunday: UTC-5, not UTC-6.
+    ['America/Chicago', '2027-03-13T01:00:00.000Z', '2027-03-15T14:00:00.000Z'],
+    ['Europe/Moscow', '2026-12-11T16:00:00.000Z', '2026-12-14T06:00:00.000Z'],
+  ])(
+    'outside working hours it is delayed to the next start in the zone %s',
+    async (tz, now, at) => {
+      await expect(runsAt(now, { tz, workHours: weekdays })).resolves.toBe(at);
+    },
+  );
+
+  it('"do not disturb" that ends outside working hours waits for the hours', async () => {
+    const dndUntil = new Date('2026-12-10T20:00:00.000Z');
+    await expect(
+      runsAt('2026-12-10T10:00:00.000Z', { dndUntil, workHours: weekdays }),
+    ).resolves.toBe('2026-12-11T09:00:00.000Z');
+  });
+
+  it('working hours that cannot be read hold nothing', async () => {
+    const now = '2026-12-10T22:00:00.000Z';
+    await expect(runsAt(now, { workHours: { days: 'all' } })).resolves.toBe(now);
+  });
+
+  it('"do not disturb" cleared before the job was added sends at once', async () => {
+    const dndUntil = new Date(Date.now() + HOUR_MS);
+    const row = { ...stored, user: { ...stored.user, dndUntil } };
+    const { deliveries, changeDelay, run } = setup({ row, latest: stored.user });
+    await run('created');
+    expect(deliveries.moveHeld).toHaveBeenCalledExactlyOnceWith(
+      USER,
+      expect.any(Date),
+      expect.any(Date),
+    );
+    expect(changeDelay).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('a held row of an earlier run is placed again by the settings of now', async () => {
+    const dndUntil = new Date(Date.now() + HOUR_MS);
+    const row = { ...stored, user: { ...stored.user, dndUntil } };
+    const first = setup({ row });
+    await first.run('created');
+    expect(first.deliveries.moveHeld).not.toHaveBeenCalled();
+    const again = setup({ row, created: false });
+    await again.run('created');
+    expect(again.deliveries.moveHeld).toHaveBeenCalledOnce();
+  });
+
+  it('changed settings move the held messages of that person', async () => {
+    const { deliveries, run } = setup();
+    await run('reschedule');
+    expect(deliveries.moveHeld).toHaveBeenCalledExactlyOnceWith(
+      USER,
+      expect.any(Date),
+      expect.any(Date),
+    );
+  });
+});
+
+describe('the second look after a job was put to sleep (UL-358)', () => {
+  it.each([
+    ['PENDING', 1],
+    ['SKIPPED', 0],
+  ])('a row that got another time and is %s: its job is moved %i times', async (state, moves) => {
+    const until = new Date(Date.now() + 60 * 60_000);
+    const settings = { dndUntil: until, tz: 'UTC', workHours: null };
+    const changeDelay = vi.fn().mockResolvedValue(undefined);
+    const find = () => Promise.resolve({ userId: USER, state, sendAfter: new Date() });
+    const schedules = new DeliveryScheduleService(
+      {
+        find,
+        findQuietSettings: () => Promise.resolve(settings),
+      } as unknown as NotificationDeliveryRepository,
+      { getJob: () => Promise.resolve({ changeDelay }) } as unknown as Queue<TelegramSendJob>,
+      {} as Queue,
+    );
+    await schedules.recheckHeld(ID, until, USER, settings);
+    expect(changeDelay).toHaveBeenCalledTimes(moves);
+  });
+});
+
+describe('a reschedule left to a job of its own (UL-358)', () => {
+  it('is the job of the event, with its tries', async () => {
+    const add = vi.fn().mockResolvedValue(undefined);
+    const schedules = new DeliveryScheduleService(
+      {} as NotificationDeliveryRepository,
+      {} as Queue<TelegramSendJob>,
+      { add } as unknown as Queue,
+    );
+    await schedules.rescheduleLater(USER);
+    expect(add).toHaveBeenCalledExactlyOnceWith(
+      'reschedule',
+      { userId: USER },
+      { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
+    );
+  });
+});
+
 describe('the sweep of deliveries (UL-356)', () => {
   const lost: OverdueDelivery = { notificationId: ID, sendAfter: new Date(0) };
 
@@ -165,6 +334,24 @@ describe('the sweep of deliveries (UL-356)', () => {
       expect(calls).toEqual([]);
     },
   );
+
+  it.each([
+    ['sleeps until an older end of quiet time', LONGEST_BACKOFF_MS + 1, true],
+    ['waits between two tries', LONGEST_BACKOFF_MS, false],
+  ])('a due row whose job %s (UL-358)', async (_name, jobDelay, woken) => {
+    // The same rule for the sweep and for changed settings.
+    for (const name of ['sweep', 'reschedule']) {
+      const { calls, changeDelay, run } = setup({
+        overdue: [lost],
+        jobState: 'delayed',
+        held: false,
+        jobDelay,
+      });
+      await run(name);
+      expect(changeDelay.mock.calls).toEqual(woken ? [[0]] : []);
+      expect(calls).toEqual([]);
+    }
+  });
 
   it('ends interrupted and very late rows by their age', async () => {
     const { deliveries, run } = setup();

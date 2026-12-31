@@ -1,16 +1,22 @@
 import { Processor } from '@nestjs/bullmq';
-import type { Job } from 'bullmq';
+import { DelayedError, type Job } from 'bullmq';
 import { QUEUES } from '../../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../../core/queue/queue-processor.js';
 import { TelegramSender } from '../../telegram/telegram-sender.js';
 import {
   DELIVERY_MAX_AGE_MS,
+  planSend,
+  type QuietSettings,
   type SkipReason,
   type TelegramSendJob,
   TelegramSendJobSchema,
 } from './delivery.js';
+import { DeliveryScheduleService } from './delivery-schedule.service.js';
 import { NotificationDeliveryRepository } from './notification-delivery.repository.js';
 import { TelegramMessageService } from './telegram-message.service.js';
+
+/** How often one run starts over because something changed right before the claim. */
+const MAX_PASSES = 5;
 
 export type TelegramSendResult = 'sent' | 'skipped' | 'done' | 'unknown_outcome' | 'gave_up';
 
@@ -22,6 +28,9 @@ export type TelegramSendResult = 'sent' | 'skipped' | 'done' | 'unknown_outcome'
  * knows that a call was started and lost its end: it is not made again. The center still has the
  * notification, and a message that comes twice is the worse mistake.
  *
+ * In quiet time the job goes back to sleep without spending a try (UL-358). That is decided on settings
+ * the claim compares again, so a "do not disturb" switched on in between keeps the message in.
+ *
  * Only a call that surely delivered nothing is tried again. A provider of `WorkerModule` only.
  */
 // One at a time: the pace Telegram allows is the matter of UL-357.
@@ -31,11 +40,15 @@ export class TelegramSendProcessor extends QueueProcessor {
     private readonly deliveries: NotificationDeliveryRepository,
     private readonly messages: TelegramMessageService,
     private readonly sender: TelegramSender,
+    private readonly schedules: DeliveryScheduleService,
   ) {
     super();
   }
 
-  async process(job: Job<TelegramSendJob, TelegramSendResult>): Promise<TelegramSendResult> {
+  async process(
+    job: Job<TelegramSendJob, TelegramSendResult>,
+    token?: string,
+  ): Promise<TelegramSendResult> {
     const { notificationId } = TelegramSendJobSchema.parse(job.data);
     const delivery = await this.deliveries.find(notificationId);
     if (delivery?.state === 'SENDING') return this.unknown(notificationId, 'interrupted');
@@ -45,16 +58,36 @@ export class TelegramSendProcessor extends QueueProcessor {
       return this.skip(notificationId, 'too_old');
     }
 
-    const message = await this.messages.compose(notificationId);
-    if ('skip' in message) return this.skip(notificationId, message.skip);
-    // Nothing between the claim and the call: what fails before the claim is safe to repeat.
-    if (!(await this.deliveries.claim(notificationId, message.chatId))) {
-      // Another worker's row, or something changed since: then compose says what. A skip moves only a
-      // PENDING row, and one that is still to be sent (a new chat) is queued again by the sweep.
-      const now = await this.messages.compose(notificationId);
-      return 'skip' in now ? this.skip(notificationId, now.skip) : 'done';
+    const { userId } = delivery;
+    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+      const quiet = await this.deliveries.findQuietSettings(userId);
+      if (quiet === null) return 'done'; // The row went with the person.
+      const { external, sendAt } = planSend(quiet, new Date());
+      // Before the reasons to skip: a chat or a right that is missing now may be back by then.
+      if (external === 'deferred') return this.hold(job, token, userId, quiet, sendAt);
+
+      const message = await this.messages.compose(notificationId);
+      if ('skip' in message) return this.skip(notificationId, message.skip);
+      // The working day may have ended while the text was composed.
+      if (planSend(quiet, new Date()).external === 'deferred') continue;
+      // Nothing between the claim and the call: what fails before the claim is safe to repeat.
+      if (await this.deliveries.claim(notificationId, message.chatId, quiet)) {
+        return this.call(job, message);
+      }
+      // Another worker's row, or something changed since: then the next pass finds out what.
+      if ((await this.deliveries.find(notificationId))?.state !== 'PENDING') return 'done';
     }
-    const outcome = await this.sender.send(message.chatId, message.text);
+    // BullMQ tries again, and after the last try the sweep does.
+    throw new Error('The delivery changed again and again before it could be sent');
+  }
+
+  /** The one call of a claimed row, and what its answer makes of the row. */
+  private async call(
+    job: Job<TelegramSendJob, TelegramSendResult>,
+    { chatId, text }: { chatId: bigint; text: string },
+  ): Promise<TelegramSendResult> {
+    const { notificationId } = job.data;
+    const outcome = await this.sender.send(chatId, text);
 
     switch (outcome.kind) {
       case 'sent':
@@ -72,6 +105,33 @@ export class TelegramSendProcessor extends QueueProcessor {
         // BullMQ tries again. The message is ours: it is logged and kept in Redis.
         throw new Error(`Telegram did not take the message: ${outcome.reason}`);
     }
+  }
+
+  /** Sleeps until quiet time is over. The row first: the sweep and the age cap go by it. */
+  private async hold(
+    job: Job<TelegramSendJob, TelegramSendResult>,
+    token: string | undefined,
+    userId: string,
+    quiet: QuietSettings,
+    until: Date,
+  ): Promise<'done'> {
+    const { notificationId } = job.data;
+    const sendAfter = await this.deliveries.hold(notificationId, userId, until);
+    if (sendAfter === null) return 'done';
+    await job.moveToDelayed(sendAfter.getTime(), token);
+    // The job sleeps already: a failure from here on would not run it again. A job that does run again
+    // looks instead, or this one could sleep until an end that was taken back.
+    const failed = (what: string) => (error: unknown) => {
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Telegram delivery ${notificationId}: ${what} (${why})`);
+    };
+    try {
+      await this.schedules.recheckHeld(notificationId, sendAfter, userId, quiet);
+    } catch (error) {
+      failed('quiet time not checked again, left to a job')(error);
+      await this.schedules.rescheduleLater(userId).catch(failed('that job was not added'));
+    }
+    throw new DelayedError();
   }
 
   private async skip(notificationId: string, reason: SkipReason): Promise<'skipped'> {

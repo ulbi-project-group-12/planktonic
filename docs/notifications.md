@@ -287,6 +287,23 @@ that moment, so it is the latest edit. A skip is not an error and is not retried
 user's IANA time zone) the external send is delayed to the next allowed moment (UL-358) and
 re-checked by A5 when it runs. The row is visible in the center at once.
 
+- The end of Do not disturb counts first, then the next working interval in `User.tz`. Settings and
+  zone are those of the moment of each check; a job never carries them.
+- The settings are read when the delivery is opened and again right before the send. A job that wakes
+  inside a Do not disturb set later, or after the hours moved, waits again; that costs none of its tries.
+- Quiet time that ends earlier counts too: Do not disturb cleared or shortened, other hours, another
+  zone. The change writes a `quiet_time.changed` outbox event with it (the same value saved again
+  writes none), and the worker moves what is held within a few seconds.
+- What one person's quiet time held is planned one by one, at times 1.5 seconds apart: Telegram takes
+  about one message a second in a chat. Every held message has a time of its own, however many there
+  are: 1000 of them take 25 minutes. That is the plan, not a limit on the calls: after an outage several
+  that are due may leave one right after another. The pace of the calls is the matter of UL-357. As a
+  rule the oldest goes first; two that were made at the same moment may change places. There is no
+  summary message instead. What was read in the center meanwhile is not sent.
+- Waiting for quiet time to end is not lateness: nothing is dropped for its age, also after a weekend.
+- A `standup_reminder` waits like the rest, and is skipped when its day is over by then (A5). The
+  standup's zone says when to remind, the person's quiet time when Telegram may speak.
+
 **A7. Closed channels and DMs never leak text outside.** For a private channel or a direct
 message, Telegram and push get only "New mention in #channel" or "New mention in a direct
 message" plus a deep link. Public channels may carry a short preview. Logs never carry message
@@ -314,18 +331,25 @@ Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `
 
 1. The outbox relays `notification.created` to `notify.deliver`. When a bot is configured, the type has
    a text and the person has a linked chat, it writes one `notification_deliveries` row (`PENDING`) and
-   adds the `telegram.send` job. A repeat of the event finds the row and only makes sure of the job.
+   adds the `telegram.send` job. In quiet time `send_after` is its end and the job is delayed until then
+   (rule A6). A repeat of the event finds the row and only makes sure of the job.
 2. `telegram.send` reads everything again (rule A5), builds the text (rule A7), then takes the row
    (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once. The `UPDATE` also
-   requires that the notification is still unread and the chat still linked.
+   requires that the notification is still unread, the chat still linked, and Do not disturb, the hours
+   and the zone still the ones quiet time was checked with. If not, the run starts over.
+3. A change of quiet time (`quiet_time.changed`) gives every held row of that person its new time, and
+   moves its job. Whoever puts a job to sleep reads the settings once more after it, and the send step
+   also its row, so a change made in that moment is not missed. If that read fails, a `reschedule` job is
+   left to repeat it. In that rare case, or when a worker dies in it, a job with less than 40 seconds to
+   sleep sleeps them out.
 
-| State     | Meaning                                                                                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PENDING` | Waits for its job, or for the next of its 5 tries                                                                                                                                                                              |
-| `SENDING` | The call was started                                                                                                                                                                                                           |
-| `SENT`    | Telegram took the message                                                                                                                                                                                                      |
-| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                              |
-| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a 5xx answer, a worker that died): not made again |
+| State     | Meaning                                                                                                                                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PENDING` | Waits for its job, for the end of quiet time, or for the next of its 5 tries                                                                                                                                                                     |
+| `SENDING` | The call was started                                                                                                                                                                                                                             |
+| `SENT`    | Telegram took the message                                                                                                                                                                                                                        |
+| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                                                |
+| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day past `send_after`. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a 5xx answer, a worker that died): not made again |
 
 **At most one message.** The Bot API has no idempotency key, so a call without an answer may have
 delivered. It is not repeated: the row in the center is still there, and a message that comes twice is
@@ -346,8 +370,9 @@ the task has another assignee, is not blocked any more, is done or has another d
 the standup is over.
 
 **The sweep** runs every minute. A `PENDING` row two minutes past `send_after` whose job is gone gets
-a new one; a waiting or delayed job is left alone. `SENDING` for two minutes ends `unknown_outcome`,
-and `PENDING` for more than a day `gave_up`.
+a new one; a waiting job, or one between two tries, is left alone. A job that still sleeps for longer
+than any pause between tries is woken: a worker died after it moved the row and before the job. `SENDING`
+for two minutes ends `unknown_outcome`, and `PENDING` for more than a day past `send_after` `gave_up`.
 
 **Only new notifications.** Nothing is sent for one that has no event, so for none made before this was
 deployed, and an event more than a day old is dropped. A worker of an older version writes no event,
