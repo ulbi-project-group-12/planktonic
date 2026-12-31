@@ -445,6 +445,9 @@ describe('ProjectMembersSection role, remove and leave', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     let dialog = screen.getByRole('dialog', { name: 'Remove from project?' });
     expect(dialog).toHaveTextContent('Bob Member');
+    expect(dialog).toHaveTextContent(
+      'their tasks in it will have no assignee. They can be added back later',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(deleted).toEqual([]);
@@ -497,6 +500,7 @@ describe('ProjectMembersSection role, remove and leave', () => {
     await user.click(screen.getByRole('button', { name: 'Actions: Bob Member' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove from project?' });
+    expect(dialog).toHaveTextContent('their tasks in it will have no assignee');
     expect(dialog).toHaveTextContent('only after their account is unblocked');
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
 

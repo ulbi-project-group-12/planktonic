@@ -114,7 +114,8 @@ someone banned and unbanned within moments may get only the second one.
 - Memberships and roles stay, and a banned member can be removed from a workspace, a project and a
   PRIVATE channel like any other one, by the same people (UL-1097). The member lists hide them; with
   `?includeBlocked=true` whoever may remove them gets them marked `blocked`, and anybody else the usual
-  answer, so nobody else learns of the ban (UL-1106). A workspace whose only owner is
+  answer, so nobody else learns of the ban (UL-1106). One exception: a workspace admin also gets a
+  banned owner in the workspace list, though they cannot remove one. A workspace whose only owner is
   banned keeps working; the next section says how it gets another owner.
 - Scheduled messages that come due during the ban become `FAILED` and are not sent by an unban.
 - Sign-in answers `403 auth.account_blocked`, and only after a proven identity (password, passkey or an

@@ -202,7 +202,7 @@ function privateChannelStory(canManageChannel: boolean): Story {
     loaders: [
       async () => {
         let left = false;
-        let blockedRemoved = false;
+        const removed = new Set<unknown>();
         await startApiMocks({
           workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
           handlers: [
@@ -226,8 +226,8 @@ function privateChannelStory(canManageChannel: boolean): Story {
               left = true;
               return new HttpResponse(null, { status: 204 });
             }),
-            http.delete(`${channelUrl}/members/:userId`, () => {
-              blockedRemoved = true;
+            http.delete(`${channelUrl}/members/:userId`, ({ params }) => {
+              removed.add(params.userId);
               return new HttpResponse(null, { status: 204 });
             }),
             http.post(`${channelUrl}/invites`, async ({ request }) => {
@@ -241,8 +241,10 @@ function privateChannelStory(canManageChannel: boolean): Story {
                 { status: 201 },
               );
             }),
-            http.get(`${channelUrl}/members`, () =>
-              HttpResponse.json({
+            http.get(`${channelUrl}/members`, ({ request }) => {
+              const includeBlocked =
+                new URL(request.url).searchParams.get('includeBlocked') === 'true';
+              return HttpResponse.json({
                 canInvite: canManageChannel,
                 inviteCandidates: canManageChannel
                   ? [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }]
@@ -260,8 +262,8 @@ function privateChannelStory(canManageChannel: boolean): Story {
                     role: canManageChannel ? 'MEMBER' : 'ADMIN',
                     canRemove: canManageChannel,
                   },
-                  // Listed only for whoever may remove them (UL-1106).
-                  ...(canManageChannel && !blockedRemoved
+                  // Listed only for whoever may remove them, and only when asked for (UL-1106).
+                  ...(canManageChannel && includeBlocked
                     ? [
                         {
                           userId: '019a8f00-0000-7000-8000-000000000203',
@@ -272,9 +274,9 @@ function privateChannelStory(canManageChannel: boolean): Story {
                         },
                       ]
                     : []),
-                ],
-              }),
-            ),
+                ].filter(({ userId }) => !removed.has(userId)),
+              });
+            }),
           ],
         });
         return {};

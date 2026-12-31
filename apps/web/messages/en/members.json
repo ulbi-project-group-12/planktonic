@@ -109,8 +109,8 @@
     },
     "removeDialog": {
       "title": "Remove from project?",
-      "body": "{name} will lose access to this project. They can be added back later.",
-      "bodyBlocked": "{name} will lose access to this project. They can be added back only after their account is unblocked.",
+      "body": "{name} will lose access to this project, and their tasks in it will have no assignee. They can be added back later.",
+      "bodyBlocked": "{name} will lose access to this project, and their tasks in it will have no assignee. They can be added back only after their account is unblocked.",
       "failed": "Couldn’t remove the member"
     },
     "leave": {

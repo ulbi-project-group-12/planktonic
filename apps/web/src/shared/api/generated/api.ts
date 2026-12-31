@@ -10132,7 +10132,7 @@ export const getWorkspaceListMembersUrl = (slug: string, params?: WorkspaceListM
 };
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List workspace members
  */
 export const workspaceListMembers = async (
@@ -10191,7 +10191,7 @@ export type WorkspaceListMembersQueryError = ErrorType<
 >;
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List workspace members
  */
 export function useWorkspaceListMembers<
@@ -10217,7 +10217,7 @@ export function useWorkspaceListMembers<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List workspace members
  */
 export function useWorkspaceListMembers<
@@ -10243,7 +10243,7 @@ export function useWorkspaceListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List workspace members
  */
 export function useWorkspaceListMembers<
@@ -10261,7 +10261,7 @@ export function useWorkspaceListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List workspace members
  */
 export function useWorkspaceListMembers<
@@ -11200,7 +11200,7 @@ export const getProjectListMembersUrl = (
 };
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List project members
  */
 export const projectListMembers = async (
@@ -11262,7 +11262,7 @@ export type ProjectListMembersQueryError = ErrorType<
 >;
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List project members
  */
 export function useProjectListMembers<
@@ -11289,7 +11289,7 @@ export function useProjectListMembers<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List project members
  */
 export function useProjectListMembers<
@@ -11318,7 +11318,7 @@ export function useProjectListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List project members
  */
 export function useProjectListMembers<
@@ -11337,7 +11337,7 @@ export function useProjectListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List project members
  */
 export function useProjectListMembers<
@@ -13947,7 +13947,7 @@ export const getChannelListMembersUrl = (
 };
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List members of a project channel
  */
 export const channelListMembers = async (
@@ -14010,7 +14010,7 @@ export type ChannelListMembersQueryError = ErrorType<
 >;
 
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List members of a project channel
  */
 export function useChannelListMembers<
@@ -14035,7 +14035,7 @@ export function useChannelListMembers<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List members of a project channel
  */
 export function useChannelListMembers<
@@ -14062,7 +14062,7 @@ export function useChannelListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List members of a project channel
  */
 export function useChannelListMembers<
@@ -14079,7 +14079,7 @@ export function useChannelListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing.
+ * Members whose account is blocked are not listed. With `includeBlocked=true` a caller who may remove them gets them too, with `blocked: true`; for anybody else the parameter changes nothing. In the workspace list an admin also gets a blocked owner, whom they cannot remove.
  * @summary List members of a project channel
  */
 export function useChannelListMembers<
