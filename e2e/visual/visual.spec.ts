@@ -135,6 +135,26 @@ test.describe('narrow', () => {
     return card;
   }
 
+  // UL-836: a saved deadline must not move what is below it.
+  for (const locale of ['en', 'ru']) {
+    test(`the card keeps its height in every state of the deadline, ${locale}`, async ({
+      page,
+    }) => {
+      const heights: (number | undefined)[] = [];
+      for (const state of ['due-none', 'due-later', 'due-overdue']) {
+        await open(page, `pages-taskcard--${state}`, 'light', locale);
+        const card = page.getByRole('article', { name: 'WEB-12' });
+        await expect(card.locator('input[type="datetime-local"]')).toBeVisible();
+        await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+        await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+        await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+        await page.evaluate(PAINTED);
+        heights.push((await card.boundingBox())?.height);
+      }
+      expect(heights).toEqual([heights[0], heights[0], heights[0]]);
+    });
+  }
+
   for (const locale of ['en', 'ru']) {
     for (const percent of [100, 200]) {
       const at = `${locale} at ${String(percent)}% text`;

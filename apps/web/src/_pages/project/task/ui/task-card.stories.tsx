@@ -120,3 +120,14 @@ export const Crowded: Story = {
   },
   loaders,
 };
+
+/** The three states of the deadline: the card is as high in each on a narrow screen. */
+export const DueNone: Story = { args: { task: { ...task, dueAt: null } }, loaders };
+export const DueLater: Story = {
+  args: { task: { ...task, dueAt: '2027-06-15T12:00:00.000Z' } },
+  loaders,
+};
+export const DueOverdue: Story = {
+  args: { task: { ...task, dueAt: '2026-11-15T12:00:00.000Z' } },
+  loaders,
+};

@@ -3,7 +3,7 @@
 import { type FocusEvent, type KeyboardEvent, useId, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { dueAtTimeZone, TaskDueDate } from '@/entities/task';
+import { TaskDueDate } from '@/entities/task';
 import { cn } from '@/shared/lib';
 import { Button, Input, Typography } from '@/shared/ui';
 import { dueAtToLocalInput, localInputToDueAt } from '../model/due-input';
@@ -99,9 +99,11 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
           className="invisible hidden flex-wrap content-start items-center justify-center gap-1 text-caption font-semibold [grid-area:1/1] @max-[19rem]:inline-flex"
         >
           <span className="size-3.5 shrink-0" />
+          {/* In UTC, or the reader's zone could turn it into a shorter one; the padding is for
+              the month names that are wider than this one. */}
           <span
-            data-text={format.dateTime(LONGEST_DATE, 'dateTime', { timeZone: dueAtTimeZone() })}
-            className="before:content-[attr(data-text)]"
+            data-text={format.dateTime(LONGEST_DATE, 'dateTime', { timeZone: 'UTC' })}
+            className="px-1 before:content-[attr(data-text)]"
           />
           <span data-text={t('due.overdue')} className="before:content-[attr(data-text)]" />
         </span>
