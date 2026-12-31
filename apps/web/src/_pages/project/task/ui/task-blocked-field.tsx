@@ -15,6 +15,7 @@ import {
   useTaskFieldMutation,
 } from '@/entities/task';
 import { Button, Field, Modal, Textarea } from '@/shared/ui';
+import { wrappingButtonClass } from './wrapping-button';
 
 interface TaskBlockedFieldProps {
   task: TaskResponse;
@@ -116,7 +117,14 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
       {/* The same height blocked or not; taller on a phone, where the actions have their own row. */}
       <div className="flex h-28 w-full items-center sm:h-20">
         {blockedReason === undefined ? null : !blockedReason ? (
-          <Button type="button" variant="secondary" size="s" disabled={saving} onClick={open}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="s"
+            disabled={saving}
+            className={wrappingButtonClass}
+            onClick={open}
+          >
             <Ban aria-hidden />
             {t('action')}
           </Button>
@@ -140,7 +148,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+            <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 self-end sm:self-center">
               <Button
                 type="button"
                 variant="secondary"
@@ -157,6 +165,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
                 variant="secondary"
                 size="s"
                 disabled={saving}
+                className={wrappingButtonClass}
                 onClick={unblock}
               >
                 {t('unblock')}

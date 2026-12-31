@@ -111,3 +111,26 @@ test.describe('phone', () => {
     });
   }
 });
+
+// UL-1104: no picture, only widths. The task card was wider than a 320 px screen, far wider with
+// large text, and jsdom cannot measure a layout.
+test.describe('narrow', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  for (const story of ['pages-taskcard--default', 'pages-taskcard--crowded']) {
+    for (const percent of [100, 200]) {
+      test(`${story} at ${String(percent)}% text does not scroll sideways`, async ({ page }) => {
+        await open(page, story, 'light');
+        await expect(page.getByRole('article')).toBeVisible();
+        await page.addStyleTag({ content: `html { font-size: ${String(percent)}% !important }` });
+        await expect
+          .poll(() =>
+            page.evaluate<number>(
+              'document.documentElement.scrollWidth - document.documentElement.clientWidth',
+            ),
+          )
+          .toBe(0);
+      });
+    }
+  }
+});

@@ -112,6 +112,7 @@ with the report, traces and the LiveKit log.
 them with the pictures in `visual/__screenshots__`: the message feed (also on a phone), a message
 row, the sidebar, the board, a board card, sign-in and the task card. They need no api and no
 database: every answer comes from the story's mocks. The list of screens is in the spec, by hand.
+The same file also checks, without pictures, that the task card does not scroll sideways at 320 px.
 
 In CI this is the workflow `visual`, run by pull requests that touch `apps/web`, `packages/config`,
 `packages/contracts`, the lockfile or the tests themselves, and by pushes to `main` that touch the

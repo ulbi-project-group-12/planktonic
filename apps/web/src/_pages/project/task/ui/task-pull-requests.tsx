@@ -8,6 +8,7 @@ import { type TaskPullRequest, useTaskPullRequests } from '@/entities/task';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { useManualPullRequestLink } from '../model/use-manual-pull-request-link';
 import { LinkPullRequestDialog, UnlinkPullRequestDialog } from './pull-request-dialogs';
+import { wrappingButtonClass } from './wrapping-button';
 
 interface TaskPullRequestsProps {
   workspaceSlug: string;
@@ -63,26 +64,31 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       aria-label={t('title')}
       className="rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
-      <div className="mb-2 flex h-9 max-w-xl items-center justify-between gap-3">
-        <Typography as="h2" size="h5">
-          {t('title')}
-        </Typography>
-        {canLink ? (
-          <Button
-            ref={linkRef}
-            type="button"
-            variant="secondary"
-            size="s"
-            aria-label={t('linkLabel')}
-            onClick={() => {
-              openerRef.current = null;
-              setIsLinking(true);
-            }}
-          >
-            <Link2 aria-hidden />
-            {t('link')}
-          </Button>
-        ) : null}
+      <div className="@container mb-2 max-w-xl">
+        <div className="flex h-9 items-center justify-between gap-3 @max-[14rem]:h-auto @max-[14rem]:flex-col @max-[14rem]:items-start">
+          <Typography as="h2" size="h5">
+            {t('title')}
+          </Typography>
+          <div className="@max-[14rem]:h-24 @max-[14rem]:max-w-full">
+            {canLink ? (
+              <Button
+                ref={linkRef}
+                type="button"
+                variant="secondary"
+                size="s"
+                className={wrappingButtonClass}
+                aria-label={t('linkLabel')}
+                onClick={() => {
+                  openerRef.current = null;
+                  setIsLinking(true);
+                }}
+              >
+                <Link2 aria-hidden />
+                {t('link')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
       </div>
       {/* Taller where the statuses of a card stand one under another. The ring of the focused list is
           here, as the fade of the list would cut it off. */}
@@ -124,7 +130,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
               <li key={pullRequest.number} className="flex min-w-0 shrink-0 flex-col gap-1">
                 <PullRequestCard pullRequest={pullRequest} />
                 {pullRequest.drives && !pullRequest.manual ? null : (
-                  <div className="flex min-h-8 items-center justify-between gap-3 desktop-s:min-h-9">
+                  <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 desktop-s:min-h-9">
                     <Typography as="p" size="caption" color="text-secondary">
                       {pullRequest.source === 'MANUAL'
                         ? t('byHandOnly')
@@ -137,6 +143,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
                         type="button"
                         variant="subtle"
                         size="s"
+                        className={wrappingButtonClass}
                         aria-label={t('unlinkLabel', { number: pullRequest.number })}
                         onClick={(event: MouseEvent<HTMLButtonElement>) => {
                           openerRef.current = event.currentTarget;

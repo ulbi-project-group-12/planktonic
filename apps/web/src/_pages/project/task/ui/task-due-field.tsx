@@ -75,28 +75,29 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
   };
 
   return (
-    <div className="flex flex-col items-center gap-1 text-center">
+    <div className="flex max-w-full flex-col items-center gap-1 text-center">
       <label htmlFor={inputId}>
         <Typography size="caption" color="text-secondary">
           {t('view.due')}
         </Typography>
       </label>
-      <TaskDueDate task={task} className="text-caption" />
-      <div className="flex items-center gap-2">
-        <Input
-          id={inputId}
-          type="datetime-local"
-          className="w-52"
-          value={value}
-          disabled={disabled}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? errorId : undefined}
-          onChange={(event) => {
-            setDraft({ base: stored, value: event.target.value });
-          }}
-          onBlur={onBlur}
-          onKeyDown={onKeyDown}
-        />
+      <TaskDueDate task={task} className="flex-wrap justify-center text-caption" />
+      <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+        <div className="w-52 max-w-full">
+          <Input
+            id={inputId}
+            type="datetime-local"
+            value={value}
+            disabled={disabled}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? errorId : undefined}
+            onChange={(event) => {
+              setDraft({ base: stored, value: event.target.value });
+            }}
+            onBlur={onBlur}
+            onKeyDown={onKeyDown}
+          />
+        </div>
         {task.dueAt !== null ? (
           <Button
             type="button"

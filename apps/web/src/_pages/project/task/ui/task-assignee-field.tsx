@@ -81,7 +81,7 @@ export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssig
           searchable={people.length > 7}
           disabled={state.status === 'saving' || members.isPending || members.isError}
           placeholder={t('assignee.choose')}
-          className="w-64 max-w-full"
+          className="w-64 max-w-full min-w-0"
         />
       </div>
       {members.isError ? (

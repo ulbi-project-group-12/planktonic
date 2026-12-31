@@ -110,17 +110,20 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
         </Typography>
       )}
 
-      <form onSubmit={submit} className="flex items-start gap-2">
-        <Input
-          aria-label={t('newItem')}
-          placeholder={t('newItemPlaceholder')}
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-          }}
-          status={tooLong ? 'error' : 'default'}
-          message={tooLong ? t('tooLong', { max: CHECKLIST_ITEM_TEXT_MAX_LENGTH }) : undefined}
-        />
+      <form onSubmit={submit} className="flex flex-wrap items-start gap-2">
+        {/* Too narrow for both (large text, UL-1104): the button goes under the field. */}
+        <div className="min-w-[min(8rem,100%)] flex-1">
+          <Input
+            aria-label={t('newItem')}
+            placeholder={t('newItemPlaceholder')}
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+            status={tooLong ? 'error' : 'default'}
+            message={tooLong ? t('tooLong', { max: CHECKLIST_ITEM_TEXT_MAX_LENGTH }) : undefined}
+          />
+        </div>
         <Button type="submit" variant="secondary" disabled={text === '' || tooLong}>
           {t('add')}
         </Button>

@@ -358,15 +358,29 @@ export function ComposerAttachments({
               'flex flex-col gap-1 rounded-md border px-2 py-1.5 text-body-s',
               upload.status === 'error' ? 'border-danger' : 'border-line',
               // One line on a low screen: a higher row hides its Remove at the end of the scroll.
-              compact && 'phone-short:flex-row phone-short:items-center phone-short:gap-2',
+              compact
+                ? 'phone-short:flex-row phone-short:items-center phone-short:gap-2'
+                : '@container',
             )}
           >
             {/* "Remove" is the last control of the row in every state and layout, so nothing
                 takes its place and it takes nobody's (UL-863). */}
-            <div className={cn('flex items-center gap-2', compact && 'phone-short:contents')}>
+            <div
+              className={cn(
+                'flex items-center gap-2',
+                // A row too narrow for one line (large text, UL-1104): the name, the size and the
+                // buttons stand under each other. "Retry" joins "Remove", so neither line moves.
+                compact ? 'phone-short:contents' : '@max-[12rem]:flex-wrap',
+              )}
+            >
               <FileText className="size-4 shrink-0 text-fg-muted" aria-hidden />
               <span className="min-w-0 truncate text-fg-primary">{upload.name}</span>
-              <span className="mr-auto shrink-0 text-caption text-fg-muted">
+              <span
+                className={cn(
+                  'mr-auto shrink-0 text-caption text-fg-muted',
+                  !compact && '@max-[12rem]:basis-full',
+                )}
+              >
                 {format.number(...fileSizeParts(upload.size))}
               </span>
               {upload.status === 'error' && onRetry && canRetry(upload.failure) ? (
@@ -385,7 +399,7 @@ export function ComposerAttachments({
                 type="button"
                 size="icon"
                 variant="secondary"
-                className={cn(compact && 'phone-short:order-2')}
+                className={cn(compact ? 'phone-short:order-2' : '@max-[12rem]:ml-auto')}
                 aria-label={t('removeFile', { name: upload.name })}
                 onClick={(event) => {
                   removePressed(event, upload.localId);

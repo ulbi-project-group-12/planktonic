@@ -24,6 +24,7 @@ import { fileSizeParts } from '@/shared/i18n';
 import { Button, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useTaskFiles } from '../model/use-task-files';
+import { wrappingButtonClass } from './wrapping-button';
 
 interface TaskFilesProps {
   task: TaskResponse;
@@ -151,7 +152,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
           add(dropped);
         }}
       >
-        <div className="flex items-baseline justify-between gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <Typography as="h2" size="h5" id={titleId}>
             {t('title')}
           </Typography>
@@ -159,6 +160,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
             type="button"
             variant="secondary"
             size="s"
+            className={wrappingButtonClass}
             onClick={() => fileInputRef.current?.click()}
           >
             <Paperclip aria-hidden />
@@ -188,7 +190,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
           <ul className="flex flex-col gap-1">
             {files.map((file) =>
               isInlineFileType(file.mime) ? (
-                <li key={file.id} className="group relative w-fit">
+                <li key={file.id} className="group relative w-fit max-w-full">
                   <MessageImage
                     attachment={asAttachment(file)}
                     onOpen={(preview) => {

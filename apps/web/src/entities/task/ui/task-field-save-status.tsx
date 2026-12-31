@@ -57,6 +57,8 @@ export function TaskFieldSaveStatus<V>({
   if (state.status === 'conflict') {
     return (
       <Alert
+        // A long word breaks instead of widening a narrow card (UL-1104).
+        className="max-w-full wrap-anywhere"
         palette="warning"
         title={t('conflict')}
         description={t('conflictHint', { value })}
@@ -75,6 +77,8 @@ export function TaskFieldSaveStatus<V>({
       : tCommon('errors.network');
   return (
     <Alert
+      // A long word breaks instead of widening a narrow card (UL-1104).
+      className="max-w-full wrap-anywhere"
       palette="danger"
       title={t('failed', { field: fieldName })}
       description={`${reason} ${t('failedHint', { value })}`}
