@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AdminWorkspacesQuerySchema } from './admin-workspaces.js';
+import {
+  AdminTransferWorkspaceRequestSchema,
+  AdminWorkspacesQuerySchema,
+} from './admin-workspaces.js';
 
 const accepts = (query: Record<string, unknown>) =>
   AdminWorkspacesQuerySchema.safeParse(query).success;
@@ -52,5 +55,24 @@ describe('AdminWorkspacesQuerySchema', () => {
     { createdFrom: '2026-12-02T00:00:00Z', createdTo: '2026-12-02T00:00:00Z' },
   ])('refuses %o', (query) => {
     expect(accepts(query)).toBe(false);
+  });
+});
+
+describe('AdminTransferWorkspaceRequestSchema', () => {
+  const userId = '01936b2e-0000-7000-8000-000000000001';
+
+  it('takes a member and a trimmed reason', () => {
+    expect(
+      AdminTransferWorkspaceRequestSchema.parse({ userId, reason: ' owner is blocked ' }),
+    ).toEqual({ userId, reason: 'owner is blocked' });
+  });
+
+  it.each([
+    ['no reason', { userId }],
+    ['a blank reason', { userId, reason: '   ' }],
+    ['no user', { reason: 'owner is blocked' }],
+    ['an id that is not a UUID', { userId: 'ada', reason: 'owner is blocked' }],
+  ])('refuses %s', (_name, body) => {
+    expect(AdminTransferWorkspaceRequestSchema.safeParse(body).success).toBe(false);
   });
 });

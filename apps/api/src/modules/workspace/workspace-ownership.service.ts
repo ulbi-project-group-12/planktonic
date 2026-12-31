@@ -99,7 +99,7 @@ export class WorkspaceOwnershipService {
   }
 
   /** Tells both people's open tabs to read their rights again; a failure costs only that hint. */
-  private announce(workspaceSlug: string, userIds: readonly string[], at: Date): void {
+  announce(workspaceSlug: string, userIds: readonly string[], at: Date): void {
     try {
       const event = {
         workspaceSlug: WorkspaceSlug.parse(workspaceSlug),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AdminSearchTextSchema, integerText } from './admin-overview.js';
+import { AdminUserActionRequestSchema } from './admin-users.js';
 
 /**
  * The platform admin's workspaces list and card (UL-564). Counts only: no message text and no
@@ -116,3 +117,16 @@ export const AdminWorkspaceDetailsResponseSchema = AdminWorkspaceSchema.extend({
 });
 
 export type AdminWorkspaceDetailsResponse = z.infer<typeof AdminWorkspaceDetailsResponseSchema>;
+
+/**
+ * Body of `POST /api/admin/workspaces/:workspaceId/ownership` (UL-1097): who becomes the owner in
+ * place of one whose account is blocked, and why. The reason goes to the audit journal.
+ */
+export const AdminTransferWorkspaceRequestSchema = z.object({
+  userId: z.uuid().meta({ description: 'An active member of the workspace.' }),
+  reason: AdminUserActionRequestSchema.shape.reason.meta({
+    description: 'Why; required, kept in the journal.',
+  }),
+});
+
+export type AdminTransferWorkspaceRequest = z.infer<typeof AdminTransferWorkspaceRequestSchema>;

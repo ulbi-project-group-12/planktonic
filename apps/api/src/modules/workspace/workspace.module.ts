@@ -20,5 +20,6 @@ import { WorkspaceService } from './workspace.service.js';
     WorkspaceOwnershipRepository,
     WorkspaceOwnershipService,
   ],
+  exports: [WorkspaceOwnershipRepository, WorkspaceOwnershipService],
 })
 export class WorkspaceModule {}

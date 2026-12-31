@@ -125,6 +125,7 @@ export const ErrorCode = {
   adminuser_not_found: 'admin.user_not_found',
   adminuser_protected: 'admin.user_protected',
   adminworkspace_not_found: 'admin.workspace_not_found',
+  adminworkspace_owner_active: 'admin.workspace_owner_active',
   settingsunknown_key: 'settings.unknown_key',
   settingsenv_only: 'settings.env_only',
   settingslocked_by_env: 'settings.locked_by_env',
