@@ -113,7 +113,12 @@ describe('LinkMessageToTaskDialog', () => {
 
   it('asks for a project first in a DM', async () => {
     useApi();
+    const asked: string[] = [];
     server.use(
+      http.get('*/tasks', ({ request }) => {
+        asked.push(request.url);
+        return HttpResponse.json([]);
+      }),
       http.get(`/api/workspaces/${SLUG}/projects`, () =>
         HttpResponse.json([
           { id: 'p1', key: 'WEB', name: 'Website', description: '', canCreateChannel: true },
@@ -124,6 +129,8 @@ describe('LinkMessageToTaskDialog', () => {
 
     expect(await screen.findByLabelText('Project')).toBeInTheDocument();
     expect(screen.queryByLabelText('Task key or title')).not.toBeInTheDocument();
+    // The tasks would be asked for before the projects are answered.
+    expect(asked).toEqual([]);
   });
 });
 

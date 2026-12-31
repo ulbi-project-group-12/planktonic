@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   BOARD_COLUMNS_CHANGED_EVENT,
@@ -11,31 +11,24 @@ import {
   TaskUpdatedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
-import {
-  getBoardGetQueryKey,
-  getTaskGetByKeyQueryKey,
-  getTaskListEventsQueryKey,
-  getTaskListQueryKey,
-  getSocket,
-  runCatchUp,
-  sessionStore,
-  type AppSocket,
-} from '@/shared/api';
+import { getSocket, runCatchUp, sessionStore, type AppSocket } from '@/shared/api';
 import { applyBoardEvent, needsRead } from '../model/apply-board-event';
+import { boardView } from '../model/task-view';
+import { followTaskChange, writeTasks } from './changed-tasks';
+import { refreshTaskQuery, refreshTaskQueryLater } from './refresh-task-query';
 import { applyTaskPullRequestsChanged } from './task-pull-requests';
-import { refreshMyTasks, refreshTaskQuery, taskKeys } from './tasks';
+import { taskKeys } from './tasks';
 
 /**
- * `task:updated` (UL-285/UL-571/UL-817): a task's title, status, assignee, priority or deadline
- * changed. Every open task list, board and task detail of the project refetches, so what they show
- * follows the server state without waiting for the next manual refresh. The event carries the
- * workspace slug, project key and task key, so only the affected project's list/board and the
- * affected task's detail/history are invalidated, and the workspace's "My work" list (UL-310).
- * A series of events costs each of them at most one read at a time (`refreshTaskQuery`).
- * Invalid payloads are ignored.
+ * `task:updated` (UL-285/UL-571/UL-817): a task was created, or its title, status, assignee,
+ * priority, deadline or block changed. What shows it follows without a manual refresh:
+ * - the open list and board of the project read that one task (UL-909, `followTaskChange`);
+ * - the open card of the task and its history are read again at once;
+ * - "My work" (UL-310), a short list of one person, is read again after a random wait.
+ * A series of events costs each of them at most one read at a time. Invalid payloads are ignored.
  *
- * The cancel may end a refetch that a reconnect's catch-up is waiting for, so the replacement joins
- * the catch-up bookkeeping (`runCatchUp`) and `syncing` lasts until the fresh data is in.
+ * A read may replace the one a reconnect's catch-up is waiting for, so it joins the catch-up
+ * bookkeeping (`runCatchUp`) and `syncing` lasts until the fresh data is in.
  */
 export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): void {
   const parsed = TaskUpdatedEvent.safeParse(payload);
@@ -43,27 +36,31 @@ export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): vo
     console.warn('task:updated: ignored an invalid payload', parsed.error);
     return;
   }
-  const { workspaceSlug, task } = parsed.data;
-  const listKey = getTaskListQueryKey(workspaceSlug, task.projectKey);
-  const boardKey = getBoardGetQueryKey(workspaceSlug, task.projectKey);
-  const detailKey = getTaskGetByKeyQueryKey(workspaceSlug, task.projectKey, task.key);
-  const eventsKey = getTaskListEventsQueryKey(workspaceSlug, task.projectKey, task.key);
-  const keys = [listKey, boardKey, detailKey, eventsKey];
+  const { workspaceSlug, task, version } = parsed.data;
+  const { projectKey, key: taskKey, status } = task;
   void runCatchUp(async () => {
     await Promise.all([
-      ...keys.map((queryKey) => refreshTaskQuery(queryClient, queryKey)),
-      refreshMyTasks(queryClient, workspaceSlug),
+      refreshTaskQuery(queryClient, taskKeys.detail(workspaceSlug, projectKey, taskKey)),
+      refreshTaskQuery(queryClient, taskKeys.events(workspaceSlug, projectKey, taskKey)),
     ]);
   });
+  refreshTaskQueryLater(queryClient, taskKeys.mine(workspaceSlug));
+  followTaskChange(
+    queryClient,
+    { slug: workspaceSlug, projectKey },
+    { taskKey, version, status },
+    { isAnnounced: true, boardOnly: false },
+  );
 }
 
 /**
  * `task:moved` (UL-299): a card was moved, by anybody. The loaded board is changed in place, so a
  * move costs no request; `applyBoardEvent` drops an event that is not newer than the card, the
- * tab's own move included. The board is read again after an event that skips a version of the card
- * (another change of it was missed or is on its way), and when the event cannot be applied: the
- * board does not hold the task or the column, is still loading, or its last read failed (a refusal must
- * stay on screen until the server answers otherwise). A board nobody has opened is left alone.
+ * tab's own move included. After an event that skips a version of the card (another change of it was
+ * missed or is on its way) the task is read alone. The whole board is read again, after a random
+ * wait, when the event cannot be applied: the board does not hold the task or the column, is still
+ * loading, or its last read failed (a refusal must stay on screen until the server answers
+ * otherwise). A board nobody has opened is left alone.
  */
 export function applyTaskMoved(queryClient: QueryClient, payload: unknown): void {
   const parsed = TaskMovedEvent.safeParse(payload);
@@ -75,24 +72,32 @@ export function applyTaskMoved(queryClient: QueryClient, payload: unknown): void
   const queryKey = taskKeys.board(workspaceSlug, projectKey);
   const query = queryClient.getQueryCache().find<BoardResponse>({ queryKey });
   if (!query) return;
-  const { data, status, fetchStatus, isInvalidated, dataUpdatedAt } = query.state;
-  const readBoard = () => {
-    void runCatchUp(() => refreshTaskQuery(queryClient, queryKey));
-  };
+  const { taskKey, version } = event;
+  const { data, status } = query.state;
   const board = data && status === 'success' ? applyBoardEvent(data, event) : undefined;
   if (!board) {
-    readBoard();
+    refreshTaskQueryLater(
+      queryClient,
+      queryKey,
+      (later) => boardView.need(later as BoardResponse, { taskKey, version }) === 'nothing',
+    );
     return;
   }
   if (board === data) return;
-  // The event says nothing about the rest of the board, so it makes the data no fresher: a board
-  // that has to be read again stays stale. Not `query.setState`: a cancelled read would undo it.
-  const readAgain = isInvalidated || fetchStatus !== 'idle';
-  queryClient.setQueryData(queryKey, board, { updatedAt: readAgain ? 0 : dataUpdatedAt });
-  if (needsRead(board, event.taskId)) readBoard();
+  writeTasks(queryClient, query as Query, board);
+  if (!needsRead(board, event.taskId)) return;
+  followTaskChange(
+    queryClient,
+    { slug: workspaceSlug, projectKey },
+    { taskKey, version },
+    { isAnnounced: false, boardOnly: true },
+  );
 }
 
-/** `board:columns:changed` (UL-299): the board of the project and its column list are read again. */
+/**
+ * `board:columns:changed` (UL-299): the board of the project and its column list are read again, each
+ * after a random wait.
+ */
 export function applyBoardColumnsChanged(queryClient: QueryClient, payload: unknown): void {
   const parsed = BoardColumnsChangedEvent.safeParse(payload);
   if (!parsed.success) {
@@ -100,12 +105,8 @@ export function applyBoardColumnsChanged(queryClient: QueryClient, payload: unkn
     return;
   }
   const { workspaceSlug, projectKey } = parsed.data;
-  void runCatchUp(async () => {
-    await Promise.all([
-      refreshTaskQuery(queryClient, taskKeys.board(workspaceSlug, projectKey)),
-      refreshTaskQuery(queryClient, taskKeys.boardColumns(workspaceSlug, projectKey)),
-    ]);
-  });
+  refreshTaskQueryLater(queryClient, taskKeys.board(workspaceSlug, projectKey));
+  refreshTaskQueryLater(queryClient, taskKeys.boardColumns(workspaceSlug, projectKey));
 }
 
 export function subscribeToTaskRealtime(

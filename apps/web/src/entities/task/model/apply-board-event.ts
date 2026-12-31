@@ -3,6 +3,7 @@ import type {
   BoardResponse,
   BoardTask,
   TaskMovedEvent,
+  TaskResponse,
 } from '@app/contracts';
 
 /** What a `task:moved` event says about the card, without the board it names. */
@@ -15,6 +16,9 @@ export type BoardEvent = Pick<TaskMovedEvent, 'taskId' | 'columnId' | 'position'
  * then the server refuses a move of it.
  */
 type ShownTask = BoardTask & { placedVersion?: number };
+
+const columnOf = (board: BoardResponse, taskId: string): BoardColumnWithTasks | undefined =>
+  board.columns.find(({ tasks }) => tasks.some(({ id }) => id === taskId));
 
 const findTask = (board: BoardResponse, taskId: string): ShownTask | undefined =>
   board.columns.flatMap(({ tasks }) => tasks).find(({ id }) => id === taskId);
@@ -33,32 +37,107 @@ function placeTask(board: BoardResponse, task: ShownTask, columnId: string): Boa
   return { columns: board.columns.map(place) };
 }
 
-/** The card at its new place. Its version follows only when no change between them was missed. */
+/**
+ * The card at its new place. Its version follows only when the one change between them was the move
+ * (`isMove`: the two places differ). A move can be told of again after a later edit, with the version
+ * of that edit (a repeated GitHub delivery), and the card does not have the edit.
+ */
 function movedTask(
   task: ShownTask,
   { position, version }: Pick<BoardEvent, 'position' | 'version'>,
+  isMove: boolean,
 ): ShownTask {
-  return version === task.version + 1
+  return isMove && version === task.version + 1
     ? { ...task, position, version }
     : { ...task, position, placedVersion: version };
 }
 
 /**
  * The board after a `task:moved` event (UL-299): the card stands in the column and at the position
- * the event names, everything else is untouched. An event that is not newer than the card changes
- * nothing and returns the same object: a late one, a repeated one, the echo of a move this tab has
- * already read. `undefined` when the board does not hold the task or the column: it has to be read
+ * the event names, everything else is untouched. An older event, and one of the card's own version
+ * and place (a repeated one, the echo of a move this tab has already read), changes nothing and
+ * returns the same object. `undefined` when the board does not hold the task or the column: it has to be read
  * again. So it has after an event that skips a version, see `needsRead`.
  */
 export function applyBoardEvent(
   board: BoardResponse,
   event: BoardEvent,
 ): BoardResponse | undefined {
-  const task = findTask(board, event.taskId);
-  if (!task) return undefined;
-  if (event.version <= (task.placedVersion ?? task.version)) return board;
-  if (!board.columns.some(({ id }) => id === event.columnId)) return undefined;
-  return placeTask(board, movedTask(task, event), event.columnId);
+  const column = columnOf(board, event.taskId);
+  const task: ShownTask | undefined = column?.tasks.find(({ id }) => id === event.taskId);
+  if (!column || !task) return undefined;
+  const { columnId, position, version } = event;
+  const placed = task.placedVersion ?? task.version;
+  const isMove = column.id !== columnId || task.position !== position;
+  if (version < placed || (version === placed && !isMove)) return board;
+  if (!board.columns.some(({ id }) => id === columnId)) return undefined;
+  // Of the same version: its `task:updated` came first and did not tell of the move.
+  const moved = version === placed ? { ...task, position } : movedTask(task, event, isMove);
+  return placeTask(board, moved, columnId);
+}
+
+/** The card of this key and the column it stands in. */
+export function findCard(
+  board: BoardResponse,
+  taskKey: string,
+): { card: ShownTask; column: BoardColumnWithTasks } | undefined {
+  for (const column of board.columns) {
+    const card = column.tasks.find(({ key }) => key === taskKey);
+    if (card) return { card, column };
+  }
+  return undefined;
+}
+
+/** The board without the card of this key. */
+export function withoutCard(board: BoardResponse, taskKey: string): BoardResponse {
+  return {
+    columns: board.columns.map((column) => ({
+      ...column,
+      tasks: column.tasks.filter(({ key }) => key !== taskKey),
+    })),
+  };
+}
+
+/** What a card shows of a task just read, at the place the board has it. */
+function cardOf(task: TaskResponse, position: string): BoardTask {
+  const { id, key, number, title, priority, assignee, dueAt, blockedReason, version } = task;
+  return { id, key, number, title, position, priority, assignee, dueAt, blockedReason, version };
+}
+
+/**
+ * The board with a task that was read alone (UL-909). It does not say where in its column the task
+ * stands, so it is taken only when the place on the board is known to be that of this version or a
+ * newer one: the events up to it were followed, or the one change since came as `task:updated`
+ * (`isAnnounced`) and left the card in its column, so it was no move. Otherwise `undefined`: the
+ * board has to be read again. The same object when the card is not older than the task.
+ */
+export function applyTaskRead(
+  board: BoardResponse,
+  task: TaskResponse,
+  isAnnounced: boolean,
+): BoardResponse | undefined {
+  const found = findCard(board, task.key);
+  if (!found) return undefined;
+  const { card, column } = found;
+  if (task.version <= card.version) return board;
+  const placed = card.placedVersion ?? card.version;
+  const isPlaceKnown =
+    task.version <= placed ||
+    (isAnnounced && task.version === placed + 1 && task.column.id === column.id);
+  if (!isPlaceKnown) return undefined;
+  const { position } = card;
+  const read = cardOf(task, position);
+  // The answer has no position, so only another column proves that the change after it was the move.
+  const isMove = task.column.id !== column.id;
+  const shown =
+    task.version < placed ? movedTask(read, { position, version: placed }, isMove) : read;
+  return {
+    columns: board.columns.map((other) =>
+      other === column
+        ? { ...column, tasks: column.tasks.map((task) => (task === card ? shown : task)) }
+        : other,
+    ),
+  };
 }
 
 /** Whether changes of this card are missing on the board: an event has skipped a version of it. */
@@ -67,11 +146,11 @@ export function needsRead(board: BoardResponse, taskId: string): boolean {
 }
 
 /**
- * A board just read, with the cards that moved while the read was on its way kept where their
- * events put them: the answer may predate the move, and the card would jump back until the next
- * read. The other fields of the card come from the read.
+ * A board just read, with the cards that changed while the read was on its way kept as their
+ * events (UL-299) and single reads (UL-909) have left them: the answer may predate those, and the
+ * card would go back until the next read. The newer of the two gives the fields, and the place.
  */
-export function keepNewerMoves(
+export function keepNewerCards(
   shown: BoardResponse | undefined,
   read: BoardResponse,
 ): BoardResponse {
@@ -82,15 +161,14 @@ export function keepNewerMoves(
   const columnIds = new Set(read.columns.map(({ id }) => id));
   let board = read;
   for (const { id: columnId, tasks } of shown.columns) {
-    for (const { id, position, version, placedVersion } of tasks as ShownTask[]) {
-      const task = readTasks.get(id);
+    for (const card of tasks as ShownTask[]) {
+      const task = readTasks.get(card.id);
+      const { position, version, placedVersion } = card;
       // A card or a column the read does not have is gone.
       if (!task || !columnIds.has(columnId) || (placedVersion ?? version) <= task.version) continue;
-      const kept =
-        placedVersion === undefined
-          ? // Every change up to this version was a move the board has followed.
-            { ...task, position, version }
-          : movedTask(task, { position, version: placedVersion });
+      const isWhole = placedVersion === undefined || version > task.version;
+      const isMove = task.position !== position || columnOf(read, card.id)?.id !== columnId;
+      const kept = isWhole ? card : movedTask(task, { position, version: placedVersion }, isMove);
       board = placeTask(board, kept, columnId);
     }
   }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { type Query, type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
-import type { BoardResponse } from '@app/contracts';
+import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
+import type { BoardResponse, ListTasksResponse } from '@app/contracts';
 import {
   boardGet,
   getBoardColumnListQueryKey,
@@ -14,6 +14,7 @@ import {
   hasApiStatus,
   taskCreate,
   taskGetByKey,
+  taskList,
   useBoardColumnList,
   useBoardGet,
   useTaskCreate,
@@ -22,9 +23,11 @@ import {
   useTaskListMine,
   withinTime,
 } from '@/shared/api';
-import { keepNewerMoves } from '../model/apply-board-event';
+import { keepNewerCards } from '../model/apply-board-event';
+import { keepNewerTasks } from '../model/task-view';
 import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
 import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
+import { refreshTaskQuery } from './refresh-task-query';
 import { taskMentionKeys } from './task-mentions';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
@@ -44,8 +47,22 @@ export const taskKeys = {
   pullRequests: getTaskPullRequestsListQueryKey,
 };
 
-export function useTasks(slug: string, key: string) {
-  return useTaskList(slug, key);
+/**
+ * The task list of a project. A changed task is read alone and written into the loaded list, so an
+ * answer that predates one keeps the newer row (UL-909).
+ */
+export function useTasks(slug: string, key: string, { enabled = true } = {}) {
+  const queryClient = useQueryClient();
+  return useTaskList(slug, key, {
+    query: {
+      enabled,
+      queryFn: async ({ signal }) => {
+        const read = await taskList(slug, key, { signal });
+        const shown = queryClient.getQueryData<ListTasksResponse>(taskKeys.list(slug, key));
+        return keepNewerTasks(shown, read);
+      },
+    },
+  });
 }
 
 /** Whether the server refused to show what was asked for: no access, or no such thing. */
@@ -82,39 +99,6 @@ export function useMyTasks(slug: string) {
   const myTasks = useTaskListMine(slug);
   useDropRefusedData(taskKeys.mine(slug), myTasks);
   return myTasks;
-}
-
-/** The task queries being refreshed, and those a change reached while they were. */
-const refreshing = new WeakMap<Query, Promise<void>>();
-const changedMeanwhile = new WeakSet<Query>();
-
-/**
- * Reads one task query again after a task changed. Events may come in long series (a removed
- * member's tasks, somebody sorting the backlog), so changes during a refresh share one more read
- * after it instead of starting a request each. A query nobody has loaded is left alone.
- */
-export function refreshTaskQuery(queryClient: QueryClient, queryKey: QueryKey): Promise<void> {
-  const query = queryClient.getQueryCache().find({ queryKey });
-  if (!query) return Promise.resolve();
-  const running = refreshing.get(query);
-  if (running) {
-    changedMeanwhile.add(query);
-    return running;
-  }
-  const refresh = async () => {
-    try {
-      do {
-        // A read already in flight may predate the change.
-        await queryClient.cancelQueries({ queryKey });
-        await queryClient.invalidateQueries({ queryKey });
-      } while (changedMeanwhile.delete(query));
-    } finally {
-      refreshing.delete(query);
-    }
-  };
-  const promise = refresh();
-  refreshing.set(query, promise);
-  return promise;
 }
 
 /** Reads the workspace's "My work" list again: the events of every project land on it (UL-310). */
@@ -191,8 +175,8 @@ export function useBoardColumns(slug: string, key: string) {
 
 /**
  * The board of a project (UL-293): its columns and their tasks, both in board order. `task:moved`
- * events move cards on the loaded board, so an answer that predates one keeps the newer place of
- * the card (UL-299).
+ * events move cards on the loaded board (UL-299) and a changed task is read alone (UL-909), so an
+ * answer that predates one keeps the newer card.
  */
 export function useBoard(slug: string, key: string) {
   const queryClient = useQueryClient();
@@ -201,7 +185,7 @@ export function useBoard(slug: string, key: string) {
       queryFn: async ({ signal }) => {
         const read = await boardGet(slug, key, { signal });
         const shown = queryClient.getQueryData<BoardResponse>(taskKeys.board(slug, key));
-        return keepNewerMoves(shown, read);
+        return keepNewerCards(shown, read);
       },
     },
   });
