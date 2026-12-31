@@ -36,8 +36,14 @@ function setup({
   row = stored,
   state = 'PENDING',
   enabled = true,
-  overdue = [] as OverdueDelivery[],
+  overdue = [],
   jobState = 'unknown',
+}: {
+  row?: typeof stored | null;
+  state?: string;
+  enabled?: boolean;
+  overdue?: OverdueDelivery[];
+  jobState?: string;
 } = {}) {
   const deliveries = {
     findNotification: vi.fn().mockResolvedValue(row),
