@@ -2708,6 +2708,98 @@ describe('moving a card from its menu (UL-203)', () => {
       expect(columns).toEqual(seen);
     });
 
+    it('is not brought back for a refused drag after its menu move', async () => {
+      const api = serve(accepted);
+      const { queryClient } = await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      api.answer = refusal(503, 'server.internal');
+
+      act(() => {
+        cardLink(/Task 1/).focus();
+      });
+      dragTo(cardLink(/Task 1/), region('In progress'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is shown again by the Retry of its refused menu move', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      });
+      columns = [];
+      const answerNext = holdMoves(api);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+      await answerNext();
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is not shown by the Retry of a refused drag', async () => {
+      const api = serve(accepted);
+      const { queryClient } = await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      api.answer = refusal(503, 'server.internal');
+      dragTo(cardLink(/Task 1/), region('In progress'));
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      api.answer = accepted;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      await waitFor(() => {
+        expect(titles('In progress')).toEqual(['Task 3', 'Task 1']);
+      });
+      expect(columns).toEqual(['Done']);
+    });
+
+    it('is brought back only once the refused move is no longer waiting', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+
+      // The second move is refused at once, while the first still waits.
+      onlineManager.setOnline(false);
+      await choose('WEB-1', 'In progress', 'To the bottom');
+      await screen.findByRole('alert');
+      onlineManager.setOnline(true);
+      await answerNext();
+
+      await waitFor(() => {
+        expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      });
+      expect(columns).toEqual(['Done', 'Done', 'To do']);
+    });
+
     it('is not followed for a drag or a move of somebody else', async () => {
       serve(accepted);
       await renderSignedIn();

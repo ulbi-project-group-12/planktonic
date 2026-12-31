@@ -36,7 +36,6 @@ const scrollClass = 'max-h-(--radix-dropdown-menu-content-available-height) over
  */
 export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   const t = useTranslations('task.board.move');
-  const tStatus = useTranslations('task.status');
   const [isOpen, setIsOpen] = useState(false);
   /**
    * Set while a finger or a pen presses the button: the menu opens or closes on the tap, not when
@@ -50,18 +49,6 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   const choose = (place: DropPlace) => {
     onMove({ taskId, taskKey, position, version, leftColumn: false }, place);
   };
-
-  const item = (label: string, place: DropPlace) => (
-    <DropdownItem
-      // Where the card stands already, or nowhere: nothing would be sent.
-      disabled={'skip' in moveTarget(board, taskId, place)}
-      onSelect={() => {
-        choose(place);
-      }}
-    >
-      {label}
-    </DropdownItem>
-  );
 
   return (
     <Dropdown open={isOpen} onOpenChange={setIsOpen}>
@@ -97,24 +84,55 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
         className={`${scrollClass} max-w-44 desktop-s:max-w-56`}
         data-task-menu={taskId}
       >
-        <DropdownLabel>{t('menuTitle')}</DropdownLabel>
-        {board.columns.map((column) => (
-          <DropdownSub key={column.id}>
-            <DropdownSubTrigger>
-              <span className="truncate">{columnLabel(column, (status) => tStatus(status))}</span>
-            </DropdownSubTrigger>
-            {/* Narrow: on a phone it has to fit beside the menu. */}
-            <DropdownSubContent
-              collisionPadding={8}
-              className={`${scrollClass} min-w-0`}
-              data-task-menu={taskId}
-            >
-              {item(t('toTop'), placeAtTop(board, column.id, taskId))}
-              {item(t('toBottom'), { columnId: column.id })}
-            </DropdownSubContent>
-          </DropdownSub>
-        ))}
+        <MenuPlaces board={board} taskId={taskId} onChoose={choose} />
       </DropdownContent>
     </Dropdown>
+  );
+}
+
+interface MenuPlacesProps {
+  board: BoardResponse;
+  taskId: string;
+  onChoose: (place: DropPlace) => void;
+}
+
+/**
+ * The columns and their places. A component of its own, so nothing is worked out for a closed menu:
+ * every card has one, and each place is looked up on the whole board.
+ */
+function MenuPlaces({ board, taskId, onChoose }: MenuPlacesProps) {
+  const t = useTranslations('task.board.move');
+  const tStatus = useTranslations('task.status');
+  const item = (label: string, place: DropPlace) => (
+    <DropdownItem
+      // Where the card stands already, or nowhere: nothing would be sent.
+      disabled={'skip' in moveTarget(board, taskId, place)}
+      onSelect={() => {
+        onChoose(place);
+      }}
+    >
+      {label}
+    </DropdownItem>
+  );
+  return (
+    <>
+      <DropdownLabel>{t('menuTitle')}</DropdownLabel>
+      {board.columns.map((column) => (
+        <DropdownSub key={column.id}>
+          <DropdownSubTrigger>
+            <span className="truncate">{columnLabel(column, (status) => tStatus(status))}</span>
+          </DropdownSubTrigger>
+          {/* Narrow: on a phone it has to fit beside the menu. */}
+          <DropdownSubContent
+            collisionPadding={8}
+            className={`${scrollClass} min-w-0`}
+            data-task-menu={taskId}
+          >
+            {item(t('toTop'), placeAtTop(board, column.id, taskId))}
+            {item(t('toBottom'), { columnId: column.id })}
+          </DropdownSubContent>
+        </DropdownSub>
+      ))}
+    </>
   );
 }

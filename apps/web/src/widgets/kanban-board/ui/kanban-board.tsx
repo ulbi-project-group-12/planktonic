@@ -43,8 +43,10 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   const pickupScrollRef = useRef(0);
   const lostFocusRef = useRef<LostFocus | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
-  /** The card the person has just sent from its menu. */
+  /** The card the person has just sent from its menu, to be shown where it goes. */
   const revealRef = useRef<{ taskId: string; shown?: boolean } | null>(null);
+  /** The cards whose last move came from their menu: a Retry of it shows the card again. */
+  const menuMovedRef = useRef(new Set<string>());
   // The card with the focus may have gone to a column off the screen (UL-203), and back again when
   // the move is refused. Only for one's own choice: the page never follows a card that somebody
   // else moves. At once, so there is no motion to reduce.
@@ -53,7 +55,7 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
     if (!sent) return;
     const failed = failures.find(({ taskId }) => taskId === sent.taskId);
     const isRefused = failed !== undefined && !pendingTaskKeys.includes(failed.taskKey);
-    // The waiting move is drawn in the very first render after the choice.
+    // The waiting move is drawn in the very first render after the choice, and after Retry.
     if (!isRefused && sent.shown) return;
     const card = boardRef.current?.querySelector(`[data-task-id="${sent.taskId}"]`);
     if (isRefused) {
@@ -119,9 +121,13 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
           retry &&
           (() => {
             // Also a click with the mouse, which most browsers give the focus to.
-            retriedRef.current = failures
-              .filter(({ retryable }) => retryable)
-              .map(({ taskId }) => taskId);
+            const retried = failures.filter(({ retryable }) => retryable);
+            retriedRef.current = retried.map(({ taskId }) => taskId);
+            // The focus goes to the first of them.
+            const [first] = retried;
+            if (first && menuMovedRef.current.has(first.taskId)) {
+              revealRef.current = { taskId: first.taskId };
+            }
             retry();
           })
         }
@@ -160,6 +166,7 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             boardId={boardId}
             board={board}
             onMove={(drag, place) => {
+              menuMovedRef.current.add(drag.taskId);
               revealRef.current = { taskId: drag.taskId };
               move(drag, place);
             }}
@@ -167,6 +174,9 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             lostFocus={lostFocusRef}
             onDropTask={(drag, element, nextTo) => {
               showColumn(element, pickupScrollRef.current);
+              // The page stays where the drag has left it, also when this move is refused.
+              menuMovedRef.current.delete(drag.taskId);
+              revealRef.current = null;
               move(drag, { columnId: column.id, nextTo });
             }}
           />
