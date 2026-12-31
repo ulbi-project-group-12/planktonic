@@ -664,7 +664,9 @@ describe('ChannelView', () => {
     await user.click(dialog.getByRole('button', { name: 'Remove Boris' }));
     await user.click(dialog.getByRole('button', { name: 'Remove' }));
 
-    await waitFor(() => { expect(dialog.queryByText('Boris')).toBeNull(); });
+    await waitFor(() => {
+      expect(dialog.queryByText('Boris')).toBeNull();
+    });
     expect(dialog.getByText('Anna')).toBeInTheDocument();
     expect(window).toContainElement(document.activeElement as HTMLElement);
   });
