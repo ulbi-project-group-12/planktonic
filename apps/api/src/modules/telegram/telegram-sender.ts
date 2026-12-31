@@ -7,7 +7,7 @@ import { describeTelegramError, TELEGRAM_API_TIMEOUT_SECONDS } from './telegram-
 /** What is known after one call. `reason` is safe to log: no text, no chat, no token. */
 export type TelegramSendOutcome =
   | { kind: 'sent' }
-  /** Telegram said no, or was never reached: nothing was delivered. */
+  /** Telegram refused it (4xx), or was never reached: nothing was delivered. */
   | { kind: 'refused'; reason: string }
   /** No answer that tells: the message may have been delivered. */
   | { kind: 'unknown'; reason: string };
@@ -58,9 +58,12 @@ export class TelegramSender {
   }
 }
 
-/** A timeout, a cut connection and an answer that is not JSON are not among them. */
+/**
+ * A timeout, a cut connection and an answer that is not JSON are not among them, nor is a 5xx: the Bot
+ * API server also gives one to a message it was already sending when it restarted.
+ */
 function wasNotDelivered(error: unknown): boolean {
-  if (error instanceof GrammyError) return true;
+  if (error instanceof GrammyError) return error.error_code < 500;
   if (!(error instanceof HttpError)) return false;
   const cause = error.error;
   return cause instanceof Error && 'code' in cause && NEVER_CONNECTED.has(cause.code);

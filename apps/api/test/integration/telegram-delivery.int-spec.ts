@@ -57,7 +57,7 @@ const MINUTE_MS = 60_000;
 
 const accepted = () => Promise.resolve({ ok: true, result: {} });
 const refused = () =>
-  Promise.resolve({ ok: false, error_code: 500, description: 'Internal Server Error' });
+  Promise.resolve({ ok: false, error_code: 429, description: 'Too Many Requests' });
 const failing = (code?: string) => () =>
   Promise.reject(
     new HttpError('Network request failed!', Object.assign(new Error('socket'), { code })),
@@ -456,6 +456,51 @@ describe('one notification, one message (UL-356)', () => {
     expect(await delivery(id)).toEqual({ state: 'SENT', skipReason: null });
   });
 
+  it('a late refusal lets the row be sent, as no other call of it can exist by then', async () => {
+    const { id } = await (await team()).mentioned('PUBLIC');
+    const [slow, other] = [worker(), worker()];
+    await slow.deliver(id);
+    let refuse!: (answer: unknown) => void;
+    answer = () => new Promise((resolve) => (refuse = resolve));
+    const first = slow.send(id);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+
+    // While the call is open the row is SENDING, then FAILED: nobody can claim it in either.
+    answer = accepted;
+    await expect(other.send(id)).resolves.toBe('unknown_outcome');
+    await expect(other.send(id)).resolves.toBe('done');
+    await age(id, 3 * MINUTE_MS);
+    await other.sweep();
+    await other.deliver(id);
+    expect(await other.deliveries.claim(id, CHAT)).toBe(false);
+    expect(calls).toHaveLength(1);
+
+    refuse(await refused());
+    await expect(first).rejects.toThrow('Telegram did not take the message');
+    expect(await delivery(id)).toEqual({ state: 'PENDING', skipReason: null });
+    await expect(other.send(id)).resolves.toBe('sent');
+    // Of the two calls the first delivered nothing. What is over stays over.
+    expect(calls).toHaveLength(2);
+    await slow.deliveries.putBack(id);
+    expect(await delivery(id)).toEqual({ state: 'SENT', skipReason: null });
+  });
+
+  it('a refusal opens neither a skipped row nor one that was given up', async () => {
+    const { mentioned } = await team();
+    const { deliver, deliveries } = worker();
+    const { id: skipped } = await mentioned('PUBLIC');
+    const { id: gaveUp } = await mentioned('DM');
+    for (const id of [skipped, gaveUp]) await deliver(id);
+    await deliveries.skip(skipped, 'read');
+    await deliveries.claim(gaveUp, CHAT);
+    await deliveries.fail(gaveUp, 'gave_up');
+    for (const id of [skipped, gaveUp]) await deliveries.putBack(id);
+    expect(await delivery(skipped)).toEqual({ state: 'SKIPPED', skipReason: 'read' });
+    expect(await delivery(gaveUp)).toEqual({ state: 'FAILED', skipReason: 'gave_up' });
+  });
+
   it('two workers on one row send once', async () => {
     const { id } = await (await team()).mentioned('PUBLIC');
     const [one, two] = [worker(), worker()];
@@ -672,6 +717,22 @@ describe('who gets no message (UL-356)', () => {
     const due = await aboutTask('task_due_soon', taskId, { dueAt: new Date().toISOString() });
     await skips(due, () => stand.prisma.task.delete({ where: { id: taskId } }), 'source_gone');
   });
+
+  it.each(['task_assigned', 'task_blocked', 'task_due_soon'] as const)(
+    'no %s message about a task that is done',
+    async (type) => {
+      const { project, task, aboutTask } = await team();
+      const dueAt = new Date(Date.now() + HOUR_MS);
+      const taskId = await task({ blockedReason: 'waits', dueAt });
+      const id = await aboutTask(type, taskId, { dueAt: dueAt.toISOString() });
+      const columnId = project.boardColumns.find(({ category }) => category === 'DONE')!.id;
+      await skips(
+        id,
+        () => stand.prisma.task.update({ where: { id: taskId }, data: { columnId } }),
+        'outdated',
+      );
+    },
+  );
 
   it('no message about a deadline that moved to another day or passed', async () => {
     const { bob, task, aboutTask } = await team();

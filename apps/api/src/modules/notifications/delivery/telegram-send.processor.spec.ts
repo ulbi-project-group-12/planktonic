@@ -14,7 +14,7 @@ const ID = '0193b3a0-7c1e-7000-8000-000000000030';
 const TOKEN = `737373:${'unit-fake-telegram-token'.padEnd(35, 'w')}`;
 const TEXT = 'Ann assigned you WEB-1: Secret plan';
 const SENT = { ok: true, result: {} };
-const REFUSED = { ok: false, error_code: 500, description: 'Internal Server Error' };
+const REFUSED = { ok: false, error_code: 429, description: 'Too Many Requests: retry after 5' };
 
 type State = NonNullable<Awaited<ReturnType<NotificationDeliveryRepository['find']>>>['state'];
 
@@ -153,6 +153,13 @@ describe('TelegramSendProcessor (UL-356)', () => {
     const { steps, run } = setup({ answer: () => Promise.reject(timeout) });
     await expect(run()).resolves.toBe('unknown_outcome');
     expect(steps).toEqual(['compose', 'claim 1', 'call', 'fail unknown_outcome']);
+  });
+
+  it('does not try again after a server error of the Bot API, which may have sent it', async () => {
+    const restart = { ok: false, error_code: 500, description: 'Internal Server Error: restart' };
+    const { steps, run } = setup({ answer: () => Promise.resolve(restart) });
+    await expect(run()).resolves.toBe('unknown_outcome');
+    expect(steps.at(-1)).toBe('fail unknown_outcome');
   });
 
   it('a failed send logs neither the token nor the text', async () => {

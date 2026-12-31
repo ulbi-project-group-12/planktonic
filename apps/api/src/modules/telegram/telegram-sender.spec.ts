@@ -80,6 +80,16 @@ describe('TelegramSender (UL-356)', () => {
     });
   });
 
+  it.each([
+    [400, 'refused'],
+    [429, 'refused'],
+    [500, 'unknown'],
+    [502, 'unknown'],
+  ])('takes the answer %i as %s', async (error_code, kind) => {
+    const { send } = setup(() => Promise.resolve({ ok: false, error_code, description: 'No' }));
+    await expect(send()).resolves.toMatchObject({ kind });
+  });
+
   it('knows that nothing was sent when no connection was made', async () => {
     const real = await failureOf('http://127.0.0.1:1');
     expect(real).toBeInstanceOf(HttpError);

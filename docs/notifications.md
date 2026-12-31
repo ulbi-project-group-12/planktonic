@@ -319,18 +319,20 @@ Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `
    (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once. The `UPDATE` also
    requires that the notification is still unread and the chat still linked.
 
-| State     | Meaning                                                                                                                                                                                                            |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PENDING` | Waits for its job, or for the next of its 5 tries                                                                                                                                                                  |
-| `SENDING` | The call was started                                                                                                                                                                                               |
-| `SENT`    | Telegram took the message                                                                                                                                                                                          |
-| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                  |
-| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a worker that died): never made again |
+| State     | Meaning                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PENDING` | Waits for its job, or for the next of its 5 tries                                                                                                                                                                              |
+| `SENDING` | The call was started                                                                                                                                                                                                           |
+| `SENT`    | Telegram took the message                                                                                                                                                                                                      |
+| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                              |
+| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a 5xx answer, a worker that died): not made again |
 
 **At most one message.** The Bot API has no idempotency key, so a call without an answer may have
 delivered. It is not repeated: the row in the center is still there, and a message that comes twice is
-the worse mistake. Only a call that surely delivered nothing is tried again: Telegram answered with an
-error, or no connection was made.
+the worse mistake. Only a call that surely delivered nothing is tried again: Telegram refused it (4xx),
+or no connection was made. A 5xx answer tells nothing: the Bot API server also gives it to a message it
+was already sending. When the answer comes after the row ended `unknown_outcome`, the row follows it: `SENT`,
+or `PENDING` for the next try.
 
 | The worker stops…                                | What the person gets                           |
 | ------------------------------------------------ | ---------------------------------------------- |

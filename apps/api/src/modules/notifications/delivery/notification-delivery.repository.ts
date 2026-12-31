@@ -82,11 +82,16 @@ export class NotificationDeliveryRepository {
         AND (state = 'SENDING' OR (state = 'FAILED' AND skip_reason = ${UNKNOWN_OUTCOME}))`;
   }
 
-  /** Nothing was delivered: the next try may claim it again. */
+  /**
+   * The call delivered nothing: the next try may claim the row again. Like `sent`, also from an unknown
+   * outcome written meanwhile. Only the worker whose call ended may ask for it: a row is claimed from
+   * PENDING alone, so until then no other call of it can have started.
+   */
   async putBack(notificationId: string): Promise<void> {
     await this.prisma.$executeRaw`
-      UPDATE notification_deliveries SET state = 'PENDING', updated_at = now()
-      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM' AND state = 'SENDING'`;
+      UPDATE notification_deliveries SET state = 'PENDING', skip_reason = NULL, updated_at = now()
+      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM'
+        AND (state = 'SENDING' OR (state = 'FAILED' AND skip_reason = ${UNKNOWN_OUTCOME}))`;
   }
 
   /** Ends a claimed delivery. False when it was not in SENDING any more. */

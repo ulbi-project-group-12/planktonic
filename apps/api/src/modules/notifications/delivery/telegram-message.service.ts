@@ -102,6 +102,8 @@ export class TelegramMessageService {
     const task = await this.repository.findTask(entityId);
     if (task === null) return { skip: 'source_gone' };
     if (task.assigneeId !== userId) return { skip: 'outdated' };
+    // Moving a task to done keeps its assignee, its block and its deadline.
+    if (task.column.category === 'DONE') return { skip: 'outdated' };
     const { project, title } = task;
     const { id: projectId, workspaceId } = project;
     if (!(await this.access.can({ id: userId }, 'project.task.read', { workspaceId, projectId }))) {
@@ -124,7 +126,6 @@ export class TelegramMessageService {
         const announced = TaskDueSoonNotificationPayload.safeParse(payload).data?.dueAt;
         const { dueAt } = task;
         const isDue =
-          task.column.category !== 'DONE' &&
           dueAt !== null &&
           announced !== undefined &&
           utcDate(dueAt) === utcDate(new Date(announced)) &&
