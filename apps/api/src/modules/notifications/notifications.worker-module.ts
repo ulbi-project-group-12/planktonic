@@ -2,6 +2,11 @@ import { Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
+import { TelegramWorkerModule } from '../telegram/telegram.worker-module.js';
+import { NotificationDeliveryProcessor } from './delivery/notification-delivery.processor.js';
+import { NotificationDeliveryRepository } from './delivery/notification-delivery.repository.js';
+import { TelegramMessageService } from './delivery/telegram-message.service.js';
+import { TelegramSendProcessor } from './delivery/telegram-send.processor.js';
 import { MentionNotificationProcessor } from './mention-notification.processor.js';
 import { NotificationCenterService } from './notification-center.service.js';
 import { NotificationEventsService } from './notification-events.service.js';
@@ -17,7 +22,11 @@ import { ThreadDigestRepository } from './thread-digest.repository.js';
  */
 @Module({
   // The thread digest checks who may still read the channel and adds its own delayed job (UL-347).
-  imports: [AccessModule, QueueModule.forFeature(QUEUES.notifyDigest)],
+  imports: [
+    AccessModule,
+    QueueModule.forFeature(QUEUES.notifyDigest, QUEUES.notifyDeliver, QUEUES.telegramSend),
+    TelegramWorkerModule,
+  ],
   providers: [
     NotificationService,
     NotificationsRepository,
@@ -28,6 +37,11 @@ import { ThreadDigestRepository } from './thread-digest.repository.js';
     MentionNotificationProcessor,
     ThreadDigestRepository,
     ThreadDigestProcessor,
+    // Delivery outside the app (UL-356): Telegram.
+    NotificationDeliveryRepository,
+    TelegramMessageService,
+    NotificationDeliveryProcessor,
+    TelegramSendProcessor,
   ],
   exports: [NotificationService, NotificationEventsService],
 })

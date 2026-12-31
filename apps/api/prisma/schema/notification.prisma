@@ -29,6 +29,8 @@ model Notification {
   actor     User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
+  deliveries NotificationDelivery[]
+
   @@unique([userId, dedupeKey])
   // The center's list: the user's rows newest first, keyset-paged on the UUIDv7 id.
   @@index([userId, id(sort: Desc)])
@@ -39,6 +41,52 @@ model Notification {
   @@index([workspaceId])
   @@index([actorId])
   @@map("notifications")
+}
+
+// What became of a notification outside the app (UL-356, docs/notifications.md "Delivery outside the
+// app"): one row per delivery channel. The row, not the job, is what makes "one message": a send
+// starts only by moving it from PENDING to SENDING. Every change names the state it comes from
+// (NotificationDeliveryRepository). It goes with its notification, 90 days after that was made.
+model NotificationDelivery {
+  notificationId String                      @map("notification_id") @db.Uuid
+  channel        NotificationDeliveryChannel
+  /// The recipient, as in `notifications`. No foreign key: the row goes with its notification.
+  userId         String                      @map("user_id") @db.Uuid
+  state          NotificationDeliveryState   @default(PENDING)
+  /// Not before this moment.
+  sendAfter      DateTime                    @default(now()) @map("send_after") @db.Timestamptz(3)
+  /// When `state` was written last.
+  updatedAt      DateTime                    @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// Why it is SKIPPED or FAILED: a word of the code, never text of the source.
+  skipReason     String?                     @map("skip_reason")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, channel])
+  @@index([userId], map: "notification_deliveries_user_id_pending_idx", where: raw("(state = 'PENDING'::notification_delivery_state)"))
+  @@index([sendAfter, notificationId], map: "notification_deliveries_send_after_open_idx", where: raw("(state = ANY (ARRAY['PENDING'::notification_delivery_state, 'SENDING'::notification_delivery_state]))"))
+  @@map("notification_deliveries")
+}
+
+enum NotificationDeliveryChannel {
+  TELEGRAM
+  WEB_PUSH
+
+  @@map("notification_delivery_channel")
+}
+
+enum NotificationDeliveryState {
+  /// To be sent; also after a try that Telegram refused.
+  PENDING
+  /// A worker is calling the provider, or died while it did.
+  SENDING
+  SENT
+  /// Not sent on purpose (rule A5).
+  SKIPPED
+  /// Not sent, or nobody knows: `skip_reason` says which.
+  FAILED
+
+  @@map("notification_delivery_state")
 }
 
 // What a user wants to hear from one place (UL-348, docs/notifications.md A4). No row: a

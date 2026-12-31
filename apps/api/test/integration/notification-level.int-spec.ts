@@ -12,6 +12,8 @@ import {
   type MentionCreatedPayload,
   MentionCreatedPayloadSchema,
 } from '../../src/core/outbox/outbox-events.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import {
@@ -31,7 +33,11 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 function processor() {
   const prisma = stand.prisma as unknown as PrismaService;
   const repository = new NotificationsRepository(prisma);
-  const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  const service = new NotificationService(
+    repository,
+    new NotificationLevelRepository(prisma),
+    new OutboxService(new OutboxRepository(prisma)),
+  );
   // Events are covered in notifications.int-spec; here the announce is a no-op.
   const events = { publishNew: () => Promise.resolve() };
   return new MentionNotificationProcessor(
@@ -228,6 +234,7 @@ describe('channel notification level (UL-348)', () => {
     const service = new NotificationService(
       new NotificationsRepository(prisma),
       new NotificationLevelRepository(prisma),
+      new OutboxService(new OutboxRepository(prisma)),
     );
     const { workspaceId } = await stand.prisma.channel.findUniqueOrThrow({
       where: { id: channelId },

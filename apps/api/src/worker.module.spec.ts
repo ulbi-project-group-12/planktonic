@@ -25,6 +25,8 @@ import { FilePreviewProcessor } from './modules/files/file-preview.processor.js'
 import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
+import { NotificationDeliveryProcessor } from './modules/notifications/delivery/notification-delivery.processor.js';
+import { TelegramSendProcessor } from './modules/notifications/delivery/telegram-send.processor.js';
 import { ThreadDigestProcessor } from './modules/notifications/thread-digest.processor.js';
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
@@ -85,6 +87,8 @@ describe('processor registration', () => {
       PushMessageProcessor,
       MentionNotificationProcessor,
       ThreadDigestProcessor,
+      NotificationDeliveryProcessor,
+      TelegramSendProcessor,
       AiGenerateProcessor,
       AiIndexProcessor,
       AiRequestSweepProcessor,

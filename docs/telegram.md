@@ -3,7 +3,8 @@
 The api runs a Telegram bot (grammY 1.46.0) in **webhook mode** (UL-353). Telegram posts every
 update to `POST /api/telegram/webhook`; the bot answers `/start` in a private chat with a short
 greeting (Russian for a Russian Telegram, English otherwise), and `/start <token>` links the chat
-to a user (UL-354, below). Notification delivery arrives with UL-356.
+to a user (UL-354, below). The worker sends notifications to the linked chat
+(UL-356, below).
 
 ## How a webhook call is handled
 
@@ -62,8 +63,22 @@ to a user (UL-354, below). Notification delivery arrives with UL-356.
 - **Blocking the bot** sends a `my_chat_member` update with status `kicked`, which unlinks the chat
   too. Telegram sends it only if `my_chat_member` is in the webhook's `allowed_updates` (see the
   `setWebhook` command below).
-- Unlinking does not touch notifications that are already queued. The delivery job (UL-356, not
-  built yet) must read the link again right before sending and skip the message when it is gone.
+- Unlinking does not touch notifications that are already queued. The delivery job
+  (UL-356) reads the link again right before sending and skips the message when it is gone.
+
+## Notification delivery (UL-356)
+
+The **worker** sends a notification to the linked chat with `sendMessage`: plain text without markup, a
+link into the app as the last line, no link preview, in the user's language. Which types, when, and what
+happens after a failure is in [notifications.md](notifications.md#delivery-outside-the-app).
+
+- A mention in a **public** channel has the author and up to 200 characters of the message. In a
+  private channel, a direct message or a group it is "New mention in #channel" or "New mention in a
+  direct message" with the link: no text, no author.
+- The worker needs the same two variables as the api. Without them it writes no delivery.
+- Specs never reach Telegram: `apps/api/test/no-telegram.setup.ts` refuses the call in every test run.
+- Not here yet: Do not disturb and working hours (UL-358), the limits of the Bot API and a person who
+  blocked the bot while the webhook was away (UL-357).
 
 ## Variables
 
@@ -94,7 +109,7 @@ Do not set `DEBUG=grammy*` on a server.
    TELEGRAM_WEBHOOK_SECRET=<output of openssl rand -hex 32>
    ```
 
-   Then recreate the api: `docker compose up -d api`. Staging uses its own bot and its own secret.
+   Then recreate the api and the worker: `docker compose up -d api worker`. Staging uses its own bot and its own secret.
    One bot can have only one webhook, so never share a bot between stacks.
 
 4. **Register the webhook.** Telegram only calls HTTPS on port 443, 80, 88 or 8443 with a valid
@@ -127,8 +142,8 @@ Do not set `DEBUG=grammy*` on a server.
 
 **Rotating the secret:** set the new `TELEGRAM_WEBHOOK_SECRET`, recreate the api, then run
 `setWebhook` again with the new `secret_token`. Updates sent in between get 401 and Telegram
-retries them. **Rotating the token** (BotFather `/revoke`): set the new token, recreate the api,
-and register the webhook again with the new token.
+retries them. **Rotating the token** (BotFather `/revoke`): set the new token, recreate the api
+and the worker, and register the webhook again with the new token.
 
 **Removing the webhook:** `curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteWebhook"`.
 

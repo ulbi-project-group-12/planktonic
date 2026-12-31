@@ -69,17 +69,27 @@ export class NotificationsRepository {
   /**
    * Inserts the row unless the user already has one with this `dedupeKey`: `INSERT … ON CONFLICT
    * DO NOTHING` on `UNIQUE(user_id, dedupe_key)`, one statement, so two workers racing on the same
-   * event still leave one row. True when this call wrote it.
+   * event still leave one row. The id when this call wrote it, else null.
+   *
+   * `onCreated` runs for a written row only, in the same transaction: the caller's `client`, or one
+   * of its own. So the row and what follows from it are stored together or not at all.
    */
   async insertUnlessDuplicate(
     row: NotificationInsert,
-    client: Prisma.TransactionClient = this.prisma,
-  ): Promise<boolean> {
-    const { count } = await client.notification.createMany({
-      data: [row],
-      skipDuplicates: true,
-    });
-    return count === 1;
+    onCreated: (tx: Prisma.TransactionClient, id: string) => Promise<unknown>,
+    client?: Prisma.TransactionClient,
+  ): Promise<string | null> {
+    const insert = async (tx: Prisma.TransactionClient): Promise<string | null> => {
+      const [created] = await tx.notification.createManyAndReturn({
+        data: [row],
+        skipDuplicates: true,
+        select: { id: true },
+      });
+      if (created === undefined) return null;
+      await onCreated(tx, created.id);
+      return created.id;
+    };
+    return client === undefined ? this.prisma.$transaction(insert) : insert(client);
   }
 
   /**

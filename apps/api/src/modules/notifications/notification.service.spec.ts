@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NotificationLevel } from '@app/contracts';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { NotificationLevelRepository } from './notification-level.repository.js';
 import { NotificationService, type NotifyInput } from './notification.service.js';
 import type { NotificationsRepository } from './notifications.repository.js';
@@ -9,16 +11,27 @@ const BOB = '0193b3a0-7c1e-7000-8000-0000000000b2';
 const WORKSPACE = '0193b3a0-7c1e-7000-8000-000000000010';
 const MESSAGE = '0193b3a0-7c1e-7000-8000-000000000020';
 const CHANNEL = '0193b3a0-7c1e-7000-8000-000000000011';
+const NOTIFICATION = '0193b3a0-7c1e-7000-8000-000000000030';
+const OWN_TX = { tx: 'own' } as unknown as Prisma.TransactionClient;
 
 function setup(inserted: boolean[] = [true], level: NotificationLevel = 'ALL') {
-  const insertUnlessDuplicate = vi.fn();
-  for (const value of inserted) insertUnlessDuplicate.mockResolvedValueOnce(value);
+  const queue = [...inserted];
+  // As the repository: the event is added for a written row only, in the transaction of the row.
+  const insertUnlessDuplicate = vi.fn<NotificationsRepository['insertUnlessDuplicate']>(
+    async (_row, onCreated, client) => {
+      if (queue.shift() !== true) return null;
+      await onCreated(client ?? OWN_TX, NOTIFICATION);
+      return NOTIFICATION;
+    },
+  );
+  const add = vi.fn().mockResolvedValue({ id: 'event' });
   const repository = { insertUnlessDuplicate } as unknown as NotificationsRepository;
   const find = vi.fn().mockResolvedValue(level);
   const findMany = vi.fn().mockResolvedValue(new Map([[BOB, level]]));
   const levels = { find, findMany } as unknown as NotificationLevelRepository;
   return {
-    service: new NotificationService(repository, levels),
+    service: new NotificationService(repository, levels, { add } as unknown as OutboxService),
+    add,
     insertUnlessDuplicate,
     find,
     findMany,
@@ -56,8 +69,25 @@ describe('NotificationService.notify (UL-341)', () => {
         dedupeKey: `mention:${MESSAGE}`,
         groupKey: null,
       },
+      expect.any(Function),
       undefined,
     );
+  });
+
+  it('adds notification.created only when the row was created, in the transaction of the row', async () => {
+    const { service, add } = setup([true, false, true]);
+    const tx = { tx: 'caller' } as unknown as Prisma.TransactionClient;
+
+    await service.notify(input);
+    await service.notify(input);
+    expect(add).toHaveBeenCalledExactlyOnceWith(OWN_TX, 'notification.created', {
+      notificationId: NOTIFICATION,
+    });
+
+    await service.notify({ ...input, type: 'thread_replies' }, undefined, tx);
+    expect(add).toHaveBeenLastCalledWith(tx, 'notification.created', {
+      notificationId: NOTIFICATION,
+    });
   });
 
   it('never notifies the actor about their own action, whatever the letter case', async () => {
