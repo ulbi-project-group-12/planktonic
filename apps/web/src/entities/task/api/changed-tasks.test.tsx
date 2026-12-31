@@ -1,4 +1,4 @@
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -409,8 +409,43 @@ describe('a changed task on the open list and board (UL-909)', () => {
     await hear(server.moved(1));
 
     await answer(requests[0], early);
+    // The place is there at once; the task is asked for again, for it may have been an edit too.
+    expect(card(1)).toMatchObject({ title: 'Task 1, version 2', placedVersion: 3 });
+    await answer();
 
     expect(card(1)).toEqual(server.cardOf(server.tasks.get(1)!));
+  });
+
+  it.each([
+    ['while the task is read', true],
+    ['before task:updated', false],
+  ])('takes an edit whose version comes in a repeated task:moved %s', async (_name, isReading) => {
+    const { server, requests, asked, answer, hear, card, row } = await open(1, {
+      // Alone, the board has no read of the list to profit from.
+      list: isReading,
+    });
+    server.rename(1);
+    if (isReading) await hear(server.updated(1));
+    await hear(server.moved(1), server.updated(1));
+
+    while (requests.length > 0) await answer();
+    await pass(EVENT_READ_SPREAD_MS);
+
+    expect(card(1)).toEqual(server.cardOf(server.tasks.get(1)!));
+    if (isReading) expect(row(1)?.title).toBe('Task 1, version 2');
+    expect(asked).toEqual(['WEB-1']);
+  });
+
+  it('takes the place from a task:moved that comes after task:updated of its version', async () => {
+    const { server, asked, answer, hear, queryClient } = await open(4);
+    server.change(1, { rank: 9 });
+    await hear(server.updated(1));
+    await answer();
+    await hear(server.moved(1));
+    await pass(EVENT_READ_SPREAD_MS);
+
+    expect(queryClient.getQueryData(boardKey)).toEqual(server.board());
+    expect(asked).toEqual(['WEB-1']);
   });
 
   it('marks a closed board and list stale without asking', async () => {
@@ -654,6 +689,27 @@ describe('the whole read after an event (UL-909)', () => {
     expect(catchUps.running).toBe(1);
     await answer();
     expect(catchUps.running).toBe(0);
+  });
+});
+
+describe('"My work" after a change (UL-909)', () => {
+  it('is read after the random wait, once for a series', async () => {
+    const { server, hear, queryClient } = setUp(2);
+    wait(2_000);
+    const queryFn = vi.fn(() => Promise.resolve([]));
+    const stop = new QueryObserver(queryClient, {
+      queryKey: taskKeys.mine(SLUG),
+      queryFn,
+      initialData: [],
+      staleTime: Infinity,
+    }).subscribe(() => undefined);
+    await hear(server.updated(1), server.updated(2));
+
+    await pass(1_999);
+    expect(queryFn).not.toHaveBeenCalled();
+    await pass(1);
+    expect(queryFn).toHaveBeenCalledOnce();
+    stop();
   });
 });
 
@@ -981,6 +1037,11 @@ async function runInRandomOrder(seed: number) {
     },
     move: () => {
       move(someTask());
+    },
+    // A repeated GitHub delivery tells of its move again, with the task as it is now (`publishMoves`).
+    publishAgain: () => {
+      const number = someTask();
+      publish(server.moved(number), server.updated(number));
     },
     // From the task card: the end of the column, and no `task:moved`.
     setStatus: () => {

@@ -77,10 +77,27 @@ describe('applyBoardEvent', () => {
     expect(next?.columns[1]).toBe(start.columns[1]);
   });
 
-  it.each([3, 2])('returns the same board for version %i when the card has 3', (version) => {
-    expect(applyBoardEvent(start, event({ version }))).toBe(start);
+  it('returns the same board for an older event and for one it has followed', () => {
+    expect(applyBoardEvent(start, event({ version: 2 }))).toBe(start);
     // Dropped before anything else is looked at: a late event may name a column that is gone.
-    expect(applyBoardEvent(start, event({ version, columnId: 'gone' }))).toBe(start);
+    expect(applyBoardEvent(start, event({ version: 2, columnId: 'gone' }))).toBe(start);
+    const same = event({ version: 3, columnId: 'todo', position: 'a0' });
+    expect(applyBoardEvent(start, same)).toBe(start);
+  });
+
+  it('takes the place of the version the card already has', () => {
+    const next = applyBoardEvent(start, event({ version: 3 }));
+
+    expect(order(next)).toEqual([['two'], ['x', 'one', 'y']]);
+    expect(next?.columns[1]?.tasks[1]).toEqual(card('one', 'a1', 3));
+  });
+
+  it('asks for a read when the event of the next version leaves the card where it is', () => {
+    // An edit of that version, and a move told of again: the card does not have the edit.
+    const next = applyBoardEvent(start, event({ columnId: 'todo', position: 'a0' }))!;
+
+    expect(next.columns[0]?.tasks[0]).toMatchObject({ version: 3, placedVersion: 4 });
+    expect(needsRead(next, 'one')).toBe(true);
   });
 
   it('ends in the newest state when two events arrive in reverse order', () => {
@@ -104,8 +121,12 @@ describe('applyBoardEvent', () => {
 
   it('needs no read after a series of moves that skips nothing', () => {
     let next = start;
-    for (const version of [4, 5, 6]) {
-      next = applyBoardEvent(next, event({ version })) ?? next;
+    for (const [version, position] of [
+      [4, 'a1'],
+      [5, 'a3'],
+      [6, 'a1'],
+    ] as const) {
+      next = applyBoardEvent(next, event({ version, position })) ?? next;
     }
     expect(next.columns[1]?.tasks[1]?.version).toBe(6);
     expect(needsRead(next, 'one')).toBe(false);
@@ -155,6 +176,13 @@ describe('keepNewerCards', () => {
     expect(after(3)).toMatchObject({ position: 'a1', version: 3 });
     const read = board([card('one', 'a0', 5)]);
     expect(keepNewerCards(shown, read)).toBe(read);
+  });
+
+  it('keeps the gap when the read already has the place: the version between may be an edit', () => {
+    const shown = applyBoardEvent(start, event({ version: 5 }));
+    const kept = keepNewerCards(shown, board([], [card('one', 'a1', 4)]));
+
+    expect(kept.columns[1]?.tasks[0]).toMatchObject({ version: 4, placedVersion: 5 });
   });
 
   it('takes the read as it is when it is as new, newer or the first', () => {
@@ -230,12 +258,14 @@ describe('applyTaskRead (UL-909)', () => {
 
   it('fills in what a move that skipped versions has left out, and keeps its place', () => {
     const skipped = applyBoardEvent(start, event({ version: 6 }))!;
-    const after = (version: number) =>
-      applyTaskRead(skipped, read(version, DONE), false)?.columns[1]?.tasks[1];
+    const after = (version: number, column = DONE as TaskResponse['column']) =>
+      applyTaskRead(skipped, read(version, column), false)?.columns[1]?.tasks[1];
 
     expect(after(6)).toEqual({ ...card('one', 'a1', 6), ...changed });
-    // The one version between is the move itself.
-    expect(after(5)).toEqual({ ...card('one', 'a1', 6), ...changed });
+    // The one version between has changed the column, so it is the move itself.
+    expect(after(5, TODO)).toEqual({ ...card('one', 'a1', 6), ...changed });
+    // Or it may be an edit.
+    expect(after(5)).toEqual({ ...card('one', 'a1', 5), ...changed, placedVersion: 6 });
     expect(after(4)).toEqual({ ...card('one', 'a1', 4), ...changed, placedVersion: 6 });
   });
 });
