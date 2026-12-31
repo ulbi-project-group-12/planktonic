@@ -8,7 +8,7 @@ import { Button, Skeleton, Typography } from '@/shared/ui';
 import { TaskActivity } from './task-activity';
 import { TaskCard } from './task-card';
 import { TaskPullRequests } from './task-pull-requests';
-import { useTask } from '@/entities/task';
+import { taskKeys, useIsTaskSourceUnconfirmed, useTask } from '@/entities/task';
 import { TaskLinkedMessages } from '@/features/link-message-to-task';
 
 interface TaskViewProps {
@@ -29,6 +29,9 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const task = useTask(workspaceSlug, projectKey, taskKey);
+  const isUnconfirmed = useIsTaskSourceUnconfirmed(
+    taskKeys.detail(workspaceSlug, projectKey, taskKey),
+  );
 
   if (task.isPending) {
     return (
@@ -90,7 +93,21 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
           {t('view.backToTasks')}
         </Link>
       </nav>
-      <TaskCard task={task.data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+      <TaskCard
+        task={task.data}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        sourceCheck={
+          isUnconfirmed
+            ? {
+                isBusy: task.isFetching,
+                ask: () => {
+                  void task.refetch();
+                },
+              }
+            : null
+        }
+      />
       <TaskLinkedMessages
         workspaceSlug={workspaceSlug}
         projectKey={projectKey}

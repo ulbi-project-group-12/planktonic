@@ -10,6 +10,7 @@ import {
   setChannelMentions,
   setScheduleAttempt,
 } from './composer-drafts';
+import { changeDiscussionDraft, dropDiscussionDrafts, getDiscussionDraft } from '@/entities/task';
 import { setCallSummary, setReplyEdit, setScheduledEdit } from './kept-texts';
 import { deleteUnsent, useUnsent } from './unsent';
 
@@ -44,6 +45,7 @@ const scheduledEdit = (text: string) => ({
 
 beforeEach(() => {
   resetComposerDrafts();
+  for (const id of [CHANNEL, OTHER]) dropDiscussionDrafts(id);
 });
 
 describe('what is unsent in a channel (UL-1021)', () => {
@@ -83,6 +85,20 @@ describe('what is unsent in a channel (UL-1021)', () => {
       },
       TEXT,
     ],
+    [
+      'a reply on a task card',
+      () => {
+        changeDiscussionDraft({ channelId: CHANNEL, rootId: KEY }, { text: 'reply' });
+      },
+      TEXT,
+    ],
+    [
+      'an emptied reply on a task card',
+      () => {
+        changeDiscussionDraft({ channelId: CHANNEL, rootId: KEY }, { text: ' ' });
+      },
+      NOTHING,
+    ],
   ])('follows %s', (_, change, expected) => {
     const result = unsent();
     const other = unsent(OTHER);
@@ -114,8 +130,11 @@ describe('what is unsent in a channel (UL-1021)', () => {
       setChannelDraft(id, '@Ann');
       setChannelMentions(id, [{ label: 'Ann', userId: OTHER }]);
       setScheduleAttempt(id, attempt);
+      changeDiscussionDraft({ channelId: id, rootId: KEY }, { text: 'reply' });
     }
     deleteUnsent(CHANNEL.toUpperCase());
+    expect(getDiscussionDraft({ channelId: CHANNEL, rootId: KEY }).text).toBe('');
+    expect(getDiscussionDraft({ channelId: OTHER, rootId: KEY }).text).toBe('reply');
     const { drafts, mentions, scheduleAttempts } = composerDraftsStore.getState();
     for (const kept of [drafts, mentions, scheduleAttempts]) {
       expect(Object.keys(kept)).toEqual([OTHER]);

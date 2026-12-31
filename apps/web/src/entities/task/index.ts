@@ -8,7 +8,20 @@ export {
   useTask,
   useTasks,
 } from './api/tasks';
+export {
+  changeDiscussionDraft,
+  type DiscussionPlace,
+  dropDiscussionDrafts,
+  getDiscussionDraft,
+  useDiscussionDraft,
+  useHasDiscussionDraft,
+} from './model/discussion-drafts';
 export { refreshTaskQuery } from './api/refresh-task-query';
+export {
+  dropTaskSources,
+  refreshTaskSources,
+  useIsTaskSourceUnconfirmed,
+} from './api/task-sources';
 export { clearPendingTaskEdits } from './api/pending-task-edits';
 export { columnLabel } from './model/column-label';
 export {
