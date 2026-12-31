@@ -273,6 +273,24 @@ describe('LoginForm', () => {
     expect(sessionStore.getState().accessToken).toBeUndefined();
   });
 
+  it('says that the account is blocked for a 403 (UL-565)', async () => {
+    server.use(
+      http.post('*/api/auth/login', () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'auth.account_blocked', message: 'The account is blocked' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'ru' });
+
+    await fill(user);
+    await user.click(submit());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Аккаунт заблокирован');
+  });
+
   it('hides the banner of the previous attempt once the credentials are edited', async () => {
     server.use(
       http.post('*/api/auth/login', () =>

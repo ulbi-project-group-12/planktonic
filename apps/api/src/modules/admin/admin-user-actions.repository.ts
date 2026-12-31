@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import {
+  cancelLiveRecoveries,
+  type RecordCancelledRecovery,
+} from '../auth/two-factor/two-factor-recovery.repository.js';
 
 export interface LockedUser {
   id: string;
@@ -53,14 +57,24 @@ export class AdminUserActionsRepository {
     });
   }
 
-  /** Revokes every live session of the user and returns the ids it ended. */
-  async revokeSessions(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<string[]> {
+  /**
+   * Revokes every session of the user, an expired one too: the database drops a session's push
+   * addresses only when it is revoked. `live` counts those that had not expired.
+   */
+  async revokeSessions(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now: Date,
+  ): Promise<{ ids: string[]; live: number }> {
     const ended = await tx.session.updateManyAndReturn({
-      where: { userId, revokedAt: null, expiresAt: { gt: now } },
+      where: { userId, revokedAt: null },
       data: { revokedAt: now },
-      select: { id: true },
+      select: { id: true, expiresAt: true },
     });
-    return ended.map(({ id }) => id);
+    return {
+      ids: ended.map(({ id }) => id),
+      live: ended.filter(({ expiresAt }) => expiresAt > now).length,
+    };
   }
 
   /**
@@ -87,5 +101,14 @@ export class AdminUserActionsRepository {
     await tx.passwordResetToken.deleteMany({ where: { userId, usedAt: null } });
     await tx.signInLink.deleteMany({ where: { userId, usedAt: null } });
     await tx.twoFactorLoginChallenge.deleteMany({ where: { userId, consumedAt: null } });
+  }
+
+  /** Cancels a started two-factor recovery: it would turn the second factor off after an unban. */
+  async cancelRecoveries(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    record: RecordCancelledRecovery,
+  ): Promise<void> {
+    await cancelLiveRecoveries(tx, userId, record);
   }
 }

@@ -53,6 +53,13 @@ const STILL_LIVE = Prisma.sql`AND used_at IS NULL AND superseded_at IS NULL
 
 type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
+/** Locks the user row; false when the account is closed. */
+async function lockActiveUser(tx: Tx, userId: string): Promise<boolean> {
+  const [user] = await tx.$queryRaw<[{ id: string }?]>`
+    SELECT id FROM users WHERE id = ${userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+  return user !== undefined;
+}
+
 /**
  * The end of a successful spend, inside its transaction: the letter reached its owner, so the
  * address is proven (first time only), an account from before UL-451 gets the language it signs
@@ -99,11 +106,11 @@ export class EmailLinkRepository {
   /**
    * Stores a new link and supersedes the user's live one in one transaction. The user row is
    * locked first, so two concurrent requests for one user queue up instead of racing on the
-   * one-live-link index.
+   * one-live-link index. False, and nothing stored, when the account was closed meanwhile (UL-565).
    */
-  async replaceLiveLink(link: NewSignInLink, now: Date): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${link.userId}::uuid FOR UPDATE`;
+  async replaceLiveLink(link: NewSignInLink, now: Date): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await lockActiveUser(tx, link.userId))) return false;
       await tx.signInLink.updateMany({
         where: { userId: link.userId, usedAt: null, supersededAt: null },
         data: { supersededAt: now },
@@ -115,6 +122,7 @@ export class EmailLinkRepository {
         },
       });
       await tx.signInLink.create({ data: { ...link, createdAt: now } });
+      return true;
     });
   }
 
@@ -147,7 +155,7 @@ export class EmailLinkRepository {
     },
   ): Promise<CodeOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      if (!(await lockActiveUser(tx, userId))) return { outcome: 'none' };
       const now = new Date();
       const link = await tx.signInLink.findFirst({
         where: {
@@ -202,7 +210,7 @@ export class EmailLinkRepository {
     return this.prisma.$transaction(async (tx) => {
       // The user row first, as the code path and link issuing do: one lock order, no deadlock
       // when the token and the code of one letter arrive together.
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${session.userId}::uuid FOR UPDATE`;
+      if (!(await lockActiveUser(tx, session.userId))) return null;
       const [spent] = await tx.$queryRaw<
         { nextPath: string | null }[]
       >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;

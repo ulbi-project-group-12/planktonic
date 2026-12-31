@@ -90,6 +90,17 @@ voice_access_states.generation + 1`) runs inside the same transaction and only w
   - `ChannelsRepository.acceptInvite` (PRIVATE): the channel, only when `channel_members` was inserted;
   - `WorkspaceRepository.acceptInvite`: the user's `DM`/`GROUP` channels of the workspace, only when outcome is `joined`.
 
+**Forced revocations (UL-565).** A ban and a sign-out everywhere by a platform admin record for every
+channel where the user has a `voice_access_states` row, with `voice_access_revocations.forced = true`;
+a pending row of the same generation becomes forced. A sign-out rotates in the same transaction,
+after `record`; a ban leaves that to the unban. The memberships stay, so the bare step cannot go by
+access alone. Signing notes its generation in `voice_access_states.signed_generation`, and the worker
+skips a forced bare removal only when the person may read the channel and that generation is later
+than the row's: they have asked to join anew, and joining with the same identity ends the old session.
+In that case a bare token from before the sign-out stays valid for the rest of its lifetime
+(10 minutes). A token signed by an api without the column (during the deploy) leaves it unset, so a
+late job can end that one new call; the person joins again.
+
 Repositories accept these callbacks from services (`tx: Prisma.TransactionClient`) so no
 repository imports a service and every voice write rolls back with its membership write, including
 `40P01` retries (`withDeadlockRetry` re-runs the whole transaction).
@@ -154,7 +165,8 @@ Lock order is **channel row → membership rows (`workspace_members`, `project_m
   3. `VoiceService` checks `AccessService.canReadChannelFacts` (`404 channel.not_found` on denial) and
      the archive (`403 voice.channel_archived`). A refused caller never asks for the state lock: they
      would queue behind a running bare removal while holding the channel row.
-  4. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
+  4. Write `signed_generation` to the `voice_access_states` row (created if missing), which locks it
+     like `FOR UPDATE` does (UL-565; `FOR SHARE` before).
   5. LiveKit configuration (`503 voice.unavailable`), identity and `toJwt()`, **before** releasing
      locks.
 - Removals take channel `FOR UPDATE` (channel paths) or `workspace_members` / `project_members` `FOR
@@ -171,8 +183,8 @@ boundary either.
 
 **Why the state lock alone is enough for the worker.** The worker (W) holds the state from before it
 reads the facts until the RPC has returned and the clock has passed the cutoff. Every transaction
-that could make its decision wrong needs the same state row, as its last lock: signing a token (T,
-`FOR SHARE`), re-adding (A, `rotate`) and removing (R, `record`, `FOR UPDATE`). `READ COMMITTED` gives
+that could make its decision wrong needs the same state row, as its last lock: signing a token (T),
+re-adding (A, `rotate`) and removing (R, `record`, `FOR UPDATE`). `READ COMMITTED` gives
 W's `SELECT` a snapshot taken after the lock was granted, so it sees everything those transactions
 committed. Both protocols run the same two steps: first remove `v2:<user>:N` with its own cutoff, outside any
 transaction, then the "bare step" under the lock. For a protocol 1 row the first call normally finds
@@ -340,8 +352,8 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
        boundary). Only after that does the wrapper update `completed_at` in the **same** transaction
        and commit, releasing locks after `clock_timestamp() >= cutoff + 0.1` s.
   - Why this closes TOCTOU between bare check and bare RPC:
-    - Any `VoiceService` token signing (bare in `legacy` or `v2:` in `generation`) locks
-      `voice_access_states` `FOR SHARE` before `toJwt()`. While the worker holds state `FOR UPDATE`
+    - Any `VoiceService` token signing (bare in `legacy` or `v2:` in `generation`) writes
+      the `voice_access_states` row before `toJwt()`. While the worker holds state `FOR UPDATE`
       from membership check through bare RPC return, no new token of any identity can be signed.
       A token signed before the worker got the lock belongs to an access that the worker's facts
       show too, unless it has been removed since; a token signed after worker
@@ -357,8 +369,8 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
     - **Why the post-RPC cutoff wait makes `nbf` and cutoff disjoint:** cutoff is `S + 1`. Every
       token signed before/during removal has whole-second `nbf <= S < cutoff` and is revoked. While
       the worker sleeps until DB clock `>= cutoff + 0.1` it still holds state `FOR UPDATE`,
-      which blocks `rotate` (needed for new-API re-grant commit) and `FOR SHARE`
-      token signing. Any new token signed **after** locks are released therefore has
+      which blocks `rotate` (needed for new-API re-grant commit) and token
+      signing. Any new token signed **after** locks are released therefore has
       `nbf = floor(API_now) >= cutoff` — it is **never** revoked by this cutoff (`nbf < cutoff` is
       false). This assumes NTP-synchronized clocks between API and Postgres hosts — an assumption
       LiveKit `nbf` vs server-clock verification already requires for token auth to work at all.
@@ -514,7 +526,7 @@ remove all API replicas first (§8).
   rollout (the failure mode of the first review).
 - **Running a new UL-767 voice worker alongside pre-UL-767 API replicas during stage 1 or rollback:**
   rejected — old APIs do not lock `voice_access_states` for re-add or token signing, so neither
-  `FOR UPDATE`/`FOR SHARE` nor `pg_sleep` can serialize worker bare removal against them. Instead,
+  these row locks nor `pg_sleep` can serialize worker bare removal against them. Instead,
   voice operations queue durably in Postgres while all APIs become UL-767 lock-aware and while old
   API pods finish, and only then do UL-767 workers start.
 - **Deciding v1 bare skip from external `assertCanRead` / pre-lock `findState` before locking state:**

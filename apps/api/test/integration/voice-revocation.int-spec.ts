@@ -2261,4 +2261,62 @@ describe('voice access revocation (UL-767)', () => {
       expect(typeof bareRpcs[0]?.revokeTokenTs).toBe('bigint');
     },
   );
+
+  it.each([
+    { protocol: 'legacy', rejoined: false },
+    { protocol: 'legacy', rejoined: true },
+    { protocol: 'generation', rejoined: false },
+    { protocol: 'generation', rejoined: true },
+  ] as const)(
+    '$protocol: a sign-out everywhere ends the call; joined anew: $rejoined (UL-565)',
+    { timeout: caseTimeout(1) },
+    async ({ protocol, rejoined }) => {
+      const { slug, pub, member } = await fixture();
+      const voice =
+        protocol === 'legacy'
+          ? legacyVoiceService()
+          : stand.apps[0]!.get(VoiceService, { strict: false });
+      const identity = async () => {
+        const { token } = await voice.issueToken(slug, pub.id, member);
+        return (await tokenVerifier().verify(token)).sub;
+      };
+      const generation = (n: string) => `v2:${member.id}:${n}`;
+      expect(await identity()).toBe(protocol === 'legacy' ? member.id : generation('1'));
+
+      const fake = fakeLiveKit();
+      const h = harness(protocol, fake);
+      await stand.prisma.$transaction(async (tx) => {
+        await h.service.recordEverywhere(tx, member.id);
+        await h.service.rotateEverywhere(tx, member.id);
+      });
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: pub.id, userId: member.id },
+      });
+      expect(rev).toMatchObject({ generation: 1n, forced: true });
+      // The person signs in again and joins before the late job runs.
+      if (rejoined) {
+        expect(await identity()).toBe(protocol === 'legacy' ? member.id : generation('2'));
+      }
+
+      await expect(h.service.execute(rev.id)).resolves.toBe('completed');
+
+      // They may read the channel all along, so only the new token tells the two cases apart.
+      expect(fake.calls.map((call) => call.identity)).toEqual([
+        generation('1'),
+        ...(rejoined ? [] : [member.id]),
+      ]);
+    },
+  );
+
+  it('a sign-out makes a pending revocation of the same generation forced', async () => {
+    const { pub, member } = await fixture();
+    const h = harness('legacy');
+    const target = { channelIds: [pub.id], userId: member.id };
+    await stand.prisma.$transaction((tx) => h.service.record(tx, target));
+    await stand.prisma.$transaction((tx) => h.service.recordEverywhere(tx, member.id));
+
+    expect(
+      await stand.prisma.voiceRevocation.findMany({ where: { userId: member.id } }),
+    ).toMatchObject([{ channelId: pub.id, forced: true, completedAt: null }]);
+  });
 });

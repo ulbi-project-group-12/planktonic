@@ -339,11 +339,11 @@ describe('a ban ends what is open', () => {
     const { user } = await team();
     const support = await admin();
     const signedIn = await impersonate(stand, user.id);
-    expect((await call('GET', '/auth/me', as(signedIn))).status).toBe(200);
+    expect((await call('GET', '/workspaces', as(signedIn))).status).toBe(200);
 
     await done(act(support.header, 'ban', user.id));
 
-    expect((await call('GET', '/auth/me', as(signedIn))).status).toBe(401);
+    expect((await call('GET', '/workspaces', as(signedIn))).status).toBe(401);
     expect(
       await stand.prisma.impersonation.findMany({ where: { targetUserId: user.id } }),
     ).toMatchObject([{ endReason: 'STOPPED', endedAt: expect.any(Date) as Date }]);
@@ -477,7 +477,7 @@ describe('an unban', () => {
     expect(workspace.body).toMatchObject({ role: 'OWNER' });
   });
 
-  it('does not revive a reset link, a sign-in link or a second-factor step from before', async () => {
+  it('does not revive a sign-in, a reset or a two-factor recovery started before', async () => {
     const { user } = await team();
     const support = await admin();
     const data = { userId: user.id, expiresAt: new Date(Date.now() + 60 * 60 * 1000) };
@@ -488,6 +488,15 @@ describe('an unban', () => {
     await stand.prisma.twoFactorLoginChallenge.create({
       data: { ...data, tokenHash: randomUUID(), passwordHash },
     });
+    const { id: recoveryId } = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId: user.id,
+        cancelTokenHash: randomUUID(),
+        totpGeneration: 1,
+        status: 'PENDING',
+        executeAt: data.expiresAt,
+      },
+    });
 
     await done(act(support.header, 'ban', user.id));
     await done(act(support.header, 'unban', user.id));
@@ -496,6 +505,18 @@ describe('an unban', () => {
     expect(await stand.prisma.passwordResetToken.count({ where })).toBe(0);
     expect(await stand.prisma.signInLink.count({ where })).toBe(0);
     expect(await stand.prisma.twoFactorLoginChallenge.count({ where })).toBe(0);
+    expect(
+      await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: recoveryId } }),
+    ).toMatchObject({ status: 'CANCELLED' });
+    expect(await stand.prisma.auditLog.findMany({ where: { targetId: recoveryId } })).toMatchObject(
+      [
+        {
+          action: 'two_factor.recovery_cancelled',
+          actorUserId: support.id,
+          reason: 'account_banned',
+        },
+      ],
+    );
   });
 });
 
@@ -544,8 +565,10 @@ describe('the journal and the letters', () => {
 });
 
 describe('a sign-out everywhere', () => {
-  it('ends the sessions and leaves the account open', async () => {
-    const { user } = await team();
+  it('ends the sessions and calls and leaves the account open', async () => {
+    const { user, channelId } = await team();
+    // Signing a voice token writes this row.
+    await stand.prisma.voiceAccessState.create({ data: { channelId, userId: user.id } });
     const support = await admin();
     const device = await signIn(user.email);
     const socket = await stand.connect(app(1), 'ada', { token: device.accessToken });
@@ -556,6 +579,13 @@ describe('a sign-out everywhere', () => {
     expect(AdminSignOutUserResponseSchema.parse(answer.body)).toEqual({ revokedCount: 1 });
     await closed;
     expect((await call('POST', '/auth/refresh', { cookie: device.cookie })).status).toBe(401);
+    const where = { userId: user.id };
+    expect(await stand.prisma.voiceRevocation.findMany({ where })).toMatchObject([
+      { channelId, generation: 1n, forced: true },
+    ]);
+    expect(await stand.prisma.voiceAccessState.findMany({ where })).toMatchObject([
+      { generation: 2n },
+    ]);
     await signIn(user.email);
     expect(await changes(user.id)).toMatchObject([
       { action: 'admin.user.sign_out', reason: REASON, meta: { revokedSessionCount: 1 } },

@@ -81,6 +81,7 @@ export class AdminUserActionsService {
       await this.repository.setDeactivated(tx, user.id, { at: now, reason });
       const { count, disconnect } = await this.endSessions(tx, user.id, now, caller);
       await this.repository.deleteStartedSignIns(tx, user.id);
+      await this.cancelRecoveries(tx, user.id, caller);
       const { id: auditId } = await this.record(tx, 'admin.user.ban', user.id, reason, caller, {
         before: { deactivatedAt: null },
         after: { deactivatedAt: now.toISOString() },
@@ -131,7 +132,7 @@ export class AdminUserActionsService {
     return card;
   }
 
-  /** Ends every session of the user; the account stays open. */
+  /** Ends every session and call of the user; the account stays open. */
   async signOut(userId: string, reason: string, caller: Caller): Promise<AdminSignOutUserResponse> {
     const { id, count, disconnect } = await this.repository.transaction(async (tx) => {
       const user = await this.lockTarget(tx, userId);
@@ -139,6 +140,10 @@ export class AdminUserActionsService {
       await this.record(tx, 'admin.user.sign_out', user.id, reason, caller, {
         meta: { revokedSessionCount: ended.count },
       });
+      // The last locks (ADR-0010). The person may sign in and join again: that call has the next
+      // generation, which these revocations leave alone.
+      await this.voice.recordEverywhere(tx, user.id);
+      await this.voice.rotateEverywhere(tx, user.id);
       return { id: user.id, ...ended };
     });
     disconnect();
@@ -171,17 +176,37 @@ export class AdminUserActionsService {
       request,
     );
     const revoked = await this.repository.revokeSessions(tx, userId, now);
-    if (revoked.length > 0) {
-      await this.outbox.add(tx, 'user.sessions_revoked', { sessionIds: revoked });
+    if (revoked.ids.length > 0) {
+      await this.outbox.add(tx, 'user.sessions_revoked', { sessionIds: revoked.ids });
     }
     const ids = await this.repository.listRevokedSessionIds(tx, userId, now);
     return {
-      count: revoked.length,
+      count: revoked.live,
       disconnect: () => {
         this.disconnect(ids);
         announceEnds();
       },
     };
+  }
+
+  /** The journal names the admin: the owner cancelled nothing. A queued job of it does nothing. */
+  private cancelRecoveries(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    { userId: adminId, sessionId, request }: Caller,
+  ): Promise<void> {
+    return this.repository.cancelRecoveries(tx, userId, (_tx, row) =>
+      this.audit.record(tx, {
+        actor: { kind: 'user', userId: adminId, sessionId },
+        action: 'two_factor.recovery_cancelled',
+        target: { type: 'two_factor_recovery', id: row.id },
+        subjectUserId: userId,
+        before: { status: row.status },
+        after: { status: 'CANCELLED' },
+        reason: 'account_banned',
+        request,
+      }),
+    );
   }
 
   private disconnect(sessionIds: readonly string[]): void {

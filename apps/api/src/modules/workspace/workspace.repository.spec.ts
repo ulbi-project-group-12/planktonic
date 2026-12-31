@@ -80,6 +80,22 @@ describe('WorkspaceRepository.createWithOwner', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('refuses an account closed since the request was let in (UL-565)', async () => {
+    const { repository, create, lockUser } = setup();
+    lockUser.mockResolvedValue([]);
+
+    const refusal = await repository
+      .createWithOwner(input, userId)
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(HttpException);
+    expect((refusal as HttpException).getStatus()).toBe(401);
+    expect(lockUser).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('deactivated_at IS NULL')]),
+      userId,
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('returns null after a uniqueness violation when the slug exists', async () => {
     const { repository, create, findUnique } = setup();
     create.mockRejectedValue(uniqueViolation);

@@ -161,7 +161,7 @@ export class EmailLinkService {
     const id = randomUUIDv7();
     const token = generateLinkToken();
     const code = generateLinkCode();
-    await this.repository.replaceLiveLink(
+    const stored = await this.repository.replaceLiveLink(
       {
         id,
         userId: user.id,
@@ -174,6 +174,7 @@ export class EmailLinkService {
       },
       now,
     );
+    if (!stored) return;
     this.logger.log(`Sign-in link issued user=${user.id} link=${id}`);
     const origin = appPublicUrl({
       APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),

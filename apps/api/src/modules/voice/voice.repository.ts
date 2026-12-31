@@ -12,8 +12,8 @@ export class VoiceRepository {
   /**
    * Runs `check` and then `sign` inside one transaction that serializes token signing with access
    * removal, re-adding and bare revocation (UL-767, ADR-0010 §4). Lock order: channel →
-   * `workspace_members` / active `users` → `project_members` → `channel_members` →
-   * `voice_access_states`, all `FOR SHARE`. A removal either waits until after signing (and then
+   * `workspace_members` / active `users` → `project_members` → `channel_members`, all `FOR SHARE`,
+   * then `voice_access_states` for writing. A removal either waits until after signing (and then
    * revokes the signed token) or commits first (and the memberships read here deny signing).
    *
    * `check` throws for a caller who gets no token, BEFORE the voice state is locked. The worker may

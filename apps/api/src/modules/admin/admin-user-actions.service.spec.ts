@@ -44,9 +44,10 @@ function setup(user: LockedUser | null, { live = [LIVE], mail = true } = {}) {
     },
     lockUser: vi.fn(step('lock', user)),
     setDeactivated: vi.fn(step('set', undefined)),
-    revokeSessions: vi.fn(step('revoke', live)),
+    revokeSessions: vi.fn(step('revoke', { ids: live, live: live.length })),
     listRevokedSessionIds: vi.fn(() => Promise.resolve([...live, ENDED_BEFORE])),
     deleteStartedSignIns: vi.fn(step('delete sign-ins', undefined)),
+    cancelRecoveries: vi.fn(step('cancel recoveries', undefined)),
   };
   const overview = {
     user: vi.fn(() =>
@@ -125,6 +126,7 @@ describe('AdminUserActionsService', () => {
       'revoke',
       'outbox',
       'delete sign-ins',
+      'cancel recoveries',
       'audit',
       'voice record',
       'commit',
@@ -204,11 +206,47 @@ describe('AdminUserActionsService', () => {
       'revoke',
       'outbox',
       'audit',
+      'voice record',
+      'voice rotate',
       'commit',
       `disconnect ${LIVE}`,
       `disconnect ${ENDED_BEFORE}`,
       'announce support sign-ins',
     ]);
+  });
+
+  it('names the admin in the journal of a cancelled two-factor recovery', async () => {
+    const { service, repository, audit } = setup(active);
+    const recovery = { id: AUDIT_ID, userId: USER_ID, status: 'PENDING' };
+    repository.cancelRecoveries.mockImplementation(((
+      _tx: unknown,
+      _userId: string,
+      record: (tx: unknown, row: typeof recovery) => Promise<unknown>,
+    ) => record(TX, recovery)) as never);
+
+    await service.ban(USER_ID, REASON, caller);
+
+    expect(audit.record).toHaveBeenCalledWith(TX, {
+      actor: { kind: 'user', userId: caller.userId, sessionId: caller.sessionId },
+      action: 'two_factor.recovery_cancelled',
+      target: { type: 'two_factor_recovery', id: AUDIT_ID },
+      subjectUserId: USER_ID,
+      before: { status: 'PENDING' },
+      after: { status: 'CANCELLED' },
+      reason: 'account_banned',
+      request: caller.request,
+    });
+  });
+
+  it('closes an expired session too, but does not count it', async () => {
+    const { service, repository, outbox } = setup(active);
+    repository.revokeSessions.mockResolvedValue({ ids: [LIVE, ENDED_BEFORE], live: 1 });
+
+    await expect(service.signOut(USER_ID, REASON, caller)).resolves.toEqual({ revokedCount: 1 });
+
+    expect(outbox.add).toHaveBeenCalledWith(TX, 'user.sessions_revoked', {
+      sessionIds: [LIVE, ENDED_BEFORE],
+    });
   });
 
   it('writes no outbox row when no session was open', async () => {

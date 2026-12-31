@@ -447,7 +447,8 @@ export class TwoFactorService {
    * The half-authenticated ticket after an external provider (Google, Apple, GitHub) proved the
    * identity. Its completion issues the session only while the verified second factor is still
    * the enabled one, like the email-link challenge: there is no password to re-check. `nextPath`
-   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it.
+   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it. For an account closed meanwhile (UL-565) the
+   * ticket names no challenge, and the second step refuses it like an expired one.
    */
   async createExternalLoginChallenge(
     userId: string,

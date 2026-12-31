@@ -36,16 +36,19 @@ const projectSelect = {
  * ADR-0007 §1.2–1.3: a platform admin account holds no workspace roles. Locks the user's row
  * first — the same `FOR UPDATE` the role grant (UL-543) takes before it checks for memberships —
  * so a grant and a new membership cannot both pass their checks: whichever commits second sees
- * the other's write. Throws 403 `platform.admin_has_no_workspace_roles` for a role holder.
+ * the other's write. Throws 403 `platform.admin_has_no_workspace_roles` for a role holder,
+ * and 401 for an account closed since the request was let in (UL-565).
  */
-async function lockUserWithoutPlatformRole(
+async function lockActiveUserWithoutPlatformRole(
   tx: Prisma.TransactionClient,
   userId: string,
 ): Promise<void> {
   const [user] = await tx.$queryRaw<{ platform_role: string | null }[]>`
-    SELECT platform_role::text AS platform_role FROM users WHERE id = ${userId}::uuid FOR UPDATE
+    SELECT platform_role::text AS platform_role FROM users
+    WHERE id = ${userId}::uuid AND deactivated_at IS NULL FOR UPDATE
   `;
-  if (user?.platform_role != null) throw apiError(403, 'platform.admin_has_no_workspace_roles');
+  if (!user) throw apiError(401, 'auth.unauthorized');
+  if (user.platform_role !== null) throw apiError(403, 'platform.admin_has_no_workspace_roles');
 }
 
 /**
@@ -933,7 +936,7 @@ export class WorkspaceRepository {
     afterJoined?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await lockUserWithoutPlatformRole(tx, userId);
+      await lockActiveUserWithoutPlatformRole(tx, userId);
       const invite = requireActiveInvite(
         await tx.invite.findUnique({ where: { tokenHash }, select: inviteSelect }),
       );
@@ -983,7 +986,7 @@ export class WorkspaceRepository {
   async createWithOwner({ name, slug }: CreateWorkspaceRequest, userId: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await lockUserWithoutPlatformRole(tx, userId);
+        await lockActiveUserWithoutPlatformRole(tx, userId);
         return tx.workspace.create({
           data: { name, slug, members: { create: { userId, role: WsRole.OWNER } } },
           select: { id: true, name: true, slug: true },

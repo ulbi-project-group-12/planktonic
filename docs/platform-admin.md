@@ -92,10 +92,13 @@ CLI first.
 
 A ban sets `users.deactivated_at` and `deactivation_reason`. In the same transaction it revokes every
 session, ends support sign-ins into the account, drops started sign-ins (reset links, sign-in links,
-second-factor steps), queues the end of calls and writes the audit row. After the commit it closes the
-sockets on every replica, cancels unfinished AI requests and mails the user the reason. The socket
-disconnects are also in the outbox, so they happen even if the api stops right after the commit.
+second-factor steps), cancels a started two-factor recovery, queues the end of calls and writes the
+audit row. After the commit it closes the sockets on every replica, cancels unfinished AI requests and
+mails the user the reason. The socket disconnects are also in the outbox, so they happen even if the
+api stops right after the commit.
 
+- A sign-out ends the sessions, support sign-ins and calls and leaves the account open: the person can
+  sign in and join a call again (ADR-0010 §3 on how the new call is told from the old one).
 - Memberships and roles stay. A workspace whose only owner is banned keeps working; its ownership can
   be transferred only after an unban.
 - Scheduled messages that come due during the ban become `FAILED` and are not sent by an unban.

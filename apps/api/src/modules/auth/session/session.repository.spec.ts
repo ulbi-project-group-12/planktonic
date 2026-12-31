@@ -144,3 +144,30 @@ describe('SessionRepository rotation (UL-874)', () => {
     await expect(rotate(repository)).resolves.toBe(false);
   });
 });
+
+describe('a session of an account closed during the sign-in (UL-565)', () => {
+  it.each([
+    ['any proof', (repository: SessionRepository) => repository.createIfUserActive(row)],
+    [
+      'a password',
+      (repository: SessionRepository) =>
+        repository.createIfPasswordUnchanged(row, 'hash', undefined, null),
+    ],
+  ])('is not written after %s', async (_name, create) => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      session: { create: vi.fn() },
+    };
+    const prisma = { $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+
+    await expect(create(new SessionRepository(prisma as unknown as PrismaService))).resolves.toBe(
+      false,
+    );
+
+    expect(tx.$queryRaw).toHaveBeenCalledExactlyOnceWith(
+      expect.arrayContaining([expect.stringContaining('deactivated_at IS NULL FOR UPDATE')]),
+      row.userId,
+    );
+    expect(tx.session.create).not.toHaveBeenCalled();
+  });
+});
