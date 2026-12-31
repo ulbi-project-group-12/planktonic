@@ -1,0 +1,108 @@
+'use client';
+
+import { useRef } from 'react';
+import { MoreVertical } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import type { BoardResponse, BoardTask } from '@app/contracts';
+import { columnLabel } from '@/entities/task';
+import {
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownLabel,
+  DropdownSub,
+  DropdownSubContent,
+  DropdownSubTrigger,
+  DropdownTrigger,
+} from '@/shared/ui/dropdown';
+import { type DropPlace, moveTarget, placeAtTop } from '../lib/move-target';
+import type { TaskDragData } from '../model/drag-data';
+
+interface MoveTaskMenuProps {
+  /** The board on the screen, waiting moves included. */
+  board: BoardResponse;
+  /** The card of this menu, as drawn. */
+  task: BoardTask;
+  onMove: (drag: Omit<TaskDragData, 'boardId'>, place: DropPlace) => void;
+}
+
+/** Every column of the board must be reachable on a low screen too. */
+const scrollClass =
+  'max-h-(--radix-dropdown-menu-content-available-height) max-w-56 overflow-y-auto';
+
+/**
+ * Moving a card without dragging it (UL-203): pick a column, then its top or bottom. The same
+ * move as a drop, for a mouse, a keyboard and a touch screen. Put it beside the card, in the
+ * `menu` of `DraggableTask`.
+ */
+export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
+  const t = useTranslations('task.board.move');
+  const tStatus = useTranslations('task.status');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { id: taskId, key: taskKey, position, version } = task;
+  // An api from before UL-296 (a rollback) answers cards without the version a move needs.
+  if (typeof version !== 'number') return null;
+
+  const choose = (place: DropPlace) => {
+    // Back on the button before the card moves: a card that changes columns takes the focus along
+    // only when it has it, and the menu gives the focus back a moment too late. The menu lets it
+    // go: with a submenu open nothing traps it.
+    triggerRef.current?.focus({ preventScroll: true });
+    onMove({ taskId, taskKey, position, version, leftColumn: false }, place);
+  };
+
+  const item = (label: string, place: DropPlace) => (
+    <DropdownItem
+      // Where the card stands already, or nowhere: nothing would be sent.
+      disabled={'skip' in moveTarget(board, taskId, place)}
+      onSelect={() => {
+        choose(place);
+      }}
+    >
+      {label}
+    </DropdownItem>
+  );
+
+  return (
+    <Dropdown>
+      <DropdownTrigger>
+        <button
+          ref={triggerRef}
+          type="button"
+          data-move-menu
+          aria-label={t('menuLabel', { key: taskKey })}
+          // Laid over the corner of the card: it takes no room. Hidden only by opacity, and only
+          // where a pointer can hover: it stays in the tab order.
+          className="absolute top-1.5 right-1.5 flex size-7 cursor-pointer items-center justify-center rounded-md bg-surface text-fg-muted outline-none group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring data-[state=open]:opacity-100 desktop-s:[@media(hover:hover)]:opacity-0"
+        >
+          <MoreVertical aria-hidden className="size-4" />
+        </button>
+      </DropdownTrigger>
+      {/* `data-task-menu`: the menu is drawn outside the card, and its focus is the card's. */}
+      <DropdownContent
+        align="end"
+        collisionPadding={8}
+        className={scrollClass}
+        data-task-menu={taskId}
+      >
+        <DropdownLabel>{t('menuTitle')}</DropdownLabel>
+        {board.columns.map((column) => (
+          <DropdownSub key={column.id}>
+            <DropdownSubTrigger>
+              <span className="truncate">{columnLabel(column, (status) => tStatus(status))}</span>
+            </DropdownSubTrigger>
+            {/* Narrow: on a phone it has to fit beside the menu. */}
+            <DropdownSubContent
+              collisionPadding={8}
+              className={`${scrollClass} min-w-0`}
+              data-task-menu={taskId}
+            >
+              {item(t('toTop'), placeAtTop(board, column.id, taskId))}
+              {item(t('toBottom'), { columnId: column.id })}
+            </DropdownSubContent>
+          </DropdownSub>
+        ))}
+      </DropdownContent>
+    </Dropdown>
+  );
+}

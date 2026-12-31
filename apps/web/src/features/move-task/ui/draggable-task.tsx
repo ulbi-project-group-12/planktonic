@@ -8,6 +8,7 @@ import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/utils/prevent-unhandled';
 import {
   type ComponentProps,
+  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -25,12 +26,20 @@ import {
   toDropPlace,
 } from '../model/drag-data';
 
+/** The control of a card that had the focus when its element was taken away. */
+export interface LostFocus {
+  taskId: string;
+  control: 'card' | 'menu';
+}
+
 type DraggableTaskProps = Omit<ComponentProps<typeof TaskBoardCard>, 'ref' | 'aria-busy'> &
   Pick<TaskDragData, 'boardId'> & {
     columnId: string;
     pending: boolean;
-    /** The card that had the focus when its element was taken away, for the one that replaces it. */
-    lostFocus: RefObject<string | null>;
+    /** Filled when a focused card goes away, for the element that replaces it. */
+    lostFocus: RefObject<LostFocus | null>;
+    /** Lies over the corner of the card, outside the link and what is dragged (UL-203). */
+    menu?: ReactNode;
     /** Of the list item. */
     className?: string;
   };
@@ -46,6 +55,7 @@ export function DraggableTask({
   pending,
   lostFocus,
   className,
+  menu,
   ...card
 }: DraggableTaskProps) {
   const ref = useRef<HTMLAnchorElement>(null);
@@ -60,15 +70,24 @@ export function DraggableTask({
   // An api from before UL-296 (a rollback) answers cards without the version a move needs.
   const movable = typeof card.task.version === 'number';
 
-  // A card that changes columns is another element: the focus stays on the card, not on <body>.
-  // Layout effects: the old element is still in the page when its cleanup asks about the focus.
+  // A card that changes columns is another element: the focus stays on the same control of the
+  // card, not on <body>. Layout effects: the old element is still in the page when its cleanup asks
+  // about the focus.
   useLayoutEffect(() => {
     const element = ref.current;
-    if (lostFocus.current === taskId && document.activeElement === document.body) {
-      element?.focus({ preventScroll: true });
+    const item = itemRef.current;
+    const lost = lostFocus.current;
+    if (lost?.taskId === taskId && document.activeElement === document.body) {
+      const button = lost.control === 'menu' ? item?.querySelector('button[data-move-menu]') : null;
+      (button instanceof HTMLElement ? button : element)?.focus({ preventScroll: true });
     }
     return () => {
-      if (document.activeElement === element) lostFocus.current = taskId;
+      const focused = document.activeElement;
+      if (focused === element) lostFocus.current = { taskId, control: 'card' };
+      // The open menu is outside the item in the page.
+      else if (item?.contains(focused) || focused?.closest(`[data-task-menu="${taskId}"]`)) {
+        lostFocus.current = { taskId, control: 'menu' };
+      }
     };
   }, [lostFocus, taskId]);
 
@@ -132,7 +151,11 @@ export function DraggableTask({
       data-task-id={taskId}
       className={cn('group/card relative -mx-3 px-3 py-1 first:-mt-2 first:pt-3', className)}
     >
-      <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />
+      {/* The menu is placed by the card, not by the item with its padding. */}
+      <div className="relative">
+        <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />
+        {menu}
+      </div>
       {/* Outside the link: not part of its name or of the drag picture, and it moves nothing. */}
       {edge ? (
         <span

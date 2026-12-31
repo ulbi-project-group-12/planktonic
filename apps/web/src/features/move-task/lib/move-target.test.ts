@@ -1,6 +1,6 @@
 import type { BoardResponse, BoardTask } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { type DropPlace, moveTarget } from './move-target';
+import { type DropPlace, moveTarget, placeAtTop } from './move-target';
 
 const card = (id: string, version = 1): BoardTask => ({
   id,
@@ -87,5 +87,20 @@ describe('moveTarget', () => {
     ['the card left the column it was dropped on itself in', 'one', place('progress', 'one top')],
   ])('refuses when %s', (_name, taskId, at) => {
     expect(moveTarget(board, taskId, at)).toEqual({ skip: 'gone' });
+  });
+});
+
+describe('placeAtTop', () => {
+  it('takes the first card of the whole column', () => {
+    expect(placeAtTop(board, 'progress', 'one')).toEqual(place('progress', 'two top'));
+  });
+
+  it('skips the moved card itself', () => {
+    expect(placeAtTop(board, 'progress', 'two')).toEqual(place('progress', 'three top'));
+  });
+
+  it('is the column itself when no other card is there', () => {
+    expect(placeAtTop(board, 'done', 'one')).toEqual(place('done'));
+    expect(placeAtTop(board, 'todo', 'one')).toEqual(place('todo'));
   });
 });

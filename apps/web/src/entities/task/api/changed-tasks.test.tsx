@@ -448,6 +448,22 @@ describe('a changed task on the open list and board (UL-909)', () => {
     expect(asked).toEqual(['WEB-1']);
   });
 
+  it('reads the board when the task read is one version past a place no task:updated named', async () => {
+    const { server, asked, answer, hear, queryClient } = await open(1);
+    server.rename(1);
+    server.change(1, { rank: 7 });
+    // The rename was missed: the event of the move skips a version, and the task is asked for.
+    await hear(server.moved(1));
+    // A further move inside the column, not heard of: nothing but its version tells of it.
+    server.change(1, { rank: 9 });
+    await answer();
+    await pass(EVENT_READ_SPREAD_MS);
+    await answer();
+
+    expect(asked).toEqual(['WEB-1', 'board']);
+    expect(queryClient.getQueryData(boardKey)).toEqual(server.board());
+  });
+
   it('marks a closed board and list stale without asking', async () => {
     const { server, views, asked, hear, queryClient } = await open(1, { list: true });
     for (const { unmount } of views) unmount();

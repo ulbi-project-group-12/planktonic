@@ -588,6 +588,7 @@ describe('useMoveTask in random order', () => {
     [1861, 'gives up a drop next to a card that has left, at the end of the column too'],
     [2906, 'puts a moved card below one whose key it has got, until the other move is heard of'],
     [306, 'sends the next drop from the board with the answers it could not take'],
+    [1248, 'writes an answered move into the board, as its event would'],
   ])('seed %i: %s', async (seed) => {
     await run(seed);
   });

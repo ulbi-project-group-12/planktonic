@@ -6,7 +6,9 @@ import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
 import {
   DraggableTask,
+  type LostFocus,
   type MoveFailure,
+  MoveTaskMenu,
   TaskDropColumn,
   useIsDraggingTask,
   useMoveTask,
@@ -24,8 +26,9 @@ interface KanbanBoardProps {
 /**
  * The kanban board of a project (UL-293): the columns side by side, each with its task cards.
  * The api answers both in board order (`position`), so nothing is sorted here. A card is a link to
- * the task, and can be dragged to any place of any column (UL-296, UL-297). It stands there at once
- * and goes back when the server does not take the move (UL-298).
+ * the task, and can be dragged to any place of any column (UL-296, UL-297), or moved there from its
+ * menu (UL-203). It stands there at once and goes back when the server does not take the move
+ * (UL-298).
  */
 export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
@@ -38,12 +41,15 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   const isDragging = useIsDraggingTask(boardId);
   /** Where the board stood when the drag started. */
   const pickupScrollRef = useRef(0);
-  const lostFocusRef = useRef<string | null>(null);
-  // After the cards' own effects: a focus not taken over in the same change is forgotten.
+  const lostFocusRef = useRef<LostFocus | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  // After the cards' own effects: a focused card that is gone leaves the focus to the board.
   useLayoutEffect(() => {
+    if (lostFocusRef.current && document.activeElement === document.body) {
+      boardRef.current?.focus({ preventScroll: true });
+    }
     lostFocusRef.current = null;
   });
-  const boardRef = useRef<HTMLDivElement>(null);
   const retriedRef = useRef<string[]>([]);
   // The message goes with its button: a focus that was there goes to the cards it was about, not to
   // <body>. In this very change the card still stands where it was, and it takes the focus along.
@@ -130,6 +136,8 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
             boardId={boardId}
+            board={board}
+            onMove={move}
             pendingTaskKeys={pendingTaskKeys}
             lostFocus={lostFocusRef}
             onDropTask={(drag, element, nextTo) => {
@@ -203,6 +211,8 @@ interface KanbanColumnProps {
   workspaceSlug: string;
   projectKey: string;
   boardId: string;
+  board: BoardResponse;
+  onMove: ComponentProps<typeof MoveTaskMenu>['onMove'];
   pendingTaskKeys: string[];
   lostFocus: ComponentProps<typeof DraggableTask>['lostFocus'];
   onDropTask: ComponentProps<typeof TaskDropColumn>['onDropTask'];
@@ -213,6 +223,8 @@ function KanbanColumn({
   workspaceSlug,
   projectKey,
   boardId,
+  board,
+  onMove,
   pendingTaskKeys,
   lostFocus,
   onDropTask,
@@ -255,6 +267,7 @@ function KanbanColumn({
               columnCategory={column.category}
               workspaceSlug={workspaceSlug}
               projectKey={projectKey}
+              menu={<MoveTaskMenu board={board} task={task} onMove={onMove} />}
             />
           ))}
         </ol>
