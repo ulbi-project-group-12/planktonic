@@ -31,7 +31,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { VoiceRevocationProcessor } from '../../src/modules/voice/voice-revocation.processor.js';
 import { VoiceRevocationRepository } from '../../src/modules/voice/voice-revocation.repository.js';
 import {
-  VOICE_WATCH_REVOKED_MS,
+  VOICE_WATCH_EXPIRED_MS,
   VoiceRevocationService,
   type VoiceWatch,
 } from '../../src/modules/voice/voice-revocation.service.js';
@@ -2557,12 +2557,12 @@ describe('voice access revocation (UL-767)', () => {
       const rows = await revocationsOf(member.id);
       expect(rows).toMatchObject([{ generation: 1n, forced: false }]);
       if (protocol === 'legacy') {
-        // Watched until the tokens of the ended session are refused, then done; never removed.
+        // Watched until the tokens of the ended session have expired, then done; never removed.
         await expect(h.service.execute(rows[0]!.id)).resolves.toMatchObject({ seen: 'PA_1' });
         expect((await revocationsOf(member.id))[0]!.completedAt).toBeNull();
       }
       await expect(
-        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_REVOKED_MS)),
+        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_EXPIRED_MS)),
       ).resolves.toBe('completed');
       expect(new Set(fake.calls.map((call) => call.identity))).toEqual(
         new Set([`v2:${member.id}:1`]),
@@ -2594,7 +2594,7 @@ describe('voice access revocation (UL-767)', () => {
       expect(rows).toMatchObject([{ generation: 1n }]);
       if (protocol === 'legacy') fake.live.generation = '2';
       await expect(
-        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_REVOKED_MS)),
+        h.service.execute(rows[0]!.id, watchedFor(VOICE_WATCH_EXPIRED_MS)),
       ).resolves.toBe('completed');
       await expect(h.service.execute(rows[0]!.id)).resolves.toBe('skipped');
       expect(fake.calls.map((call) => call.identity)).toEqual([`v2:${member.id}:1`]);

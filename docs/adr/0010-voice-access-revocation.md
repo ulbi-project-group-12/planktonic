@@ -135,20 +135,29 @@ the participant under the state lock:
 
 **Looking again.** An ended session that was replaced in the room still has a token that LiveKit accepts:
 LiveKit signs one of 10 minutes on every connect and every 5 minutes. So the row stays open and its job is
-postponed by 15 s (`DelayedError`, no attempt spent). The job keeps the first look, the participant (`sid`,
-new with every join) and since when it has been the same one. If a look finds the ended session, it is
-removed with all its tokens, and the live one can join again. The watch ends in one of these ways:
+postponed (`DelayedError`, no attempt spent): by 15 s in the first 11 minutes, when a token from before the
+watch may still be valid, and by 60 s after that. The job keeps the first look, the participant (`sid`, new
+with every join) and since when it has been the same one. If a look finds the ended session, it is removed
+with all its tokens, and the live one can join again. The watch ends in one of these ways:
 
-- **The same live participant for 75 s.** At each look `UpdateParticipant` with an unchanged permission makes
-  LiveKit (checked in the source of v1.14.0) send it a new token and refuse those older than a minute, without
-  a disconnect. One identity is connected once, so nobody else has joined in that time and got a newer token.
-  If that call fails, 11 minutes, when the last token has expired. Any other participant starts this anew.
+- **The same live participant for 11 minutes.** One identity is connected once, so nobody else has joined in
+  that time and got a newer token, and the last one from before has expired. Any other participant starts
+  this anew.
 - **An empty room at every look for 11 minutes.** Then the bare identity is removed once more: that refuses
   every token signed so far, one from between two looks included.
-- **30 minutes in all**, when the participant keeps changing. The bare identity is removed with all its
-  tokens: a live call drops once and can join again. So a row always closes, on a poor connection too.
+- **12 hours in all**, when the participant keeps changing. The bare identity is removed with all its
+  tokens: a live call drops once and can join again. So a row always closes. The limit is longer than calls
+  last, because a full reconnect every few minutes is ordinary on a poor connection and must not cost
+  anybody the call; such a watch ends 11 to 12 minutes after the connection has settled or the person has
+  left. Ending at a limit without the removal was rejected: nothing would show that no token is left.
 
-If Redis loses the job, the watch starts anew with the next look, which only makes it longer.
+At each look `UpdateParticipant` with an unchanged permission also makes LiveKit send the live participant a
+new token and refuse those older than a minute, without a disconnect. This is best effort and ends no watch:
+LiveKit v1.14.0 answers with success also when it could not store the revocation (checked in the source).
+`RemoveParticipant` with `revoke_token_ts` does report that error, and the job is then retried.
+
+A look costs up to three LiveKit calls: about 130 in the first 11 minutes, then three a minute. If Redis loses
+the job, the watch starts anew with the next look, which only makes it longer.
 
 What remains:
 

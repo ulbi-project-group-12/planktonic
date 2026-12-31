@@ -8,7 +8,6 @@ import type { VoiceRevocationRepository } from './voice-revocation.repository.js
 import {
   VOICE_WATCH_EXPIRED_MS,
   VOICE_WATCH_MAX_MS,
-  VOICE_WATCH_REVOKED_MS,
   VoiceRevocationService,
   type VoiceWatch,
 } from './voice-revocation.service.js';
@@ -628,19 +627,19 @@ describe('VoiceRevocationService.execute after a session ended (UL-1098)', () =>
     expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF + 2n);
   });
 
-  it('keeps a live call and watches it while older tokens are refused', async () => {
+  it('keeps a live call and watches it until older tokens have expired, though LiveKit says it refused them', async () => {
     const { rooms, repository, bareRemovals, at } = look();
     rooms.findParticipant.mockResolvedValue(connected('2'));
     repository.isGenerationLive.mockResolvedValue(true);
 
     const watch = { began: START, since: START, seen: 'PA_1' };
     await expect(at(0)).resolves.toEqual(watch);
-    await expect(at(VOICE_WATCH_REVOKED_MS - 1)).resolves.toEqual(watch);
+    await expect(at(VOICE_WATCH_EXPIRED_MS - 1)).resolves.toEqual(watch);
     expect(repository.markCompleted).not.toHaveBeenCalled();
-    await expect(at(VOICE_WATCH_REVOKED_MS)).resolves.toBe('completed');
+    await expect(at(VOICE_WATCH_EXPIRED_MS)).resolves.toBe('completed');
 
     expect(repository.isGenerationLive).toHaveBeenCalledWith(TX, CHANNEL_A, USER_ID, '2');
-    expect(rooms.revokeOlderTokens).toHaveBeenCalledTimes(3);
+    expect(rooms.revokeOlderTokens).toHaveBeenCalledTimes(2);
     expect(rooms.revokeOlderTokens).toHaveBeenCalledWith(CHANNEL_A, USER_ID, PERMISSION);
     expect(bareRemovals()).toEqual([]);
   });
@@ -651,14 +650,14 @@ describe('VoiceRevocationService.execute after a session ended (UL-1098)', () =>
     rooms.findParticipant.mockResolvedValue(connected('2'));
     await at(0);
     rooms.findParticipant.mockResolvedValue(connected('2', 'PA_2'));
-    const changed = VOICE_WATCH_REVOKED_MS;
+    const changed = VOICE_WATCH_EXPIRED_MS;
     await expect(at(changed)).resolves.toEqual({
       began: START,
       since: START + changed,
       seen: 'PA_2',
     });
-    await expect(at(changed + VOICE_WATCH_REVOKED_MS - 1)).resolves.toBeTypeOf('object');
-    await expect(at(changed + VOICE_WATCH_REVOKED_MS)).resolves.toBe('completed');
+    await expect(at(changed + VOICE_WATCH_EXPIRED_MS - 1)).resolves.toBeTypeOf('object');
+    await expect(at(changed + VOICE_WATCH_EXPIRED_MS)).resolves.toBe('completed');
     expect(bareRemovals()).toEqual([]);
   });
 
@@ -667,12 +666,12 @@ describe('VoiceRevocationService.execute after a session ended (UL-1098)', () =>
     repository.isGenerationLive.mockResolvedValue(true);
     await at(0);
     rooms.findParticipant.mockResolvedValue(connected('2'));
-    await expect(at(VOICE_WATCH_REVOKED_MS)).resolves.toMatchObject({
-      since: START + VOICE_WATCH_REVOKED_MS,
+    await expect(at(VOICE_WATCH_EXPIRED_MS)).resolves.toMatchObject({
+      since: START + VOICE_WATCH_EXPIRED_MS,
     });
   });
 
-  it('a participant that keeps changing: ends the watch with one removal after 30 minutes', async () => {
+  it('a participant that keeps changing: ends the watch with one removal after 12 hours', async () => {
     const { rooms, repository, bareRemovals, at } = look();
     repository.isGenerationLive.mockResolvedValue(true);
     let joins = 0;
@@ -702,12 +701,12 @@ describe('VoiceRevocationService.execute after a session ended (UL-1098)', () =>
     repository.isGenerationLive.mockResolvedValue(true);
     await at(0);
     rooms.findParticipant.mockResolvedValue(connected('2'));
-    await at(VOICE_WATCH_MAX_MS - VOICE_WATCH_REVOKED_MS);
+    await at(VOICE_WATCH_MAX_MS - VOICE_WATCH_EXPIRED_MS);
     await expect(at(VOICE_WATCH_MAX_MS)).resolves.toBe('completed');
     expect(bareRemovals()).toEqual([]);
   });
 
-  it('watches until the tokens have expired when LiveKit does not refuse the older ones', async () => {
+  it('goes on watching when LiveKit fails to refuse the older tokens', async () => {
     const { rooms, repository, bareRemovals, at } = look();
     rooms.findParticipant.mockResolvedValue(connected('2'));
     rooms.revokeOlderTokens.mockRejectedValue(new Error('unavailable'));

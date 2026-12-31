@@ -120,7 +120,8 @@ export class VoiceRoomsService {
   /**
    * Revokes the identity's tokens that are more than a minute old and leaves the connected participant
    * in the room (UL-1098). LiveKit 1.14 does this on every permission update, an unchanged one
-   * included: it sends the participant a new token and refuses older ones, with a minute of leeway.
+   * included: it sends the participant a new token and refuses older ones, with a minute of leeway. It does
+   * not report a revocation that it could not store, so a caller must not rely on it.
    */
   async revokeOlderTokens(
     channelId: string,

@@ -25,18 +25,17 @@ const SECOND = 1000;
 /**
  * How long an ended session's bare call is looked for again (UL-1098), counted from the first look that
  * saw the participant connected now. LiveKit signs a new token of 10 minutes on every connect and every
- * 5 minutes, and refuses a revoked one with a minute of leeway. A connect replaces the participant, so
- * while it is the same one the ended session has got no new token: once the call that stays has made
- * LiveKit refuse older tokens, two looks more than a minute apart are enough. Until then the last token
- * of the ended session has to expire.
+ * 5 minutes. A connect replaces the participant, so while it is the same one the ended session has got
+ * no new token, and after this time its last one has expired (a minute of clock tolerance included).
  */
-export const VOICE_WATCH_REVOKED_MS = 75 * SECOND;
 export const VOICE_WATCH_EXPIRED_MS = (VOICE_TOKEN_TTL_SECONDS + 60) * SECOND;
 /**
  * The whole watch, however often the participant changes. Then the identity and all its tokens are
- * removed, so the row closes safely; a live call is dropped once and can join again.
+ * removed, so the row closes safely; a live call is dropped once and can join again. Longer than calls
+ * last, so that a poor connection does not cost anybody their call: a watch ends by itself soon after
+ * the connection has settled or the person has left.
  */
-export const VOICE_WATCH_MAX_MS = 30 * 60 * SECOND;
+export const VOICE_WATCH_MAX_MS = 12 * 60 * 60 * SECOND;
 
 /** What the looks have seen so far; times in ms. The processor keeps it between them. */
 export interface VoiceWatch {
@@ -333,14 +332,15 @@ export class VoiceRevocationService {
       generation !== undefined &&
       (await this.repository.isGenerationLive(tx, row.channelId, row.userId, generation));
     if (!live) return 'end';
-    // Best effort: without it the watch lasts until the tokens have expired.
-    const revoked =
-      connected.permission !== undefined &&
-      (await this.rooms.revokeOlderTokens(row.channelId, identity, connected.permission).then(
-        () => true,
-        () => false,
-      ));
-    if (unchangedMs >= (revoked ? VOICE_WATCH_REVOKED_MS : VOICE_WATCH_EXPIRED_MS)) return 'done';
-    return tooLong ? 'end' : next;
+    if (unchangedMs >= VOICE_WATCH_EXPIRED_MS) return 'done';
+    if (tooLong) return 'end';
+    // Best effort: older tokens are usually refused a minute from now. LiveKit answers with success also
+    // when it could not store that, so the answer never shortens the watch.
+    if (connected.permission !== undefined) {
+      await this.rooms
+        .revokeOlderTokens(row.channelId, identity, connected.permission)
+        .catch(() => undefined);
+    }
+    return next;
   }
 }

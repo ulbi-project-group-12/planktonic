@@ -6,7 +6,11 @@ import { OUTBOX_EVENTS, VOICE_REVOKE_JOB } from '../../core/outbox/outbox-events
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { VoiceRevocationRepository } from './voice-revocation.repository.js';
-import { VoiceRevocationService } from './voice-revocation.service.js';
+import {
+  VOICE_WATCH_EXPIRED_MS,
+  VoiceRevocationService,
+  type VoiceWatch,
+} from './voice-revocation.service.js';
 
 /** Job name of the periodic recovery sweep on `voice.access`. */
 export const VOICE_ACCESS_RECOVERY_JOB = 'recover';
@@ -21,6 +25,17 @@ export const VOICE_ACCESS_RECOVERY_MAX_ROWS = 10_000;
 
 /** How soon a call of an ended session that comes back is ended again (UL-1098). */
 export const VOICE_WATCH_EVERY_MS = 15_000;
+/**
+ * The same once every token from before the watch has expired. Only a token that the ended session got
+ * between two looks could still be used, so a long watch need not ask LiveKit as often.
+ */
+export const VOICE_WATCH_LATER_EVERY_MS = 60_000;
+
+export function voiceWatchPause(watch: VoiceWatch, now: number): number {
+  return now - watch.began < VOICE_WATCH_EXPIRED_MS
+    ? VOICE_WATCH_EVERY_MS
+    : VOICE_WATCH_LATER_EVERY_MS;
+}
 
 /** `watch` is written by this processor; losing the job only starts the watch anew. */
 const revocationPayloadSchema = z.object({
@@ -114,7 +129,8 @@ export class VoiceRevocationProcessor
     }
     if (typeof outcome === 'string') return outcome;
     await job.updateData({ revocationId, watch: outcome });
-    await job.moveToDelayed(Date.now() + VOICE_WATCH_EVERY_MS, token);
+    const now = Date.now();
+    await job.moveToDelayed(now + voiceWatchPause(outcome, now), token);
     throw new DelayedError();
   }
 
