@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AccessModule } from '../../core/access/access.module.js';
 import { VOICE_ROOMS, VoiceRoomsService, voiceRoomsFactory } from './voice-rooms.service.js';
@@ -11,7 +11,11 @@ import { VoiceService } from './voice.service.js';
 /**
  * Voice rooms of channels (phase 15): join tokens for LiveKit and transactional voice revocation
  * recording. Processors and the recovery scheduler are NOT here (worker only, UL-767).
+ *
+ * Global so that AuthModule can end the calls of an ended session (UL-1098) and still be built alone
+ * in its tests, as with RealtimeModule.
  */
+@Global()
 @Module({
   imports: [AccessModule],
   controllers: [VoiceController],

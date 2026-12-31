@@ -1,9 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import type { SessionClient } from './session-client.js';
 import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
+
+/**
+ * Ends the calls of the sessions just revoked, in the same transaction and as its last locks
+ * (`VoiceRevocationService.recordSessions`, UL-1098). Not called when nothing was revoked.
+ */
+export type EndSessionCalls = (
+  tx: Prisma.TransactionClient,
+  sessionIds: string[],
+) => Promise<void> | undefined;
+
+/**
+ * The limit of a transaction that ends sessions and their calls (Prisma's default is 5 s). It locks the
+ * voice states of all the person's channels one after another, and the voice worker, which runs three
+ * jobs at a time, may hold each for about 7 s while LiveKit is slow. This covers all three in a row.
+ */
+export const REVOKE_TIMEOUT_MS = 30_000;
 
 /** The join row as postgres returns it, before camelCase mapping. */
 interface ActiveSessionJoinRow {
@@ -401,21 +418,51 @@ export class SessionRepository {
   }
 
   /**
+   * Revokes the live sessions of the user that match `where`, and ends their calls (UL-1098), in one
+   * transaction. The user's row is locked first, as in a ban: signing a voice token share-locks it,
+   * so a token signed before is ended here and a request that waited finds its session gone. `NO
+   * KEY`: a row that merely references the user does not wait.
+   */
+  private revokeLocked(
+    userId: string,
+    where: Prisma.SessionWhereInput,
+    now: Date,
+    endCalls: EndSessionCalls,
+  ): Promise<string[]> {
+    return withDeadlockRetry(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 AS locked FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+          const ended = await tx.session.updateManyAndReturn({
+            where: { ...where, userId, revokedAt: null },
+            data: { revokedAt: now },
+            select: { id: true },
+          });
+          const ids = ended.map((session) => session.id);
+          if (ids.length > 0) await endCalls(tx, ids);
+          return ids;
+        },
+        { timeout: REVOKE_TIMEOUT_MS },
+      ),
+    );
+  }
+
+  /**
    * Revokes every active session of the user except `keepSessionId` in one statement and returns
    * the ids it ended: a session ended concurrently (or already expired) is not counted.
    */
-  async revokeOtherOwned(userId: string, keepSessionId: string, now: Date): Promise<string[]> {
-    const ended = await this.prisma.session.updateManyAndReturn({
-      where: {
-        userId,
-        id: { not: keepSessionId },
-        revokedAt: null,
-        expiresAt: { gt: now },
-      },
-      data: { revokedAt: now },
-      select: { id: true },
-    });
-    return ended.map((session) => session.id);
+  revokeOtherOwned(
+    userId: string,
+    keepSessionId: string,
+    now: Date,
+    endCalls: EndSessionCalls,
+  ): Promise<string[]> {
+    return this.revokeLocked(
+      userId,
+      { id: { not: keepSessionId }, expiresAt: { gt: now } },
+      now,
+      endCalls,
+    );
   }
 
   /**
@@ -510,13 +557,6 @@ export class SessionRepository {
     return count > 0;
   }
 
-  revoke(id: string, now: Date) {
-    return this.prisma.session.updateMany({
-      where: { id, revokedAt: null },
-      data: { revokedAt: now },
-    });
-  }
-
   /** Whether the session belongs to this user and has been revoked. */
   async isRevokedOwned(id: string, userId: string): Promise<boolean> {
     const session = await this.prisma.session.findFirst({
@@ -536,10 +576,13 @@ export class SessionRepository {
   }
 
   /** Ends the session only when it belongs to this user. Ending an ended session changes nothing. */
-  revokeOwned(id: string, userId: string, now: Date) {
-    return this.prisma.session.updateMany({
-      where: { id, userId, revokedAt: null },
-      data: { revokedAt: now },
-    });
+  async revokeOwned(
+    id: string,
+    userId: string,
+    now: Date,
+    endCalls: EndSessionCalls,
+  ): Promise<{ count: number }> {
+    const ended = await this.revokeLocked(userId, { id }, now, endCalls);
+    return { count: ended.length };
   }
 }

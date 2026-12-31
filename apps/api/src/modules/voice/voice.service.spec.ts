@@ -5,8 +5,10 @@ import { AccessToken, TokenVerifier } from 'livekit-server-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
 import type { VoiceAccessFacts } from './voice-revocation.repository.js';
+import type { VoiceRevocationService } from './voice-revocation.service.js';
 import type { VoiceRepository } from './voice.repository.js';
 import { VoiceService } from './voice.service.js';
 
@@ -25,6 +27,7 @@ const USER = { id: '0193a4f2-0000-7000-8000-0000000000aa', name: 'Ada Lovelace' 
 const SESSION_ID = '0193a4f2-0000-7000-8000-0000000000cc';
 /** What the locked transaction reads: the access facts and the voice generation. */
 type LockedFacts = VoiceAccessFacts & { generation: bigint };
+const TX = {} as Prisma.TransactionClient;
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 
 function facts(overrides: Partial<LockedFacts> = {}): LockedFacts {
@@ -50,6 +53,8 @@ function setup(
     protocol?: 'legacy' | 'generation';
     facts?: LockedFacts | null;
     canRead?: boolean;
+    /** Another session of the user holds the channel's voice state. */
+    replaces?: boolean;
   } = {},
 ) {
   const env: Partial<Record<keyof typeof LIVEKIT, string>> = options.env ?? LIVEKIT;
@@ -69,11 +74,13 @@ function setup(
         _channelId: string,
         _caller: { userId: string; sessionId: string },
         check: (input: VoiceAccessFacts) => void,
+        endReplaced: (tx: Prisma.TransactionClient, channelId: string) => Promise<void>,
         sign: (input: VoiceAccessFacts, generation: bigint) => Promise<unknown>,
       ) => {
         if (locked === null) return null;
         check(locked);
         lockState();
+        if (options.replaces) await endReplaced(TX, locked.channel.id);
         return sign(locked, locked.generation);
       },
     ),
@@ -83,12 +90,14 @@ function setup(
       name === 'VOICE_ACCESS_PROTOCOL' ? options.protocol : env[name as keyof typeof LIVEKIT],
     ),
   };
+  const revocations = { record: vi.fn().mockResolvedValue(undefined) };
   const service = new VoiceService(
     access as unknown as AccessService,
     repository as unknown as VoiceRepository,
     config as unknown as ConfigService<Env>,
+    revocations as unknown as VoiceRevocationService,
   );
-  return { service, access, repository, lockState };
+  return { service, access, repository, revocations, lockState };
 }
 
 /** The status and code of what `promise` rejects with. */
@@ -112,6 +121,15 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('queues the end of the call of the session it replaces, without force (UL-1098)', async () => {
+    const { service, revocations } = setup({ replaces: true });
+    await service.issueToken('team', CHANNEL_ID, USER, SESSION_ID);
+    expect(revocations.record).toHaveBeenCalledExactlyOnceWith(TX, {
+      channelIds: [CHANNEL_ID.toLowerCase()],
+      userId: USER.id,
+    });
   });
 
   it('refuses a caller who cannot read the channel before the voice state is locked', async () => {
@@ -242,7 +260,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
       return originalToJwt.call(this);
     });
     vi.mocked(repository.withTokenAccess).mockImplementationOnce(
-      async (_slug, _channelId, _caller, check, sign) => {
+      async (_slug, _channelId, _caller, check, _endReplaced, sign) => {
         insideTransaction = true;
         try {
           check(facts());
@@ -262,6 +280,7 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
       { userId: USER.id, sessionId: SESSION_ID },
       expect.any(Function),
       expect.any(Function),
+      expect.any(Function),
     );
     const room = `staging:ch_${CHANNEL_ID.toLowerCase()}`;
     expect(response).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room });
@@ -278,6 +297,9 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
 
     expect(claims.sub).toBe(USER.id);
     expect(claims.name).toBe(USER.name);
+    // All that tells one session of a person from another (UL-1098): everyone in the room can read it.
+    expect(claims.attributes).toEqual({ generation: '1' });
+    expect(claims.metadata).toBeUndefined();
     expect(claims.video).toEqual({
       room,
       roomJoin: true,

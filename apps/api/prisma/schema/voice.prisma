@@ -10,6 +10,9 @@ model VoiceAccessState {
   userId     String @map("user_id") @db.Uuid
   /// Current voice access generation: 1 on first grant, +1 on each re-grant after a removal.
   generation BigInt @default(1)
+  /// The one session this generation's join tokens were signed for (UL-1098); null when unknown or
+  /// none was signed yet. No foreign key: writing it must not lock the session's row.
+  sessionId  String? @map("session_id") @db.Uuid
 
   channel     Channel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user        User              @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -26,6 +29,8 @@ model VoiceAccessState {
 //   completed one;
 // - partial index `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`,
 //   which the worker's recovery sweep scans;
+// - partial index `voice_access_revocations_session_idx (user_id, channel_id, generation) WHERE
+//   session_id IS NOT NULL` (UL-1098);
 // - CHECK `voice_access_states_generation_check` (generation >= 1);
 // - CHECK `voice_access_revocations_generation_check` (generation >= 1);
 // - CHECK `voice_access_revocations_protocol_version_check` (protocol_version IN (1, 2)).
@@ -45,6 +50,8 @@ model VoiceRevocation {
   /// The account was banned or signed out everywhere (UL-565): the bare session ends even though its
   /// person may read the channel.
   forced          Boolean   @default(false)
+  /// The session that held this generation (UL-1098); null when unknown. No foreign key.
+  sessionId       String?   @map("session_id") @db.Uuid
 
   state VoiceAccessState @relation(fields: [channelId, userId], references: [channelId, userId], onDelete: Cascade)
 

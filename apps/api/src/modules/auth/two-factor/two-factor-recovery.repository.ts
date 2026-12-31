@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { REVOKE_TIMEOUT_MS } from '../session/session.repository.js';
 import { Injectable } from '@nestjs/common';
 import type { PlatformRole } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
@@ -376,90 +377,95 @@ export class TwoFactorRecoveryRepository {
         | { kind: 'cancelled'; userId: string; reason: string },
     ) => Promise<unknown>,
   ): Promise<CompleteRecoveryResult> {
-    return this.prisma.$transaction(async (tx) => {
-      const [candidate] = await tx.$queryRaw<LockedRecovery[]>`
+    return this.prisma.$transaction(
+      async (tx) => {
+        const [candidate] = await tx.$queryRaw<LockedRecovery[]>`
         SELECT id, user_id, status, execute_at, totp_generation
         FROM two_factor_recoveries WHERE id = ${id}::uuid`;
-      if (!candidate) return { outcome: 'missing' };
-      if (candidate.status !== 'PENDING') return { outcome: 'not_pending' };
+        if (!candidate) return { outcome: 'missing' };
+        if (candidate.status !== 'PENDING') return { outcome: 'not_pending' };
 
-      const [user] = await tx.$queryRaw<
-        {
-          id: string;
-          email: string;
-          locale: string | null;
-          platform_role: PlatformRole | null;
-          totp_generation: number;
-          totp_enabled_at: Date | null;
-          deactivated_at: Date | null;
-        }[]
-      >`
+        const [user] = await tx.$queryRaw<
+          {
+            id: string;
+            email: string;
+            locale: string | null;
+            platform_role: PlatformRole | null;
+            totp_generation: number;
+            totp_enabled_at: Date | null;
+            deactivated_at: Date | null;
+          }[]
+        >`
         SELECT id, email, locale, platform_role, totp_generation, totp_enabled_at, deactivated_at
         FROM users WHERE id = ${candidate.user_id}::uuid FOR UPDATE`;
-      if (!user) return { outcome: 'missing' };
+        if (!user) return { outcome: 'missing' };
 
-      const [recovery] = await tx.$queryRaw<LockedRecovery[]>`
+        const [recovery] = await tx.$queryRaw<LockedRecovery[]>`
         SELECT id, user_id, status, execute_at, totp_generation
         FROM two_factor_recoveries WHERE id = ${id}::uuid FOR UPDATE`;
-      if (!recovery) return { outcome: 'missing' };
-      if (recovery.status !== 'PENDING') return { outcome: 'not_pending' };
-      if (recovery.execute_at > new Date()) return { outcome: 'not_due' };
+        if (!recovery) return { outcome: 'missing' };
+        if (recovery.status !== 'PENDING') return { outcome: 'not_pending' };
+        if (recovery.execute_at > new Date()) return { outcome: 'not_due' };
 
-      const refusal =
-        user.platform_role !== null
-          ? 'platform_admin'
-          : user.deactivated_at !== null
-            ? 'user_deactivated'
-            : user.totp_enabled_at === null || user.totp_generation !== recovery.totp_generation
-              ? 'two_factor_changed'
-              : null;
-      if (refusal !== null) {
+        const refusal =
+          user.platform_role !== null
+            ? 'platform_admin'
+            : user.deactivated_at !== null
+              ? 'user_deactivated'
+              : user.totp_enabled_at === null || user.totp_generation !== recovery.totp_generation
+                ? 'two_factor_changed'
+                : null;
+        if (refusal !== null) {
+          await tx.twoFactorRecovery.update({
+            where: { id: recovery.id },
+            data: { status: 'CANCELLED', finishedAt: new Date() },
+          });
+          await record(tx, { kind: 'cancelled', userId: user.id, reason: refusal });
+          return { outcome: 'cancelled', reason: refusal, userId: user.id };
+        }
+
+        const now = new Date();
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            totpSecretEncrypted: null,
+            totpPendingAt: null,
+            totpEnabledAt: null,
+            totpLastStep: null,
+            totpGeneration: { increment: 1 },
+          },
+        });
+        await tx.twoFactorBackupCode.deleteMany({ where: { userId: user.id } });
+        await tx.twoFactorLoginChallenge.deleteMany({
+          where: { userId: user.id, consumedAt: null },
+        });
+        const ended = await tx.session.updateManyAndReturn({
+          where: { userId: user.id, revokedAt: null, expiresAt: { gt: now } },
+          data: { revokedAt: now },
+          select: { id: true },
+        });
         await tx.twoFactorRecovery.update({
           where: { id: recovery.id },
-          data: { status: 'CANCELLED', finishedAt: new Date() },
+          data: { status: 'COMPLETED', finishedAt: now },
         });
-        await record(tx, { kind: 'cancelled', userId: user.id, reason: refusal });
-        return { outcome: 'cancelled', reason: refusal, userId: user.id };
-      }
-
-      const now = new Date();
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          totpSecretEncrypted: null,
-          totpPendingAt: null,
-          totpEnabledAt: null,
-          totpLastStep: null,
-          totpGeneration: { increment: 1 },
-        },
-      });
-      await tx.twoFactorBackupCode.deleteMany({ where: { userId: user.id } });
-      await tx.twoFactorLoginChallenge.deleteMany({ where: { userId: user.id, consumedAt: null } });
-      const ended = await tx.session.updateManyAndReturn({
-        where: { userId: user.id, revokedAt: null, expiresAt: { gt: now } },
-        data: { revokedAt: now },
-        select: { id: true },
-      });
-      await tx.twoFactorRecovery.update({
-        where: { id: recovery.id },
-        data: { status: 'COMPLETED', finishedAt: now },
-      });
-      const revokedSessionIds = ended.map((session) => session.id);
-      await record(tx, {
-        kind: 'completed',
-        userId: user.id,
-        email: user.email,
-        locale: user.locale,
-        executeAt: recovery.execute_at,
-        revokedSessionIds,
-      });
-      return {
-        outcome: 'completed',
-        user: { id: user.id, email: user.email, locale: user.locale },
-        executeAt: recovery.execute_at,
-        revokedSessionIds,
-      };
-    });
+        const revokedSessionIds = ended.map((session) => session.id);
+        await record(tx, {
+          kind: 'completed',
+          userId: user.id,
+          email: user.email,
+          locale: user.locale,
+          executeAt: recovery.execute_at,
+          revokedSessionIds,
+        });
+        return {
+          outcome: 'completed',
+          user: { id: user.id, email: user.email, locale: user.locale },
+          executeAt: recovery.execute_at,
+          revokedSessionIds,
+        };
+      },
+      { timeout: REVOKE_TIMEOUT_MS },
+    );
   }
 
   /** Due live recoveries whose delayed job was lost or whose worker was down. */

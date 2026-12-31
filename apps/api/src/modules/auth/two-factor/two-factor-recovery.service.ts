@@ -41,6 +41,7 @@ import {
   encryptRecoveryDraftToken,
   randomTicket,
 } from './two-factor.secrets.js';
+import { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -115,6 +116,7 @@ export class TwoFactorRecoveryService {
     @Optional() private readonly outbox?: OutboxService,
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly sockets?: SessionSockets,
+    @Optional() private readonly voice?: VoiceRevocationService,
   ) {}
 
   async request(
@@ -418,6 +420,8 @@ export class TwoFactorRecoveryService {
             sessionIds: state.revokedSessionIds,
           });
         }
+        // The last locks of the transaction (ADR-0010).
+        await this.voice?.recordAllSessions(tx, state.userId);
       } else {
         await this.audit?.record(tx, {
           actor: { kind: 'system', name: 'two-factor-recovery-worker' },

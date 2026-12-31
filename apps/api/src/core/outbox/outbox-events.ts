@@ -404,11 +404,12 @@ export const OUTBOX_EVENTS = {
    * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
    * on outbox only means enqueued; `voice_access_revocations.completed_at` is set by the worker only
    * after LiveKit confirms (or answers 404 not_found), and recovery re-queues unfinished rows.
+   * `once`: one more look at a revocation that has a job of its own, which may be postponed (UL-1098).
    */
   'voice.access_revoke_requested': route({
     queue: QUEUES.voiceAccess,
     job: VOICE_REVOKE_JOB,
-    payload: z.object({ revocationId: z.uuid() }),
+    payload: z.object({ revocationId: z.uuid(), once: z.literal(true).optional() }),
     options: VOICE_ACCESS_REVOKE_OPTIONS,
   }),
 } as const;

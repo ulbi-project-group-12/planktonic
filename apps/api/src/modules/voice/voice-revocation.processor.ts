@@ -1,12 +1,16 @@
 import { InjectQueue, Processor } from '@nestjs/bullmq';
 import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import { ErrorCode, type Job, type Queue } from 'bullmq';
+import { DelayedError, ErrorCode, type Job, type Queue } from 'bullmq';
 import { z } from 'zod';
 import { OUTBOX_EVENTS, VOICE_REVOKE_JOB } from '../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { VoiceRevocationRepository } from './voice-revocation.repository.js';
-import { VoiceRevocationService } from './voice-revocation.service.js';
+import {
+  VOICE_WATCH_EXPIRED_MS,
+  VoiceRevocationService,
+  type VoiceWatch,
+} from './voice-revocation.service.js';
 
 /** Job name of the periodic recovery sweep on `voice.access`. */
 export const VOICE_ACCESS_RECOVERY_JOB = 'recover';
@@ -19,7 +23,26 @@ export const VOICE_ACCESS_RECOVERY_GRACE_MS = 60_000;
 export const VOICE_ACCESS_RECOVERY_PAGE = 200;
 export const VOICE_ACCESS_RECOVERY_MAX_ROWS = 10_000;
 
-const revocationPayloadSchema = z.object({ revocationId: z.uuid() });
+/** How soon a call of an ended session that comes back is ended again (UL-1098). */
+export const VOICE_WATCH_EVERY_MS = 15_000;
+/**
+ * The same once every token from before the watch has expired. Only a token that the ended session got
+ * between two looks could still be used, so a long watch need not ask LiveKit as often.
+ */
+export const VOICE_WATCH_LATER_EVERY_MS = 60_000;
+
+export function voiceWatchPause(watch: VoiceWatch, now: number): number {
+  return now - watch.began < VOICE_WATCH_EXPIRED_MS
+    ? VOICE_WATCH_EVERY_MS
+    : VOICE_WATCH_LATER_EVERY_MS;
+}
+
+/** `watch` is written by this processor; losing the job only starts the watch anew. */
+const revocationPayloadSchema = z.object({
+  revocationId: z.uuid(),
+  once: z.literal(true).optional(),
+  watch: z.object({ began: z.number(), since: z.number(), seen: z.string().nullable() }).optional(),
+});
 
 export interface VoiceRecoveryResult {
   examined: number;
@@ -48,7 +71,8 @@ export const VOICE_ACCESS_CONCURRENCY = 3;
  * `VoiceWorkerModule` only (`WorkerModule`), never `AppModule`.
  *
  * - `revoke` executes `voice_revocations` rows idempotently; a failed RPC throws to BullMQ (bounded
- *   attempts/backoff from `OUTBOX_EVENTS`), never setting `completed_at`.
+ *   attempts/backoff from `OUTBOX_EVENTS`), never setting `completed_at`. While the call of an ended
+ *   session could come back, the job is postponed and looks again (UL-1098).
  * - `recover` (Job Scheduler `voice-access-revocation-recovery` every 30 s, re-registered every
  *   5 min) repairs rows older than 60 s whose job is `failed`, `completed` (job finished but row
  *   unacknowledged) or `unknown` (lost with app Redis / never enqueued). It never removes jobs and
@@ -84,12 +108,13 @@ export class VoiceRevocationProcessor
     clearInterval(this.timer);
   }
 
-  async process(job: Job): Promise<unknown> {
+  async process(job: Job, token?: string): Promise<unknown> {
     if (job.name === VOICE_ACCESS_RECOVERY_JOB) return this.recover();
     if (job.name !== VOICE_REVOKE_JOB) return undefined;
-    const { revocationId } = revocationPayloadSchema.parse(job.data);
+    const { revocationId, once, watch } = revocationPayloadSchema.parse(job.data);
+    let outcome: Awaited<ReturnType<VoiceRevocationService['execute']>>;
     try {
-      return await this.service.execute(revocationId);
+      outcome = await this.service.execute(revocationId, watch);
     } catch (error) {
       // Sanitized reason only: never log token contents, LiveKit secrets or raw request payloads.
       const status = error instanceof Error && 'status' in error ? String(error.status) : undefined;
@@ -103,6 +128,13 @@ export class VoiceRevocationProcessor
         cause: error,
       });
     }
+    if (typeof outcome === 'string') return outcome;
+    // The revocation's own job goes on with the watch.
+    if (once) return 'watching';
+    await job.updateData({ revocationId, watch: outcome });
+    const now = Date.now();
+    await job.moveToDelayed(now + voiceWatchPause(outcome, now), token);
+    throw new DelayedError();
   }
 
   async recover(): Promise<VoiceRecoveryResult> {

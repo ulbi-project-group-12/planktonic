@@ -1021,6 +1021,15 @@ before the revocation cutoff, so they cannot rejoin with a token issued earlier.
 in `livekit-redis` for 11m10s, longer than a join token lives (10 minutes). A restart of
 `livekit-redis` forgets it, so a LiveKit pause (below) must follow.
 
+**Ended sessions (UL-1098).** Ending a session also ends its call, through the same queue. In `legacy` such
+a revocation stays open while the worker makes sure that the ended session does not come back: 11 to 12
+minutes as a rule, longer while the person's call keeps reconnecting, 12 hours at most. That is no fault.
+Before switching to `generation` wait for open revocations to reach 0 as usual: if one stays because of such
+a call, it closes within about 12 minutes after that call has ended, and a LiveKit pause ends it. A call that
+was joined before the deploy of this release has no known session: ending one session leaves it alone, a
+password reset ends it. If it matters, use a sign-out everywhere in the admin area; repeat it if an old worker
+was still running.
+
 **Durable revocations and `VOICE_ACCESS_PROTOCOL` (UL-767, ADR-0010).** Since UL-767, removing or
 losing membership (channel remove/leave, project remove/leave, workspace removal) writes a
 `voice_access_revocations` row and a `voice.access_revoke_requested` outbox row in the **same

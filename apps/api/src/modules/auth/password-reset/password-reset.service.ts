@@ -27,6 +27,7 @@ import { PasswordPolicyService } from '../password-policy.service.js';
 import { parseUserAgent } from '../session/session-issuer.js';
 import { TwoFactorRecoveryService } from '../two-factor/two-factor-recovery.service.js';
 import { PasswordResetRepository } from './password-reset.repository.js';
+import { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 
 const MINUTE = 60_000;
 
@@ -112,6 +113,8 @@ export class PasswordResetService {
     private readonly passwordPolicy: PasswordPolicyService,
     private readonly recovery: TwoFactorRecoveryService,
     @Optional() private readonly sockets?: SessionSockets,
+    // From the global VoiceModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly voice?: VoiceRevocationService,
   ) {}
 
   private limits() {
@@ -218,8 +221,11 @@ export class PasswordResetService {
 
     await this.passwordPolicy.validate(body.password);
     const passwordHash = await hash(body.password, { type: argon2id });
-    const outcome = await this.repository.consume(tokenHash, passwordHash, (tx, recovery) =>
-      this.recovery.recordCancelled(tx, recovery, context, 'password_reset'),
+    const outcome = await this.repository.consume(
+      tokenHash,
+      passwordHash,
+      (tx, recovery) => this.recovery.recordCancelled(tx, recovery, context, 'password_reset'),
+      (tx, userId) => this.voice?.recordAllSessions(tx, userId),
     );
     if (outcome.outcome === 'invalid') throw invalidToken();
 

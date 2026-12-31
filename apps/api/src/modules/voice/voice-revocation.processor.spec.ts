@@ -1,8 +1,8 @@
 import { Logger } from '@nestjs/common';
-import { ErrorCode, type Job } from 'bullmq';
+import { DelayedError, ErrorCode, type Job } from 'bullmq';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceRevocationRepository } from './voice-revocation.repository.js';
-import type { VoiceRevocationService } from './voice-revocation.service.js';
+import { VOICE_WATCH_EXPIRED_MS, type VoiceRevocationService } from './voice-revocation.service.js';
 import {
   VOICE_ACCESS_RECOVERY_EVERY_MS,
   VOICE_ACCESS_RECOVERY_GRACE_MS,
@@ -11,6 +11,8 @@ import {
   VOICE_ACCESS_RECOVERY_PAGE,
   VOICE_ACCESS_RECOVERY_RESCHEDULE_MS,
   VOICE_ACCESS_RECOVERY_SCHEDULER_ID,
+  VOICE_WATCH_EVERY_MS,
+  VOICE_WATCH_LATER_EVERY_MS,
   VoiceRevocationProcessor,
 } from './voice-revocation.processor.js';
 
@@ -54,7 +56,65 @@ describe('VoiceRevocationProcessor.process (UL-767)', () => {
   it('executes a revoke job by revocationId', async () => {
     const { processor, service } = setup();
     await processor.process(job('revoke', { revocationId: REV_ID }, 2));
-    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID);
+    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, undefined);
+  });
+
+  it('a job for one more look never watches: it is neither postponed nor changed (UL-1098)', async () => {
+    const { processor, service } = setup();
+    service.execute.mockResolvedValue({ began: 1, since: 1, seen: null });
+    const updateData = vi.fn();
+    const moveToDelayed = vi.fn();
+    const once = Object.assign(job('revoke', { revocationId: REV_ID, once: true }), {
+      updateData,
+      moveToDelayed,
+    });
+    await expect(processor.process(once, 'lock-token')).resolves.toBe('watching');
+    expect(service.execute).toHaveBeenCalledExactlyOnceWith(REV_ID, undefined);
+    expect(updateData).not.toHaveBeenCalled();
+    expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it('postpones a watched revocation, an attempt not spent, and keeps what the looks have seen (UL-1098)', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const { processor, service } = setup();
+    const watch = { began: 1_000_000, since: 1_000_000, seen: 'PA_1' };
+    service.execute.mockResolvedValue(watch);
+    const updateData = vi.fn().mockResolvedValue(undefined);
+    const moveToDelayed = vi.fn().mockResolvedValue(undefined);
+    const run = (data: unknown) =>
+      processor.process(
+        Object.assign(job('revoke', data), { updateData, moveToDelayed }),
+        'lock-token',
+      );
+
+    await expect(run({ revocationId: REV_ID })).rejects.toBeInstanceOf(DelayedError);
+    const data = { revocationId: REV_ID, watch };
+    expect(updateData).toHaveBeenCalledExactlyOnceWith(data);
+    expect(updateData.mock.invocationCallOrder[0]!).toBeLessThan(
+      moveToDelayed.mock.invocationCallOrder[0]!,
+    );
+    expect(moveToDelayed).toHaveBeenLastCalledWith(1_000_000 + VOICE_WATCH_EVERY_MS, 'lock-token');
+
+    // Later, when every token from before the watch has expired, less often.
+    vi.setSystemTime(1_000_000 + VOICE_WATCH_EXPIRED_MS - 1);
+    await expect(run(data)).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenLastCalledWith(Date.now() + VOICE_WATCH_EVERY_MS, 'lock-token');
+    vi.setSystemTime(1_000_000 + VOICE_WATCH_EXPIRED_MS);
+    await expect(run(data)).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenLastCalledWith(
+      Date.now() + VOICE_WATCH_LATER_EVERY_MS,
+      'lock-token',
+    );
+
+    const changed = { began: 1_000_000, since: 1_000_001, seen: null };
+    service.execute.mockResolvedValue(changed);
+    await expect(run(data)).rejects.toBeInstanceOf(DelayedError);
+    expect(service.execute).toHaveBeenLastCalledWith(REV_ID, watch);
+    expect(updateData).toHaveBeenLastCalledWith({ revocationId: REV_ID, watch: changed });
+    await expect(run({ revocationId: REV_ID, watch: changed })).rejects.toBeInstanceOf(
+      DelayedError,
+    );
+    expect(service.execute).toHaveBeenLastCalledWith(REV_ID, changed);
   });
 
   it('runs recovery for the sweep job name and ignores unknown job names', async () => {

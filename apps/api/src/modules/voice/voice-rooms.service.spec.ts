@@ -14,7 +14,10 @@ const IDENTITY = 'v2:0193a4f2-0000-7000-8000-0000000000aa:3';
 
 function fakeClient() {
   const removeParticipant = vi.fn<VoiceRoomClient['removeParticipant']>().mockResolvedValue();
-  return { rooms: { client: { removeParticipant }, roomPrefix: 'staging' }, removeParticipant };
+  const getParticipant = vi.fn<VoiceRoomClient['getParticipant']>();
+  const updateParticipant = vi.fn<VoiceRoomClient['updateParticipant']>().mockResolvedValue({});
+  const client = { removeParticipant, getParticipant, updateParticipant };
+  return { rooms: { client, roomPrefix: 'staging' }, ...client };
 }
 
 afterEach(() => {
@@ -152,5 +155,30 @@ describe('voiceRoomsFactory', () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe('VoiceRoomsService: who is connected (UL-1098)', () => {
+  const ROOM = `staging:ch_${CHANNEL_ID.toLowerCase()}`;
+
+  it('finds the participant, answers null only for not_found, and throws on any other failure', async () => {
+    const { rooms, getParticipant } = fakeClient();
+    const service = new VoiceRoomsService(rooms);
+    const found = { sid: 'PA_1', attributes: { generation: '2' }, permission: undefined };
+    getParticipant.mockResolvedValueOnce(found);
+    await expect(service.findParticipant(CHANNEL_ID, IDENTITY)).resolves.toBe(found);
+    expect(getParticipant).toHaveBeenCalledExactlyOnceWith(ROOM, IDENTITY);
+
+    getParticipant.mockRejectedValueOnce(new ServerError('nf', 'nf', 404, 'not_found'));
+    await expect(service.findParticipant(CHANNEL_ID, IDENTITY)).resolves.toBeNull();
+    getParticipant.mockRejectedValueOnce(new ServerError('unknown', 'Not Found', 404));
+    await expect(service.findParticipant(CHANNEL_ID, IDENTITY)).rejects.toThrow();
+  });
+
+  it('refuses older tokens with an unchanged permission and changes nothing else', async () => {
+    const { rooms, updateParticipant } = fakeClient();
+    const permission = { canPublish: true } as never;
+    await new VoiceRoomsService(rooms).revokeOlderTokens(CHANNEL_ID, IDENTITY, permission);
+    expect(updateParticipant).toHaveBeenCalledExactlyOnceWith(ROOM, IDENTITY, { permission });
   });
 });

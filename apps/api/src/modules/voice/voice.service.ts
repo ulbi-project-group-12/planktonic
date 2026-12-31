@@ -10,7 +10,12 @@ import { AccessToken, TrackSource, type VideoGrant } from 'livekit-server-sdk';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
+import {
+  generationVoiceIdentity,
+  legacyVoiceIdentity,
+  VOICE_GENERATION_ATTRIBUTE,
+} from './voice-identity.js';
+import { VoiceRevocationService } from './voice-revocation.service.js';
 import { VoiceRepository } from './voice.repository.js';
 
 /**
@@ -56,7 +61,8 @@ function expiryOf(jwt: string): number {
  * same `channel.read` rule as reading the channel (`AccessService.canReadChannelFacts`, ADR-0002 §4),
  * re-checked on facts read under row locks that serialize with every membership removal; `toJwt()`
  * runs before those locks are released. Identity is bare user id in `legacy` protocol and
- * `v2:<userId>:<generation>` in `generation` protocol.
+ * `v2:<userId>:<generation>` in `generation` protocol, where a generation is never shared by two
+ * sessions (UL-1098).
  */
 @Injectable()
 export class VoiceService {
@@ -64,6 +70,7 @@ export class VoiceService {
     private readonly access: AccessService,
     private readonly repository: VoiceRepository,
     private readonly config: ConfigService<Env>,
+    private readonly revocations: VoiceRevocationService,
   ) {}
 
   async issueToken(
@@ -88,6 +95,7 @@ export class VoiceService {
         // An archive keeps the history readable but closes the channel to new activity (ADR-0002 §5).
         if (facts.channel.archivedAt !== null) throw apiError(403, 'voice.channel_archived');
       },
+      (tx, id) => this.revocations.record(tx, { channelIds: [id], userId: user.id }),
       async ({ channel }, generation) => {
         if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
           throw apiError(503, 'voice.unavailable');
@@ -101,6 +109,9 @@ export class VoiceService {
         const token = new AccessToken(apiKey, apiSecret, {
           identity,
           name: user.name,
+          ...(protocol !== 'generation' && {
+            attributes: { [VOICE_GENERATION_ATTRIBUTE]: generation.toString(10) },
+          }),
           // Seconds. Without it the SDK signs for 6 hours.
           ttl: VOICE_TOKEN_TTL_SECONDS,
         });

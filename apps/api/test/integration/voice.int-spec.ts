@@ -239,8 +239,11 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
     await stand.prisma.channelMember.create({
       data: { channelId: privateChannel.id, userId: member.id, role: ChannelRole.MEMBER },
     });
+    // One session throughout: another one of the same person gets a generation of its own (UL-1098).
+    const headers = { authorization: await authorization(stand.apps[0]!, member.id) };
+    const url = `${await stand.apps[0]!.getUrl()}/api${tokenPath(privateChannel.id)}`;
     const readSub = async () => {
-      const response = await requestToken(member.id, tokenPath(privateChannel.id));
+      const response = await fetch(url, { method: 'POST', headers });
       expect(response.status).toBe(200);
       return (await verifier().verify(VoiceTokenResponseSchema.parse(await response.json()).token))
         .sub;
@@ -286,6 +289,7 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
       app.get(AccessService, { strict: false }),
       app.get(VoiceRepository, { strict: false }),
       legacyConfig,
+      app.get(VoiceRevocationService, { strict: false }),
     );
 
     const bare = await legacyVoice.issueToken('team', privateChannel.id, admin, admin.sessionId);
@@ -433,6 +437,9 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
               calls.push({ identity, cutoff: opts?.revokeTokenTs });
               return Promise.resolve();
             },
+            // The removed member may not read the channel, so nobody asks who is connected.
+            getParticipant: () => Promise.reject(new Error('unexpected')),
+            updateParticipant: () => Promise.reject(new Error('unexpected')),
           },
           roomPrefix: 'int-test',
         });

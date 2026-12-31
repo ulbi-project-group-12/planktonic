@@ -36,11 +36,11 @@ and its acceptance, project `PUBLIC` by `addProjectMember`, and workspace `DM`/`
 
 ### 1. Durable model (`voice.prisma`)
 
-| Table / model                                      | Columns and constraints                                                                                                                                                                                                                                                                                                                  | Purpose and reason                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `voice_access_states` (`VoiceAccessState`)         | PK `(channel_id, user_id)`; `generation BIGINT NOT NULL DEFAULT 1` (`CHECK (generation >= 1)`); FK `channel_id → channels.id ON DELETE CASCADE`, `user_id → users.id ON DELETE RESTRICT`                                                                                                                                                 | Single monotonic voice generation source per pair. Survives membership removal, dies with its channel. Not stored on the three membership tables, which have different lifetimes (`channel_members` absent for `PUBLIC` readers, kept for `DM`/`GROUP`).                                                                                                                                                       |
-| `voice_access_revocations` (`VoiceRevocation`)     | `id UUID PK DEFAULT uuidv7()`; `(channel_id, user_id)` composite FK → `voice_access_states` `ON DELETE CASCADE`; `generation BIGINT` (`CHECK >= 1`); `protocol_version INT` (`CHECK IN (1, 2)`); `job_id UUID UNIQUE NOT NULL` (full unique index); `created_at TIMESTAMPTZ(3) DEFAULT CURRENT_TIMESTAMP`; `completed_at TIMESTAMPTZ(3)` | Durable operations of ended generations. Several sequential completed rows MAY share `(channel_id, user_id, generation)` (e.g. re-grant without rotate by an old API during rolling). `job_id` is the outbox id and BullMQ job id (fresh `outbox.id` per new row). `completed_at` is set only after required LiveKit RPCs succeed (404 `not_found` counts), and only under `voice_access_states` `FOR UPDATE`. |
-| Partial indexes (raw SQL, noted in `voice.prisma`) | Partial UNIQUE `voice_access_revocations_pending_generation_key (channel_id, user_id, generation) WHERE completed_at IS NULL`; non-unique `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`                                                                                                             | At most ONE **pending** revocation per generation (dedup without blocking a later act after completion); keyset scan for recovery. Full `UNIQUE(channel_id, user_id, generation)` was deliberately rejected: completed history must not suppress a new revocation.                                                                                                                                             |
+| Table / model                                      | Columns and constraints                                                                                                                                                                                                                                                                                                                                                           | Purpose and reason                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `voice_access_states` (`VoiceAccessState`)         | PK `(channel_id, user_id)`; `generation BIGINT NOT NULL DEFAULT 1` (`CHECK (generation >= 1)`); FK `channel_id → channels.id ON DELETE CASCADE`, `user_id → users.id ON DELETE RESTRICT`; `session_id UUID NULL`, no FK (UL-1098, §3)                                                                                                                                             | Single monotonic voice generation source per pair. Survives membership removal, dies with its channel. Not stored on the three membership tables, which have different lifetimes (`channel_members` absent for `PUBLIC` readers, kept for `DM`/`GROUP`).                                                                                                                                                       |
+| `voice_access_revocations` (`VoiceRevocation`)     | `id UUID PK DEFAULT uuidv7()`; `(channel_id, user_id)` composite FK → `voice_access_states` `ON DELETE CASCADE`; `generation BIGINT` (`CHECK >= 1`); `protocol_version INT` (`CHECK IN (1, 2)`); `job_id UUID UNIQUE NOT NULL` (full unique index); `created_at TIMESTAMPTZ(3) DEFAULT CURRENT_TIMESTAMP`; `completed_at TIMESTAMPTZ(3)`; `session_id UUID NULL`, no FK (UL-1098) | Durable operations of ended generations. Several sequential completed rows MAY share `(channel_id, user_id, generation)` (e.g. re-grant without rotate by an old API during rolling). `job_id` is the outbox id and BullMQ job id (fresh `outbox.id` per new row). `completed_at` is set only after required LiveKit RPCs succeed (404 `not_found` counts), and only under `voice_access_states` `FOR UPDATE`. |
+| Partial indexes (raw SQL, noted in `voice.prisma`) | Partial UNIQUE `voice_access_revocations_pending_generation_key (channel_id, user_id, generation) WHERE completed_at IS NULL`; non-unique `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`, `voice_access_revocations_session_idx (user_id, channel_id, generation) WHERE session_id IS NOT NULL` (UL-1098)                                     | At most ONE **pending** revocation per generation (dedup without blocking a later act after completion); keyset scan for recovery; the generations of a session and the session of a generation. Full `UNIQUE(channel_id, user_id, generation)` was deliberately rejected: completed history must not suppress a new revocation.                                                                               |
 
 `Outbox.processedAt` keeps its single meaning: the relay enqueued the row. Only
 `VoiceRevocation.completedAt` means LiveKit access was revoked.
@@ -100,6 +100,84 @@ upgrade that commits while the job runs counts. In `generation` a person who has
 the job ran is disconnected once and asks for a new token; the cutoff also ends the tokens issued
 before the sign-out.
 
+**An ended session (UL-1098).** A generation is never shared by two sessions, and the session it was
+signed for is stored: of the current one in `voice_access_states.session_id`, of an ended one in
+`voice_access_revocations.session_id`.
+
+- Signing for the session that holds the state keeps the generation. For another one it first records
+  the generation held and then takes the next one. `NULL` (a token from before the column, or none
+  signed yet) is taken over as it is. `rotate` clears the column. A person is in a room from one device,
+  the last to join: in `legacy` LiveKit replaces the shared identity on connect; in `generation` the
+  worker removes the replaced one, already when the other device has only asked for a token.
+- Whoever ends some sessions of a user (one, all others, own sign-out, reuse of a refresh token,
+  two-factor turned on) locks the user's row first and calls `recordSessions` last: one row for each
+  channel where such a session ever got a token, with its newest generation there. Token signing
+  share-locks the user's row, so a token signed first is recorded here and a request that waited gets
+  `401`. Not `forced`, nothing is rotated.
+- A password reset and a completed two-factor recovery end all sessions. They call `recordAllSessions`:
+  a forced row for every voice state, as in a ban, and a rotation. This also ends a call whose session is
+  unknown. In `legacy` a new sign-in that joins before the worker ran is disconnected once, as above.
+
+**Who is connected (`legacy`).** All sessions of a person share the bare identity, so who asked for a
+token last says nothing about whose call it is. A `legacy` token carries its generation in the
+participant attribute `generation`. LiveKit copies the attributes into the tokens it renews, and the
+participant cannot change them. The others in the room can read it: a small counter, the same number
+that a `generation` identity shows; never a session id. When a session has ended, the bare step reads
+the participant under the state lock:
+
+| Connected                                                   | What the worker does                                                                                 |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| a generation of an ended session, or of one that is unknown | removes it; the cutoff also ends every older token of the identity. Done                             |
+| no attribute (joined with a token from before this release) | the same: the ended session must not stay. A call of the session that stays drops once               |
+| a generation of a live session                              | leaves it, has LiveKit refuse older tokens, looks again                                              |
+| nobody, but a live session ever got a token here            | looks again: that session may be joining or be back in a moment, and a cutoff would refuse its token |
+| nobody, and no live session ever got a token here           | sends the cutoff at once. Done                                                                       |
+
+**Looking again.** An ended session that was replaced in the room still has a token that LiveKit accepts:
+LiveKit signs one of 10 minutes on every connect and every 5 minutes. So the row stays open and its job is
+postponed (`DelayedError`, no attempt spent): by 15 s in the first 11 minutes, when a token from before the
+watch may still be valid, and by 60 s after that. The job keeps the first look, the participant (`sid`, new
+with every join) and since when it has been the same one. If a look finds the ended session, it is removed
+with all its tokens, and the live one can join again. The watch ends in one of these ways:
+
+- **The same live participant for 11 minutes.** One identity is connected once, so nobody else has joined in
+  that time and got a newer token, and the last one from before has expired. Any other participant starts
+  this anew.
+- **An empty room at every look for 11 minutes.** Then the bare identity is removed once more: that refuses
+  every token signed so far, one from between two looks included.
+- **12 hours in all**, when the participant keeps changing. The bare identity is removed with all its
+  tokens: a live call drops once and can join again. So a row always closes. The limit is longer than calls
+  last, because a full reconnect every few minutes is ordinary on a poor connection and must not cost
+  anybody the call; such a watch ends 11 to 12 minutes after the connection has settled or the person has
+  left. Ending at a limit without the removal was rejected: nothing would show that no token is left.
+
+At each look `UpdateParticipant` with an unchanged permission also makes LiveKit send the live participant a
+new token and refuse those older than a minute, without a disconnect. This is best effort and ends no watch:
+LiveKit v1.14.0 answers with success also when it could not store the revocation (checked in the source).
+`RemoveParticipant` with `revoke_token_ts` does report that error, and the job is then retried.
+
+A removal, a ban or a sign-out everywhere may meet a watched row of the same generation, whose job is
+postponed. `record` then adds no second row but an outbox row for one more job on the same revocation
+(`once: true`), so the call ends as fast as after any other removal. That job runs after the commit and takes
+the state lock, so it also comes after a look that is under way. It never watches: it completes the row, or
+leaves the watch to the row's own job, which finds a completed row and stops. If it is lost or fails, the next
+look or the sweep ends the call.
+
+A look costs up to three LiveKit calls: about 130 in the first 11 minutes, then three a minute. If Redis loses
+the job, the watch starts anew with the next look, which only makes it longer.
+
+What remains:
+
+- In `legacy` the sessions of a person share one identity, and only the attribute tells them apart. Full
+  separation needs identities of their own: `generation`, the target protocol.
+- When some sessions end, a call whose session is unknown (`session_id` is `NULL`: joined before the deploy
+  and no token asked for since) is left alone. During a rolling deploy an api of the previous version signs
+  tokens without the attribute and without updating the holder.
+- A removal refuses every token of the shared identity signed before it. A live session that is just
+  connecting at that moment fails once and joins with a new token.
+- The plain expiry of a session does not end its call. A session whose row the retention has deleted counts
+  as ended.
+
 Repositories accept these callbacks from services (`tx: Prisma.TransactionClient`) so no
 repository imports a service and every voice write rolls back with its membership write, including
 `40P01` retries (`withDeadlockRetry` re-runs the whole transaction).
@@ -117,7 +195,8 @@ pending rows**, never against completed ones:
    statement a fresh snapshot, so pending rows committed by a concurrent `record` while this
    transaction waited on the state lock are visible and skipped.
 3. It writes the outbox rows (`OutboxService.addMany`) and the `voice_access_revocations` rows (fresh
-   `id`, fresh `job_id = outbox.id`), each as one batch insert, **only** for states whose `(channelId, generation)` has no pending row.
+   `id`, fresh `job_id = outbox.id`), each as one batch insert, **only** for states whose `(channelId, generation)` has no pending row
+   (a watched pending row gets one more job, §3 "Looking again").
    Partial unique index `voice_access_revocations_pending_generation_key (channel_id, user_id,
 generation) WHERE completed_at IS NULL` backs this invariant in the database.
 
@@ -167,7 +246,9 @@ Lock order is **channel row → membership rows (`workspace_members`, `project_m
   4. Read the request's session, in a statement after the lock on `users`: revoked or expired →
      `401` (UL-565). A sign-out everywhere revokes the sessions and rotates under that lock, so a
      request that passed the guard before it gets no token of the new generation.
-  5. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
+  5. Ensure `voice_access_states` row, then `SELECT … FOR UPDATE` of the state row, and give it to this
+     session (§3, UL-1098). Not `FOR SHARE`: two sessions of one person that both hold the share lock
+     and both want to write would deadlock. Only that person's own requests wait here.
   6. LiveKit configuration (`503 voice.unavailable`), identity and `toJwt()`, **before** releasing
      locks.
 - Removals take channel `FOR UPDATE` (channel paths) or `workspace_members` / `project_members` `FOR
@@ -184,8 +265,8 @@ boundary either.
 
 **Why the state lock alone is enough for the worker.** The worker (W) holds the state from before it
 reads the facts until the RPC has returned and the clock has passed the cutoff. Every transaction
-that could make its decision wrong needs the same state row, as its last lock: signing a token (T,
-`FOR SHARE`), re-adding (A, `rotate`) and removing (R, `record`, `FOR UPDATE`). `READ COMMITTED` gives
+that could make its decision wrong needs the same state row, as its last lock: signing a token (T),
+re-adding (A, `rotate`) and removing (R, `record`), all `FOR UPDATE`. `READ COMMITTED` gives
 W's `SELECT` a snapshot taken after the lock was granted, so it sees everything those transactions
 committed. Both protocols run the same two steps: first remove `v2:<user>:N` with its own cutoff, outside any
 transaction, then the "bare step" under the lock. For a protocol 1 row the first call normally finds
@@ -344,7 +425,8 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
        rollback to `legacy`), bare RPC is **skipped entirely** — no cutoff, no `pg_sleep` — and
        `completed_at` is set under the same state lock (v1 early-skip branches also go through this
        wrapper so `completed_at` is never written without the state lock).
-    3. Only when `canReadChannelFacts` is **`false`** does it call `removeParticipant` for bare
+    3. Only when `canReadChannelFacts` is **`false`**, the row is `forced`, or a session has ended and
+       the participant is not a live one's (§3) does it call `removeParticipant` for bare
        identity with that cutoff **while still holding the state lock**. After the RPC succeeds it calls
        `VoiceRevocationRepository.waitForBareCutoff(tx, cutoff)` (all `pg_sleep`/`clock_timestamp` SQL
        stays in `*.repository.ts`):
@@ -356,7 +438,7 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
        and commit, releasing locks after `clock_timestamp() >= cutoff + 0.1` s.
   - Why this closes TOCTOU between bare check and bare RPC:
     - Any `VoiceService` token signing (bare in `legacy` or `v2:` in `generation`) locks
-      `voice_access_states` `FOR SHARE` before `toJwt()`. While the worker holds state `FOR UPDATE`
+      `voice_access_states` `FOR UPDATE` before `toJwt()`. While the worker holds state `FOR UPDATE`
       from membership check through bare RPC return, no new token of any identity can be signed.
       A token signed before the worker got the lock belongs to an access that the worker's facts
       show too, unless it has been removed since; a token signed after worker
@@ -372,12 +454,13 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
     - **Why the post-RPC cutoff wait makes `nbf` and cutoff disjoint:** cutoff is `S + 1`. Every
       token signed before/during removal has whole-second `nbf <= S < cutoff` and is revoked. While
       the worker sleeps until DB clock `>= cutoff + 0.1` it still holds state `FOR UPDATE`,
-      which blocks `rotate` (needed for new-API re-grant commit) and `FOR SHARE`
-      token signing. Any new token signed **after** locks are released therefore has
+      which blocks `rotate` (needed for new-API re-grant commit) and token
+      signing. Any new token signed **after** locks are released therefore has
       `nbf = floor(API_now) >= cutoff` — it is **never** revoked by this cutoff (`nbf < cutoff` is
       false). This assumes NTP-synchronized clocks between API and Postgres hosts — an assumption
       LiveKit `nbf` vs server-clock verification already requires for token auth to work at all.
     - Holding the state lock across RPC + cutoff wait costs at most `~3 s RPC timeout + ~1.1 s sleep`
+      (one more RPC of ≤ 3 s after a session has ended, §3)
       inside a `15 s` transaction timeout. A timed-out RPC rolls back without sleeping. Only the same
       user's re-add, second removal or token in the same channel waits for it.
   - Dual bare removal is therefore preserved exactly when it is safe and needed — when the user
@@ -500,8 +583,8 @@ remove all API replicas first (§8).
   LiveKit RPC (3 s limit) and the cutoff wait (≤ ~1.1 s). Generation identity `removeParticipant` runs
   outside any DB transaction. Nobody else in the channel waits: sends, read marks and other people's
   membership changes take no lock the worker holds.
-- What does wait is a re-add or a second removal of the **same person** in the same channel during
-  that time, up to ~4 s for each such state. Those transactions already hold the channel row (PRIVATE
+- What does wait is a re-add, a second removal or an ended session of the **same person** in the same channel during
+  that time, up to ~4 s for each such state (~7 s after a session has ended). Those transactions already hold the channel row (PRIVATE
   accept, remove and leave) or membership rows, so sends in that one channel can wait behind them for
   the same time. A LiveKit that already hangs does not cause this: the first call fails with no lock
   held. What remains is a hang that starts between the two calls of one job. Then up to 3 states (the
@@ -548,13 +631,16 @@ SHARE`, so nobody could send in the channel during the RPC and the cutoff wait, 
 - **Skipping a v1 bare removal because the generation has moved on:** rejected — it relied on the
   second removal having its own row, which is not so when that removal happened while voice was off
   (§10). Current access alone decides.
+- **The session id in the LiveKit identity (UL-1098):** rejected — a removal would have to know and end
+  every session's identity, one person would show twice in a room, and `legacy` would stay uncovered.
 - **Storing generation inside the JWT client-visible response or changing REST contracts:**
   unnecessary — LiveKit `identity` is inside the opaque signed JWT; `packages/contracts` and web are
   untouched.
 
 ## Deferred / open questions
 
-- Cleanup/retention job for very old `completed_at IS NOT NULL` rows: not needed for correctness
+- Cleanup/retention job for very old `completed_at IS NOT NULL` rows: not needed for correctness. One
+  must keep the rows whose `session_id` is still a live session (§3)
   (partial index keeps the pending scan small). Their processed outbox rows are deleted after 7 days
   (UL-901); recovery (§6) needs only the revocation row and its `job_id`.
 - Measuring backfill duration and `EXPLAIN` on production-sized staging data: operational step before

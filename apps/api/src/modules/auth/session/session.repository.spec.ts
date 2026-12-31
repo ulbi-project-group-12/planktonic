@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { SessionRepository } from './session.repository.js';
+import { PasswordResetRepository } from '../password-reset/password-reset.repository.js';
+import { TwoFactorRecoveryRepository } from '../two-factor/two-factor-recovery.repository.js';
+import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
+import { REVOKE_TIMEOUT_MS, SessionRepository } from './session.repository.js';
 
 const row = {
   id: '019a8f00-0000-7000-8000-000000000005',
@@ -170,4 +173,96 @@ describe('a session of an account closed during the sign-in (UL-565)', () => {
     );
     expect(tx.session.create).not.toHaveBeenCalled();
   });
+});
+
+describe('a revoke ends the calls of the sessions it ended (UL-1098)', () => {
+  const now = new Date('2026-12-31T00:00:00.000Z');
+  const USER = row.userId;
+
+  function setupRevoke(ended: string[]) {
+    const order: string[] = [];
+    const tx = {
+      $queryRaw: vi.fn((strings: TemplateStringsArray) => {
+        order.push(strings.join('?'));
+        return Promise.resolve([]);
+      }),
+      session: {
+        updateManyAndReturn: vi.fn(() => {
+          order.push('revoke');
+          return Promise.resolve(ended.map((id) => ({ id })));
+        }),
+      },
+    };
+    const prisma = { $transaction: (work: (client: unknown) => unknown) => work(tx) };
+    const endCalls = vi.fn(() => {
+      order.push('calls');
+      return Promise.resolve();
+    });
+    const repository = new SessionRepository(prisma as unknown as PrismaService);
+    return { order, tx, endCalls, repository };
+  }
+
+  it('locks the user, then revokes, then ends the calls, all in one transaction', async () => {
+    const { order, tx, endCalls, repository } = setupRevoke([row.id]);
+
+    await expect(repository.revokeOwned(row.id, USER, now, endCalls)).resolves.toEqual({
+      count: 1,
+    });
+
+    expect(order).toEqual([
+      'SELECT 1 AS locked FROM users WHERE id = ?::uuid FOR NO KEY UPDATE',
+      'revoke',
+      'calls',
+    ]);
+    expect(tx.$queryRaw).toHaveBeenCalledExactlyOnceWith(expect.anything(), USER);
+    expect(tx.session.updateManyAndReturn).toHaveBeenCalledExactlyOnceWith({
+      where: { id: row.id, userId: USER, revokedAt: null },
+      data: { revokedAt: now },
+      select: { id: true },
+    });
+    expect(endCalls).toHaveBeenCalledExactlyOnceWith(tx, [row.id]);
+  });
+
+  it('ends the calls of all the others, never of the session that is kept', async () => {
+    const { tx, endCalls, repository } = setupRevoke(['a', 'b']);
+
+    await expect(repository.revokeOtherOwned(USER, row.id, now, endCalls)).resolves.toEqual([
+      'a',
+      'b',
+    ]);
+
+    expect(tx.session.updateManyAndReturn).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { not: row.id }, expiresAt: { gt: now }, userId: USER, revokedAt: null },
+      data: { revokedAt: now },
+      select: { id: true },
+    });
+    expect(endCalls).toHaveBeenCalledExactlyOnceWith(tx, ['a', 'b']);
+  });
+
+  it('ends nothing when the session had already ended', async () => {
+    const { endCalls, repository } = setupRevoke([]);
+    await expect(repository.revokeOwned(row.id, USER, now, endCalls)).resolves.toEqual({
+      count: 0,
+    });
+    expect(endCalls).not.toHaveBeenCalled();
+  });
+
+  it('fails as a whole when the end of the calls cannot be recorded', async () => {
+    const { endCalls, repository } = setupRevoke([row.id]);
+    endCalls.mockRejectedValue(new Error('no outbox'));
+    await expect(repository.revokeOwned(row.id, USER, now, endCalls)).rejects.toThrow('no outbox');
+  });
+});
+
+it('every transaction that ends sessions and calls may wait for the voice worker (UL-1098)', async () => {
+  const $transaction = vi.fn().mockResolvedValue([]);
+  const prisma = { $transaction } as unknown as PrismaService;
+  const none = () => Promise.resolve();
+  await new SessionRepository(prisma).revokeOwned(row.id, row.userId, new Date(), none);
+  await new PasswordResetRepository(prisma).consume('token', 'hash', none, none);
+  await new TwoFactorRepository(prisma).enable(row.userId, 1, 1, [], row.id, none);
+  await new TwoFactorRecoveryRepository(prisma).complete(row.id, none);
+  expect($transaction.mock.calls.map((call) => call[1] as unknown)).toEqual(
+    Array(4).fill({ timeout: REVOKE_TIMEOUT_MS }),
+  );
 });

@@ -7,6 +7,7 @@ import {
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
   TwoFactorSetupStartResponseSchema,
+  VoiceTokenResponseSchema,
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { hash } from 'argon2';
@@ -308,6 +309,98 @@ describe('web push of an ended session', () => {
     );
     expect(await saved).toBe(false);
     expect(await stand.prisma.pushSubscription.count()).toBe(0);
+  });
+});
+
+describe('the voice call of an ended session (UL-1098)', () => {
+  /** Asks for a join token as the client does and returns the voice identity in it. */
+  async function join(session: SignedIn, channelId: string): Promise<string> {
+    const { workspace } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+      select: { workspace: { select: { slug: true } } },
+    });
+    const response = await call(
+      `/workspaces/${workspace.slug}/channels/${channelId}/voice/token`,
+      'POST',
+      bearer(session),
+    );
+    expect(response.status).toBe(200);
+    const { token } = VoiceTokenResponseSchema.parse(await response.json());
+    return jwt.decode<{ sub: string }>(token).sub;
+  }
+
+  /** A channel that the user may read. */
+  async function channelOf(email: string): Promise<string> {
+    const { id: userId } = await stand.prisma.user.findFirstOrThrow({ where: { email } });
+    const channelId = await createChannel(stand.prisma);
+    const { workspaceId, projectId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+    });
+    await stand.prisma.workspaceMember.create({ data: { workspaceId, userId, role: 'MEMBER' } });
+    await stand.prisma.projectMember.create({
+      data: { projectId: projectId!, userId, role: 'MEMBER' },
+    });
+    return channelId;
+  }
+
+  /** The voice identities whose end is queued. */
+  async function ending(): Promise<string[]> {
+    const rows = await stand.prisma.voiceRevocation.findMany({ where: { completedAt: null } });
+    const jobs = await stand.prisma.outbox.count({
+      where: { id: { in: rows.map(({ jobId }) => jobId) }, type: 'voice.access_revoke_requested' },
+    });
+    expect(jobs).toBe(rows.length);
+    return rows.map(({ userId, generation }) => `v2:${userId}:${String(generation)}`);
+  }
+
+  it.each([
+    ['logout', 200, (ended: SignedIn) => call('/auth/logout', 'POST', { cookie: ended.cookie })],
+    [
+      'a revoke from the session list',
+      200,
+      (ended: SignedIn, other: SignedIn) =>
+        call(`/auth/sessions/${ended.sid}`, 'DELETE', bearer(other)),
+    ],
+    [
+      'a revoke of all the others',
+      200,
+      (_ended: SignedIn, other: SignedIn) => call('/auth/sessions', 'DELETE', bearer(other)),
+    ],
+    ['the reuse of a refresh token', 401, reuseRefreshToken],
+    [
+      'two-factor is turned on in the other browser',
+      200,
+      (_ended: SignedIn, other: SignedIn) => enableTwoFactor(other),
+    ],
+  ])('ends after %s; the call of the other session goes on', async (_name, status, end) => {
+    const email = await createUser('ada');
+    const [one, two] = [await channelOf(email), await channelOf(email)];
+    const [laptop, desktop] = [await signIn(email), await signIn(email)];
+    const gone = await join(laptop, one);
+    await join(desktop, two);
+    expect(await ending()).toEqual([]);
+
+    expect((await end(laptop, desktop)).status).toBe(status);
+
+    expect(await ending()).toEqual([gone]);
+    expect(await stand.prisma.voiceRevocation.findFirst()).toMatchObject({ channelId: one });
+  });
+
+  it('ends in every session after a password reset, and a new sign-in may join again', async () => {
+    const email = await createUser('ada');
+    const [one, two] = [await channelOf(email), await channelOf(email)];
+    const gone = [await join(await signIn(email), one), await join(await signIn(email), two)];
+    // A call from before the session was stored ends too.
+    await stand.prisma.voiceAccessState.updateMany({
+      where: { channelId: two },
+      data: { sessionId: null },
+    });
+
+    await resetPassword(email);
+
+    expect((await ending()).sort()).toEqual(gone.sort());
+    const back = await join(await signIn(email, NEW_PASSWORD), one);
+    expect(await ending()).not.toContain(back);
   });
 });
 

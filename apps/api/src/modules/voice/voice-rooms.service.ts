@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { voiceRoomName } from '@app/contracts';
-import { RoomServiceClient, ServerError } from 'livekit-server-sdk';
+import { type ParticipantInfo, RoomServiceClient, ServerError } from 'livekit-server-sdk';
 import type { Env } from '../../core/config/env.js';
 
 /** The part of LiveKit's `RoomServiceClient` this service uses; tests replace it. */
@@ -11,6 +11,15 @@ export interface VoiceRoomClient {
     identity: string,
     options?: { revokeTokenTs?: bigint },
   ): Promise<void>;
+  getParticipant(
+    room: string,
+    identity: string,
+  ): Promise<Pick<ParticipantInfo, 'sid' | 'attributes' | 'permission'>>;
+  updateParticipant(
+    room: string,
+    identity: string,
+    options: { permission: NonNullable<ParticipantInfo['permission']> },
+  ): Promise<unknown>;
 }
 
 /**
@@ -89,5 +98,41 @@ export class VoiceRoomsService {
       if (isParticipantNotFound(error)) return;
       throw error;
     }
+  }
+
+  /** The connected participant of this identity, or `null` when nobody has it. */
+  async findParticipant(
+    channelId: string,
+    identity: string,
+  ): Promise<Pick<ParticipantInfo, 'sid' | 'attributes' | 'permission'> | null> {
+    if (!this.rooms) throw new Error('LiveKit voice is not configured');
+    try {
+      return await this.rooms.client.getParticipant(
+        voiceRoomName(this.rooms.roomPrefix, channelId),
+        identity,
+      );
+    } catch (error) {
+      if (isParticipantNotFound(error)) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Revokes the identity's tokens that are more than a minute old and leaves the connected participant
+   * in the room (UL-1098). LiveKit 1.14 does this on every permission update, an unchanged one
+   * included: it sends the participant a new token and refuses older ones, with a minute of leeway. It does
+   * not report a revocation that it could not store, so a caller must not rely on it.
+   */
+  async revokeOlderTokens(
+    channelId: string,
+    identity: string,
+    permission: NonNullable<ParticipantInfo['permission']>,
+  ): Promise<void> {
+    if (!this.rooms) throw new Error('LiveKit voice is not configured');
+    await this.rooms.client.updateParticipant(
+      voiceRoomName(this.rooms.roomPrefix, channelId),
+      identity,
+      { permission },
+    );
   }
 }
