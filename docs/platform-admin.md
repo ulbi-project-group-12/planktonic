@@ -206,8 +206,9 @@ WHERE c.source_type = 'STANDUP_ANSWER' AND NOT EXISTS (
 );
 ```
 
-Such an answer is found again once it is sent again or edited. Until the rows are deleted only the search
-uses the old text: an answer of the AI quotes the live one.
+This also takes the row of an answer whose last edit changed only its formatting. An answer without a row is
+found again once it is sent again or its text changes. Until the rows are deleted only the search uses the
+old text: an answer of the AI quotes the live one.
 
 ## Locally
 
