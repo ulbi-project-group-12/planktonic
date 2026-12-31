@@ -2,8 +2,9 @@
 
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import type { BoardColumnWithTasks, BoardTask } from '@app/contracts';
+import type { BoardColumnWithTasks, BoardResponse, BoardTask } from '@app/contracts';
 import { dueAtTimeZone, useBoard } from '@/entities/task';
+import { useShownBoard } from '@/features/move-task';
 import { KanbanBoard } from '@/widgets/kanban-board';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -19,6 +20,7 @@ interface ProjectBoardProps {
   projectKey: string;
 }
 
+const NO_BOARD: BoardResponse = { columns: [] };
 const linkClass = 'w-fit text-brand-text hover:underline';
 
 /**
@@ -37,6 +39,8 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
   // The card writes its deadline in this zone, so the due filter counts days in it too.
   const timeZone = dueAtTimeZone();
   const now = useDueClock(board.data, filters.due, timeZone);
+  // The board the widget draws, waiting moves included: what the page says about it agrees.
+  const { shown } = useShownBoard(workspaceSlug, projectKey, board.data ?? NO_BOARD);
 
   if (board.isPending) return <BoardSkeleton />;
 
@@ -89,7 +93,7 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
   const nothingShown =
     !empty &&
     hasBoardFilters(filters) &&
-    !columns.some((column) => column.tasks.some((task) => isShown(task, column)));
+    !shown.columns.some((column) => column.tasks.some((task) => isShown(task, column)));
   return (
     <main className={pageClass}>
       <div className="flex flex-col gap-1">
@@ -102,25 +106,13 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
       </div>
 
       {/* Above all that comes and goes by itself, so the controls never move (UL-836). */}
-      <div className="flex flex-col gap-2">
-        <BoardFilterPanel
-          workspaceSlug={workspaceSlug}
-          projectKey={projectKey}
-          filters={filters}
-          onChange={setFilters}
-        />
-        {/* Always there, with its room: what comes here moves nothing. Two lines on a phone, where
-            larger text does not fit one. */}
-        <Typography
-          as="p"
-          size="caption"
-          color="text-secondary"
-          role="status"
-          className="min-h-[2lh] mobile-l:min-h-[1lh]"
-        >
-          {nothingShown ? t('board.filters.noneOnBoard') : null}
-        </Typography>
-      </div>
+      <BoardFilterPanel
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        filters={filters}
+        onChange={setFilters}
+        nothingShown={nothingShown}
+      />
       {board.isError ? (
         <Alert
           palette="warning"

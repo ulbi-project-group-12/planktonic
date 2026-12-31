@@ -418,6 +418,64 @@ describe('board filters (UL-302)', () => {
     expect(screen.getByText('Reset').closest('button')).toHaveClass('invisible');
   });
 
+  it('switches a priority off again when pressed twice before the board has seen it', async () => {
+    const user = userEvent.setup();
+    await open();
+    router.held = true;
+    await togglePriority(user, 'Low');
+    await togglePriority(user, 'Low');
+    expect(address()).toBe(PATH);
+  });
+
+  it('says that the members failed to load, and reads them again', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    nativeReplace({ __NA: true }, '', `${PATH}?assignee=${ANN}`);
+    server.use(
+      http.get(url, () => HttpResponse.json(boardWith([[mine, free], [], [], []]))),
+      http.get(`/api/workspaces/${SLUG}/projects/${KEY}/assignees`, () =>
+        failing
+          ? HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'No', error: 'No' },
+              { status: 500 },
+            )
+          : HttpResponse.json([ann]),
+      ),
+    );
+    renderWithApi(<ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />);
+    const again = await screen.findByRole('button', { name: 'Reload members' });
+    expect(screen.getByText(/The server answered with an error/)).toBeInTheDocument();
+    // The filter of the address and the other controls go on working.
+    expect(shown()).toEqual(['WEB-1']);
+    expect(screen.getByRole('button', { name: 'Assignee Chosen member' })).toBeEnabled();
+
+    failing = false;
+    await user.click(again);
+    expect(screen.getByRole('button', { name: /^Priority:/ })).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Assignee Ann Lee' })).toBeInTheDocument();
+    expect(screen.queryByText(/The server answered with an error/)).not.toBeInTheDocument();
+  });
+
+  it('says that nothing matches as soon as a waiting move hides the last card', async () => {
+    const user = userEvent.setup();
+    const late = { ...card(4, 'Late', 'a1'), dueAt: '2020-01-01T00:00:00.000Z' };
+    await open('due=overdue', () => boardWith([[late], [], [], []]));
+    server.use(
+      http.post(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/:task/move`, async () => {
+        await delay('infinite');
+        return HttpResponse.json({});
+      }),
+    );
+    expect(screen.queryByText('No tasks match the filters')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move WEB-4 to…' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Done' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'To the top' }));
+    await waitFor(() => {
+      expect(shown()).toEqual([]);
+    });
+    expect(screen.getByText('No tasks match the filters')).toBeInTheDocument();
+  });
+
   it('keeps the focus on the filters after Reset, on the assignee field', async () => {
     const user = userEvent.setup();
     await open('assignee=none');

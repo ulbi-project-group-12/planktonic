@@ -82,7 +82,8 @@
       },
       "reset": "Reset",
       "noneInColumn": "Nothing matches",
-      "noneOnBoard": "No tasks match the filters"
+      "noneOnBoard": "No tasks match the filters",
+      "reloadMembers": "Reload members"
     },
     "move": {
       "failed": "Couldn’t move {key}",

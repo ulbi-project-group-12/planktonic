@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Skeleton, Typography } from '@/shared/ui';
+import { Button, Skeleton, Typography } from '@/shared/ui';
 
 export const boardPageClass = 'flex w-full min-w-0 flex-col gap-6 p-8';
 
@@ -24,10 +24,19 @@ export function BoardSkeleton() {
           {[0, 1, 2].map((index) => (
             <Skeleton key={index} className="h-10 mobile-l:w-48" />
           ))}
-          {/* «Reset» keeps its place while it is not shown. */}
-          <div className="h-10 w-18" />
+          {/* «Reset» keeps its place, with the width of its label in this language. */}
+          <Button
+            type="button"
+            variant="secondary"
+            size="m"
+            className="invisible h-10 justify-self-start"
+            aria-hidden
+            tabIndex={-1}
+          >
+            {t('board.filters.reset')}
+          </Button>
         </div>
-        <Typography as="div" size="caption" className="min-h-[2lh] mobile-l:min-h-[1lh]">
+        <Typography as="div" size="caption" className="min-h-[3lh] mobile-l:min-h-[1lh]">
           {null}
         </Typography>
       </div>

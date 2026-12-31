@@ -60,6 +60,27 @@ function conflictReason(
 }
 
 /**
+ * The moves of a board and the board they make of the one read: what the server has told in its
+ * answers, and over it the moves still on their way. `useMoveTask` draws it; a page that says
+ * something about the cards on screen reads the same one.
+ */
+export function useShownBoard(workspaceSlug: string, projectKey: string, readBoard: BoardResponse) {
+  const moves = useMutationState({
+    filters: boardMoves({ slug: workspaceSlug, key: projectKey }),
+    select: ({ state }) => ({
+      status: state.status,
+      drop: state.variables as Drop,
+      answer: (state.data ?? null) as MoveAnswer,
+    }),
+  });
+  const answers = moves.map(({ answer }) => answer);
+  /** What the server has told, on the screen now. */
+  const told = withAnswers(readBoard, answers);
+  const pending = moves.filter(({ status }) => status === 'pending').map(({ drop }) => drop);
+  return { told, shown: withPendingMoves(told, pending), answers, pending };
+}
+
+/**
  * Moving cards on the board (UL-296, UL-297) without waiting for the server (UL-298).
  *
  * The moves on their way are a layer over the board, `board` below, and are never written into its
@@ -84,18 +105,12 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
     };
   }, [workspaceSlug, projectKey]);
 
-  const moves = useMutationState({
-    filters: boardMoves(address),
-    select: ({ state }) => ({
-      status: state.status,
-      drop: state.variables as Drop,
-      answer: (state.data ?? null) as MoveAnswer,
-    }),
-  });
-  const answers = moves.map(({ answer }) => answer);
-  /** What the server has told, on the screen now. */
-  const board = withAnswers(readBoard, answers);
-  const pending = moves.filter(({ status }) => status === 'pending').map(({ drop }) => drop);
+  const {
+    told: board,
+    shown,
+    answers,
+    pending,
+  } = useShownBoard(workspaceSlug, projectKey, readBoard);
 
   /** Reads the board again; the failures it shows to be none are taken back. */
   const readAgain = async ({ slug, key }: BoardAddress) => {
@@ -277,7 +292,7 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
 
   return {
     /** The board to draw: with every card where the user has put it. */
-    board: withPendingMoves(board, pending),
+    board: shown,
     move,
     pendingTaskKeys: pending.map(({ taskKey }) => taskKey),
     landed: outcomes.landed.find((landed) => isSameBoard(landed, address)),

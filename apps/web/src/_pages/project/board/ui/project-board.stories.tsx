@@ -85,7 +85,12 @@ const meta = {
             return HttpResponse.json(board());
           }),
           http.get('*/api/workspaces/:slug/projects/:key/assignees', () =>
-            HttpResponse.json([ann]),
+            parameters.noMembers
+              ? HttpResponse.json(
+                  { statusCode: 500, code: 'server.internal', message: 'No', error: 'No' },
+                  { status: 500 },
+                )
+              : HttpResponse.json([ann]),
           ),
         ],
       });
@@ -98,6 +103,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const NoFilters: Story = {};
+
+export const MembersFailed: Story = { parameters: { noMembers: true } };
 
 export const Loading: Story = { parameters: { neverAnswers: true } };
 
