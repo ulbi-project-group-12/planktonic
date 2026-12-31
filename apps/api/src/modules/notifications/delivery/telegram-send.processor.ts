@@ -126,7 +126,7 @@ export class TelegramSendProcessor extends QueueProcessor {
       this.logger.warn(`Telegram delivery ${notificationId}: ${what} (${why})`);
     };
     try {
-      await this.schedules.recheck(userId, quiet);
+      await this.schedules.recheckHeld(notificationId, sendAfter, userId, quiet);
     } catch (error) {
       failed('quiet time not checked again, left to a job')(error);
       await this.schedules.rescheduleLater(userId).catch(failed('that job was not added'));

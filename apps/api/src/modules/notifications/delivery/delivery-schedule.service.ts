@@ -73,6 +73,24 @@ export class DeliveryScheduleService {
   }
 
   /**
+   * The same for the send step, whose own job could not be moved while it was active: the row may have got
+   * another time since `sendAfter`. The row first: if it moves on after this read, so did the settings, or
+   * a `reschedule` finds the job asleep.
+   */
+  async recheckHeld(
+    notificationId: string,
+    sendAfter: Date,
+    userId: string,
+    used: QuietSettings,
+  ): Promise<void> {
+    const row = await this.deliveries.find(notificationId);
+    if (row?.state === 'PENDING' && row.sendAfter.getTime() !== sendAfter.getTime()) {
+      await this.move(notificationId, row.sendAfter);
+    }
+    await this.recheck(userId, used);
+  }
+
+  /**
    * Leaves a `reschedule` to a job of its own, repeated like the one of an event: for a caller whose own
    * job will not run again soon. It lives in the Redis that has just taken the sleeping job.
    */

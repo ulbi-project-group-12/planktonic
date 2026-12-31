@@ -31,7 +31,9 @@ import { DndRepository } from '../../src/modules/notifications/dnd.repository.js
 import { WorkHoursRepository } from '../../src/modules/notifications/work-hours.repository.js';
 import { TelegramSender } from '../../src/modules/telegram/telegram-sender.js';
 import { UsersRepository } from '../../src/modules/users/users.repository.js';
+import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 // Test-only values in BotFather's and `openssl rand -hex 32`'s shape; no real bot.
 vi.hoisted(() => {
@@ -382,17 +384,28 @@ describe('a notification in quiet time (UL-358)', () => {
     const row = { channel: 'TELEGRAM' as const, userId: bob, sendAfter: new Date() };
     await stand.prisma.notificationDelivery.create({ data: { ...row, notificationId: second } });
     let placed: Promise<Date | null> | undefined;
-    await stand.prisma.$transaction(async (tx) => {
-      // What the other worker does: the lock of the person, then its place.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`telegram_places:${bob}`}))`;
-      await tx.notificationDelivery.create({
-        data: { ...row, notificationId: first, sendAfter: until },
-      });
-      placed = deliveries.hold(second, bob, until);
-      // Long enough for a `hold` that does not wait to be over, without the row above.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    });
-    await expect(placed).resolves.toEqual(new Date(until.getTime() + HELD_SPACING_MS));
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // What the other worker does: the lock of the person, then its place.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`telegram_places:${bob}`}))`;
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          await tx.notificationDelivery.create({
+            data: { ...row, notificationId: first, sendAfter: until },
+          });
+          placed = deliveries.hold(second, bob, until);
+          await waitFor(async () => {
+            if ((await waitingOn(stand.prisma, holder!.pid)) === null) {
+              throw new Error('The second one does not wait for the lock yet');
+            }
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+      await expect(placed).resolves.toEqual(new Date(until.getTime() + HELD_SPACING_MS));
+    } finally {
+      await placed?.catch(() => {});
+    }
   });
 
   it('held again, or after one of them is gone, keep a time each', async () => {
@@ -596,22 +609,49 @@ describe('settings that change while a message waits (UL-358)', () => {
     await expect(runNext()).resolves.toBe('sent');
   });
 
-  it('"do not disturb" cleared while the send step puts its job to sleep sends at once', async () => {
-    const { notified, dnd } = await person();
-    const { deliver, deliveries, relay, runNext } = worker();
-    const id = await notified();
+  it.each([
+    ['of hours', 5 * HOUR],
+    // Shorter than a pause between two tries.
+    ['of seconds', 30_000],
+  ])(
+    '"do not disturb" %s cleared while the send step puts its job to sleep sends at once',
+    async (_name, length) => {
+      const { notified, dnd } = await person();
+      const { deliver, deliveries, relay, runNext } = worker();
+      const id = await notified();
+      await deliver(id);
+      await dnd(FRIDAY + length);
+      const hold = deliveries.hold.bind(deliveries);
+      vi.spyOn(deliveries, 'hold').mockImplementationOnce(async (...args) => {
+        const until = await hold(...args);
+        // The job is active: this cannot move it.
+        await dnd(null);
+        await relay();
+        return until;
+      });
+      await expect(runNext()).resolves.toBe('asleep');
+      await expect(runNext()).resolves.toBe('sent');
+    },
+  );
+
+  it('a job that got a later place while it was put to sleep sleeps until that one', async () => {
+    const { bob, notified, dnd } = await person();
+    const { deliver, deliveries, schedules, runNext } = worker();
+    const [older, id] = [await notified(), await notified()];
     await deliver(id);
-    await dnd(FRIDAY + 5 * HOUR);
+    await dnd(FRIDAY + HOUR);
     const hold = deliveries.hold.bind(deliveries);
     vi.spyOn(deliveries, 'hold').mockImplementationOnce(async (...args) => {
       const until = await hold(...args);
-      // The job is active: this cannot move it.
-      await dnd(null);
-      await relay();
+      // An older one comes, and the change is handled: it goes first. This job is active still.
+      await deliver(older);
+      await schedules.reschedule(bob);
       return until;
     });
     await expect(runNext()).resolves.toBe('asleep');
-    await expect(runNext()).resolves.toBe('sent');
+    expect((await delivery(id)).sendAfter).toEqual(new Date(FRIDAY + HOUR + HELD_SPACING_MS));
+    expect((await sends.getJob(telegramJobId(id)))?.delay).toBe(HOUR + HELD_SPACING_MS);
+    expect((await sends.getJob(telegramJobId(older)))?.delay).toBe(HOUR);
   });
 
   it('"do not disturb" cleared at that moment sends soon, also when the second look fails', async () => {
@@ -625,7 +665,7 @@ describe('settings that change while a message waits (UL-358)', () => {
       const until = await hold(...args);
       await dnd(null);
       await relay();
-      vi.spyOn(deliveries, 'findQuietSettings').mockRejectedValueOnce(new Error('no database'));
+      vi.spyOn(deliveries, 'find').mockRejectedValueOnce(new Error('no database'));
       return until;
     });
     await expect(runNext()).resolves.toBe('asleep');

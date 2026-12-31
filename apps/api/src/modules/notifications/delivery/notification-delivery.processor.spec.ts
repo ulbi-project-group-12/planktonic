@@ -275,6 +275,28 @@ describe('a new notification in quiet time (UL-358)', () => {
   });
 });
 
+describe('the second look after a job was put to sleep (UL-358)', () => {
+  it.each([
+    ['PENDING', 1],
+    ['SKIPPED', 0],
+  ])('a row that got another time and is %s: its job is moved %i times', async (state, moves) => {
+    const until = new Date(Date.now() + 60 * 60_000);
+    const settings = { dndUntil: until, tz: 'UTC', workHours: null };
+    const changeDelay = vi.fn().mockResolvedValue(undefined);
+    const find = () => Promise.resolve({ userId: USER, state, sendAfter: new Date() });
+    const schedules = new DeliveryScheduleService(
+      {
+        find,
+        findQuietSettings: () => Promise.resolve(settings),
+      } as unknown as NotificationDeliveryRepository,
+      { getJob: () => Promise.resolve({ changeDelay }) } as unknown as Queue<TelegramSendJob>,
+      {} as Queue,
+    );
+    await schedules.recheckHeld(ID, until, USER, settings);
+    expect(changeDelay).toHaveBeenCalledTimes(moves);
+  });
+});
+
 describe('a reschedule left to a job of its own (UL-358)', () => {
   it('is the job of the event, with its tries', async () => {
     const add = vi.fn().mockResolvedValue(undefined);

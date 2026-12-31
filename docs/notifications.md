@@ -294,10 +294,12 @@ re-checked by A5 when it runs. The row is visible in the center at once.
 - Quiet time that ends earlier counts too: Do not disturb cleared or shortened, other hours, another
   zone. The change writes a `quiet_time.changed` outbox event with it (the same value saved again
   writes none), and the worker moves what is held within a few seconds.
-- What one person's quiet time held is sent one by one, 1.5 seconds apart: Telegram takes about one
-  message a second in a chat. Every held message has a time of its own, however many there are: 1000 of
-  them take 25 minutes. As a rule the oldest goes first; two that were made at the same moment may
-  change places. There is no summary message instead. What was read in the center meanwhile is not sent.
+- What one person's quiet time held is planned one by one, at times 1.5 seconds apart: Telegram takes
+  about one message a second in a chat. Every held message has a time of its own, however many there
+  are: 1000 of them take 25 minutes. That is the plan, not a limit on the calls: after an outage several
+  that are due may leave one right after another. The pace of the calls is the matter of UL-357. As a
+  rule the oldest goes first; two that were made at the same moment may change places. There is no
+  summary message instead. What was read in the center meanwhile is not sent.
 - Waiting for quiet time to end is not lateness: nothing is dropped for its age, also after a weekend.
 - A `standup_reminder` waits like the rest, and is skipped when its day is over by then (A5). The
   standup's zone says when to remind, the person's quiet time when Telegram may speak.
@@ -336,8 +338,10 @@ Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `
    requires that the notification is still unread, the chat still linked, and Do not disturb, the hours
    and the zone still the ones quiet time was checked with. If not, the run starts over.
 3. A change of quiet time (`quiet_time.changed`) gives every held row of that person its new time, and
-   moves its job. Whoever puts a job to sleep reads the settings once more after it, so a change made in
-   that moment is not missed; if that read fails, a `reschedule` job is left to repeat it.
+   moves its job. Whoever puts a job to sleep reads the settings once more after it, and the send step
+   also its row, so a change made in that moment is not missed. If that read fails, a `reschedule` job is
+   left to repeat it. In that rare case, or when a worker dies in it, a job with less than 40 seconds to
+   sleep sleeps them out.
 
 | State     | Meaning                                                                                                                                                                                                                                          |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

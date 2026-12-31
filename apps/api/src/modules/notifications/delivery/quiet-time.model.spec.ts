@@ -158,6 +158,14 @@ class World {
     };
     const open = (row: Row) =>
       row.state === 'SENDING' || (row.state === 'FAILED' && row.reason === 'unknown_outcome');
+    /** The reads whose failure BullMQ does not make good: the job of the run sleeps already. */
+    const blip = () => {
+      const asleep = this.jobs.get(actor.jobId ?? '')?.state === 'delayed';
+      if (!asleep || this.random() >= this.blipChance) return;
+      this.blips += 1;
+      this.say(`${actor.name}: the second look failed`);
+      throw new Error('no database');
+    };
     const past = (row: Row, ms: number) => row.sendAfter < Date.now() - ms;
     const repository = {
       findNotification: (id: string) =>
@@ -184,18 +192,13 @@ class World {
       },
       find: (id: string) =>
         at(() => {
+          blip();
           const row = this.rows.get(id);
           return row && { userId: USER, state: row.state, sendAfter: new Date(row.sendAfter) };
         }),
       findQuietSettings: () =>
         at(() => {
-          // The one read whose failure BullMQ does not make good: its job sleeps already.
-          const asleep = this.jobs.get(actor.jobId ?? '')?.state === 'delayed';
-          if (asleep && this.random() < this.blipChance) {
-            this.blips += 1;
-            this.say(`${actor.name}: the second look failed`);
-            throw new Error('no database');
-          }
+          blip();
           return { ...this.settings };
         }),
       hold: (id: string, _user: string, until: Date) => at(() => place(id, until.getTime())),
@@ -733,6 +736,31 @@ describe('quiet time in a random order (UL-358)', () => {
       expect([...world.rows.values()][0]?.state, `seed ${String(seed)}`).toBe('SENT');
     }
     expect(missed).toBeGreaterThan(50);
+  });
+
+  it('a short quiet time that ends while a job is put to sleep leaves no message asleep', async () => {
+    for (let seed = 1; seed <= 500; seed += 1) {
+      vi.setSystemTime(START);
+      const world = new World(seed);
+      world.calm = true;
+      world.blipChance = 0;
+      world.notify();
+      world.relay();
+      while (world.waiting().length === 0) await world.settle().then(() => world.advance());
+      world.settings = { ...world.settings, dndUntil: new Date(START + LONGEST_BACKOFF_MS / 2) };
+      world.send(world.waiting()[0]!);
+      for (let steps = Math.floor(world.random() * 6); steps > 0; steps -= 1) {
+        await world.settle();
+        await world.advance();
+      }
+      world.settings = { ...world.settings, dndUntil: null };
+      world.deliver('reschedule');
+      await world.settle();
+      // No time passes.
+      await world.drain();
+      check(world, seed);
+      expect([...world.rows.values()][0]?.state, `seed ${String(seed)}`).toBe('SENT');
+    }
   });
 
   it('events that come again while the held messages leave do not bring them closer', async () => {

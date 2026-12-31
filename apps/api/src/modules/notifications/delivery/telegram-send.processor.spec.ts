@@ -70,7 +70,7 @@ function setup({
     fail: step('fail', true),
   };
   const compose = step('compose', message);
-  const recheck = vi.fn(() => {
+  const recheck = vi.fn<DeliveryScheduleService['recheckHeld']>(() => {
     steps.push('recheck');
     return Promise.resolve();
   });
@@ -91,7 +91,7 @@ function setup({
     deliveries as unknown as NotificationDeliveryRepository,
     { compose } as unknown as TelegramMessageService,
     sender,
-    { recheck, rescheduleLater } as unknown as DeliveryScheduleService,
+    { recheckHeld: recheck, rescheduleLater } as unknown as DeliveryScheduleService,
   );
   const job = (attemptsMade = 0) =>
     ({
@@ -238,11 +238,12 @@ describe('TelegramSendProcessor in quiet time (UL-358)', () => {
     const until = later();
     // Attempt 5 of 5 too: a hold must not eat the last one.
     for (const attempt of [0, 4]) {
-      const { steps, moveToDelayed, run } = setup({ quiet: [quietUntil(until)] });
+      const { steps, moveToDelayed, recheck, run } = setup({ quiet: [quietUntil(until)] });
       // BullMQ counts an attempt for any other error.
       await expect(run(attempt)).rejects.toBeInstanceOf(DelayedError);
       expect(steps).toEqual(['hold', 'sleep', 'recheck']);
       expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(until.getTime(), 'lock');
+      expect(recheck).toHaveBeenCalledExactlyOnceWith(ID, until, USER, quietUntil(until));
     }
   });
 
