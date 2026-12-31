@@ -17,7 +17,13 @@ import { AiIndexNothingStoredError, type AiIndexResult } from './ai-index-job.js
 import { AiIndexProcessor } from './ai-index.processor.js';
 import { DecisionIndexHandler } from './decision-index.handler.js';
 import { AI_INDEX_PAGE_SOURCES, ProjectIndexHandler } from './project-index.handler.js';
-import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './source-indexer.js';
+import {
+  AI_INDEX_MAX_REFUSED,
+  AI_INDEX_MAX_TRIES,
+  AI_INDEX_SLICE_MS,
+  indexBasis,
+  WindowProgress,
+} from './source-indexer.js';
 import { StandupAnswerIndexHandler } from './standup-answer-index.handler.js';
 import { TaskIndexHandler } from './task-index.handler.js';
 
@@ -542,6 +548,68 @@ describe('ai.index reindex-project (UL-1093)', () => {
     expect(contents()).toEqual(expected());
   });
 
+  it.each([
+    ['while the job is paused on it', AI_INDEX_SLICE_MS],
+    ['while its refused text is at the provider', 0],
+  ])('forgets the refusal of a source that is deleted %s', async (_, slice) => {
+    [tasks, decisions, answers] = [[], [], [answer(1)]];
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    fake.answer = { failFor: 'answer1' };
+    fake.whileOpen = () => {
+      now += slice;
+      if (slice === 0) answers = [];
+    };
+    data = { projectId: PROJECT };
+    if (slice > 0) {
+      await expect(
+        run('reindex-project', data, { save: (next) => (data = next) }),
+      ).rejects.toBeInstanceOf(DelayedError);
+      expect(data).toMatchObject({ item: answers[0]!.id, leftOut: '1' });
+      answers = [];
+    }
+
+    await expect(reindex({}, data)).resolves.toMatchObject({
+      outcome: 'DONE',
+      answers: 0,
+      counts: { refused: 0 },
+    });
+  });
+
+  it('takes what a gone source left out, refused or ever changing, out of the counts', () => {
+    const progress = new WindowProgress('bge-m3', {
+      basis: indexBasis('bge-m3'),
+      refused: `0:0:${'a'.repeat(64)}`,
+      tries: `0:0=1,0:1=${String(AI_INDEX_MAX_TRIES + 1)}`,
+      leftOut: '3',
+      unsettled: '2',
+    });
+    progress.drop();
+    expect(progress.counts).toMatchObject({ refused: 2, unsettled: 1 });
+    expect(progress.data()).toEqual({ basis: indexBasis('bge-m3'), leftOut: '2', unsettled: '1' });
+  });
+
+  it('keeps the refusals of finished sources when the paused one is deleted', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    fake.answer = { failFor: 'WEB-1' };
+    fake.whileOpen = () => {
+      // Only the second task's call takes the rest of the slice.
+      if (fake.requests.length === 2) now += AI_INDEX_SLICE_MS;
+    };
+    data = { projectId: PROJECT };
+    await expect(
+      run('reindex-project', data, { save: (next) => (data = next) }),
+    ).rejects.toBeInstanceOf(DelayedError);
+    expect(data).toMatchObject({ item: tasks[1]!.id, leftOut: '2' });
+    tasks.pop();
+
+    await expect(reindex({}, data)).resolves.toMatchObject({
+      outcome: 'PARTIAL',
+      counts: { refused: 1 },
+    });
+  });
+
   it('ends PARTIAL over a text that is refused, and does the rest', async () => {
     fake.answer = { failFor: 'task1' };
     await expect(reindex()).resolves.toMatchObject({
@@ -587,8 +655,8 @@ describe('ai.index reindex-project (UL-1093)', () => {
   });
 
   it('ends with the live texts whatever changes, fails or waits during it', async () => {
-    const seen = { during: 0, failed: 0, gone: 0, jobs: 0 };
-    for (let seed = 1; seed <= 60; seed += 1) {
+    const seen = { during: 0, failed: 0, gone: 0, jobs: 0, paused: 0, refused: 0 };
+    for (let seed = 1; seed <= 100; seed += 1) {
       let state = seed * 7919;
       const random = (below: number) => {
         state = (state * 1103515245 + 12345) % 2147483648;
@@ -660,14 +728,36 @@ describe('ai.index reindex-project (UL-1093)', () => {
 
       data = { projectId: PROJECT };
       let result: AiIndexResult | undefined;
+      /** The most refusals the result may count. */
+      let refusals = 0;
       while (result === undefined) {
-        if (random(5) === 0) fake.failures = [{ status: 500 }];
+        const status = [500, 400][random(5)];
+        fake.failures = status === undefined ? [] : [{ status }];
         try {
           result = await run('reindex-project', data, { save: (next) => (data = next) });
         } catch (error) {
           if (!(error instanceof DelayedError)) seen.failed += 1;
         }
+        if (status === 400 && fake.failures.length === 0) {
+          refusals += 1;
+          seen.refused += 1;
+        }
+        const { item } = data;
+        if (result === undefined && item !== undefined && random(2) === 0) {
+          // The source the job stopped on is deleted before it comes back.
+          seen.paused += 1;
+          refusals -= data.refused?.split(',').length ?? 0;
+          tasks = tasks.filter(({ id }) => id !== item);
+          decisions = decisions.filter(({ id }) => id !== item);
+          const gone = answers.find(({ id }) => id === item);
+          if (gone) gone.deleted = true;
+          for (const [key, row] of rows) {
+            if (gone && row.messageIds.includes(gone.messageId)) rows.delete(key);
+          }
+        }
       }
+      expect(result.counts!.refused, `seed ${String(seed)}`).toBeGreaterThanOrEqual(0);
+      expect(result.counts!.refused, `seed ${String(seed)}`).toBeLessThanOrEqual(refusals);
       beforeRead = undefined;
       fake.whileOpen = undefined;
       fake.failures = [];

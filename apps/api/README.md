@@ -1071,7 +1071,7 @@ A provider with a gate key of its own (a workspace's, UL-537) gets one call and 
 into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
 `ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
 reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
-a retry or a second run only does what is missing.
+a retry or a second run only does what is missing, the texts the provider refused included.
 
 **A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
 `EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
@@ -1241,7 +1241,8 @@ they may read now. An answer is cited as `STANDUP_ANSWER` with the id of that me
 priority `BULK` for the project's tasks, then its decisions, then the answers of its standup, each kind 50
 at a time in the order of the ids. Every source goes through `SourceIndexer` with the `IndexSource` of its
 ordinary job: one `read`, hash compare, last read before the call, write under the same lock, one source
-per transaction. So a second run makes no call, a change beside the walk never gives way to an older text,
+per transaction. So a second run makes no call, except for texts the provider refused, which every run sends
+again; a change beside the walk never gives way to an older text,
 and no new lock order comes in. A call holds one source only. The job's data keeps the kind and the last id
 done and it gives its slot back about every 20 seconds, so it goes on there after a pause, a wait, a crash
 or a retry (10 attempts); what is new or changes behind that place has a job of its own. At the end rows

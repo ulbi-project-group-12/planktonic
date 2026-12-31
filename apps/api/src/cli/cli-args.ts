@@ -36,11 +36,12 @@ Commands:
   ai reindex-channel <channel id> [--reason <text>]
       Index the messages and threads of a public or private channel for the AI search. The worker
       does it in the background; what is already indexed and unchanged is not sent to the model
-      again.
+      again. Texts the provider refused are sent again by every run.
   ai reindex-project <project id> [--reason <text>]
       Index the tasks, decisions and standup answers of a project for the AI search, and drop the
       chunks of those that are gone. As with a channel, the worker does it in the background and
-      unchanged text is not sent again.
+      what is already indexed and unchanged is not sent again. Texts the provider refused are
+      sent again by every run.
   ai eval [--retrieval] [--target <host>]
       Ask the reference questions of the workspace ai-eval and print how they were answered;
       --retrieval runs the search only. Run in the worker's environment. Anywhere but a local

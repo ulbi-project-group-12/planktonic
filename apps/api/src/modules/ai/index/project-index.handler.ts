@@ -128,8 +128,8 @@ export class ProjectIndexHandler implements AiIndexJobHandler {
         );
         if (sources.length === 0) break;
         for (const source of sources) {
-          // The source that was in work is gone: its tries are not the next one's.
-          if (item !== undefined && item !== source.id) progress.next();
+          // The source that was in work is gone: nothing of its state is the next one's.
+          if (item !== undefined && item !== source.id) progress.drop();
           item = source.id;
           progress.refusedBefore = pageRefused;
           const outcome = await this.indexer.index({
@@ -144,9 +144,10 @@ export class ProjectIndexHandler implements AiIndexJobHandler {
             progress,
             save,
           });
-          // `SKIPPED`: this source went away since it was listed.
           if (outcome === 'PAUSED' || outcome === 'DISABLED') return end(outcome);
           if (outcome === 'DONE') done[kind] += 1;
+          // `SKIPPED`: this source went away since it was listed.
+          else progress.drop();
           // Most sources are one text, so a page for AI_INDEX_MAX_REFUSED takes many of them.
           pageItems += 1;
           pageRefused += progress.refused.length;
@@ -162,6 +163,8 @@ export class ProjectIndexHandler implements AiIndexJobHandler {
         }
       }
     }
+    // The source that was in work is gone, and no other came after it.
+    if (item !== undefined) progress.drop();
     counts.deleted += await this.chunks.removeOrphans(projectId);
     // A project that went away during the run.
     if ((await this.chunks.findProject(projectId)) === null) return end('SKIPPED');

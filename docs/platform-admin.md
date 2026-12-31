@@ -148,8 +148,9 @@ or edited in its thread. A decision goes as content of its project, also when it
 private channel or has been deleted since. What that misses is for
 [the command of the project](#index-a-project-for-the-ai-search).
 
-Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
-it stopped half-way, run it again: it sends only what is missing.
+Running the command twice is safe: windows and blocks of threads that are stored and did not change are not
+sent again, but texts the provider refused are, by every run. If it stopped half-way, run it again: it sends
+only what is missing.
 
 After a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL` everything has to be sent, and paid for, again;
 until then the search does not find the old rows. Stop every worker with the old settings first, then
@@ -228,7 +229,9 @@ standup posted to before. A text that is stored already is not sent again, so a 
 texts the provider refused, which every run sends again. A changed one is replaced, and a row whose source is gone is deleted. Each source that needs sending is at
 least one request of its own, so a large project takes long under the provider's request limits
 (`AI_SHARED_EMBED_RPM`); questions of users go first. The job keeps its place and goes on after a pause, a
-failed call or a restart.
+failed call or a restart. A refused key (401), or another refusal of the request that
+will not pass by itself, ends the job at once, without a retry: run the command again once the cause is
+fixed.
 
 The log line reads `project <id>: DONE tasks=N decisions=N answers=N …`. The three counts are of the whole
 job; the others (`embedded`, `unchanged`, `deleted`) are of the last part of it. `DONE`, `PARTIAL`,
