@@ -112,6 +112,36 @@ interface ReaderOptions {
   onShown: () => void;
   /** The api refused the thread. Nothing of it is in the cache any more. */
   onRefused: (channelId: string) => void;
+  /** An own reply is stored; called before it shows. */
+  onOwnReply: () => void;
+}
+
+/** The readers of the open cards, by thread: a reply may be answered on another card than it left. */
+const following = new Map<string, Set<ThreadReader>>();
+const followingKey = (channelId: string, rootId: string) => `${channelId}/${rootId}`.toLowerCase();
+
+export function readersOf(channelId: string, rootId: string): ThreadReader[] {
+  return [...(following.get(followingKey(channelId, rootId)) ?? [])];
+}
+
+export interface ThreadReader {
+  options: {
+    queryKey: QueryKey;
+    gcTime: number;
+    queryFn: (context: { signal: AbortSignal }) => Promise<TaskThreadView | null>;
+  };
+  readAgain: () => Promise<void>;
+  /** Reads the replies after those loaded. */
+  readMore: () => Promise<void>;
+  /** Puts the answer to an own reply into the thread. */
+  addOwn: (reply: ThreadReplyResponse) => void;
+  /**
+   * Takes in a refusal of something sent at `sentAt`: the card lets the thread go, and with it the
+   * entry and a read on its way. False, with nothing done, when what is shown was asked for later.
+   */
+  refuse: (sentAt: number) => boolean;
+  /** Follows the thread until the returned function is called. */
+  follow: () => () => void;
 }
 
 /**
@@ -121,8 +151,8 @@ interface ReaderOptions {
  */
 export function createThreadReader(
   queryClient: QueryClient,
-  { channelId, rootId, onShown, onRefused }: ReaderOptions,
-) {
+  { channelId, rootId, onShown, onRefused, onOwnReply }: ReaderOptions,
+): ThreadReader {
   const queryKey: QueryKey = ['task-thread', channelId, rootId];
   // What came while a read was on its way: its answer may be from before.
   const heard = new Map<string, ThreadReplyResponse>();
@@ -174,9 +204,12 @@ export function createThreadReader(
           };
           const news = [...heard.values()].sort((a, b) => a.threadSeq - b.threadSeq);
           for (const reply of news) view = withHeard(view, reply);
-          after = page.replies.at(-1)?.threadSeq ?? after;
+          const last = page.replies.at(-1)?.threadSeq ?? 0;
+          // A page that brings nothing further, whatever it says of more, would be asked for for ever.
+          const isStuck = last <= after;
+          after = Math.max(after, last);
           // On to the goal, and past the end of the page when more has been heard of meanwhile.
-          const isDone = page.replies.length === 0 || (page.hasMore && after >= goal);
+          const isDone = isStuck || (page.hasMore && after >= goal);
           if (!view.hasMore || isDone) {
             onShown();
             const openedAtSeq = known?.openedAtSeq ?? (view.hasMore ? null : endOf(view.replies));
@@ -217,29 +250,27 @@ export function createThreadReader(
     if (next.hasMore && !view.hasMore) void runCatchUp(readTail);
   };
 
-  return {
+  const reader: ThreadReader = {
     options,
     readAgain,
     readMore: () => {
       goal = endOf(cached()?.replies ?? []) + 1;
       return readTail();
     },
-    /** Puts the answer to an own reply into the thread. */
-    addOwn: (reply: ThreadReplyResponse) => {
+    addOwn: (reply) => {
+      onOwnReply();
       apply(reply, true);
     },
-    /**
-     * Takes in a refusal of something sent at `sentAt`: the card lets the thread go, and with it the
-     * entry and a read on its way. False, with nothing done, when what is shown was asked for later.
-     */
-    refuse: (sentAt: number): boolean => {
+    refuse: (sentAt) => {
       const view = cached();
       if (view && view.askedAt > sentAt) return false;
       onRefused(channelId);
       return true;
     },
-    /** Follows the thread until the returned function is called. */
-    follow: (): (() => void) => {
+    follow: () => {
+      const key = followingKey(channelId, rootId);
+      const readers = following.get(key) ?? new Set();
+      following.set(key, readers.add(reader));
       const socket = getSocket();
       const onReply = (payload: unknown) => {
         const event = ThreadReplyChangedEvent.safeParse(payload);
@@ -272,20 +303,23 @@ export function createThreadReader(
         socket.off(MESSAGE_UPDATED_EVENT, onMessage);
         socket.off(MESSAGE_DELETED_EVENT, onMessage);
         unregister();
+        readers.delete(reader);
+        if (readers.size > 0) return;
+        following.delete(key);
         // What was shown must not come back unread when the thread is offered again at once.
         if (cached()) write(null);
       };
     },
   };
+  return reader;
 }
-
-export type ThreadReader = ReturnType<typeof createThreadReader>;
 
 /** The thread of an open card, kept live; nothing is asked for without a `target`. */
 export function useTaskThread(
   target: { channelId: string; rootId: string } | null,
   onShown: ReaderOptions['onShown'],
   onRefused: ReaderOptions['onRefused'],
+  onOwnReply: ReaderOptions['onOwnReply'],
 ) {
   const queryClient = useQueryClient();
   const channelId = target?.channelId;
@@ -293,9 +327,9 @@ export function useTaskThread(
   const reader = useMemo(
     () =>
       channelId !== undefined && rootId !== undefined
-        ? createThreadReader(queryClient, { channelId, rootId, onShown, onRefused })
+        ? createThreadReader(queryClient, { channelId, rootId, onShown, onRefused, onOwnReply })
         : null,
-    [queryClient, channelId, rootId, onShown, onRefused],
+    [queryClient, channelId, rootId, onShown, onRefused, onOwnReply],
   );
   const query = useQuery<TaskThreadView | null>(
     reader?.options ?? { queryKey: ['task-thread'], queryFn: skipToken },

@@ -1,4 +1,5 @@
 import { useStore } from 'zustand';
+import { dropDiscussionDrafts, useHasDiscussionDraft } from '@/entities/task';
 import {
   composerDraftsStore,
   draftKeysOf,
@@ -15,7 +16,8 @@ interface Unsent {
   messages: number;
   /**
    * Something is typed or chosen and not sent: in the composer of the channel or of one of its
-   * threads, a file (also one still uploading), a changed text of an open edit, a call summary.
+   * threads, a file (also one still uploading), a changed text of an open edit, a call summary, a reply on
+   * the card of a task made from one of its messages.
    */
   hasDraft: boolean;
 }
@@ -56,7 +58,8 @@ export function useUnsent(channelId: string): Unsent {
   const messages = useStore(composerDraftsStore, (state) => countMessages(state, channelId));
   const isTyped = useStore(composerDraftsStore, (state) => hasText(state, channelId));
   const hasFiles = useHasFilesIn(draftKeysOf(channelId));
-  return { messages, hasDraft: isTyped || hasFiles };
+  const hasCardReply = useHasDiscussionDraft(channelId);
+  return { messages, hasDraft: isTyped || hasFiles || hasCardReply };
 }
 
 /**
@@ -69,6 +72,7 @@ export function deleteUnsent(channelId: string): void {
   const isOf = draftKeysOf(channelId);
   // Also what storage still has and this page has not shown yet.
   noteChannelLeft(channelId);
+  dropDiscussionDrafts(channelId);
   // One by one, as the person would remove them: that takes care of the stored copies.
   for (const [key, rows] of entriesOf(composerDraftsStore.getState().pendingSends, isOf)) {
     for (const { clientMsgId } of rows) removePendingChannelSend(key, clientMsgId);

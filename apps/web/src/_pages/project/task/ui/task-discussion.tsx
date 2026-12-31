@@ -61,6 +61,9 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
   const queryClient = useQueryClient();
   const me = useAuthMe();
   const [isOpen, setIsOpen] = useState(thread.readable);
+  /** Where the reply goes. It stays when the task stops naming the thread: so does the text. */
+  const [place, setPlace] = useState(thread.readable ? thread : null);
+  if (thread.readable && thread !== place) setPlace(thread);
   const [refusals, setRefusals] = useState(0);
   /** How many reads of the task after a refusal are on their way. */
   const [checks, setChecks] = useState(0);
@@ -86,18 +89,14 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
     },
     [queryClient],
   );
+  const onOwnReply = useCallback(() => {
+    isAtEndRef.current = true;
+  }, []);
   const mayRead = isOpen && thread.readable && checks === 0;
   const target = mayRead && refusals < MAX_REFUSALS ? thread : null;
-  const { reader, query } = useTaskThread(target, onShown, onRefused);
+  const { reader, query } = useTaskThread(target, onShown, onRefused, onOwnReply);
   const view = target ? query.data : null;
-  const reply = useTaskReply({
-    target,
-    reader,
-    view,
-    onSent: () => {
-      isAtEndRef.current = true;
-    },
-  });
+  const reply = useTaskReply(place, view);
 
   const { loaded, after } = useMemo(() => splitAtGap(view?.replies ?? []), [view?.replies]);
   const newCount =
@@ -158,7 +157,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
       <section aria-label={t('title')} className="flex flex-col gap-2">
         {title}
         {/* Both in one place: the line does not change its height with the access. */}
-        <div className="grid items-center justify-items-start *:[grid-area:1/1]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-center justify-items-start *:[grid-area:1/1]">
           <Typography
             as="p"
             color="text-secondary"
@@ -173,7 +172,10 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
             size="s"
             disabled={!thread.readable}
             aria-hidden={!thread.readable}
-            className={cn(!thread.readable && 'invisible')}
+            className={cn(
+              'h-auto min-h-8 max-w-full whitespace-normal',
+              !thread.readable && 'invisible',
+            )}
             onClick={() => {
               hadFocusRef.current = true;
               setIsOpen(true);
@@ -251,7 +253,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
           onScroll={(event) => {
             noteEnd(event.currentTarget, isAtEndRef);
           }}
-          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-button outline-none focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-button wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         >
           {view ? (
             <Replies view={view} workspaceSlug={workspaceSlug} replies={loaded} withRoot />

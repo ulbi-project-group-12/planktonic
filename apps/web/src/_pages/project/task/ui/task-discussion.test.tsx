@@ -148,6 +148,8 @@ function setUp(stored: ThreadReplyResponse[] = [reply(1), reply(2)]) {
     root,
     stored,
     pageSize: 50,
+    /** Answers with the first page always, and says that there is more. */
+    ignoresCursor: false,
     refuse: null as (() => Response) | null,
     refuseSend: null as (() => Response) | null,
     taskReads: 0,
@@ -175,13 +177,13 @@ function setUp(stored: ThreadReplyResponse[] = [reply(1), reply(2)]) {
     http.get(REPLIES_URL, async ({ request }) => {
       const after = Number(new URL(request.url).searchParams.get('afterThreadSeq'));
       api.reads.push(after);
-      const rest = api.stored.filter(({ threadSeq }) => threadSeq > after);
+      const rest = api.stored.filter(({ threadSeq }) => api.ignoresCursor || threadSeq > after);
       const answer =
         api.refuse?.() ??
         HttpResponse.json({
           root: api.root,
           replies: rest.slice(0, api.pageSize),
-          hasMore: rest.length > api.pageSize,
+          hasMore: api.ignoresCursor || rest.length > api.pageSize,
         });
       if (api.holdReads) await new Promise<void>((resolve) => api.heldReads.push(resolve));
       return answer;
@@ -433,6 +435,18 @@ describe('The discussion live', () => {
     expect(screen.queryByRole('button', { name: 'Show later replies' })).toBeNull();
   });
 
+  it('does not ask for ever a server that has more and brings nothing further', async () => {
+    const { api } = await openCard([reply(1), reply(2)], (server) => {
+      server.ignoresCursor = true;
+    });
+    const more = await screen.findByRole('button', { name: 'Show later replies' });
+    await userEvent.click(more);
+    await settle();
+    expect(api.reads).toEqual([0, 2]);
+    expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2']);
+    expect(screen.getByRole('button', { name: 'Show later replies' })).toBeEnabled();
+  });
+
   it('asks anew when the connection comes during the first read', async () => {
     const { api, emit } = await openCard([reply(1)], (server) => {
       server.holdReads = true;
@@ -585,6 +599,24 @@ describe('A reply from the card', () => {
 });
 
 describe('Access lost while the card is open', () => {
+  it('does not bring an old notice back when the channel is refused after it was lifted', async () => {
+    const { api, emit } = await openCard();
+    await screen.findByText('reply 2');
+    api.refuseSend = () => refusal(403, 'message.send_forbidden');
+    await userEvent.type(field(), 'mine{Enter}');
+    await screen.findByText('You cannot reply in this channel');
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => {
+      expect(screen.queryByText('You cannot reply in this channel')).toBeNull();
+    });
+    api.task = { ...task, sourceMessage: NO_SOURCE, thread: NO_THREAD };
+    await emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+    await within(block()).findByText(LOST_CHANNEL);
+    expect(screen.queryByText('You cannot reply in this channel')).toBeNull();
+    expect(within(block()).queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(field()).toHaveValue('mine');
+  });
+
   const expectNothingShown = () => {
     expect(within(block()).getByText(LOST_CHANNEL)).toBeInTheDocument();
     expect(bodies()).toEqual([]);
@@ -812,6 +844,7 @@ describe('Access lost while the card is open', () => {
     await release(api.heldSends);
     await settle();
     expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2']);
-    expect(field()).toHaveValue('mine');
+    // The text went with the session.
+    expect(field()).toHaveValue('');
   });
 });

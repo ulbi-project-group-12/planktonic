@@ -11,7 +11,18 @@ export function useKeptHeight<T extends HTMLElement>(isShown: boolean) {
     const block = ref.current;
     if (!block) return;
     block.style.minHeight = isShown ? '' : `${String(heightRef.current)}px`;
-    if (isShown) heightRef.current = block.offsetHeight;
-  });
+    if (!isShown) return;
+    const measure = () => {
+      heightRef.current = block.offsetHeight;
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return; // jsdom
+    // A narrower window or a late font changes it without a render. It only reads, so no loop.
+    const observer = new ResizeObserver(measure);
+    observer.observe(block);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isShown]);
   return ref;
 }

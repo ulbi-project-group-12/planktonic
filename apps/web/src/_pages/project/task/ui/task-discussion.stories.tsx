@@ -75,14 +75,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The thread api; `send` answers a reply. */
-const withThread = (
-  list: () => Response,
-  send: (sent: ThreadReplyResponse) => Response = (sent) =>
-    HttpResponse.json(sent, { status: 201 }),
-): NonNullable<Story['loaders']> => [
+interface ThreadApi {
+  stored?: readonly ThreadReplyResponse[];
+  /** How many replies one page has. */
+  pageSize?: number;
+  /** Answers every read of the thread instead. */
+  list?: () => Response;
+  /** Answers a sent reply. */
+  send?: (sent: ThreadReplyResponse) => Response;
+}
+
+const withThread = ({
+  stored = replies,
+  pageSize = 50,
+  list,
+  send = (sent) => HttpResponse.json(sent, { status: 201 }),
+}: ThreadApi = {}): NonNullable<Story['loaders']> => [
   async () => {
-    let last = replies.length;
+    let thread = [...stored];
     await startApiMocks({
       workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
       handlers: [
@@ -92,11 +102,21 @@ const withThread = (
             { userId: MARIA, name: 'Мария Соколова', role: 'MEMBER' },
           ]),
         ),
-        http.get(REPLIES, list),
+        http.get(REPLIES, ({ request }) => {
+          if (list) return list();
+          const after = Number(new URL(request.url).searchParams.get('afterThreadSeq'));
+          const rest = thread.filter(({ threadSeq }) => threadSeq > after);
+          return HttpResponse.json({
+            root,
+            replies: rest.slice(0, pageSize),
+            hasMore: rest.length > pageSize,
+          });
+        }),
         http.post(REPLIES, async ({ request }) => {
           const { body, clientMsgId } = (await request.json()) as ThreadReplyResponse;
-          last += 1;
-          return send(reply(last, body, { clientMsgId }));
+          const answer = send(reply(thread.length + 1, body, { clientMsgId }));
+          if (answer.ok) thread = [...thread, reply(thread.length + 1, body, { clientMsgId })];
+          return answer;
         }),
       ],
     });
@@ -108,39 +128,35 @@ const refused = (status: number, code: string) =>
   HttpResponse.json({ statusCode: status, code, message: 'refused' }, { status });
 
 export const Default: Story = {
-  loaders: withThread(() => HttpResponse.json({ root, replies, hasMore: false })),
+  loaders: withThread(),
 };
 
 export const NoReplies: Story = {
-  loaders: withThread(() => HttpResponse.json({ root, replies: [], hasMore: false })),
+  loaders: withThread({ stored: [] }),
 };
 
 /** The first page of a long thread. */
 export const LaterReplies: Story = {
-  loaders: withThread(() => HttpResponse.json({ root, replies, hasMore: true })),
+  loaders: withThread({ pageSize: 2 }),
 };
 
 export const NoAccess: Story = { args: { thread: { readable: false } } };
 
 /** Refused although the task says that it may be read. */
-export const Refused: Story = { loaders: withThread(() => refused(404, 'channel.not_found')) };
+export const Refused: Story = {
+  loaders: withThread({ list: () => refused(404, 'channel.not_found') }),
+};
 
 export const LoadFailed: Story = {
-  loaders: withThread(() => new HttpResponse(null, { status: 503 })),
+  loaders: withThread({ list: () => new HttpResponse(null, { status: 503 }) }),
 };
 
 /** Sending is forbidden: an archived channel. */
 export const CannotReply: Story = {
-  loaders: withThread(
-    () => HttpResponse.json({ root, replies, hasMore: false }),
-    () => refused(403, 'message.send_forbidden'),
-  ),
+  loaders: withThread({ send: () => refused(403, 'message.send_forbidden') }),
 };
 
 /** The answer to a reply is lost. */
 export const LostAnswer: Story = {
-  loaders: withThread(
-    () => HttpResponse.json({ root, replies, hasMore: false }),
-    () => new HttpResponse(null, { status: 502 }),
-  ),
+  loaders: withThread({ send: () => new HttpResponse(null, { status: 502 }) }),
 };
