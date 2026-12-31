@@ -43,18 +43,27 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   const pickupScrollRef = useRef(0);
   const lostFocusRef = useRef<LostFocus | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
-  /** The card the person has just sent from its menu, and where it stood then. */
-  const revealRef = useRef<{ taskId: string; from: string } | null>(null);
-  // The card with the focus may have gone to a column off the screen (UL-203). Only for one's own
-  // choice: the page never follows a card that somebody else moves. At once, so there is no motion
-  // to reduce.
+  /** The card the person has just sent from its menu. */
+  const revealRef = useRef<{ taskId: string; shown?: boolean } | null>(null);
+  // The card with the focus may have gone to a column off the screen (UL-203), and back again when
+  // the move is refused. Only for one's own choice: the page never follows a card that somebody
+  // else moves. At once, so there is no motion to reduce.
   useLayoutEffect(() => {
-    const reveal = revealRef.current;
-    if (!reveal || placeOf(board, reveal.taskId) === reveal.from) return;
-    revealRef.current = null;
-    boardRef.current
-      ?.querySelector(`[data-task-id="${reveal.taskId}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const sent = revealRef.current;
+    if (!sent) return;
+    const failed = failures.find(({ taskId }) => taskId === sent.taskId);
+    const isRefused = failed !== undefined && !pendingTaskKeys.includes(failed.taskKey);
+    // The waiting move is drawn in the very first render after the choice.
+    if (!isRefused && sent.shown) return;
+    const card = boardRef.current?.querySelector(`[data-task-id="${sent.taskId}"]`);
+    if (isRefused) {
+      revealRef.current = null;
+      // The person has gone on to something else: leave the page where it is.
+      if (!card?.contains(document.activeElement)) return;
+    } else {
+      sent.shown = true;
+    }
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   // After the cards' own effects: a focused card that is gone leaves the focus to the board.
   useLayoutEffect(() => {
@@ -151,9 +160,8 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             boardId={boardId}
             board={board}
             onMove={(drag, place) => {
-              const from = placeOf(board, drag.taskId);
-              // A refused move changes nothing: a later change of the place would not be ours.
-              if (move(drag, place)) revealRef.current = { taskId: drag.taskId, from };
+              revealRef.current = { taskId: drag.taskId };
+              move(drag, place);
             }}
             pendingTaskKeys={pendingTaskKeys}
             lostFocus={lostFocusRef}
@@ -166,15 +174,6 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
       </div>
     </div>
   );
-}
-
-/** The column of a card and its number there, as one string to compare. */
-function placeOf({ columns }: BoardResponse, taskId: string): string {
-  for (const { id, tasks } of columns) {
-    const index = tasks.findIndex((task) => task.id === taskId);
-    if (index !== -1) return `${id}:${String(index)}`;
-  }
-  return '';
 }
 
 interface MoveFailuresProps {

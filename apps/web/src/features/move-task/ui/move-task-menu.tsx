@@ -37,7 +37,6 @@ const scrollClass = 'max-h-(--radix-dropdown-menu-content-available-height) over
 export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   const t = useTranslations('task.board.move');
   const tStatus = useTranslations('task.status');
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   /**
    * Set while a finger or a pen presses the button: the menu opens or closes on the tap, not when
@@ -49,10 +48,6 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   if (typeof version !== 'number') return null;
 
   const choose = (place: DropPlace) => {
-    // Back on the button before the card moves: a card that changes columns takes the focus along
-    // only when it has it, and the menu gives the focus back a moment too late. The menu lets it
-    // go: with a submenu open nothing traps it.
-    triggerRef.current?.focus({ preventScroll: true });
     onMove({ taskId, taskKey, position, version, leftColumn: false }, place);
   };
 
@@ -72,7 +67,6 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
     <Dropdown open={isOpen} onOpenChange={setIsOpen}>
       <DropdownTrigger>
         <button
-          ref={triggerRef}
           type="button"
           data-move-menu
           // A finger that lands here may be starting a swipe of the board: Radix would open the
@@ -89,8 +83,8 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
           }}
           aria-label={t('menuLabel', { key: taskKey })}
           // Laid over the corner of the card: it takes no room. Hidden only by opacity, and only
-          // where a pointer can hover: it stays in the tab order.
-          className="absolute top-1.5 right-1.5 flex size-7 cursor-pointer items-center justify-center rounded-md bg-surface text-fg-muted outline-none group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring data-[state=open]:opacity-100 desktop-s:[@media(hover:hover)]:opacity-0"
+          // where a pointer can hover and none is a finger: it stays in the tab order.
+          className="absolute top-1.5 right-1.5 flex size-7 cursor-pointer items-center justify-center rounded-md bg-surface text-fg-muted outline-none group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring data-[state=open]:opacity-100 desktop-s:[@media(hover:hover)_and_(not_(any-pointer:coarse))]:opacity-0"
         >
           <MoreVertical aria-hidden className="size-4" />
         </button>

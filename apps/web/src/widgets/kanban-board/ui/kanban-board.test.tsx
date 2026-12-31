@@ -2646,8 +2646,15 @@ describe('moving a card from its menu (UL-203)', () => {
   describe('a card sent off the screen', () => {
     const scrolled = vi.mocked(Element.prototype.scrollIntoView);
 
+    /** The column the card was in at each call. */
+    let columns: (string | null | undefined)[] = [];
+
     beforeEach(() => {
-      scrolled.mockClear();
+      columns = [];
+      scrolled.mockReset();
+      scrolled.mockImplementation(function (this: Element) {
+        columns.push(this.closest('section')?.querySelector('h2')?.textContent);
+      });
     });
 
     afterEach(() => {
@@ -2673,6 +2680,32 @@ describe('moving a card from its menu (UL-203)', () => {
 
       expect(scrolled.mock.calls).toEqual([[{ block: 'nearest', inline: 'nearest' }]]);
       expect(scrolled.mock.contexts[0]).toHaveAttribute('data-task-id', first.id);
+      // Not before the card was there.
+      expect(columns).toEqual(['Done']);
+    });
+
+    it.each([
+      ['with the focus still on it', false, ['Done', 'To do']],
+      ['but not once the focus has gone elsewhere', true, ['Done']],
+    ])('is brought back into view after a refusal, %s', async (_name, leaves, seen) => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+      if (leaves) {
+        act(() => {
+          cardLink(/Task 2/).focus();
+        });
+      }
+      await answerNext();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      expect(columns).toEqual(seen);
     });
 
     it('is not followed for a drag or a move of somebody else', async () => {
@@ -2705,6 +2738,31 @@ describe('moving a card from its menu (UL-203)', () => {
 
       expect(scrolled).not.toHaveBeenCalled();
     });
+  });
+
+  it('does not give the focus to a card that comes back later', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderSignedIn();
+    act(() => {
+      cardLink(/Task 1/).focus();
+    });
+    api.current = board({ TODO: [second], IN_PROGRESS: [third] });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(region('Project board')).toHaveFocus();
+    });
+    // The person clicks somewhere on the page.
+    act(() => {
+      region('Project board').blur();
+    });
+
+    api.current = start;
+    await act(() => queryClient.invalidateQueries());
+
+    await waitFor(() => {
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    });
+    expect(document.body).toHaveFocus();
   });
 
   it.each(['its open menu', 'its link'])(
