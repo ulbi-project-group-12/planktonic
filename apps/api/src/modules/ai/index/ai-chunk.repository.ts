@@ -8,6 +8,10 @@ import { buildStandupAnswerChunk } from './standup-answer-chunks.js';
 import { buildTaskChunk } from './task-chunks.js';
 import { buildThreadChunks, threadBlockEnd } from './thread-chunks.js';
 
+/** What `ai reindex-project` walks, in this order. */
+export const PROJECT_SOURCE_KINDS = ['tasks', 'decisions', 'answers'] as const;
+export type ProjectSourceKind = (typeof PROJECT_SOURCE_KINDS)[number];
+
 export interface IndexChannel {
   type: ChannelType;
   /** Null for DM and GROUP. */
@@ -134,6 +138,75 @@ export class AiChunkRepository {
     });
     // The query asks for a `seq`; the type does not know it.
     return root?.seq == null ? null : { ...root, seq: root.seq };
+  }
+
+  findProject(id: string): Promise<{ id: string } | null> {
+    return this.prisma.project.findUnique({ where: { id }, select: { id: true } });
+  }
+
+  /**
+   * The next sources of one kind that a project has, after `after`, in the order of their ids. Ids are
+   * never used twice and a source keeps its id, so a place by id stays good while others come and go.
+   * What comes behind that place has an event of its own.
+   */
+  async projectSources(
+    kind: ProjectSourceKind,
+    projectId: string,
+    after: string | undefined,
+    take: number,
+  ): Promise<IndexSource[]> {
+    const page = { orderBy: { id: 'asc' }, take } as const;
+    const id = after === undefined ? {} : { id: { gt: after } };
+    if (kind === 'tasks') {
+      const rows = await this.prisma.task.findMany({
+        ...page,
+        where: { projectId, ...id },
+        select: { id: true },
+      });
+      return rows.map((row) => taskSource(row.id));
+    }
+    if (kind === 'decisions') {
+      const rows = await this.prisma.decision.findMany({
+        ...page,
+        where: { projectId, ...id },
+        select: { id: true },
+      });
+      return rows.map((row) => decisionSource(row.id));
+    }
+    // The answers of the project's standup, whatever channel it posts in now: each stays in the
+    // channel of its reply, which may be an earlier one.
+    const rows = await this.prisma.standupAnswer.findMany({
+      ...page,
+      where: { run: { config: { projectId } }, ...id },
+      select: { id: true, messageId: true, message: { select: { channelId: true } } },
+    });
+    return rows.map((row) => standupAnswerSource(row.message.channelId, row.id, row.messageId));
+  }
+
+  /**
+   * Deletes the rows of a project's sources that are gone: a task or decision that was deleted, an
+   * answer whose row or reply is. Ids are never used twice and a row is written only while its source
+   * is there, so one statement without the lock of a source is enough.
+   */
+  removeOrphans(projectId: string): Promise<number> {
+    return this.prisma.$executeRaw`
+      DELETE FROM ai_chunks c
+      WHERE c.project_id = ${projectId}::uuid AND (
+        (c.source_type = 'TASK' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.source_id))
+        OR (c.source_type = 'DECISION'
+          AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.id = c.source_id))
+        OR (c.source_type = 'STANDUP_ANSWER' AND NOT EXISTS (
+          SELECT 1 FROM standup_answers a JOIN messages m ON m.id = a.message_id
+          WHERE a.id = c.source_id AND m.deleted_at IS NULL)))`;
+  }
+
+  /** The models that made the rows the index has of a project's tasks, decisions and answers. */
+  async storedProjectModels(projectId: string): Promise<string[]> {
+    const rows = await this.prisma.aiChunk.groupBy({
+      by: ['model'],
+      where: { projectId, sourceType: { in: ['TASK', 'DECISION', 'STANDUP_ANSWER'] } },
+    });
+    return rows.map(({ model }) => model);
   }
 
   /** The chunks of these pieces as they should be; null when the source has none in the index. */

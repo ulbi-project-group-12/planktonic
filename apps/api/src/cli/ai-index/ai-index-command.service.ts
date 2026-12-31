@@ -20,6 +20,12 @@ export interface ReindexChannelInput {
   actor: Extract<AuditActor, { kind: 'cli' }>;
 }
 
+export interface ReindexProjectInput {
+  projectId: string;
+  reason: string | null;
+  actor: Extract<AuditActor, { kind: 'cli' }>;
+}
+
 /**
  * The `ai` commands of the server CLI (UL-387). They only ask: the job goes through the outbox with
  * its audit record, and the worker, which alone holds the provider key, does the work.
@@ -53,6 +59,26 @@ export class AiIndexCommandService {
         reason,
       });
       return { name: channel.name };
+    });
+  }
+
+  reindexProject({ projectId, reason, actor }: ReindexProjectInput): Promise<{ key: string }> {
+    return this.repository.transaction(async (tx) => {
+      const project = await this.repository.findProject(tx, projectId);
+      if (project === null) {
+        throw new AiIndexCommandError(
+          'ai_index.project_not_found',
+          `no project ${projectId}: it was removed or never existed`,
+        );
+      }
+      await this.outbox.add(tx, 'ai.index.project', { projectId });
+      await this.audit.record(tx, {
+        actor,
+        action: 'ai_index.reindex_project',
+        target: { type: 'project', id: projectId },
+        reason,
+      });
+      return { key: project.key };
     });
   }
 }

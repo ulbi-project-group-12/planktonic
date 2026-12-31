@@ -141,18 +141,12 @@ command. Run it once for every indexed channel after the update to a version wit
 `threads=` comes from an older worker, which leaves the threads out: run the command again once every worker
 has the newer version.
 
-Tasks of projects need no command (UL-391): the worker sends the title, column, blocked reason and
-description of a task to the embedding provider when it is created or one of these changes. Tasks that have
-not changed since the update to a version with UL-391 are not in the index, and the command does not add
-them. A task changed while AI is off, or during a provider outage longer than the retries, keeps its old
-chunk, or has none, until its next change. Answers still use the live text of a task they find. UL-1093
-brings the command for tasks.
-
-Decisions and standup answers need no command either (UL-392): the worker sends their text to the
-embedding provider when a decision is saved or replaced, and when a standup answer is sent, sent again or
-edited in its thread. A decision goes as content of its project, also when its source message was in a
-private channel or has been deleted since. Those from before the update to a version with UL-392 are not
-in the index until one of these happens to them, and the command does not add them.
+Tasks, decisions and standup answers are indexed by themselves too (UL-391, UL-392): the worker sends
+their text to the embedding provider when a task is created or its title, column, blocked reason or
+description changes, when a decision is saved or replaced, and when a standup answer is sent, sent again
+or edited in its thread. A decision goes as content of its project, also when its source message was in a
+private channel or has been deleted since. What that misses is for
+[the command of the project](#index-a-project-for-the-ai-search).
 
 Running the command twice is safe: windows and blocks of threads that did not change are not sent again. If
 it stopped half-way, run it again: it sends only what is missing.
@@ -193,9 +187,10 @@ The rows of threads need no step of their own any more. Only when the version yo
 UL-1089 (its log line has no `threads=`), the command leaves them out: delete them with
 `DELETE FROM ai_chunks WHERE source_type = 'THREAD';`, and run the command once the version is newer.
 
-The command does not look at standup answers, so a run that ends `DONE` says nothing about them. An answer
-that was sent again or edited through an api from before UL-392 can still have its old text in the index.
-Delete the rows that are older than their message:
+The command of a channel does not look at standup answers. Run
+[the command of the project](#index-a-project-for-the-ai-search) for every project too: it compares every
+answer with its reply. Only when the version you run now is older than UL-1093, which has no such command,
+delete the answer rows that are older than their message:
 
 ```sql
 DELETE FROM ai_chunks c
@@ -207,8 +202,39 @@ WHERE c.source_type = 'STANDUP_ANSWER' AND NOT EXISTS (
 ```
 
 This also takes the row of an answer whose last edit changed only its formatting. An answer without a row is
-found again once it is sent again or its text changes. Until the rows are deleted only the search uses the
-old text: an answer of the AI quotes the live one.
+found again once it is sent again, its text changes, or with the command of the project. Until the old rows
+are gone only the search uses the old text: an answer of the AI quotes the live one.
+
+## Index a project for the AI search
+
+Tasks, decisions and the answers of the standup have a command of their own (UL-1093):
+
+```bash
+docker compose exec api node dist/cli.js ai reindex-project <project id> --reason "UL-1093: after the update"
+```
+
+`SELECT id, key, name FROM projects;` lists the ids. An unknown or removed project is refused
+(`ai_index.project_not_found`) and nothing is written. The command writes an outbox row and an audit record
+(`ai_index.reindex_project`, the project in `target_id`). Run it once for every project:
+
+- after the update to a version with UL-1093: what existed before is not in the index;
+- after a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL`, beside the command of each channel;
+- after a rollback, or a deploy that mixed versions while something was indexed;
+- after a column was renamed, or a task changed while AI was off or the provider was down for longer
+  than the retries.
+
+The worker goes through the tasks, then the decisions, then the answers, also the answers in a channel the
+standup posted to before. A text that is stored already is not sent again, so a second run makes no call. A
+changed one is replaced, and a row whose source is gone is deleted. Each source that needs sending is at
+least one request of its own, so a large project takes long under the provider's request limits
+(`AI_SHARED_EMBED_RPM`); questions of users go first. The job keeps its place and goes on after a pause, a
+failed call or a restart.
+
+The log line reads `project <id>: DONE tasks=N decisions=N answers=N …`. The three counts are of the whole
+job; the others (`embedded`, `unchanged`, `deleted`) are of the last part of it. `DONE`, `PARTIAL`,
+`DISABLED`, `PAUSED`, `SKIPPED` (the project was removed) and a failure mean what they mean
+[for a channel](#index-a-channel-for-the-ai-search). A worker from before UL-1093 fails the job
+(`no handler for the job reindex-project`): run the command again once every worker has the newer version.
 
 ## Locally
 

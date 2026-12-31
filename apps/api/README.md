@@ -1209,9 +1209,9 @@ its title, description or blocked reason, and another column (by the card, the b
 write `ai.index.task` in the same transaction; a move inside a column, the assignee, priority and deadline
 write nothing. The delay, the retries, the last read before a call and the write under a lock (here on the
 task row) are those of `ai.index.windows`; the job id is `ai-task:<task id>`. A renamed column is not
-indexed again until the task changes. There is no task deletion: a task goes only with its project, whose
+indexed again until the task changes, or with `ai reindex-project`. There is no task deletion: a task goes only with its project, whose
 rows go with it (`ON DELETE CASCADE`); whoever adds a deletion removes the row in its transaction. Tasks
-from before UL-391 are not in the index until they change: `ai reindex-channel` does not read tasks.
+from before UL-391 are not in the index until they change, or with `ai reindex-project`.
 
 A question finds a task through the search and reads it again by id (`AiTaskSources`), filtered by the
 projects its author may read now; its citation opens the task.
@@ -1237,6 +1237,18 @@ A question finds them through the search and reads them again by id: a decision 
 filtered by the projects its author may read now, an answer as the message that shows it, by the channels
 they may read now. An answer is cited as `STANDUP_ANSWER` with the id of that message.
 
+**A whole project (UL-1093).** `ai reindex-project <project id>` writes `ai.index.project`: one job at the
+priority `BULK` for the project's tasks, then its decisions, then the answers of its standup, each kind 50
+at a time in the order of the ids. Every source goes through `SourceIndexer` with the `IndexSource` of its
+ordinary job: one `read`, hash compare, last read before the call, write under the same lock, one source
+per transaction. So a second run makes no call, a change beside the walk never gives way to an older text,
+and no new lock order comes in. A call holds one source only. The job's data keeps the kind and the last id
+done and it gives its slot back about every 20 seconds, so it goes on there after a pause, a wait, a crash
+or a retry (10 attempts); what is new or changes behind that place has a job of its own. At the end rows
+whose task, decision or answer is gone are deleted. Outcomes, refusals (counted over 50 sources) and the
+rule for another model are those of a channel; the result and the log line carry `tasks`, `decisions` and
+`answers`. `ai reindex-channel` still reads no answer.
+
 A next source (a pull request) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
 first, and one `read` that gives its scope and chunks. `SourceIndexer` and `writeSource` do the rest.
 
@@ -1246,15 +1258,12 @@ without an event; an older worker can take a `reindex-windows` job from the shar
 (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
 `reindex-thread` job, one from before UL-391 a `reindex-task` job, one from before UL-392 a
 `reindex-decision` or `reindex-standup-answer` job, and one from before UL-1089 ends a `reindex-channel`
-job without the threads. An api from before UL-392 writes no event for a decision or an answer, and leaves
+job without the threads, and one from before UL-1093 fails a `reindex-project` job. An api from before UL-392 writes no event for a decision or an answer, and leaves
 the old row of an answer that is sent again through the form. A later start of the newer version repairs neither. After a
 rollback, or a deploy that mixed the versions while something was indexed, run `ai reindex-channel` for
-every indexed channel once only the newer version runs: it checks every window and every block of a thread
+every indexed channel and `ai reindex-project` for every project once only the newer version runs: the first
+checks every window and every block of a thread, the second every task, decision and standup answer
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
-It does not repair tasks: a task whose job was lost keeps its old row, or has none, until its indexed text
-or its column changes (a command for them is UL-1093). Nor does it build decisions or standup answers:
-those from before UL-392 are not in the index, apart from an answer that is sent again or edited, and a
-decision that is replaced.
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
