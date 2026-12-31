@@ -189,6 +189,27 @@
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
   },
+  "discussion": {
+    "title": "Discussion",
+    "openInChannel": "Open in the channel",
+    "noAccess": "The discussion is in a channel you cannot read.",
+    "show": "Show the discussion",
+    "loading": "Loading the discussion",
+    "loadFailed": "Couldn’t load the discussion.",
+    "messages": "Messages of the discussion",
+    "empty": "No replies yet",
+    "showMore": "Show later replies",
+    "label": "Reply to the discussion",
+    "placeholder": "Reply…",
+    "send": "Send",
+    "failed": "The reply was not sent",
+    "lostTitle": "The reply may already be posted",
+    "lost": "No clear answer came. Sending the same text again won’t post it twice.",
+    "tooLong": "Shorten the reply to {max} characters",
+    "cannotReply": "You cannot reply in this channel",
+    "checkAgain": "Check again",
+    "newReplies": "{count, plural, one {# new reply} other {# new replies}}"
+  },
   "blocked": {
     "action": "Mark as blocked",
     "title": "Blocked",

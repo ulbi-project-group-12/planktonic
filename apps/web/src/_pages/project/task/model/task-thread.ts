@@ -1,0 +1,305 @@
+import { useEffect, useMemo } from 'react';
+import {
+  type QueryClient,
+  type QueryKey,
+  skipToken,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  isStaleCopy,
+  MESSAGE_DELETED_EVENT,
+  MESSAGE_UPDATED_EVENT,
+  type MessageResponse,
+  MessageUpdatedEvent,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  type ThreadReplyResponse,
+} from '@app/contracts';
+import {
+  assertSessionStamp,
+  getApiErrorCode,
+  getSessionStamp,
+  getSocket,
+  hasApiStatus,
+  registerCatchUp,
+  runCatchUp,
+  threadsList,
+} from '@/shared/api';
+
+/** Replies one request asks for. */
+const PAGE = 50;
+
+/** The thread of a task as its card shows it. */
+export interface TaskThreadView {
+  root: MessageResponse;
+  /** By `threadSeq`, each once. Past the first gap stand only own replies (`splitAtGap`). */
+  replies: ThreadReplyResponse[];
+  /** The thread goes on after the replies that are loaded without a gap. */
+  hasMore: boolean;
+  /** When the read it comes from was asked for (`nextMoment`). */
+  askedAt: number;
+  /** The last reply there was when the end was first loaded: what is after it came later. */
+  openedAtSeq: number | null;
+}
+
+let moment = 0;
+
+/** Orders what is asked and what is heard: a later call gives a greater number. */
+export function nextMoment(): number {
+  moment += 1;
+  return moment;
+}
+
+/** The thread is gone or closed to the reader. A refusal of the account (`auth.*`) says neither. */
+export function isThreadRefusal(error: unknown): boolean {
+  return (
+    (hasApiStatus(error, 403) || hasApiStatus(error, 404)) &&
+    getApiErrorCode(error)?.code.startsWith('auth.') !== true
+  );
+}
+
+/** The replies loaded without a gap (`threadSeq` counts from 1), and those after one. */
+export function splitAtGap(replies: readonly ThreadReplyResponse[]) {
+  const gap = replies.findIndex(({ threadSeq }, index) => threadSeq !== index + 1);
+  const end = gap === -1 ? replies.length : gap;
+  return { loaded: replies.slice(0, end), after: replies.slice(end) };
+}
+
+const endOf = (replies: readonly ThreadReplyResponse[]) => splitAtGap(replies).loaded.length;
+
+/** Both lists as one; of two copies of a reply the newer stays. */
+function union(
+  replies: readonly ThreadReplyResponse[],
+  others: readonly ThreadReplyResponse[],
+): ThreadReplyResponse[] {
+  const byId = new Map(replies.map((reply) => [reply.id, reply]));
+  for (const reply of others) {
+    const known = byId.get(reply.id);
+    if (!known || !isStaleCopy(known, reply)) byId.set(reply.id, reply);
+  }
+  return [...byId.values()].sort((a, b) => a.threadSeq - b.threadSeq);
+}
+
+/**
+ * The view after an event about `reply`: a known reply changes in place, the next one is added, and
+ * one past a gap only tells that there is more to read.
+ */
+function withHeard(view: TaskThreadView, reply: ThreadReplyResponse): TaskThreadView {
+  const isKnown = view.replies.some(({ id }) => id === reply.id);
+  const isNext = !view.hasMore && reply.threadSeq === endOf(view.replies) + 1;
+  if (isKnown || isNext) return { ...view, replies: union(view.replies, [reply]) };
+  return view.hasMore ? view : { ...view, hasMore: true };
+}
+
+/** The card shows no reactions (their events are not followed here). */
+const withoutReactions = (root: MessageResponse): MessageResponse => ({
+  ...root,
+  reactions: undefined,
+});
+
+const newerRoot = (known: MessageResponse | null | undefined, root: MessageResponse) =>
+  known && isStaleCopy(known, root) ? known : root;
+
+const isSameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+interface ReaderOptions {
+  channelId: string;
+  rootId: string;
+  /** A read has brought the thread. */
+  onShown: () => void;
+  /** The api refused the thread. Nothing of it is in the cache any more. */
+  onRefused: (channelId: string) => void;
+}
+
+/**
+ * Reads one thread into the cache and keeps it up to date. A second, deliberately smaller reader of
+ * the thread api next to the one of the channel page, which a task page may not import; the two share
+ * no cache entry. The entry is `null` once the api has refused the thread, and goes with the card.
+ */
+export function createThreadReader(
+  queryClient: QueryClient,
+  { channelId, rootId, onShown, onRefused }: ReaderOptions,
+) {
+  const queryKey: QueryKey = ['task-thread', channelId, rootId];
+  // What came while a read was on its way: its answer may be from before.
+  const heard = new Map<string, ThreadReplyResponse>();
+  let heardRoot: MessageResponse | null = null;
+  /** The next read may start at the end of what is loaded. */
+  let isTailRead = false;
+  /** The reply a read must reach, if there is one. */
+  let goal = 0;
+
+  const cached = () => queryClient.getQueryData<TaskThreadView | null>(queryKey);
+  const isReading = () => queryClient.getQueryState(queryKey)?.fetchStatus === 'fetching';
+  const write = (view: TaskThreadView | null) => {
+    queryClient.setQueryData<TaskThreadView | null>(queryKey, view);
+  };
+
+  const options = {
+    queryKey,
+    gcTime: 0,
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<TaskThreadView | null> => {
+      const stamp = getSessionStamp();
+      const askedAt = nextMoment();
+      const before = cached();
+      const end = before ? endOf(before.replies) : 0;
+      let after = isTailRead ? end : 0;
+      isTailRead = false;
+      goal = Math.max(goal, end);
+      heard.clear();
+      heardRoot = null;
+      const read: ThreadReplyResponse[] = [];
+      try {
+        for (;;) {
+          const page = await threadsList(
+            channelId,
+            rootId,
+            { afterThreadSeq: String(after), limit: String(PAGE) },
+            { signal },
+          );
+          // A late page must not reach the next account.
+          assertSessionStamp(stamp);
+          read.push(...page.replies);
+          const known = cached();
+          const replies = union(read, known?.replies ?? []);
+          let view: TaskThreadView = {
+            root: withoutReactions(newerRoot(heardRoot, newerRoot(known?.root, page.root))),
+            replies,
+            hasMore: page.hasMore || endOf(replies) < replies.length,
+            askedAt,
+            openedAtSeq: null,
+          };
+          const news = [...heard.values()].sort((a, b) => a.threadSeq - b.threadSeq);
+          for (const reply of news) view = withHeard(view, reply);
+          after = page.replies.at(-1)?.threadSeq ?? after;
+          // On to the goal, and past the end of the page when more has been heard of meanwhile.
+          const isDone = page.replies.length === 0 || (page.hasMore && after >= goal);
+          if (!view.hasMore || isDone) {
+            onShown();
+            const openedAtSeq = known?.openedAtSeq ?? (view.hasMore ? null : endOf(view.replies));
+            return { ...view, openedAtSeq };
+          }
+        }
+      } catch (error) {
+        if (signal.aborted || stamp !== getSessionStamp() || !isThreadRefusal(error)) throw error;
+        onRefused(channelId);
+        return null;
+      }
+    },
+  };
+
+  /** Reads on from the end. A read on its way does it too: it takes in what is heard meanwhile. */
+  const readTail = async () => {
+    if (isReading()) return;
+    isTailRead = true;
+    await queryClient.refetchQueries({ queryKey, exact: true });
+  };
+
+  /** Reads everything that is loaded again: an edit or a delete may have been missed. */
+  const readAgain = async () => {
+    // Also a first read: it may be from before the connection that the events come by.
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    isTailRead = false;
+    await queryClient.refetchQueries({ queryKey, exact: true });
+  };
+
+  const apply = (reply: ThreadReplyResponse, isOwn: boolean) => {
+    const other = heard.get(reply.id);
+    if (isReading() && !(other && isStaleCopy(other, reply))) heard.set(reply.id, reply);
+    const view = cached();
+    if (!view) return;
+    const next = withHeard(view, reply);
+    // An own reply shows at once, also past what is loaded.
+    write(isOwn ? { ...next, replies: union(next.replies, [reply]) } : next);
+    if (next.hasMore && !view.hasMore) void runCatchUp(readTail);
+  };
+
+  return {
+    options,
+    readAgain,
+    readMore: () => {
+      goal = endOf(cached()?.replies ?? []) + 1;
+      return readTail();
+    },
+    /** Puts the answer to an own reply into the thread. */
+    addOwn: (reply: ThreadReplyResponse) => {
+      apply(reply, true);
+    },
+    /**
+     * Takes in a refusal of something sent at `sentAt`: the card lets the thread go, and with it the
+     * entry and a read on its way. False, with nothing done, when what is shown was asked for later.
+     */
+    refuse: (sentAt: number): boolean => {
+      const view = cached();
+      if (view && view.askedAt > sentAt) return false;
+      onRefused(channelId);
+      return true;
+    },
+    /** Follows the thread until the returned function is called. */
+    follow: (): (() => void) => {
+      const socket = getSocket();
+      const onReply = (payload: unknown) => {
+        const event = ThreadReplyChangedEvent.safeParse(payload);
+        if (!event.success) {
+          console.warn('task thread: ignored an invalid reply event', event.error);
+          return;
+        }
+        const { reply } = event.data;
+        if (isSameId(reply.channelId, channelId) && isSameId(reply.parentId, rootId)) {
+          apply(reply, false);
+        }
+      };
+      const onMessage = (payload: unknown) => {
+        const event = MessageUpdatedEvent.safeParse(payload);
+        if (!event.success || !isSameId(event.data.message.id, rootId)) return;
+        heardRoot = newerRoot(heardRoot, event.data.message);
+        const view = cached();
+        if (view) write({ ...view, root: withoutReactions(newerRoot(view.root, heardRoot)) });
+      };
+      socket.on(THREAD_REPLY_NEW_EVENT, onReply);
+      socket.on(THREAD_REPLY_UPDATED_EVENT, onReply);
+      socket.on(THREAD_REPLY_DELETED_EVENT, onReply);
+      socket.on(MESSAGE_UPDATED_EVENT, onMessage);
+      socket.on(MESSAGE_DELETED_EVENT, onMessage);
+      const unregister = registerCatchUp(readAgain);
+      return () => {
+        socket.off(THREAD_REPLY_NEW_EVENT, onReply);
+        socket.off(THREAD_REPLY_UPDATED_EVENT, onReply);
+        socket.off(THREAD_REPLY_DELETED_EVENT, onReply);
+        socket.off(MESSAGE_UPDATED_EVENT, onMessage);
+        socket.off(MESSAGE_DELETED_EVENT, onMessage);
+        unregister();
+        // What was shown must not come back unread when the thread is offered again at once.
+        if (cached()) write(null);
+      };
+    },
+  };
+}
+
+export type ThreadReader = ReturnType<typeof createThreadReader>;
+
+/** The thread of an open card, kept live; nothing is asked for without a `target`. */
+export function useTaskThread(
+  target: { channelId: string; rootId: string } | null,
+  onShown: ReaderOptions['onShown'],
+  onRefused: ReaderOptions['onRefused'],
+) {
+  const queryClient = useQueryClient();
+  const channelId = target?.channelId;
+  const rootId = target?.rootId;
+  const reader = useMemo(
+    () =>
+      channelId !== undefined && rootId !== undefined
+        ? createThreadReader(queryClient, { channelId, rootId, onShown, onRefused })
+        : null,
+    [queryClient, channelId, rootId, onShown, onRefused],
+  );
+  const query = useQuery<TaskThreadView | null>(
+    reader?.options ?? { queryKey: ['task-thread'], queryFn: skipToken },
+  );
+  useEffect(() => reader?.follow(), [reader]);
+  return { reader, query };
+}
