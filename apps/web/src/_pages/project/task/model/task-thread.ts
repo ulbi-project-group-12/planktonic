@@ -18,6 +18,7 @@ import {
   ThreadReplyChangedEvent,
   type ThreadReplyResponse,
 } from '@app/contracts';
+import { dropTaskSources } from '@/entities/task';
 import {
   assertSessionStamp,
   getApiErrorCode,
@@ -120,6 +121,9 @@ interface ReaderOptions {
 const following = new Map<string, Set<ThreadReader>>();
 const followingKey = (channelId: string, rootId: string) => `${channelId}/${rootId}`.toLowerCase();
 
+/** When the last read that brought a thread was asked for, by thread: it outlives the card. */
+const shownAt = new Map<string, number>();
+
 export function readersOf(channelId: string, rootId: string): ThreadReader[] {
   return [...(following.get(followingKey(channelId, rootId)) ?? [])];
 }
@@ -142,6 +146,27 @@ export interface ThreadReader {
   refuse: (sentAt: number) => boolean;
   /** Follows the thread until the returned function is called. */
   follow: () => () => void;
+}
+
+/**
+ * Takes in a refusal of a reply sent at `sentAt`, whether or not a card is open. True when an open
+ * card lets the thread go, and shows it by that.
+ *
+ * With no card to do it, the cached tasks of the channel lose the message here: a card opened again
+ * would show it from the cache, offline for as long as that lasts. Not when the thread was read
+ * after the reply had left: that answer is the newer one.
+ */
+export function refuseThread(
+  queryClient: QueryClient,
+  { channelId, rootId }: { channelId: string; rootId: string },
+  sentAt: number,
+): boolean {
+  const readers = readersOf(channelId, rootId);
+  if (readers.length > 0) return readers.filter((reader) => reader.refuse(sentAt)).length > 0;
+  if ((shownAt.get(followingKey(channelId, rootId)) ?? 0) < sentAt) {
+    void dropTaskSources(queryClient, [channelId.toLowerCase()]);
+  }
+  return false;
 }
 
 /**
@@ -211,6 +236,7 @@ export function createThreadReader(
           // On to the goal, and past the end of the page when more has been heard of meanwhile.
           const isDone = isStuck || (page.hasMore && after >= goal);
           if (!view.hasMore || isDone) {
+            shownAt.set(followingKey(channelId, rootId), askedAt);
             onShown();
             const openedAtSeq = known?.openedAtSeq ?? (view.hasMore ? null : endOf(view.replies));
             return { ...view, openedAtSeq };

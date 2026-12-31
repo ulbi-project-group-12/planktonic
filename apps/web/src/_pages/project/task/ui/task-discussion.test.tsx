@@ -1,5 +1,5 @@
-import { onlineManager } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
@@ -15,6 +15,7 @@ import {
   type ThreadReplyResponse,
 } from '@app/contracts';
 import { useChannelAccessEvents } from '@/entities/channel';
+import { dropDiscussionDrafts } from '@/entities/task';
 import { getSocket, resetConnectionStore, resetSocket, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -150,7 +151,7 @@ function setUp(stored: ThreadReplyResponse[] = [reply(1), reply(2)]) {
     pageSize: 50,
     /** Answers with the first page always, and says that there is more. */
     ignoresCursor: false,
-    refuse: null as (() => Response) | null,
+    refuse: null as (() => Response | null) | null,
     refuseSend: null as (() => Response) | null,
     taskReads: 0,
     reads: [] as number[],
@@ -240,17 +241,33 @@ async function openCard(
 const block = () => screen.getByRole('region', { name: 'Discussion' });
 const list = () => screen.getByRole('group', { name: 'Messages of the discussion' });
 const bodies = () =>
-  within(list())
-    .queryAllByText(/^(reply \d+|edited \d+|Shall we launch\?|mine|Message deleted)$/)
+  screen
+    .queryAllByRole('group', { name: 'Messages of the discussion' })
+    .flatMap((group) =>
+      within(group).queryAllByText(
+        /^(reply \d+|edited \d+|Shall we launch\?|mine|Message deleted)$/,
+      ),
+    )
     .map(({ textContent }) => textContent);
 const field = () => screen.getByRole('textbox', { name: 'Reply to the discussion' });
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+const settle = (ms = 60) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const release = async (held: Held[], index = 0) => {
   await waitFor(() => {
     expect(held.length).toBeGreaterThan(index);
   });
   held[index]!();
 };
+
+/** Small and seeded, so that a failure can be run again. */
+function randomOf(seed: number) {
+  let state = seed * 0x9e3779b9;
+  return (limit: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296) * limit);
+  };
+}
 
 beforeEach(() => {
   sessionStore.setState({ accessToken: undefined });
@@ -673,6 +690,212 @@ describe('Access lost while the card is open', () => {
     expect(await screen.findByText('reply 2')).toBeInTheDocument();
   });
 
+  /** Closes the card with a reply on its way. */
+  const closeWhileSending = async ({ api, unmount }: Awaited<ReturnType<typeof openCard>>) => {
+    await screen.findByText('reply 2');
+    api.holdSends = true;
+    await userEvent.type(field(), 'mine{Enter}');
+    await waitFor(() => {
+      expect(api.heldSends).toHaveLength(1);
+    });
+    unmount();
+  };
+  const reopen = async (queryClient: QueryClient) => {
+    const view = renderWithApi(
+      <TaskView workspaceSlug="alpha" projectKey="WEB" taskKey="WEB-12" />,
+      { queryClient },
+    );
+    await screen.findByRole('heading', { name: 'Launch' });
+    return view;
+  };
+
+  it.each([
+    ['online', 404, 'channel.not_found'],
+    ['offline', 404, 'channel.not_found'],
+    ['online', 403, 'channel.forbidden'],
+    ['offline', 403, 'channel.forbidden'],
+  ] as const)(
+    'shows nothing of the message again when a reply is refused after the close: %s, %i',
+    async (network, status, code) => {
+      const opened = await openCard(undefined, (server) => {
+        server.refuseSend = () => refusal(status, code);
+      });
+      const { api, queryClient } = opened;
+      await closeWhileSending(opened);
+      if (network === 'offline') onlineManager.setOnline(false);
+      api.holdTasks = true;
+      await release(api.heldSends);
+      await settle();
+      await reopen(queryClient);
+      expect(screen.queryByText('Source preview')).toBeNull();
+      expect(within(block()).getByText(LOST_CHANNEL)).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Reply to the discussion' })).toBeNull();
+      await settle();
+      expect(screen.queryByText('Source preview')).toBeNull();
+      // The next read of the task says that it may be shown.
+      onlineManager.setOnline(true);
+      await release(api.heldTasks);
+      expect(await screen.findByText('Source preview')).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['429', 429, 'rate_limit.exceeded'],
+    ['500', 500, 'server.internal'],
+    ['refusal of the account', 403, 'auth.email_not_verified'],
+    ['channel closed to replies', 403, 'message.send_forbidden'],
+  ])('keeps the message after a late %s', async (_, status, code) => {
+    const opened = await openCard(undefined, (server) => {
+      server.refuseSend = () => refusal(status, code);
+    });
+    await closeWhileSending(opened);
+    opened.api.holdTasks = true;
+    await release(opened.api.heldSends);
+    await settle();
+    await reopen(opened.queryClient);
+    expect(screen.getByText('Source preview')).toBeInTheDocument();
+  });
+
+  it('keeps the message when the thread was read after the refused reply had left', async () => {
+    const opened = await openCard(undefined, (server) => {
+      server.refuseSend = () => refusal(404, 'channel.not_found');
+    });
+    const { api, queryClient } = opened;
+    await closeWhileSending(opened);
+    const second = await reopen(queryClient);
+    await screen.findByText('reply 2');
+    second.unmount();
+    api.holdTasks = true;
+    await release(api.heldSends);
+    await settle();
+    await reopen(queryClient);
+    expect(screen.getByText('Source preview')).toBeInTheDocument();
+  });
+
+  it('takes a refusal also once the draft is gone with the channel, not with the session', async () => {
+    const opened = await openCard(undefined, (server) => {
+      server.refuseSend = () => refusal(404, 'channel.not_found');
+    });
+    const { api, queryClient } = opened;
+    await closeWhileSending(opened);
+    api.holdTasks = true;
+    dropDiscussionDrafts(CHANNEL);
+    await release(api.heldSends);
+    await settle();
+    const second = await reopen(queryClient);
+    expect(screen.queryByText('Source preview')).toBeNull();
+    await release(api.heldTasks);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the discussion' }));
+    await screen.findByText('reply 2');
+    api.holdTasks = false;
+    await userEvent.type(field(), 'again{Enter}');
+    await waitFor(() => {
+      expect(api.heldSends).toHaveLength(2);
+    });
+    second.unmount();
+    // Another session: its card is not the business of this answer.
+    sessionStore.setState({ accessToken: undefined });
+    sessionStore.setState({ accessToken: 'next' });
+    api.holdTasks = true;
+    await release(api.heldSends, 1);
+    await settle();
+    await reopen(queryClient);
+    expect(screen.getByText('Source preview')).toBeInTheDocument();
+  });
+
+  it.each(Array.from({ length: 30 }, (_, seed) => seed + 1))(
+    'shows nothing between a late refusal and the next read of the task: order %i',
+    async (seed) => {
+      const random = randomOf(seed);
+      const { api, queryClient, ...first } = await openCard();
+      await screen.findByText('reply 2');
+      let view: { unmount: () => void } | null = first;
+      let hasAccess = true;
+      /** Orders what the api was asked. */
+      let order = 0;
+      let threadReadAt = 0;
+      let taskReadAt = 0;
+      /** When the last refusal that counts was heard; 0 when the task was read since. */
+      let refusedAt = 0;
+      const onTheWay: { at: number; isRefused: boolean }[] = [];
+      Object.defineProperty(api, 'task', {
+        get: () => {
+          order += 1;
+          if (hasAccess) taskReadAt = order;
+          return hasAccess ? task : { ...task, sourceMessage: NO_SOURCE, thread: NO_THREAD };
+        },
+      });
+      const refuse = () => (hasAccess ? null : refusal(404, 'channel.not_found'));
+      api.refuse = () => {
+        order += 1;
+        if (hasAccess) threadReadAt = order;
+        return refuse();
+      };
+      api.refuseSend = () => {
+        order += 1;
+        onTheWay.push({ at: order, isRefused: !hasAccess });
+        return hasAccess ? refusal(429, 'rate_limit.exceeded') : refusal(404, 'channel.not_found');
+      };
+      api.holdSends = true;
+      let answered = 0;
+      const log: string[] = [];
+      const actions = [
+        ...(['open', 'open', 'open', 'close', 'send', 'answer', 'answer', 'answer'] as const),
+        ...(['send and close', 'send and close', 'send and close'] as const),
+        ...(['access', 'access', 'network'] as const),
+      ];
+      for (let step = 0; step < 40; step += 1) {
+        const action = actions[random(actions.length)]!;
+        log.push(action);
+        if (action === 'open' && !view) view = await reopen(queryClient);
+        else if (action === 'close') {
+          view?.unmount();
+          view = null;
+        } else if (action === 'send' || action === 'send and close') {
+          const text = screen.queryByRole('textbox', { name: 'Reply to the discussion' });
+          if (text && !text.hasAttribute('readonly')) {
+            fireEvent.change(text, { target: { value: `text ${String(step)}` } });
+            const count = onTheWay.length;
+            const isSent = screen.queryByText('reply 2') !== null;
+            fireEvent.keyDown(text, { key: 'Enter' });
+            if (isSent) {
+              await waitFor(() => {
+                expect(onTheWay, log.join(' ')).toHaveLength(count + 1);
+              });
+            }
+          }
+          if (action === 'send and close') {
+            view?.unmount();
+            view = null;
+          }
+        } else if (action === 'answer' && api.heldSends.length > answered) {
+          const one = onTheWay[answered]!;
+          api.heldSends[answered]!();
+          answered += 1;
+          if (one.isRefused && threadReadAt < one.at) {
+            order += 1;
+            refusedAt = order;
+          }
+        } else if (action === 'access') hasAccess = !hasAccess;
+        else if (action === 'network') onlineManager.setOnline(!onlineManager.isOnline());
+        await settle(15);
+        if (view && refusedAt > taskReadAt) {
+          expect(screen.queryByText('Source preview'), log.join(' ')).toBeNull();
+          expect(bodies(), log.join(' ')).toEqual([]);
+        }
+      }
+      view?.unmount();
+      hasAccess = true;
+      onlineManager.setOnline(true);
+      await queryClient.invalidateQueries();
+      await reopen(queryClient);
+      expect(await screen.findByText('Source preview')).toBeInTheDocument();
+      for (const held of api.heldSends.slice(answered)) held();
+      await settle();
+    },
+    20_000,
+  );
+
   it('ignores the answer of a read that was asked before a refused reply', async () => {
     const { api, emit, queryClient } = await openCard();
     await screen.findByText('reply 2');
@@ -691,6 +914,8 @@ describe('Access lost while the card is open', () => {
     expectNothingShown();
     expect(queryClient.getQueryData(['task-thread', CHANNEL, ROOT]) ?? null).toBeNull();
     expect(field()).toHaveValue('mine');
+    // The line above the field says it already.
+    expect(screen.queryByText('The reply was not sent')).toBeNull();
   });
 
   it('keeps the thread when the refusal of a reply is older than what is shown', async () => {

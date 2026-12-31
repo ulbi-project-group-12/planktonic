@@ -43,6 +43,9 @@ interface TaskDiscussionProps {
  */
 const MAX_REFUSALS = 2;
 
+/** A button whose text takes more lines where large text leaves it no room. */
+const WRAPS = 'h-auto min-h-8 max-w-full whitespace-normal';
+
 /** How far from the end of the list, in pixels, still counts as being there. */
 const END_ZONE = 24;
 
@@ -154,7 +157,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
 
   if (!isOpen) {
     return (
-      <section aria-label={t('title')} className="flex flex-col gap-2">
+      <section aria-label={t('title')} className="flex flex-col gap-2 wrap-anywhere">
         {title}
         {/* Both in one place: the line does not change its height with the access. */}
         <div className="grid grid-cols-[minmax(0,1fr)] items-center justify-items-start *:[grid-area:1/1]">
@@ -172,10 +175,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
             size="s"
             disabled={!thread.readable}
             aria-hidden={!thread.readable}
-            className={cn(
-              'h-auto min-h-8 max-w-full whitespace-normal',
-              !thread.readable && 'invisible',
-            )}
+            className={cn(WRAPS, !thread.readable && 'invisible')}
             onClick={() => {
               hadFocusRef.current = true;
               setIsOpen(true);
@@ -227,7 +227,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
   ) : null;
 
   return (
-    <section aria-label={t('title')} className="flex flex-col gap-2">
+    <section aria-label={t('title')} className="flex flex-col gap-2 wrap-anywhere">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         {title}
         {target && view !== null ? (
@@ -253,7 +253,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
           onScroll={(event) => {
             noteEnd(event.currentTarget, isAtEndRef);
           }}
-          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-button wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-button outline-none focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         >
           {view ? (
             <Replies view={view} workspaceSlug={workspaceSlug} replies={loaded} withRoot />
@@ -274,6 +274,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
                   type="button"
                   variant="secondary"
                   size="s"
+                  className={WRAPS}
                   onClick={() => {
                     focusList();
                     checkAgain();
@@ -300,6 +301,7 @@ export function TaskDiscussion({ thread, workspaceSlug }: TaskDiscussionProps) {
                 type="button"
                 variant="subtle"
                 size="s"
+                className={WRAPS}
                 loading={query.isFetching && moreAfter === loaded.length}
                 onClick={() => {
                   // The new replies start here: the list stays where it is.
