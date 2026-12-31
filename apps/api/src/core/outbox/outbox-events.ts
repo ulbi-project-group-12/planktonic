@@ -311,6 +311,17 @@ export const OUTBOX_EVENTS = {
     options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
+   * An operator asked to index the tasks, decisions and standup answers of a project (UL-1093). The
+   * priority is that of `ai.index.channel`. More attempts than there: one call per source, so a large
+   * project meets more of the provider's passing errors, and the job goes on where it was.
+   */
+  'ai.index.project': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-project',
+    payload: z.object({ projectId: z.uuid() }),
+    options: { priority: 20, attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
    * A message of a public or private channel was sent (UL-388), edited or deleted (UL-389): the
    * worker builds the index windows around its `seq` again. Written by the api, which does not know
    * if indexing is on: without a provider the job ends at once. The priority is

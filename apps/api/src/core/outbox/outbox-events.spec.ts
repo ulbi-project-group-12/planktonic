@@ -60,6 +60,12 @@ describe('OUTBOX_EVENTS', () => {
     });
   });
 
+  it('gives the command of a project the priority of the channel one, and more attempts (UL-1093)', () => {
+    const channel = OUTBOX_EVENTS['ai.index.channel'].options;
+    const project = OUTBOX_EVENTS['ai.index.project'].options;
+    expect(project).toEqual({ ...channel, attempts: 10 });
+  });
+
   it('routes voice.access_revoke_requested with bounded attempts, backoff and uuid payload (UL-767)', () => {
     const route = OUTBOX_EVENTS['voice.access_revoke_requested'];
     expect(route.queue).toBe(QUEUES.voiceAccess);

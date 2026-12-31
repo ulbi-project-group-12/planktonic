@@ -47,7 +47,7 @@ async function main(argv: readonly string[]): Promise<number> {
     logger: ['error', 'warn'],
   });
   try {
-    if (command.kind === 'ai.reindex-channel') {
+    if (command.kind === 'ai.reindex-channel' || command.kind === 'ai.reindex-project') {
       return await runAiCommand(command, app.get(AiIndexCommandService), cliActor(), output);
     }
     return await runCommand(command, app.get(PlatformAdminService), cliActor(), output);
