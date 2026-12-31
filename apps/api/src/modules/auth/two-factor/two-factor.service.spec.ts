@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import { TwoFactorRateLimitResponseSchema } from '@app/contracts';
 import { HttpException, Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuditService } from '../../../core/audit/audit.service.js';
 import { type Env, parseTwoFactorKeyRing } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import type { MailService } from '../../../core/mail/mail.service.js';
@@ -13,6 +14,7 @@ import type {
 import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import type { SettingsService } from '../../../core/settings/settings.service.js';
 import type { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
+import type { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
 import { LoginChallengeKind } from './login-challenge.js';
 import { generateTotpSecret, totpAt } from './totp.js';
@@ -108,6 +110,8 @@ function setup() {
     secrets: vi.fn(),
     issueForEmailLink: vi.fn().mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
   };
+  const audit = vi.fn().mockResolvedValue({ id: 'audit' });
+  const recordSessions = vi.fn().mockResolvedValue(undefined);
   const service = new TwoFactorService(
     repository as unknown as TwoFactorRepository,
     sessions as unknown as SessionIssuer,
@@ -118,11 +122,16 @@ function setup() {
     {
       get: (key: string) => (key === 'TWO_FACTOR_ENCRYPTION_KEYS' ? KEYS : undefined),
     } as unknown as ConfigService<Env, true>,
-    {} as MailService,
+    { enabled: false } as MailService,
     {} as SettingsService,
+    undefined,
+    { record: audit } as unknown as AuditService,
+    { recordSessions } as unknown as VoiceRevocationService,
   );
   return {
     service,
+    audit,
+    recordSessions,
     limiter,
     store,
     repository,
@@ -322,4 +331,29 @@ describe('the challenge after an external provider (UL-565)', () => {
       body: { code: 'auth.account_blocked' },
     });
   });
+});
+
+it('ends the calls of the sessions that turning two-factor on ends (UL-1098)', async () => {
+  const h = setup();
+  const tx = {} as never;
+  h.repository.findUser.mockResolvedValue({
+    id: userId,
+    totpEnabledAt: null,
+    totpPendingAt: new Date(),
+    totpGeneration: 1,
+    totpSecretEncrypted: encryptTotpSecret(secret, parseTwoFactorKeyRing(KEYS)!),
+  });
+  const enable = vi.fn<TwoFactorRepository['enable']>(async (_u, _g, _s, _h, _keep, record) => {
+    await record!(tx, ['ended']);
+    return { status: 'enabled', revokedSessionIds: ['ended'] };
+  });
+  Object.assign(h.repository, { enable });
+
+  await h.service.confirmSetup({ id: userId } as never, totpAt(secret, step()), 'kept');
+
+  expect(h.recordSessions).toHaveBeenCalledExactlyOnceWith(tx, userId, ['ended']);
+  // The voice states are the last locks of the transaction.
+  expect(h.audit.mock.invocationCallOrder[0]!).toBeLessThan(
+    h.recordSessions.mock.invocationCallOrder[0]!,
+  );
 });

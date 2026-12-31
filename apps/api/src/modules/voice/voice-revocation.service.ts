@@ -124,6 +124,24 @@ export class VoiceRevocationService {
   }
 
   /**
+   * These sessions of the user have ended (UL-1098): a `record` for every channel whose current
+   * generation is theirs. Call it last, in the transaction that revoked them and with the user's row
+   * locked before that: token signing share-locks it, so a token signed first is seen here and one
+   * asked for later is refused. A call of another session has a generation of its own, so neither
+   * this nor a late or repeated job touches it. Nothing is rotated here: the next session to ask
+   * for a token does that.
+   */
+  async recordSessions(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    sessionIds: readonly string[],
+  ): Promise<void> {
+    if (!this.enabled || sessionIds.length === 0) return;
+    const channelIds = await this.repository.listSessionChannelIds(tx, userId, sessionIds);
+    await this.record(tx, { channelIds, userId });
+  }
+
+  /**
    * The person may join again, after an unban or a sign-out: a revocation still in the queue does not
    * end a new call of a `generation` identity. After `recordEverywhere`, in the same transaction or a later one.
    */
@@ -164,6 +182,8 @@ export class VoiceRevocationService {
    * - the user may read the channel now: skip, a bare session may be their new permitted call;
    * - unless the revocation is forced (UL-565): the memberships stayed and the call must end. A person
    *   who has joined again since, with a bare token, reconnects once;
+   * - or the session that got the last token of this channel has ended (UL-1098). When a live one has
+   *   asked for a token since, the bare call is taken to be its own and stays;
    * - otherwise remove the bare identity and hold the lock until `cutoff + margin`, also when the
    *   call fails.
    *
@@ -177,8 +197,8 @@ export class VoiceRevocationService {
         row.channelId,
         row.userId,
         row.id,
-        async (tx, facts, cutoff, forced) => {
-          if (!forced && this.access.canReadChannelFacts(facts)) return;
+        async (tx, facts, cutoff, mustEnd) => {
+          if (!mustEnd && this.access.canReadChannelFacts(facts)) return;
           try {
             await this.rooms.removeParticipant(
               row.channelId,

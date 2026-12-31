@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { VoiceRevocationRepository } from './voice-revocation.repository.js';
 import { VoiceRepository } from './voice.repository.js';
@@ -9,7 +9,7 @@ const CALLER = {
   sessionId: '0193a4f2-0000-7000-8000-0000000000cc',
 };
 
-function setup(live: boolean) {
+function setup(live: boolean, holder: string | null = CALLER.sessionId) {
   const order: string[] = [];
   const step = (name: string, result: unknown) =>
     vi.fn(() => {
@@ -19,7 +19,8 @@ function setup(live: boolean) {
   const tx = { $queryRaw: step('session', live ? [{ live: 1 }] : []) };
   const states = {
     lockAccessFactsForSigning: step('memberships and user', { channel: { id: 'channel' } }),
-    lockStateForSigning: step('state', 2n),
+    lockStateForSigning: step('state', { generation: 2n, sessionId: holder }),
+    assignSession: step('assign', 3n),
   };
   const repository = new VoiceRepository(
     {
@@ -29,8 +30,13 @@ function setup(live: boolean) {
   );
   const sign = step('sign', 'token');
   const check = () => void order.push('check');
-  const run = () => repository.withTokenAccess('team', 'channel', CALLER, check, sign);
-  return { run, order, tx };
+  const endReplaced = vi.fn<Parameters<VoiceRepository['withTokenAccess']>[4]>(() => {
+    order.push('end replaced');
+    return Promise.resolve();
+  });
+  const run = (caller = CALLER) =>
+    repository.withTokenAccess('team', 'channel', caller, check, endReplaced, sign);
+  return { run, order, tx, states, endReplaced, sign };
 }
 
 it('signs for a live session, read after the user is locked (UL-565)', async () => {
@@ -53,4 +59,35 @@ it('answers 401 and signs nothing for a session that has ended', async () => {
   expect(refusal).toBeInstanceOf(HttpException);
   expect((refusal as HttpException).getStatus()).toBe(401);
   expect(order).toEqual(['memberships and user', 'check', 'session']);
+});
+
+describe('a generation belongs to one session (UL-1098)', () => {
+  const before = ['memberships and user', 'check', 'session', 'state'];
+
+  it('keeps the generation of the session that asks again, whatever the case of its id', async () => {
+    const { run, order, sign } = setup(true);
+    await run({ ...CALLER, sessionId: CALLER.sessionId.toUpperCase() });
+    expect(order).toEqual([...before, 'sign']);
+    expect(sign).toHaveBeenCalledExactlyOnceWith({ channel: { id: 'channel' } }, 2n);
+  });
+
+  it('ends the call of another session before the state goes to this one', async () => {
+    const { run, order, tx, states, endReplaced, sign } = setup(true, 'other');
+    await run();
+    expect(order).toEqual([...before, 'end replaced', 'assign', 'sign']);
+    expect(endReplaced).toHaveBeenCalledExactlyOnceWith(tx, 'channel');
+    expect(states.assignSession).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      'channel',
+      CALLER.userId,
+      CALLER.sessionId,
+    );
+    expect(sign).toHaveBeenCalledExactlyOnceWith({ channel: { id: 'channel' } }, 3n);
+  });
+
+  it('ends nothing when no session is known to hold the state', async () => {
+    const { run, order } = setup(true, null);
+    await run();
+    expect(order).toEqual([...before, 'assign', 'sign']);
+  });
 });

@@ -15,6 +15,7 @@ import type { AuditService } from '../../../core/audit/audit.service.js';
 import type { Tx } from './two-factor.repository.js';
 import { TwoFactorRecoveryService } from './two-factor-recovery.service.js';
 import { encryptRecoveryDraftToken } from './two-factor.secrets.js';
+import type { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 
 const USER_ID = '019a8f00-0000-7000-8000-000000000010';
 const RECOVERY_ID = '019a8f00-0000-7000-8000-000000000020';
@@ -78,6 +79,7 @@ function setup(delaySeconds = 86_400) {
   const removeOrLeaveAsNoop = vi.fn().mockResolvedValue(undefined);
   const auditRecord = vi.fn<AuditService['record']>().mockResolvedValue({ id: 'audit-1' });
   const outboxAdd = vi.fn().mockResolvedValue({ id: 'outbox-1' });
+  const recordSessions = vi.fn().mockResolvedValue(undefined);
   const disconnectSession = vi.fn();
   const disconnectSessionNow = vi.fn().mockResolvedValue(undefined);
   const config = new ConfigService({
@@ -108,6 +110,7 @@ function setup(delaySeconds = 86_400) {
     { add: outboxAdd } as unknown as OutboxService,
     { record: auditRecord } as unknown as AuditService,
     { disconnectSession, disconnectSessionNow },
+    { recordSessions } as unknown as VoiceRevocationService,
   );
 
   return {
@@ -124,6 +127,7 @@ function setup(delaySeconds = 86_400) {
     removeOrLeaveAsNoop,
     auditRecord,
     outboxAdd,
+    recordSessions,
     disconnectSession,
     disconnectSessionNow,
   };
@@ -442,8 +446,15 @@ describe('TwoFactorRecoveryService', () => {
   });
 
   it('records revoked session disconnects in the outbox during complete() and publishes reliably via disconnectRevokedSessions', async () => {
-    const { service, complete, outboxAdd, disconnectSession, disconnectSessionNow, executeAt } =
-      setup();
+    const {
+      service,
+      complete,
+      outboxAdd,
+      recordSessions,
+      disconnectSession,
+      disconnectSessionNow,
+      executeAt,
+    } = setup();
     const sessionIds = ['019a8f00-0000-7000-8000-000000000031'];
     const fakeTx = {} as never;
     complete.mockImplementationOnce(async (_id, record) => {
@@ -468,6 +479,8 @@ describe('TwoFactorRecoveryService', () => {
       sessionIds,
     });
     expect(disconnectSession).toHaveBeenCalledWith(sessionIds[0]);
+    // Their calls end with the same commit (UL-1098).
+    expect(recordSessions).toHaveBeenCalledExactlyOnceWith(fakeTx, USER_ID, sessionIds);
 
     await expect(service.disconnectRevokedSessions(sessionIds)).resolves.toBeUndefined();
     expect(disconnectSessionNow).toHaveBeenCalledWith(sessionIds[0]);

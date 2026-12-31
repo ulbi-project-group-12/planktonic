@@ -14,6 +14,12 @@ export interface VoiceAccessStateRow {
   generation: bigint;
 }
 
+/** The state as token signing reads it: whose tokens carry its generation. */
+export interface VoiceSigningState {
+  generation: bigint;
+  sessionId: string | null;
+}
+
 export interface VoiceRevocationRow {
   id: string;
   channelId: string;
@@ -89,6 +95,19 @@ export class VoiceRevocationRepository {
   async listStateChannelIds(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
     const states = await tx.voiceAccessState.findMany({
       where: { userId },
+      select: { channelId: true },
+    });
+    return states.map(({ channelId }) => channelId);
+  }
+
+  /** The channels whose current generation belongs to one of these sessions (UL-1098). */
+  async listSessionChannelIds(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    sessionIds: readonly string[],
+  ): Promise<string[]> {
+    const states = await tx.voiceAccessState.findMany({
+      where: { userId, sessionId: { in: [...sessionIds] } },
       select: { channelId: true },
     });
     return states.map(({ channelId }) => channelId);
@@ -228,15 +247,16 @@ export class VoiceRevocationRepository {
   }
 
   /**
-   * Ensures the state row and locks it `FOR SHARE`, the last lock of token signing: it waits for a
+   * Ensures the state row and locks it `FOR UPDATE`, the last lock of token signing: it waits for a
    * bare removal in progress and holds off `record`, `rotate` and the worker until the token is
-   * signed. Returns the current generation.
+   * signed. Not `FOR SHARE`: another session of the user changes the row (`assignSession`), and two
+   * share holders that both want to would deadlock. Only this person's own requests wait here.
    */
   async lockStateForSigning(
     tx: Prisma.TransactionClient,
     channelId: string,
     userId: string,
-  ): Promise<bigint> {
+  ): Promise<VoiceSigningState> {
     const channelIdLower = channelId.toLowerCase();
     const userIdLower = userId.toLowerCase();
     await tx.$executeRaw`
@@ -244,12 +264,34 @@ export class VoiceRevocationRepository {
       VALUES (${channelIdLower}::uuid, ${userIdLower}::uuid, 1)
       ON CONFLICT (channel_id, user_id) DO NOTHING
     `;
-    const [state] = await tx.$queryRaw<{ generation: bigint }[]>`
-      SELECT generation FROM voice_access_states
+    const [state] = await tx.$queryRaw<VoiceSigningState[]>`
+      SELECT generation, session_id::text AS "sessionId" FROM voice_access_states
       WHERE channel_id = ${channelIdLower}::uuid AND user_id = ${userIdLower}::uuid
-      FOR SHARE
+      FOR UPDATE
     `;
     if (state === undefined) throw new Error('Voice access state missing after insert');
+    return state;
+  }
+
+  /**
+   * Gives the state to `sessionId` and returns the generation its tokens carry: the next one when
+   * another session held it, so no two sessions ever share a generation; the same one when nobody
+   * is known to. The caller holds the state lock (`lockStateForSigning`).
+   */
+  async assignSession(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    userId: string,
+    sessionId: string,
+  ): Promise<bigint> {
+    const [state] = await tx.$queryRaw<{ generation: bigint }[]>`
+      UPDATE voice_access_states
+      SET generation = generation + CASE WHEN session_id IS NULL THEN 0 ELSE 1 END,
+          session_id = ${sessionId}::uuid
+      WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+      RETURNING generation
+    `;
+    if (state === undefined) throw new Error('Voice access state missing under its lock');
     return state.generation;
   }
 
@@ -292,9 +334,11 @@ export class VoiceRevocationRepository {
 
   /**
    * Runs `run` while holding ONE row lock: the voice state `FOR UPDATE`. It passes `tx`, the access
-   * facts and the revocation's `forced` read after that lock, and a fresh DB clock cutoff. If `run` succeeds, sets `completed_at`
-   * in the same transaction, then commits. So `record`, which dedups under the same lock, never
-   * races a half-finished completion.
+   * facts read after that lock, a fresh DB clock cutoff, and whether the bare call must end although
+   * its person may read the channel: the revocation is `forced`, or the session that got the last
+   * token here has ended (UL-1098). If `run` succeeds, sets `completed_at` in the same transaction,
+   * then commits. So `record`, which dedups under the same lock, never races a half-finished
+   * completion.
    *
    * `run` waits for LiveKit, so nothing that other people's requests need may be locked here: the
    * channel row (every message send takes it) and the membership rows are read with a plain
@@ -310,7 +354,7 @@ export class VoiceRevocationRepository {
       tx: Prisma.TransactionClient,
       facts: VoiceAccessFacts,
       cutoff: bigint,
-      forced: boolean,
+      mustEnd: boolean,
     ) => Promise<void>,
   ): Promise<void> {
     await this.prisma.$transaction(
@@ -325,13 +369,21 @@ export class VoiceRevocationRepository {
         if (facts !== null) {
           // Both may have changed since the job read the row (UL-565): `recordEverywhere` makes it
           // forced, and another copy of the job completes it. A completed one is not run again: the
-          // person may have joined anew since.
-          const [row] = await tx.$queryRaw<{ forced: boolean; completed: boolean }[]>`
-            SELECT forced, completed_at IS NOT NULL AS completed
-            FROM voice_access_revocations WHERE id = ${revocationId}::uuid`;
+          // person may have joined anew since. The session is that of the state as it is now, not as
+          // recorded: a live session that has asked for a token since keeps its call.
+          const [row] = await tx.$queryRaw<
+            { forced: boolean; completed: boolean; sessionEnded: boolean }[]
+          >`
+            SELECT r.forced, r.completed_at IS NOT NULL AS completed,
+                   s.revoked_at IS NOT NULL AS "sessionEnded"
+            FROM voice_access_revocations r
+            JOIN voice_access_states st
+              ON st.channel_id = r.channel_id AND st.user_id = r.user_id
+            LEFT JOIN sessions s ON s.id = st.session_id
+            WHERE r.id = ${revocationId}::uuid`;
           if (row?.completed) return;
           const cutoff = await queryCutoff(tx);
-          await run(tx, facts, cutoff, row?.forced ?? false);
+          await run(tx, facts, cutoff, row !== undefined && (row.forced || row.sessionEnded));
         }
         await tx.$executeRaw`
           UPDATE voice_access_revocations
@@ -367,7 +419,8 @@ export class VoiceRevocationRepository {
 
   /**
    * Rotates generations on an actual re-grant: generation 1 for a brand-new state, otherwise +1.
-   * Never decreases a generation and never touches memberships.
+   * Never decreases a generation and never touches memberships. No session has a token of the new
+   * generation yet.
    */
   async rotateGenerations(
     tx: Prisma.TransactionClient,
@@ -382,7 +435,7 @@ export class VoiceRevocationRepository {
       FROM unnest(${ids}::uuid[]) AS x(channel_id)
       ORDER BY 1
       ON CONFLICT (channel_id, user_id)
-      DO UPDATE SET generation = voice_access_states.generation + 1
+      DO UPDATE SET generation = voice_access_states.generation + 1, session_id = NULL
     `;
   }
 

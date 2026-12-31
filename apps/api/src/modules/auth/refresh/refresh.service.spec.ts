@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthRepository } from '../auth.repository.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
+import { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { REFRESH_RETRY_GRACE_SECONDS, RefreshService } from './refresh.service.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
@@ -31,7 +32,8 @@ async function setup(
   const rotateWithinGrace = vi
     .fn<SessionRepository['rotateWithinGrace']>()
     .mockResolvedValue(false);
-  const revoke = vi.fn<SessionRepository['revoke']>().mockResolvedValue({ count: 1 });
+  const revoke = vi.fn<SessionRepository['revokeOwned']>().mockResolvedValue({ count: 1 });
+  const recordSessions = vi.fn().mockResolvedValue(undefined);
   const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
   const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>().mockResolvedValue(false);
   const config = {
@@ -63,12 +65,13 @@ async function setup(
           findActiveByIdWithUser,
           rotateRefreshToken,
           rotateWithinGrace,
-          revoke,
+          revokeOwned: revoke,
           isRevokedOwned,
         },
       },
       { provide: AuthRepository, useValue: { findActiveById } },
       { provide: SessionSockets, useValue: { disconnectSession } },
+      { provide: VoiceRevocationService, useValue: { recordSessions } },
     ],
   }).compile();
   return {
@@ -79,6 +82,7 @@ async function setup(
     rotateRefreshToken,
     rotateWithinGrace,
     revoke,
+    recordSessions,
     disconnectSession,
     isRevokedOwned,
   };
@@ -220,10 +224,21 @@ describe('RefreshService.refresh', () => {
   });
 
   it('revokes the session and rejects when the token hash does not match', async () => {
-    const { service, jwt, findActiveByIdWithUser, findActiveById, revoke, disconnectSession } =
-      await setup();
+    const {
+      service,
+      jwt,
+      findActiveByIdWithUser,
+      findActiveById,
+      revoke,
+      recordSessions,
+      disconnectSession,
+    } = await setup();
     // A concurrent request may have revoked it first (count 0): the sockets go all the same.
-    revoke.mockResolvedValue({ count: 0 });
+    const tx = {} as never;
+    revoke.mockImplementation(async (id, _user, _now, endCalls) => {
+      await endCalls(tx, [id]);
+      return { count: 0 };
+    });
     findActiveByIdWithUser.mockResolvedValue({
       id: sessionId,
       userId,
@@ -258,7 +273,9 @@ describe('RefreshService.refresh', () => {
     });
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(revoke).toHaveBeenCalledWith(sessionId, userId, expect.any(Date), expect.any(Function));
+    // What the revoke ends, its call included (UL-1098).
+    expect(recordSessions).toHaveBeenCalledExactlyOnceWith(tx, userId, [sessionId]);
     expect(disconnectSession).toHaveBeenCalledExactlyOnceWith(sessionId);
   });
 
@@ -355,7 +372,7 @@ describe('RefreshService.refresh', () => {
     rotateRefreshToken.mockResolvedValue(false);
 
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(revoke).toHaveBeenCalledWith(sessionId, userId, expect.any(Date), expect.any(Function));
   });
 });
 
@@ -470,7 +487,12 @@ describe('RefreshService native clients (UL-492)', () => {
     h.findActiveById.mockResolvedValue(user);
 
     await expect(h.service.refresh(previous, true)).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(h.revoke).toHaveBeenCalledWith(
+      sessionId,
+      userId,
+      expect.any(Date),
+      expect.any(Function),
+    );
     expect(h.rotateRefreshToken).not.toHaveBeenCalled();
   });
 
@@ -489,7 +511,12 @@ describe('RefreshService native clients (UL-492)', () => {
     h.findActiveById.mockResolvedValue(user);
 
     await expect(h.service.refresh(previous)).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(h.revoke).toHaveBeenCalledWith(
+      sessionId,
+      userId,
+      expect.any(Date),
+      expect.any(Function),
+    );
   });
 
   it('ends the session for an older token than the replaced one', async () => {
@@ -506,7 +533,12 @@ describe('RefreshService native clients (UL-492)', () => {
     h.findActiveById.mockResolvedValue(user);
 
     await expect(h.service.refresh(older, true)).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(h.revoke).toHaveBeenCalledWith(
+      sessionId,
+      userId,
+      expect.any(Date),
+      expect.any(Function),
+    );
   });
 
   it('starts the next window at the rotation, not when the request arrived', async () => {

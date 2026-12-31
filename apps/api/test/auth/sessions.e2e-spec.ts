@@ -212,7 +212,12 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     expect(revokeRes.status).toBe(200);
     const body: unknown = await revokeRes.json();
     expect(body).toEqual(RevokeAuthSessionResponseSchema.parse(body));
-    expect(revokeOwned).toHaveBeenCalledExactlyOnceWith(otherSessionId, userId, expect.any(Date));
+    expect(revokeOwned).toHaveBeenCalledExactlyOnceWith(
+      otherSessionId,
+      userId,
+      expect.any(Date),
+      expect.any(Function),
+    );
   });
 
   it('returns 404 auth.session_not_found when revoking a non-existent or foreign session', async () => {
@@ -267,6 +272,7 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
       userId,
       currentSessionId,
       expect.any(Date),
+      expect.any(Function),
     );
 
     // Current session still works

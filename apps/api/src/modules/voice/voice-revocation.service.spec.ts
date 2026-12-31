@@ -52,6 +52,7 @@ function setup(
 ) {
   const repository = {
     listStateChannelIds: vi.fn().mockResolvedValue([]),
+    listSessionChannelIds: vi.fn().mockResolvedValue([]),
     forcePending: vi.fn().mockResolvedValue(undefined),
     lockStatesForRecord: vi.fn().mockResolvedValue([]),
     listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Set<string>()),
@@ -501,5 +502,39 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     // LiveKit may have applied the cutoff all the same: the lock is held until it has passed.
     expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF);
     expect(repository.markCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe('VoiceRevocationService.recordSessions (UL-1098)', () => {
+  it('records the channels these sessions hold, not forced, and rotates nothing', async () => {
+    const { service, repository } = setup({ protocol: 'generation' });
+    repository.listSessionChannelIds.mockResolvedValue([CHANNEL_A]);
+    repository.lockStatesForRecord.mockResolvedValue([
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 4n },
+    ]);
+
+    await service.recordSessions(TX, USER_ID, ['session']);
+
+    expect(repository.listSessionChannelIds).toHaveBeenCalledExactlyOnceWith(TX, USER_ID, [
+      'session',
+    ]);
+    expect(repository.lockStatesForRecord).toHaveBeenCalledExactlyOnceWith(
+      TX,
+      [CHANNEL_A],
+      USER_ID,
+    );
+    expect(repository.insertRevocations.mock.calls[0]?.[1]).toMatchObject([
+      { channelId: CHANNEL_A, generation: 4n, forced: false },
+    ]);
+    expect(repository.rotateGenerations).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing without a session or while voice is off', async () => {
+    const on = setup();
+    await on.service.recordSessions(TX, USER_ID, []);
+    expect(on.repository.listSessionChannelIds).not.toHaveBeenCalled();
+    const off = setup({ voiceOff: true });
+    await off.service.recordSessions(TX, USER_ID, ['session']);
+    expect(off.repository.listSessionChannelIds).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { claimEmailOwnership } from '../email-ownership.js';
 import {
   cancelLiveRecoveries,
@@ -120,12 +121,18 @@ export class PasswordResetRepository {
    *
    * A started two-factor recovery dies too (the lead's decision, 2026-12-20): someone who knew the
    * old password may have started it, and it would turn two-factor authentication off later.
-   * `recordCancelled` writes the audit row of each in this transaction.
+   * `recordCancelled` writes the audit row of each in this transaction. `endCalls` ends the calls of
+   * the revoked sessions (UL-1098).
    */
   async consume(
     tokenHash: string,
     passwordHash: string,
     recordCancelled: RecordCancelledRecovery,
+    endCalls: (
+      tx: Prisma.TransactionClient,
+      userId: string,
+      sessionIds: string[],
+    ) => Promise<void> | undefined,
   ): Promise<PasswordResetConsumeOutcome> {
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.passwordResetToken.findUnique({
@@ -189,6 +196,9 @@ export class PasswordResetRepository {
         select: { provider: true, providerLogin: true },
         orderBy: { provider: 'asc' },
       });
+      const revokedSessionIds = revoked.map(({ id }) => id);
+      // The last locks of the transaction (ADR-0010).
+      await endCalls(tx, row.userId, revokedSessionIds);
 
       return {
         outcome: 'reset',
@@ -197,7 +207,7 @@ export class PasswordResetRepository {
         // users_locale_check constrains the column, so the string Prisma reads is a Locale.
         locale: row.user.locale as Locale | null,
         tokenId: row.id,
-        revokedSessionIds: revoked.map(({ id }) => id),
+        revokedSessionIds,
         cancelledRecoveryIds,
         twoFactorEnabled: totpEnabledAt !== null,
         remaining: {

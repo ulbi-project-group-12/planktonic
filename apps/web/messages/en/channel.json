@@ -188,7 +188,7 @@
       "micNotFound": "No microphone found. Connect one and press <retry>Try again</retry>. Until then you can listen.",
       "micInUse": "The microphone is busy in another app. Close it there and press <retry>Try again</retry>. Until then you can listen.",
       "micUnavailable": "The microphone could not be turned on. Press <retry>Try again</retry>. Until then you can listen.",
-      "removed": "Disconnected: you were removed from this voice room, for example because you left the channel.",
+      "removed": "Disconnected: you were removed from this voice room, for example because you left the channel or joined from another device.",
       "roomClosed": "Disconnected: the voice room was closed.",
       "duplicate": "Disconnected: you joined this call from another tab or device.",
       "dropped": "Disconnected: the connection was lost and could not be restored.",

@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../../core/config/env.js';
 import { AuthRepository } from '../auth.repository.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
+import { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 import { SessionClient } from '../session/session-client.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
@@ -37,6 +38,8 @@ export class RefreshService {
     private readonly settings: SettingsService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
+    // From the global VoiceModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly voice?: VoiceRevocationService,
   ) {}
 
   /**
@@ -102,7 +105,7 @@ export class RefreshService {
       session.refreshRotatedAt !== null &&
       now.getTime() - session.refreshRotatedAt.getTime() <= REFRESH_RETRY_GRACE_SECONDS * 1000;
     if (session.refreshTokenHash !== refreshTokenHash && !inGrace) {
-      await this.revoke(session.id, now);
+      await this.revoke(session, now);
       throw new UnauthorizedException();
     }
 
@@ -145,7 +148,7 @@ export class RefreshService {
     if (!rotated) {
       // A concurrent request already consumed this token (web), or the window closed or was
       // already used: reuse.
-      await this.revoke(session.id, rotatedAt);
+      await this.revoke(session, rotatedAt);
       throw new UnauthorizedException();
     }
 
@@ -163,12 +166,14 @@ export class RefreshService {
   }
 
   /**
-   * Reuse of a refresh token ends the session, its open sockets included (ADR-0006). The sockets
-   * are disconnected even when a concurrent request revoked the session first: that request may
-   * not have got as far as its own disconnect.
+   * Reuse of a refresh token ends the session, its open sockets (ADR-0006) and call (UL-1098)
+   * included. The sockets are disconnected even when a concurrent request revoked the session
+   * first: that request may not have got as far as its own disconnect.
    */
-  private async revoke(sessionId: string, now: Date): Promise<void> {
-    await this.sessionRepository.revoke(sessionId, now);
-    this.sockets?.disconnectSession(sessionId);
+  private async revoke({ id, userId }: { id: string; userId: string }, now: Date): Promise<void> {
+    await this.sessionRepository.revokeOwned(id, userId, now, (tx, ids) =>
+      this.voice?.recordSessions(tx, userId, ids),
+    );
+    this.sockets?.disconnectSession(id);
   }
 }

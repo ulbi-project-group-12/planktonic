@@ -21,5 +21,7 @@ import { VOICE_ROOMS, VoiceRoomsService, voiceRoomsFactory } from './voice-rooms
     { provide: VOICE_ROOMS, useFactory: voiceRoomsFactory, inject: [ConfigService] },
     VoiceRevocationProcessor,
   ],
+  // For the jobs that end sessions themselves (UL-1098).
+  exports: [VoiceRevocationService],
 })
 export class VoiceWorkerModule {}

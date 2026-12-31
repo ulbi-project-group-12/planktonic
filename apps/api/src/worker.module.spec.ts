@@ -80,6 +80,7 @@ describe('processor registration', () => {
       StandupRemindProcessor,
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,
+      VoiceRevocationProcessor,
       GithubWebhookProcessor,
       PushMessageProcessor,
       MentionNotificationProcessor,
@@ -87,7 +88,6 @@ describe('processor registration', () => {
       AiGenerateProcessor,
       AiIndexProcessor,
       AiRequestSweepProcessor,
-      VoiceRevocationProcessor,
       AccountLetterProcessor,
     ]);
   });

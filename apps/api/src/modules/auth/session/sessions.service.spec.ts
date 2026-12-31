@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import type { SessionRepository } from './session.repository.js';
+import type { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
+import type { EndSessionCalls, SessionRepository } from './session.repository.js';
 import { SessionsService } from './sessions.service.js';
 
 const USER = '019a8f00-0000-7000-8000-000000000001';
@@ -19,8 +20,13 @@ function setup() {
   const sockets = {
     disconnectSession: vi.fn(),
   };
-  const service = new SessionsService(sessions as unknown as SessionRepository, sockets);
-  return { service, sessions, sockets };
+  const voice = { recordSessions: vi.fn().mockResolvedValue(undefined) };
+  const service = new SessionsService(
+    sessions as unknown as SessionRepository,
+    sockets,
+    voice as unknown as VoiceRevocationService,
+  );
+  return { service, sessions, sockets, voice };
 }
 
 describe('SessionsService', () => {
@@ -70,6 +76,29 @@ describe('SessionsService', () => {
     });
   });
 
+  it('ends the calls of exactly the sessions it revoked, in their transaction (UL-1098)', async () => {
+    const { service, sessions, voice } = setup();
+    const tx = {} as never;
+    sessions.revokeOwned.mockImplementation(async (id, _user, _now, endCalls: EndSessionCalls) => {
+      await endCalls(tx, [id as string]);
+      return { count: 1 };
+    });
+    sessions.revokeOtherOwned.mockImplementation(
+      async (_user, _keep, _now, endCalls: EndSessionCalls) => {
+        await endCalls(tx, [THIRD_SESSION]);
+        return [THIRD_SESSION];
+      },
+    );
+
+    await service.revokeOne(USER, OTHER_SESSION, CURRENT_SESSION);
+    await service.revokeOthers(USER, CURRENT_SESSION);
+
+    expect(voice.recordSessions.mock.calls).toEqual([
+      [tx, USER, [OTHER_SESSION]],
+      [tx, USER, [THIRD_SESSION]],
+    ]);
+  });
+
   describe('revokeOne', () => {
     it('revokes an owned other session and disconnects its sockets', async () => {
       const { service, sessions, sockets } = setup();
@@ -77,7 +106,12 @@ describe('SessionsService', () => {
 
       await expect(service.revokeOne(USER, OTHER_SESSION, CURRENT_SESSION)).resolves.toEqual({});
 
-      expect(sessions.revokeOwned).toHaveBeenCalledWith(OTHER_SESSION, USER, expect.any(Date));
+      expect(sessions.revokeOwned).toHaveBeenCalledWith(
+        OTHER_SESSION,
+        USER,
+        expect.any(Date),
+        expect.any(Function),
+      );
       expect(sockets.disconnectSession).toHaveBeenCalledExactlyOnceWith(OTHER_SESSION);
     });
 
@@ -145,6 +179,7 @@ describe('SessionsService', () => {
         USER,
         CURRENT_SESSION,
         expect.any(Date),
+        expect.any(Function),
       );
       expect(sockets.disconnectSession).toHaveBeenCalledTimes(2);
       expect(sockets.disconnectSession).toHaveBeenNthCalledWith(1, OTHER_SESSION);

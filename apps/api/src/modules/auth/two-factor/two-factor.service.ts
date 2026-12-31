@@ -50,6 +50,7 @@ import {
   generateBackupCodes,
 } from './two-factor.secrets.js';
 import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository.js';
+import { VoiceRevocationService } from '../../voice/voice-revocation.service.js';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -148,6 +149,8 @@ export class TwoFactorService {
     @Optional() private readonly sockets?: SessionSockets,
     // From the global AuditModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly audit?: AuditService,
+    // From the global VoiceModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly voice?: VoiceRevocationService,
   ) {}
 
   private async consumeAttemptBudget(
@@ -248,8 +251,8 @@ export class TwoFactorService {
       hashes,
       currentSessionId,
       // Journaled in the enabling transaction (UL-484): no 2FA turns on without its audit row.
-      (tx, revoked) =>
-        this.requireAudit().record(tx, {
+      async (tx, revoked) => {
+        await this.requireAudit().record(tx, {
           actor: { kind: 'user', userId: user.id, sessionId: currentSessionId },
           action: 'two_factor.enable',
           target: { type: 'user', id: user.id },
@@ -258,7 +261,9 @@ export class TwoFactorService {
           after: { enabled: true },
           meta: { revokedSessions: revoked.length },
           request,
-        }),
+        });
+        await this.voice?.recordSessions(tx, user.id, revoked);
+      },
     );
     if (enabled.status === 'expired') throw apiError(409, 'auth.two_factor_setup_expired');
     if (enabled.status === 'changed') {
