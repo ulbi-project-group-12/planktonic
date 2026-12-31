@@ -43,6 +43,19 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   const pickupScrollRef = useRef(0);
   const lostFocusRef = useRef<LostFocus | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  /** The card the person has just sent from its menu, and where it stood then. */
+  const revealRef = useRef<{ taskId: string; from: string } | null>(null);
+  // The card with the focus may have gone to a column off the screen (UL-203). Only for one's own
+  // choice: the page never follows a card that somebody else moves. At once, so there is no motion
+  // to reduce.
+  useLayoutEffect(() => {
+    const reveal = revealRef.current;
+    if (!reveal || placeOf(board, reveal.taskId) === reveal.from) return;
+    revealRef.current = null;
+    boardRef.current
+      ?.querySelector(`[data-task-id="${reveal.taskId}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   // After the cards' own effects: a focused card that is gone leaves the focus to the board.
   useLayoutEffect(() => {
     if (lostFocusRef.current && document.activeElement === document.body) {
@@ -137,7 +150,11 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
             projectKey={projectKey}
             boardId={boardId}
             board={board}
-            onMove={move}
+            onMove={(drag, place) => {
+              const from = placeOf(board, drag.taskId);
+              // A refused move changes nothing: a later change of the place would not be ours.
+              if (move(drag, place)) revealRef.current = { taskId: drag.taskId, from };
+            }}
             pendingTaskKeys={pendingTaskKeys}
             lostFocus={lostFocusRef}
             onDropTask={(drag, element, nextTo) => {
@@ -149,6 +166,15 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
       </div>
     </div>
   );
+}
+
+/** The column of a card and its number there, as one string to compare. */
+function placeOf({ columns }: BoardResponse, taskId: string): string {
+  for (const { id, tasks } of columns) {
+    const index = tasks.findIndex((task) => task.id === taskId);
+    if (index !== -1) return `${id}:${String(index)}`;
+  }
+  return '';
 }
 
 interface MoveFailuresProps {

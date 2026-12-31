@@ -184,18 +184,21 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
     );
   };
 
-  /** Sends the card to the place, unless somebody else has changed it since the user saw it. */
+  /**
+   * Sends the card to the place, unless somebody else has changed it since the user saw it.
+   * `true` when the move has been taken: the card stands in the new place from the next render.
+   */
   const send = (
     { taskId, taskKey, version }: Pick<Drop, 'taskId' | 'taskKey' | 'version'>,
     place: DropPlace,
     isTaken: (now: { task: BoardTask; columnId: string }) => boolean,
-  ) => {
+  ): boolean => {
     // Judged on what is on the screen, the waiting moves included: back to where the card stood
     // before one of them is a move too.
     const shown = withPendingMoves(board, pendingDrops(queryClient, address));
     const target = moveTarget(shown, taskId, place);
     // Where it stands already, maybe because somebody else has put it where the user wants it.
-    if ('skip' in target && target.skip === 'same') return;
+    if ('skip' in target && target.skip === 'same') return false;
     const told = findBoardTask(board, taskId);
     const drop = {
       ...address,
@@ -213,20 +216,21 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
     if (!told || 'skip' in target || isTaken(told)) {
       refuse(conflictReason(queryClient, { ...drop, version }));
       void readAgain(address);
-      return;
+      return false;
     }
     // Now, not at its turn: by then the connection may be back, and the move would go out later.
     if (!onlineManager.isOnline()) {
       refuse(NO_ANSWER);
-      return;
+      return false;
     }
     setOutcomes((known) => withNewMove(known, drop));
     mutate({ ...drop, stamp: getSessionStamp() });
+    return true;
   };
 
   const move = (drag: Omit<TaskDragData, 'boardId'>, place: DropPlace) => {
     const { taskId, version, position, leftColumn } = drag;
-    send(drag, place, ({ task, columnId }) => {
+    return send(drag, place, ({ task, columnId }) => {
       // It also leaves its column when an earlier move of this tab fails, and has a new position
       // when one is answered.
       const isTakenAway = leftColumn && !(task.version === version && task.position === position);

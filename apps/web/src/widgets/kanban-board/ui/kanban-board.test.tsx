@@ -26,6 +26,8 @@ import { Toaster } from '@/shared/ui/toast';
 import { KanbanBoard } from './kanban-board';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+// jsdom does not implement scrollIntoView; the board calls it after a move from a card's menu.
+Element.prototype.scrollIntoView = vi.fn();
 
 const PAST = '2020-01-01T00:00:00.000Z';
 
@@ -2574,6 +2576,135 @@ describe('moving a card from its menu (UL-203)', () => {
     });
     expect(region('Done')).toContainElement(menuButton('WEB-1'));
     expect(api.moves).toEqual([]);
+  });
+
+  describe('on a touch screen', () => {
+    const isOpen = () => screen.queryByRole('menu') !== null;
+
+    it.each(['touch', 'pen'])('opens on the %s tap, not when it lands', async (pointerType) => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+
+      fireEvent.pointerDown(button, { pointerType });
+      expect(isOpen()).toBe(false);
+      fireEvent.pointerUp(button, { pointerType });
+      fireEvent.click(button);
+      expect(isOpen()).toBe(true);
+    });
+
+    // In a browser an open menu keeps the pointer off the page; a pen press that does reach the
+    // button closes the menu when it lands, and the click must not open it again.
+    it.each(['touch', 'pen'])('closes at the next %s tap', async (pointerType) => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+      const tap = () => {
+        fireEvent.pointerDown(button, { pointerType });
+        fireEvent.pointerUp(button, { pointerType });
+        fireEvent.click(button);
+      };
+
+      tap();
+      // Radix starts to listen for presses outside a moment after it opens.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      tap();
+
+      await waitFor(() => {
+        expect(isOpen()).toBe(false);
+      });
+    });
+
+    it('opens nothing for a swipe, which ends without a click', async () => {
+      serve(accepted);
+      await renderLive();
+      const button = menuButton('WEB-1');
+
+      fireEvent.pointerDown(button, { pointerType: 'touch' });
+      fireEvent.pointerCancel(button, { pointerType: 'touch' });
+
+      expect(isOpen()).toBe(false);
+    });
+
+    it('opens a submenu at a tap only', async () => {
+      serve(accepted);
+      await renderLive();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.pointer({ keys: '[TouchA]', target: menuButton('WEB-1') });
+      const column = menuItem('In progress');
+
+      fireEvent.pointerDown(column, { pointerType: 'touch' });
+      fireEvent.pointerMove(column, { pointerType: 'touch' });
+      fireEvent.pointerCancel(column, { pointerType: 'touch' });
+      expect(screen.queryByRole('menuitem', { name: 'To the top' })).not.toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: column });
+      expect(await screen.findByRole('menuitem', { name: 'To the top' })).toBeInTheDocument();
+    });
+  });
+
+  describe('a card sent off the screen', () => {
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    beforeEach(() => {
+      scrolled.mockClear();
+    });
+
+    afterEach(() => {
+      fireEvent(window, new MouseEvent('dragend'));
+      onlineManager.setOnline(true);
+    });
+
+    it('is brought into view after the person’s own menu move, once', async () => {
+      serve(accepted);
+      const { queryClient } = await renderSignedIn();
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+      await waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+      moveArrives({ ...first, version: 4 }, { columnId: progressId });
+      await waitFor(() => {
+        expect(titles('In progress')).toContain('Task 1');
+      });
+
+      expect(scrolled.mock.calls).toEqual([[{ block: 'nearest', inline: 'nearest' }]]);
+      expect(scrolled.mock.contexts[0]).toHaveAttribute('data-task-id', first.id);
+    });
+
+    it('is not followed for a drag or a move of somebody else', async () => {
+      serve(accepted);
+      await renderSignedIn();
+
+      moveArrives(third, {});
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 3']);
+      });
+      dragTo(cardLink(/Task 1/), region('In progress'));
+      await waitFor(() => {
+        expect(titles('In progress')).toEqual(['Task 1']);
+      });
+
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it('forgets a menu move that was not sent', async () => {
+      serve(accepted);
+      await renderSignedIn();
+      onlineManager.setOnline(false);
+
+      await choose('WEB-1', 'Done', 'To the bottom');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      moveArrives(first, {});
+      await waitFor(() => {
+        expect(titles('Done')).toEqual(['Task 1']);
+      });
+
+      expect(scrolled).not.toHaveBeenCalled();
+    });
   });
 
   it.each(['its open menu', 'its link'])(

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { MoreVertical } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { BoardResponse, BoardTask } from '@app/contracts';
@@ -27,8 +27,7 @@ interface MoveTaskMenuProps {
 }
 
 /** Every column of the board must be reachable on a low screen too. */
-const scrollClass =
-  'max-h-(--radix-dropdown-menu-content-available-height) max-w-56 overflow-y-auto';
+const scrollClass = 'max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto';
 
 /**
  * Moving a card without dragging it (UL-203): pick a column, then its top or bottom. The same
@@ -39,6 +38,12 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   const t = useTranslations('task.board.move');
   const tStatus = useTranslations('task.status');
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  /**
+   * Set while a finger or a pen presses the button: the menu opens or closes on the tap, not when
+   * it lands. What the menu was then: a press outside an open menu closes it too.
+   */
+  const tapRef = useRef<{ wasOpen: boolean } | null>(null);
   const { id: taskId, key: taskKey, position, version } = task;
   // An api from before UL-296 (a rollback) answers cards without the version a move needs.
   if (typeof version !== 'number') return null;
@@ -64,12 +69,24 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
   );
 
   return (
-    <Dropdown>
+    <Dropdown open={isOpen} onOpenChange={setIsOpen}>
       <DropdownTrigger>
         <button
           ref={triggerRef}
           type="button"
           data-move-menu
+          // A finger that lands here may be starting a swipe of the board: Radix would open the
+          // menu at once. The mouse and the keyboard are left to it.
+          onPointerDown={(event) => {
+            tapRef.current = event.pointerType === 'mouse' ? null : { wasOpen: isOpen };
+            if (tapRef.current) event.preventDefault();
+          }}
+          onClick={() => {
+            const tap = tapRef.current;
+            if (!tap) return;
+            tapRef.current = null;
+            setIsOpen(!tap.wasOpen);
+          }}
           aria-label={t('menuLabel', { key: taskKey })}
           // Laid over the corner of the card: it takes no room. Hidden only by opacity, and only
           // where a pointer can hover: it stays in the tab order.
@@ -82,7 +99,8 @@ export function MoveTaskMenu({ board, task, onMove }: MoveTaskMenuProps) {
       <DropdownContent
         align="end"
         collisionPadding={8}
-        className={scrollClass}
+        // Narrow on a phone, or a long column name leaves no room for the submenu beside it.
+        className={`${scrollClass} max-w-44 desktop-s:max-w-56`}
         data-task-menu={taskId}
       >
         <DropdownLabel>{t('menuTitle')}</DropdownLabel>
