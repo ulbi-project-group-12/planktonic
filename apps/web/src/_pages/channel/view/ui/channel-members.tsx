@@ -46,9 +46,11 @@ export function ChannelMembers({
   const [revokedInviteIds, setRevokedInviteIds] = useState<string[]>([]);
   // The member whose removal waits for confirmation: removal is destructive (the member loses the
   // channel history), so it is confirmed like archiving.
-  const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(
-    null,
-  );
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    userId: string;
+    name: string;
+    blocked?: true;
+  } | null>(null);
   const roster = useChannelMembersToManage(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
   const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
@@ -106,7 +108,14 @@ export function ChannelMembers({
             <Typography as="p" className="wrap-anywhere">
               {t('removeConfirm.title', { name: pendingRemoval.name })}
             </Typography>
-            <Alert palette="warning" title={t('removeConfirm.description')} />
+            <Alert
+              palette="warning"
+              title={t(
+                pendingRemoval.blocked
+                  ? 'removeConfirm.descriptionBlocked'
+                  : 'removeConfirm.description',
+              )}
+            />
           </div>
         ) : roster.isPending ? (
           <div role="status" aria-label={t('loadingMembers')}>
@@ -225,7 +234,11 @@ export function ChannelMembers({
                       }
                       onClick={() => {
                         removeMember.reset();
-                        setPendingRemoval({ userId: member.userId, name: member.name });
+                        setPendingRemoval({
+                          userId: member.userId,
+                          name: member.name,
+                          blocked: member.blocked,
+                        });
                       }}
                     >
                       {t('remove')}

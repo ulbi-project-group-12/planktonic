@@ -661,7 +661,11 @@ describe('ChannelView', () => {
     expect(dialog.getByRole('button', { name: 'Change role for Anna' })).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: 'Change role for Boris' })).toBeNull();
 
+    await user.click(dialog.getByRole('button', { name: 'Remove Anna' }));
+    expect(dialog.getByText(/they will need a new invitation/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
     await user.click(dialog.getByRole('button', { name: 'Remove Boris' }));
+    expect(dialog.getByText(/once their account is unblocked/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Remove' }));
 
     await waitFor(() => {

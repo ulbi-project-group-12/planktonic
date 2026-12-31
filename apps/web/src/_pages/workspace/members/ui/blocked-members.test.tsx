@@ -182,6 +182,34 @@ describe('blocked members of a workspace (UL-1106)', () => {
     },
   );
 
+  it('close the window on workspace.member_not_found before the list is read again', async () => {
+    mockRoster(olga, ivan, boris);
+    const reread = Promise.withResolvers<undefined>();
+    server.use(
+      http.delete(`${MEMBERS}/:userId`, () => {
+        server.use(
+          http.get(MEMBERS, async () => {
+            await reread.promise;
+            return HttpResponse.json([olga, ivan]);
+          }),
+        );
+        return HttpResponse.json(
+          { statusCode: 404, code: 'workspace.member_not_found', message: 'Not found' },
+          { status: 404 },
+        );
+      }),
+    );
+    open();
+
+    await confirm();
+    await closed();
+    expect(screen.getByText('Boris')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Members' })).toHaveFocus();
+
+    reread.resolve(undefined);
+    await waitFor(() => expect(screen.queryByText('Boris')).not.toBeInTheDocument());
+  });
+
   it('close the window when the account is unblocked meanwhile', async () => {
     const state = mockRoster(olga, ivan, boris);
     const queryClient = open();
