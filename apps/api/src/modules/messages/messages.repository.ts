@@ -644,7 +644,7 @@ export class MessagesRepository {
         const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
         // Edited in the thread: its chunk, taken out above, is built from the new text (UL-392).
         if (isStandupAnswer && before?.body_text !== bodyText) {
-          await this.outbox.add(tx, 'ai.index.standup_answer', { messageId });
+          await this.outbox.add(tx, 'ai.index.standup_answer', { messageId: row.id });
         }
         if (mentions === undefined || isStandupAnswer) return row;
         const { id, channelId: channel, seq, authorId: author, parentId: parent } = row;

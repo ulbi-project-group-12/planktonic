@@ -36,8 +36,8 @@ export interface SourceScope {
 }
 
 /**
- * What the index is made from: a channel, a thread, a task, a decision, a standup answer. It is cut into pieces, each named by its first
- * number (`window_seq`), so that a change touches a few of them.
+ * What the index is made from: a channel, a thread, a task, a decision, a standup answer. It is cut
+ * into pieces, each named by its first number (`window_seq`), so that a change touches a few of them.
  */
 export interface IndexSource {
   readonly type: AiChunkSource;

@@ -1009,7 +1009,8 @@ describe('the AI search index (UL-388, UL-389, UL-390)', () => {
   it('queues the chunk of a standup answer that is edited in the thread (UL-392)', async () => {
     const { tx, $executeRaw, repository } = transaction('PUBLIC', answer);
 
-    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, answer.parentId);
+    // The id of the URL may be in upper case; the event names the row.
+    await repository.update(CHANNEL, 'FROM-URL', AUTHOR, 'edited', 1, access, answer.parentId);
 
     expect($executeRaw).toHaveBeenCalledOnce();
     expect(outbox.add.mock.calls).toEqual([[tx, 'ai.index.standup_answer', { messageId: row.id }]]);

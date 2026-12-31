@@ -880,6 +880,19 @@ describe('QaHandler: decisions and standup answers (UL-392)', () => {
     expect(output.readScope).toEqual({ channelIds: ['c1'], projectIds: [] });
   });
 
+  it('keeps the end of a long standup answer, where its blocker is, within the same limit', async () => {
+    const long = `Did <a lot> ${'"😀"'.repeat(900)} Blocked by the certificate`;
+    const { run, sent } = setup({ rows: [row(1, long)], hits: [answerHit(1)], answer });
+
+    await run();
+
+    const source = /<source id="1">(.*)<\/source>/.exec(sent[0]!)![1]!;
+    const { text } = JSON.parse(source) as { text: string };
+    expect(text).toMatch(/^Did <a lot> [\s\S]*\n…\n[\s\S]* Blocked by the certificate$/);
+    expect(text.isWellFormed()).toBe(true);
+    expect(JSON.stringify(text).replaceAll('<', '\\u003c').length - 2).toBeLessThanOrEqual(2_000);
+  });
+
   it('asks no model about an answer of a channel the reader may not read', async () => {
     const { run, sent } = setup({ rows: [row(1, 'Secret', 'c9')], hits: [answerHit(1)], answer });
 

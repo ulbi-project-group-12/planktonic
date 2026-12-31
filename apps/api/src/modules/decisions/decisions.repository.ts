@@ -252,7 +252,8 @@ export class DecisionsRepository {
         await tx.decision.update({ where: { id: decisionId }, data: { status: 'SUPERSEDED' } });
         // Both chunks: the old one says its status (UL-392).
         await this.outbox.add(tx, 'ai.index.decision', { decisionId: decision.id });
-        await this.outbox.add(tx, 'ai.index.decision', { decisionId });
+        // As the database writes it: the id of the URL may be in upper case.
+        await this.outbox.add(tx, 'ai.index.decision', { decisionId: decisionId.toLowerCase() });
         return decision;
       });
     } catch (error) {

@@ -37,10 +37,9 @@ type Language = keyof typeof AI_NOT_ENOUGH_TEXT;
 
 /**
  * An answer to a question from the messages, tasks (UL-391), decisions and standup answers (UL-392)
- * its author may read (UL-397). The
- * search gives ids; the texts are read by them right before each model is asked, so an edit, a deletion
- * or a lost channel or project counts until then. Of the answer only the numbers of those very sources
- * become citations.
+ * its author may read (UL-397). The search gives ids; the texts are read by them right before each
+ * model is asked, so an edit, a deletion or a lost channel or project counts until then. Of the answer
+ * only the numbers of those very sources become citations.
  *
  * Whenever the data does not answer, the result is the same one (UL-398), so that nothing tells a
  * question about a closed channel from one about nothing.

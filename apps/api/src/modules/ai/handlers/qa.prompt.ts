@@ -2,7 +2,13 @@ import { z } from 'zod';
 import type { AiChatMessage } from '../ai-provider.js';
 import { AI_LEADING_HITS, type AiRetrievalHit } from '../retrieval/ai-retrieval.repository.js';
 import type { AiSourceDoc } from '../sources/ai-message-sources.js';
-import { asData, clipData, numberSources } from '../sources/ai-source-prompt.js';
+import {
+  asData,
+  clipData,
+  dataLength,
+  keepEnds,
+  numberSources,
+} from '../sources/ai-source-prompt.js';
 import { notEnoughEn } from './messages/en/qa.js';
 import { notEnoughRu } from './messages/ru/qa.js';
 
@@ -76,15 +82,17 @@ export function buildQaPrompt(
   hits: readonly (readonly string[])[],
 ) {
   const asked = `<question>${asData(question)}</question>`;
-  const clipped = docs.map((doc) => ({
-    ...doc,
-    data: Object.fromEntries(
-      Object.entries(doc.data).map(([key, value]) => [
-        key,
-        typeof value === 'string' ? clipData(value, AI_QA_MAX_TEXT_CHARS) : value,
-      ]),
-    ),
-  }));
+  const clipped = docs.map((doc) => {
+    // What blocks stands at the end of a standup answer, so its middle goes.
+    const clip = (value: string) =>
+      doc.ref.type === 'STANDUP_ANSWER'
+        ? keepEnds(value, AI_QA_MAX_TEXT_CHARS, dataLength)
+        : clipData(value, AI_QA_MAX_TEXT_CHARS);
+    const data = Object.entries(doc.data).map(
+      ([key, value]) => [key, typeof value === 'string' ? clip(value) : value] as const,
+    );
+    return { ...doc, data: Object.fromEntries(data) };
+  });
   const limits = {
     maxSources: AI_QA_MAX_SOURCES,
     maxChars: AI_QA_MAX_CHARS - SYSTEM_PROMPT.length - asked.length - 1,

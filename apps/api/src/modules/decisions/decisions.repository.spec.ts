@@ -99,7 +99,7 @@ describe('DecisionsRepository and the AI search index (UL-392)', () => {
     await repository.supersedeDecision(
       'workspace',
       'project',
-      'old',
+      'OLD',
       { title: 'New', body: 'why', reason: 'changed' },
       'user',
       () => true,

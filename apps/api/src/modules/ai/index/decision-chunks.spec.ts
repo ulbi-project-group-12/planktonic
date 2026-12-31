@@ -44,7 +44,8 @@ describe('buildDecisionChunks (UL-392)', () => {
   });
 
   it('cuts a paragraph longer than a part without losing or breaking a character', () => {
-    const body = `x${'😀'.repeat(2_500)}`;
+    // The room of a part is odd here and an emoji takes two units: the first cut falls inside one.
+    const body = '😀'.repeat(2_500);
     const chunks = build({ body });
 
     expect(chunks.every(({ content }) => content.length <= AI_EMBED_MAX_INPUT_CHARS)).toBe(true);
