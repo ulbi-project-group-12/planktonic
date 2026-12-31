@@ -224,8 +224,8 @@ docker compose exec api node dist/cli.js ai reindex-project <project id> --reaso
   than the retries.
 
 The worker goes through the tasks, then the decisions, then the answers, also the answers in a channel the
-standup posted to before. A text that is stored already is not sent again, so a second run makes no call. A
-changed one is replaced, and a row whose source is gone is deleted. Each source that needs sending is at
+standup posted to before. A text that is stored already is not sent again, so a second run makes no call, except for
+texts the provider refused, which every run sends again. A changed one is replaced, and a row whose source is gone is deleted. Each source that needs sending is at
 least one request of its own, so a large project takes long under the provider's request limits
 (`AI_SHARED_EMBED_RPM`); questions of users go first. The job keeps its place and goes on after a pause, a
 failed call or a restart.

@@ -234,10 +234,15 @@ function database(inTransaction: boolean) {
         }
         return Promise.resolve({ count });
       },
-      groupBy: () =>
-        Promise.resolve(
-          [...new Set([...rows.values()].map(({ model }) => model))].map((model) => ({ model })),
-        ),
+      groupBy: ({ where }: { where: { projectId: string; sourceType: { in: string[] } } }) => {
+        const own = [...rows.values()].filter(
+          (row) =>
+            row.projectId === where.projectId && where.sourceType.in.includes(row.sourceType),
+        );
+        return Promise.resolve(
+          [...new Set(own.map(({ model }) => model))].map((model) => ({ model })),
+        );
+      },
     },
   };
 }
@@ -437,6 +442,21 @@ describe('ai.index reindex-project (UL-1093)', () => {
       counts: { embedded: 3 },
     });
     expect(fake.requests).toHaveLength(3);
+  });
+
+  it('ends PARTIAL when another worker left a row of another model behind the walk', async () => {
+    // A row of another project does not count.
+    const elsewhere = { projectId: uuid(7), sourceType: 'TASK', model: 'old' };
+    rows.set('elsewhere', elsewhere as Row);
+    await expect(reindex()).resolves.toMatchObject({ outcome: 'DONE' });
+
+    decisions.push(decision(2));
+    fake.whileOpen = () => {
+      // The first task is behind the walk by now.
+      [...rows.values()].find(({ sourceId }) => sourceId === tasks[0]!.id)!.model = 'old';
+    };
+    await expect(reindex()).resolves.toMatchObject({ outcome: 'PARTIAL' });
+    expect(logged.join()).toContain('rows of another model');
   });
 
   it('gives its slot back and goes on where it was', async () => {

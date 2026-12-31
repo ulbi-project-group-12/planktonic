@@ -183,6 +183,24 @@ async function answeredStandup(text: string) {
 const chunks = async () =>
   (await stand.prisma.aiChunk.findMany()).sort((a, b) => a.sourceType.localeCompare(b.sourceType));
 
+/** A row as some earlier run left it, written past the indexer. */
+async function plant(row: {
+  sourceType: 'CHANNEL_WINDOW' | 'TASK';
+  sourceId: string;
+  projectId: string;
+  channelId: string | null;
+  content: string;
+}) {
+  const vector = `[${Array<number>(1024).fill(1).join(',')}]`;
+  await stand.prisma.$executeRaw`
+    INSERT INTO ai_chunks (source_type, source_id, window_seq, part, workspace_id, project_id,
+                           channel_id, message_ids, content, content_hash, model,
+                           source_updated_at, embedding)
+    VALUES (${row.sourceType}::text::ai_chunk_source, ${row.sourceId}::uuid, 1, 0,
+            ${f.workspaceId}::uuid, ${row.projectId}::uuid, ${row.channelId}::uuid,
+            '{}'::uuid[], ${row.content}, ${'0'.repeat(64)}, 'old-model', now(), ${vector}::vector)`;
+}
+
 /** A task, a decision and an answer that were made while nothing was indexed. */
 async function existing() {
   await api('POST', '/tasks', { title: 'Release', description: 'About it.' });
@@ -279,6 +297,25 @@ describe('ai reindex-project (UL-1093)', () => {
       where: { id: answer.messageId },
       data: { deletedAt: new Date() },
     });
+    // Neither is this command's to delete: a row without a source in another project, and a row
+    // of a channel of this one. Their other model does not count for this project's tasks either.
+    const other = await stand.prisma.project.create({
+      data: { workspaceId: f.workspaceId, key: 'OTHER', name: 'Other' },
+    });
+    await plant({
+      sourceType: 'TASK',
+      sourceId: DEFAULT_AUTHOR_ID,
+      projectId: other.id,
+      channelId: null,
+      content: 'of another project',
+    });
+    await plant({
+      sourceType: 'CHANNEL_WINDOW',
+      sourceId: f.publicChannelId,
+      projectId: f.projectId,
+      channelId: f.publicChannelId,
+      content: 'of a channel',
+    });
     fake.requests.length = 0;
 
     await expect(job()).resolves.toMatchObject({
@@ -286,11 +323,10 @@ describe('ai reindex-project (UL-1093)', () => {
       answers: 0,
       counts: { embedded: 1, deleted: 2 },
     });
-    expect(await chunks()).toEqual([
-      expect.objectContaining({
-        sourceType: 'TASK',
-        content: expect.stringContaining(' · Release · Backlog\n') as string,
-      }),
+    expect((await chunks()).map(({ content }) => content).sort()).toEqual([
+      expect.stringContaining(' · Release · Backlog\n'),
+      'of a channel',
+      'of another project',
     ]);
   });
 
