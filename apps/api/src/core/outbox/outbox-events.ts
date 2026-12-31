@@ -329,6 +329,18 @@ export const OUTBOX_EVENTS = {
     },
   }),
   /**
+   * A task was created, or its title, description, blocked reason or column changed (UL-391): the
+   * worker builds its chunk again. A move inside a column, the assignee, the priority and the deadline
+   * are not in the chunk and write nothing. One job per task, with the rules of `ai.index.windows`.
+   */
+  'ai.index.task': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-task',
+    payload: z.object({ taskId: z.uuid() }),
+    options: AI_INDEX_CHANGE_OPTIONS,
+    deduplication: ({ taskId }) => ({ id: `ai-task:${taskId}`, keepLastIfActive: true }),
+  }),
+  /**
    * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
    * on outbox only means enqueued; `voice_access_revocations.completed_at` is set by the worker only
    * after LiveKit confirms (or answers 404 not_found), and recovery re-queues unfinished rows.

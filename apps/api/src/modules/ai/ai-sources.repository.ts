@@ -138,6 +138,30 @@ export class AiSourcesRepository {
   }
 
   /**
+   * The tasks of `ids` that are in one of `projectIds`, the projects whose content the reader may read
+   * right now, in no order (UL-391). Live rows: the column, title and texts as they are now.
+   */
+  findSourceTasks(workspaceId: string, projectIds: readonly string[], ids: readonly string[]) {
+    return this.prisma.task.findMany({
+      where: {
+        id: { in: [...ids] },
+        projectId: { in: [...projectIds] },
+        project: { workspaceId },
+      },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        description: true,
+        blockedReason: true,
+        projectId: true,
+        project: { select: { key: true } },
+        column: { select: { name: true } },
+      },
+    });
+  }
+
+  /**
    * What `userId` missed in a channel after `afterSeq` (UL-405). `total` counts the messages of other
    * people, of every kind, as the unread badge does (`unreadCountExcludingOwn`), but not the deleted
    * ones: the badge counts positions, where a deleted message keeps its own. Thread replies have none.

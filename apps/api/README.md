@@ -1201,18 +1201,35 @@ model, or left out by a job that failed or found AI off) comes back whole with `
 builds all of its blocks (UL-1089). Rows with an old text do not come of this: the change that made it old
 has removed them.
 
-A next source (a task, a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
+**Tasks (UL-391).** A task is one row of the type `TASK`: `source_id` is its id, `project_id` its project
+and `channel_id` null, also for a task made from a message, so only members of the project find it (a
+workspace admin outside the project does not). The text is `KEY-12 · title · column`, `Blocked: <reason>`
+when set, and the description. The key is found by the text branch of the search. A new task, a change of
+its title, description or blocked reason, and another column (by the card, the board or a pull request)
+write `ai.index.task` in the same transaction; a move inside a column, the assignee, priority and deadline
+write nothing. The delay, the retries, the last read before a call and the write under a lock (here on the
+task row) are those of `ai.index.windows`; the job id is `ai-task:<task id>`. A renamed column is not
+indexed again until the task changes. There is no task deletion: a task goes only with its project, whose
+rows go with it (`ON DELETE CASCADE`); whoever adds a deletion removes the row in its transaction. Tasks
+from before UL-391 are not in the index until they change: `ai reindex-channel` does not read tasks.
+
+A question finds a task through the search and reads it again by id (`AiTaskSources`), filtered by the
+projects its author may read now; its citation opens the task.
+
+A next source (a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
 first, and one `read` that gives its scope and chunks. `SourceIndexer` and `writeSource` do the rest.
 
 All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
 variables only then. An older api accepts an edit or a deletion and leaves the old text in `ai_chunks`,
 without an event; an older worker can take a `reindex-windows` job from the shared queue and drop it, or
 (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
-`reindex-thread` job, and one from before UL-1089 ends a `reindex-channel` job without the threads. A
-later start of the newer version repairs neither. After a rollback, or a deploy that mixed the versions
-while something was indexed, run `ai reindex-channel` for every indexed channel once only the newer
-version runs: it checks every window and every block of a thread
+`reindex-thread` job, one from before UL-391 a `reindex-task` job, and one from before UL-1089 ends a
+`reindex-channel` job without the threads. A later start of the newer version repairs neither. After a
+rollback, or a deploy that mixed the versions while something was indexed, run `ai reindex-channel` for
+every indexed channel once only the newer version runs: it checks every window and every block of a thread
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
+It does not repair tasks: a task whose job was lost keeps its old row, or has none, until its indexed text
+or its column changes (a command for them is UL-1093).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the

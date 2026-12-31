@@ -1,6 +1,7 @@
 import { RepoRulesSchema } from '@app/contracts';
 import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
+import { OutboxService } from '../../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { type AutomaticMoveResult, moveTasks } from './automatic-moves.repository.js';
 import { lockConnection, markApplied } from './event-transaction.repository.js';
@@ -86,7 +87,10 @@ const joinResults = (results: AutomaticMoveResult[]): AutomaticMoveResult => ({
 /** `pull_requests`: one record per pull request of a connected repository (UL-322). */
 @Injectable()
 export class PullRequestsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /**
    * Brings the record up to date with one event, in one transaction. Null when no project is
@@ -220,7 +224,7 @@ export class PullRequestsRepository {
             );
         const source = { projectId: repo.projectId, pullRequestId, deliveryId: event.deliveryId };
         const results: AutomaticMoveResult[] = [];
-        for (const move of wanted) results.push(await moveTasks(tx, source, move));
+        for (const move of wanted) results.push(await moveTasks(tx, this.outbox, source, move));
         const moves = results.length === 0 ? null : joinResults(results);
         return { ...result, applied: true, prev, next, links, moves };
       }),

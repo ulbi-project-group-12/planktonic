@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
 import { beforeEach, vi } from 'vitest';
 import { AccessService } from '../../../src/core/access/access.service.js';
+import { OutboxRepository } from '../../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../../src/core/outbox/outbox.service.js';
 import { PrismaService } from '../../../src/core/prisma/prisma.service.js';
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client.js';
 import { GithubDeliveryRepository } from '../../../src/modules/github/github-delivery.repository.js';
@@ -172,7 +174,10 @@ export function useGithubDeliveries(stand: Stand) {
         },
       }) as unknown as PrismaService;
     const counting = counted(() => (transactions += 1));
-    const repository = new PullRequestsRepository(counting);
+    const repository = new PullRequestsRepository(
+      counting,
+      new OutboxService(new OutboxRepository(counting)),
+    );
     const applyEvent = repository.applyEvent.bind(repository);
     repository.applyEvent = async (event) => {
       const result = await applyEvent(event);

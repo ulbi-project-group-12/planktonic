@@ -25,6 +25,9 @@ import {
   type TaskStatusColumn,
 } from './task-status.repository.js';
 
+/** The patched fields that are part of a task's chunk in the search index (UL-391); the column is too. */
+const INDEXED_FIELDS: ReadonlySet<string> = new Set(['title', 'description', 'blockedReason']);
+
 /** A `before` / `after` value of a task event column: JSON, or the JSON `null` literal. */
 type TaskEventValue = Prisma.InputJsonValue | typeof Prisma.JsonNull;
 
@@ -591,6 +594,7 @@ export class TasksRepository {
           assignedAt: at,
         });
       }
+      await this.outbox.add(tx, 'ai.index.task', { taskId: task.id });
       return { status: 'created', task };
     });
   }
@@ -811,6 +815,9 @@ export class TasksRepository {
           });
         }
       }
+      if (statusChange !== null || changes.some(({ field }) => INDEXED_FIELDS.has(field.key))) {
+        await this.outbox.add(tx, 'ai.index.task', { taskId: task.id });
+      }
       const announced =
         statusChange !== null ||
         assignee !== null ||
@@ -951,6 +958,7 @@ export class TasksRepository {
               from: task.column,
               to: column,
             });
+            await this.outbox.add(tx, 'ai.index.task', { taskId: task.id });
           }
           const updated = await tx.task.findUniqueOrThrow({
             where: { id: task.id },

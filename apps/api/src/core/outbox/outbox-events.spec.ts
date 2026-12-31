@@ -94,6 +94,20 @@ describe('OUTBOX_EVENTS', () => {
     });
   });
 
+  describe('ai.index.task (UL-391)', () => {
+    const { deduplication, options, payload } = OUTBOX_EVENTS['ai.index.task'];
+
+    it('keeps one job per task, with the rules of a changed message', () => {
+      const taskId = '0198c1a2-0000-7000-8000-000000000001';
+      expect(payload.parse({ taskId })).toEqual({ taskId });
+      expect(deduplication!({ taskId })).toEqual({
+        id: `ai-task:${taskId}`,
+        keepLastIfActive: true,
+      });
+      expect(options).toEqual(OUTBOX_EVENTS['ai.index.windows'].options);
+    });
+  });
+
   describe('ai.index.thread (UL-390)', () => {
     const { deduplication, options, payload } = OUTBOX_EVENTS['ai.index.thread'];
     const channelId = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
