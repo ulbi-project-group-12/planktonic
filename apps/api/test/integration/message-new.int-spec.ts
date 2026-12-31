@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../src/core/config/env.js';
 import type { Socket } from 'socket.io-client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
@@ -44,11 +44,20 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
 import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
+import { keptByRecheck } from './support/recheck.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
-import { waitFor } from './support/wait.js';
+import { caseTimeout, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
+
+// The timer could close the socket that one test below leaves open with an ended session.
+const sessionCheck = vi
+  .spyOn(RealtimeService.prototype, 'startSessionCheck')
+  .mockReturnValue(undefined);
+afterAll(() => {
+  sessionCheck.mockRestore();
+});
 
 interface Listener {
   client: Socket;
@@ -788,32 +797,37 @@ describe('message:new after commit, across instances', () => {
     expect(events.events).toEqual([]);
   });
 
-  it('sends nothing more to a session revoked while Redis publishes were failing', async () => {
-    const { member, channel } = await privateChannelWithMember();
-    const session = await openSession(member.id);
-    const revokedSocket = await stand.connect(apps[1]!, 'member, revoked', {
-      token: session.token,
-    });
-    const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
-    const events = recordEvents(revokedSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+  it(
+    'sends nothing more to a session revoked while Redis publishes were failing',
+    async () => {
+      const { member, channel } = await privateChannelWithMember();
+      const session = await openSession(member.id);
+      const revokedSocket = await stand.connect(apps[1]!, 'member, revoked', {
+        token: session.token,
+      });
+      await keptByRecheck(apps[1]!, revokedSocket);
+      const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
+      const events = recordEvents(revokedSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
 
-    // Instance 1 cannot publish while the session logs out through it, so the disconnect never
-    // reaches instance 2 (the adapter does not retry it).
-    const adapter = apps[0]!.get(RealtimeGateway).server.of('/').adapter as unknown as {
-      doPublish: (message: unknown) => Promise<string>;
-    };
-    const failing = vi.spyOn(adapter, 'doPublish').mockRejectedValue(new Error('publish failed'));
-    try {
-      expect((await logout(session.refreshToken)).status).toBeLessThan(300);
-    } finally {
-      failing.mockRestore();
-    }
-    expect(revokedSocket.connected).toBe(true);
+      // Instance 1 cannot publish while the session logs out through it, so the disconnect never
+      // reaches instance 2 (the adapter does not retry it).
+      const adapter = apps[0]!.get(RealtimeGateway).server.of('/').adapter as unknown as {
+        doPublish: (message: unknown) => Promise<string>;
+      };
+      const failing = vi.spyOn(adapter, 'doPublish').mockRejectedValue(new Error('publish failed'));
+      try {
+        expect((await logout(session.refreshToken)).status).toBeLessThan(300);
+      } finally {
+        failing.mockRestore();
+      }
+      expect(revokedSocket.connected).toBe(true);
 
-    // Redis is back: the member's other session gets the message, the revoked one nothing.
-    const otherGot = waitForEvent(other, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
-    const message = await post(channel.id, 'after the revocation');
-    expect(await otherGot).toEqual({ message });
-    await expectOnly(apps[0]!, revokedSocket, member.id, events, []);
-  });
+      // Redis is back: the member's other session gets the message, the revoked one nothing.
+      const otherGot = waitForEvent(other, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
+      const message = await post(channel.id, 'after the revocation');
+      expect(await otherGot).toEqual({ message });
+      await expectOnly(apps[0]!, revokedSocket, member.id, events, []);
+    },
+    caseTimeout(3),
+  );
 });

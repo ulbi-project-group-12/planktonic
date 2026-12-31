@@ -67,7 +67,7 @@ describe('the reference questions', () => {
         const id = evalMessageId(key);
         const channel = EVAL_CHANNELS.find(({ messages }) => messages.some((m) => m.id === id));
         expect(channel?.members, key).toContain(asUser);
-        // Replies (UL-390) and a standup's own posts are in no window of the index.
+        // A standup's own posts are not in the index.
         if (expected.includes(key)) {
           expect(
             EVAL_INDEXED_MESSAGES.map((m) => m.id),
@@ -78,11 +78,10 @@ describe('the reference questions', () => {
     }
   });
 
-  it('waits in the index for neither a reply nor the root of the standup day', () => {
+  it('waits in the index for the replies (UL-1089), but not for the root of the standup day', () => {
     const left = EVAL_MESSAGES.filter((message) => !EVAL_INDEXED_MESSAGES.includes(message));
-    expect(left.filter(({ standup }) => standup)).toHaveLength(1);
-    expect(left.every(({ standup, seq }) => standup || seq === null)).toBe(true);
-    expect(EVAL_INDEXED_MESSAGES.some(({ standup, seq }) => standup || seq === null)).toBe(false);
+    expect(left).toMatchObject([{ standup: true }]);
+    expect(EVAL_INDEXED_MESSAGES.some(({ parentId }) => parentId !== null)).toBe(true);
   });
 
   it('asks about the private channel as somebody who is not in it', () => {

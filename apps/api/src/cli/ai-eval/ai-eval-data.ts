@@ -87,10 +87,8 @@ export const EVAL_CHANNELS = Object.entries(CHANNELS).map(([name, channel], inde
 
 export const EVAL_MESSAGES = EVAL_CHANNELS.flatMap(({ messages }) => messages);
 
-/** Those the channel index takes: in the feed and written as a message, not posted for a standup. */
-export const EVAL_INDEXED_MESSAGES = EVAL_MESSAGES.filter(
-  ({ seq, standup }) => seq !== null && !standup,
-);
+/** Those `ai reindex-channel` indexes, replies included: all but what is posted for a standup. */
+export const EVAL_INDEXED_MESSAGES = EVAL_MESSAGES.filter(({ standup }) => !standup);
 
 export const EVAL_SCOPE = AiScope.parse({ type: 'WORKSPACE', workspaceSlug: EVAL_SLUG });
 export { EVAL_WORKSPACE_ID };

@@ -280,7 +280,7 @@ export const OUTBOX_EVENTS = {
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
-   * An operator asked to index a channel for the AI search (UL-387). The priority is
+   * An operator asked to index a channel and its threads for the AI search (UL-387, UL-1089). The priority is
    * AI_PRIORITY.BULK of modules/ai: without one the job would overtake every prioritized job.
    */
   'ai.index.channel': route({

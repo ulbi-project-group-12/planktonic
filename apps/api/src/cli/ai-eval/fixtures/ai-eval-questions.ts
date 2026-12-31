@@ -64,8 +64,7 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     sufficient: true,
   },
   {
-    // A thread: the seed writes no events and `ai reindex-channel` builds no threads (UL-390), so its
-    // replies are not in the index and the root is expected.
+    // A thread: its root holds the reason; the replies are about the alert that did not come.
     id: 'q07',
     asUser: 'B',
     question: 'Из-за чего падали деплои на staging в пятницу?',

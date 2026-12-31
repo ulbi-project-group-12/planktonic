@@ -12,6 +12,7 @@ import {
   buildThreadChunks,
   threadBlockOf,
   threadBlocks,
+  threadBlocksAfter,
   type ThreadReply,
 } from './thread-chunks.js';
 
@@ -41,6 +42,21 @@ const build = (list: ThreadReply[], from: ChunkMessage | null = root) => {
   for (let block = 1n; block <= last; block += AI_THREAD_BLOCK) blocks.push(block);
   return buildThreadChunks('general', from, blocks, list, 'bge-m3');
 };
+
+describe('threadBlocksAfter', () => {
+  it.each([
+    [0, 0, []],
+    [0, 1, [1n]],
+    [0, 20, [1n]],
+    [0, 21, [1n, 21n]],
+    [0, 500, [1n, 21n, 41n]],
+    [60, 61, [61n]],
+    [60, 60, []],
+    [220, 5000, [221n, 241n, 261n]],
+  ])('after %i of %i replies, three at most', (done, count, expected) => {
+    expect(threadBlocksAfter(BigInt(done), BigInt(count), 3)).toEqual(expected);
+  });
+});
 
 describe('threadBlocks', () => {
   it.each([

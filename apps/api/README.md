@@ -1112,26 +1112,35 @@ old worker has stopped: only those windows are sent again.
 - **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
   tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
 - **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
-  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed. Every
-  run of the command sends such texts again, and those calls count against the day's tokens too.
+  out (`refused`) and logged with its channel or thread as `<window seq>:<part>`, and the rest of the
+  channel is indexed. Every run of the command sends such texts again, and those calls count against the
+  day's tokens too.
 
-How the job ends:
+**Then the threads (UL-1089).** After the windows the same job builds every block of every thread of the
+channel (see "Threads" below), in the order of the roots, 200 replies at a time. All of the above holds for
+them. A thread is a call of its own, or several for a long one, so a channel with many short threads takes
+more calls than its text needs, not more tokens. The job's data names the root and the replies done, so a
+job that was paused, delayed or retried goes on there. A reply that comes, or changes, behind that place has
+a job of its own (`ai.index.thread`).
 
-- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
-  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
-  that comes while the last window is being read may be in it already. `DONE` does not promise that the
-  windows of a message that was edited or deleted behind the job's place are built again yet: the old
-  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
-  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
-  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
-  with an empty index.
+How the job ends, with `threads` for the threads the whole job has done and `windows` for the windows and
+blocks its last run read:
+
+- `DONE`: every message up to `upToSeq` (in the log line and the result), and every reply a thread had
+  when the job came to it, was checked and is in the index, made by the current model. `upToSeq` is no
+  upper bound of what was sent or stored: a message that comes while the last window is being read may
+  be in it already. `DONE` does not promise that the windows of a message that was edited or deleted
+  behind the job's place are built again yet: the old text is out of the index at once, and a job of
+  their own builds them (UL-389, below). A long message is cut: with its note and forwarded text it gets
+  2000 UTF-16 units, the `…` at the cut included (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the
+  index. A channel without any text ends so too, with an empty index.
 - `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
   meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
 - failed, without a retry: some chunks were refused and the index has none of this channel made by the
-  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
-  Look at the worker's log first: `no usable vector for the chunks …` names the chunks and the reason,
-  a status or what was wrong with the answer. The same reason for every chunk points to the model name
-  or the provider, but 20 texts of one page can also be at fault themselves.
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows or
+  about 50 blocks of threads. Look at the worker's log first: `no usable vector for the chunks …` names
+  the chunks and the reason, a status or what was wrong with the answer. The same reason for every chunk
+  points to the model name or the provider, but 20 texts of one page can also be at fault themselves.
 - `SKIPPED`: the channel was deleted, or is not one that is indexed.
 
 Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
@@ -1187,24 +1196,22 @@ the channel. Only what people wrote is in a thread: no standup post or answer, n
 request. A thread without a live reply of a person has no row. Threads of direct and group conversations
 write no event, and the job skips them.
 
-`ai reindex-channel` builds the channel windows only, not the threads (UL-1089 will add them). A thread that is not in the index
-(older than UL-390, made by another model, or left out by a job that failed or found AI off) comes back only
-in the parts that a later change builds. A new, edited or deleted reply among the first 200, or a change of
-the root, builds the first 200 replies. One from reply 201 on builds only its own block of 20: a new reply
-201 does not bring back the 200 before it. So a thread of up to 200 replies comes back whole with any
-change; in a longer one, the blocks that no change builds stay out of the search until UL-1089. Rows
-with an old text do not come of this: the change that made it old has removed them.
+A change builds only these blocks. A thread that is not in the index (older than UL-390, made by another
+model, or left out by a job that failed or found AI off) comes back whole with `ai reindex-channel`, which
+builds all of its blocks (UL-1089). Rows with an old text do not come of this: the change that made it old
+has removed them.
 
 A next source (a task, a decision) is an `IndexSource` in `ai-chunk.repository.ts`: the row its changes lock
 first, and one `read` that gives its scope and chunks. `SourceIndexer` and `writeSource` do the rest.
 
 All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
-variables only then. An older api accepts an edit or a deletion and leaves the old text in
-`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
-and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
-`reindex-thread` job, and the blocks of that job wait for the next change that builds them (see above). A later start of the newer version repairs neither. After a rollback, or a deploy that
-mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
-once only the newer version runs, and delete the rows of threads, which that command does not check
+variables only then. An older api accepts an edit or a deletion and leaves the old text in `ai_chunks`,
+without an event; an older worker can take a `reindex-windows` job from the shared queue and drop it, or
+(before UL-388) end it `PARTIAL` while a text is still changing; one from before UL-390 fails a
+`reindex-thread` job, and one from before UL-1089 ends a `reindex-channel` job without the threads. A
+later start of the newer version repairs neither. After a rollback, or a deploy that mixed the versions
+while something was indexed, run `ai reindex-channel` for every indexed channel once only the newer
+version runs: it checks every window and every block of a thread
 ([docs/platform-admin.md](../../docs/platform-admin.md#after-a-rollback-to-a-version-without-ul-389)).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
@@ -1460,7 +1467,7 @@ docker compose run --rm --no-deps worker node dist/cli/ai-eval/ai-eval-seed.main
 model. Both count in the shared limits of the provider. Only the whole path also counts in the token
 and request budgets of the eval users and their workspace, as `POST /ai/requests` does; there each of
 them may ask 10 times in 10 minutes, and a refused request shows its code in the table. Indexing the
-chat is about a dozen texts, once. Each run is written to the audit journal.
+chat is about 15 texts, once. Each run is written to the audit journal.
 
 **How it runs.** On the whole path each question goes through the service of `POST /ai/requests` with
 the rights of its user, then through the worker's processor and QA handler inside the command: the

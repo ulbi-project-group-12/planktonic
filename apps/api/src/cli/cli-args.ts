@@ -33,8 +33,9 @@ Commands:
   platform-admin list
       Print every platform admin.
   ai reindex-channel <channel id> [--reason <text>]
-      Index the messages of a public or private channel for the AI search. The worker does it in
-      the background; what is already indexed and unchanged is not sent to the model again.
+      Index the messages and threads of a public or private channel for the AI search. The worker
+      does it in the background; what is already indexed and unchanged is not sent to the model
+      again.
   ai eval [--retrieval] [--target <host>]
       Ask the reference questions of the workspace ai-eval and print how they were answered;
       --retrieval runs the search only. Run in the worker's environment. Anywhere but a local

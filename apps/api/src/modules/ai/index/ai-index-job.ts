@@ -1,5 +1,6 @@
 /** Counts only: BullMQ keeps a job's result in Redis, so it never holds a text. */
 export interface AiIndexCounts {
+  /** Windows of a channel and blocks of threads that were read. */
   windows: number;
   /** Chunks embedded and stored. */
   embedded: number;
@@ -44,6 +45,8 @@ export class AiIndexUnsettledError extends Error {
 export interface AiIndexResult {
   outcome: 'DONE' | 'PARTIAL' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
   counts?: AiIndexCounts;
+  /** Of a channel: the threads the whole job has done, each with all its blocks. */
+  threads?: number;
   /** With `DONE` and `PARTIAL` of a channel: the messages up to this `seq` were read. */
   upToSeq?: string;
 }

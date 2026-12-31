@@ -104,6 +104,23 @@ export class AiChunkRepository {
     });
   }
 
+  /**
+   * The first root from this `seq` on that has had replies. A deleted root and one that is not a
+   * person's message count too: replies of people may hang on them.
+   */
+  async nextThread(
+    channelId: string,
+    fromSeq: bigint,
+  ): Promise<{ id: string; seq: bigint; replyCount: number } | null> {
+    const root = await this.prisma.message.findFirst({
+      where: { channelId, parentId: null, seq: { gte: fromSeq }, replyCount: { gt: 0 } },
+      orderBy: { seq: 'asc' },
+      select: { id: true, seq: true, replyCount: true },
+    });
+    // The query asks for a `seq`; the type does not know it.
+    return root?.seq == null ? null : { ...root, seq: root.seq };
+  }
+
   /** The chunks of these pieces as they should be; null when the source has none in the index. */
   async currentChunks(
     source: IndexSource,
@@ -117,12 +134,12 @@ export class AiChunkRepository {
     return readStoredChunks(this.prisma, source, pieces);
   }
 
-  /** The models that made the rows the index has of the channel. */
+  /** The models that made the rows the index has of the channel and its threads. */
   async storedModels(channelId: string): Promise<string[]> {
     // Not `distinct`: Prisma would read a row per chunk and compare them here.
     const rows = await this.prisma.aiChunk.groupBy({
       by: ['model'],
-      where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId },
+      where: { channelId, sourceType: { in: ['CHANNEL_WINDOW', 'THREAD'] } },
     });
     return rows.map(({ model }) => model);
   }
