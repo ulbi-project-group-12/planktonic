@@ -6,6 +6,7 @@ import { AiModule } from '../ai/ai.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { ImpersonationModule } from '../impersonation/impersonation.module.js';
 import { VoiceModule } from '../voice/voice.module.js';
+import { WorkspaceModule } from '../workspace/workspace.module.js';
 import { AdminModeController } from './admin-mode.controller.js';
 import { AdminOverviewController } from './admin-overview.controller.js';
 import { AdminOverviewRepository } from './admin-overview.repository.js';
@@ -17,6 +18,8 @@ import { AdminSettingsService } from './admin-settings.service.js';
 import { AdminUserActionsController } from './admin-user-actions.controller.js';
 import { AdminUserActionsRepository } from './admin-user-actions.repository.js';
 import { AdminUserActionsService } from './admin-user-actions.service.js';
+import { AdminWorkspaceOwnershipController } from './admin-workspace-ownership.controller.js';
+import { AdminWorkspaceOwnershipService } from './admin-workspace-ownership.service.js';
 import { AdminWorkspacesController } from './admin-workspaces.controller.js';
 import { AdminWorkspacesRepository } from './admin-workspaces.repository.js';
 import { AdminWorkspacesService } from './admin-workspaces.service.js';
@@ -25,7 +28,8 @@ import { AuditLogRepository } from './audit-log.repository.js';
 import { AuditLogService } from './audit-log.service.js';
 
 /** The platform admin API (ADR-0007): Admin Mode (UL-544), the audit journal (UL-542)
- * system settings (UL-545), the overview of users and workspaces (UL-564) and the ban (UL-565). */
+ * system settings (UL-545), the overview of users and workspaces (UL-564), the ban (UL-565) and the
+ * transfer of a workspace whose owner is blocked (UL-1097). */
 @Module({
   imports: [
     AccessModule,
@@ -35,11 +39,13 @@ import { AuditLogService } from './audit-log.service.js';
     ImpersonationModule,
     MailModule,
     VoiceModule,
+    WorkspaceModule,
   ],
   controllers: [
     AdminModeController,
     AdminOverviewController,
     AdminUserActionsController,
+    AdminWorkspaceOwnershipController,
     AdminWorkspacesController,
     AuditLogController,
     AdminSettingsController,
@@ -51,6 +57,7 @@ import { AuditLogService } from './audit-log.service.js';
     AdminOverviewService,
     AdminUserActionsRepository,
     AdminUserActionsService,
+    AdminWorkspaceOwnershipService,
     AdminWorkspacesRepository,
     AdminWorkspacesService,
     AdminSettingsService,

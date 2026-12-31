@@ -155,6 +155,19 @@ export class WorkspaceRepository {
   }
 
   /**
+   * The role in the workspace whatever the state of the account, for the target of a removal only
+   * (UL-1097). It gives nobody a right: every access check goes through `AccessService`, where a
+   * blocked account has no role (ADR-0002, rule P-2).
+   */
+  async findMemberRole(workspaceId: string, userId: string): Promise<WsRole | null> {
+    const membership = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true },
+    });
+    return membership?.role ?? null;
+  }
+
+  /**
    * Removes a user from the workspace and, in the same transaction, from everything in it: the
    * project and PRIVATE channel memberships, the channel invitations, their unused invite links and
    * the assignee of their tasks in every project (UL-771). Lock order, the same as
@@ -163,6 +176,9 @@ export class WorkspaceRepository {
    *
    * `lostProjectKeys` are the projects whose reading ended with it (UL-300): every one of the
    * workspace when `readScope` of the role under the lock is `all`, else those they were a member of.
+   *
+   * The actor's account must be active, the removed one may be blocked (UL-1097): its state gives
+   * nothing here, so a ban or an unban at the same moment changes neither the rows nor the outcome.
    */
   removeMember(
     workspaceId: string,
@@ -177,6 +193,8 @@ export class WorkspaceRepository {
         handedOver: { channelId: string; userId: string }[];
         affectedTasks: UnassignedTask[];
         lostProjectKeys: string[];
+        /** The channels the user could read when the removal committed, blocked or not. */
+        readableChannelIds: string[];
         removedAt: Date;
       }
     | 'forbidden'
@@ -208,7 +226,7 @@ export class WorkspaceRepository {
           SELECT wm.role FROM workspace_members wm
           JOIN users u ON u.id = wm.user_id
           WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${id}::uuid
-            AND u.deactivated_at IS NULL
+            AND (u.deactivated_at IS NULL OR wm.user_id <> ${actorIdLower}::uuid)
           ${id === targetIdLower ? Prisma.sql`FOR UPDATE OF wm` : Prisma.sql`FOR SHARE OF wm`}
         `;
         if (membership) roles.set(id, membership.role);
@@ -235,6 +253,20 @@ export class WorkspaceRepository {
         },
         select: { key: true },
         orderBy: { key: 'asc' },
+      });
+      // By the reading rule of ADR-0002 §4, while the project and channel memberships are there.
+      const member = { members: { some: { userId } } };
+      const readableChannels = await tx.channel.findMany({
+        where: {
+          workspaceId,
+          OR: [
+            { type: ChannelType.PUBLIC, project: member },
+            { type: ChannelType.PRIVATE, project: member, ...member },
+            { type: { in: [ChannelType.DM, ChannelType.GROUP] }, ...member },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
       });
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
       const removedAt = await databaseNow(tx);
@@ -284,6 +316,7 @@ export class WorkspaceRepository {
         handedOver,
         affectedTasks,
         lostProjectKeys: lostProjects.map(({ key }) => key),
+        readableChannelIds: readableChannels.map(({ id }) => id),
         removedAt,
       };
     });
@@ -660,7 +693,8 @@ export class WorkspaceRepository {
    * access they had: channel memberships and invitations (so an old invite cannot restore access),
    * the admin role of any PRIVATE channel they were the last admin of (ADR-0002 §6), and the
    * assignee of every project task assigned to them. The membership facts are re-read under row
-   * locks; the outcome is the same as the workspace-level removal for a missing membership.
+   * locks; the outcome is the same as the workspace-level removal for a missing membership. Only the
+   * actor's account must be active: a blocked member is removed like any other one (UL-1097).
    */
   removeProjectMember(
     workspaceId: string,
@@ -701,7 +735,7 @@ export class WorkspaceRepository {
       const adminChannelsBefore = await lockAdminChannels();
 
       await lockActor(tx, actorIdLower);
-      // Active workspace memberships of actor and target. FOR SHARE is enough: this method does
+      // Workspace memberships of the actor, whose account must be active, and the target. FOR SHARE is enough: this method does
       // not change workspace membership, but it must verify it is still there. The order matches
       // workspace member removal (workspace_members before project_members) so the two paths cannot
       // deadlock.
@@ -710,7 +744,7 @@ export class WorkspaceRepository {
         JOIN users u ON u.id = wm.user_id
         WHERE wm.workspace_id = ${workspaceId}::uuid
           AND wm.user_id IN (${actorIdLower}::uuid, ${targetUserIdLower}::uuid)
-          AND u.deactivated_at IS NULL
+          AND (u.deactivated_at IS NULL OR wm.user_id <> ${actorIdLower}::uuid)
         ORDER BY wm.user_id
         FOR SHARE OF wm
       `;
@@ -748,10 +782,7 @@ export class WorkspaceRepository {
         `;
         const [targetMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
           SELECT pm.user_id, pm.role FROM project_members pm
-          JOIN users u ON u.id = pm.user_id
-          WHERE pm.project_id = ${projectId}::uuid
-            AND pm.user_id = ${targetUserIdLower}::uuid
-            AND u.deactivated_at IS NULL
+          WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${targetUserIdLower}::uuid
           FOR UPDATE OF pm
         `;
         actorProjectRole = actorMembership?.role ?? null;

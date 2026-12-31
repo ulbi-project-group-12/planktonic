@@ -111,14 +111,34 @@ someone banned and unbanned within moments may get only the second one.
 - A sign-out ends the sessions, support sign-ins and calls and leaves the account open: the person can
   sign in and join a call again. With `VOICE_ACCESS_PROTOCOL=legacy` one who joins within the moment
   before the job runs is disconnected once more (ADR-0010 §3).
-- Memberships and roles stay. A workspace whose only owner is banned keeps working; its ownership can
-  be transferred only after an unban.
+- Memberships and roles stay, and a banned member can be removed from a workspace, a project and a
+  PRIVATE channel like any other one, by the same people (UL-1097). A workspace whose only owner is
+  banned keeps working; the next section says how it gets another owner.
 - Scheduled messages that come due during the ban become `FAILED` and are not sent by an unban.
 - Sign-in answers `403 auth.account_blocked`, and only after a proven identity (password, passkey or an
   external account). A wrong password, a password reset and a sign-in link answer as for any address.
 - Repeating a ban changes and records nothing, but closes sockets and cancels AI requests again.
 - Audit actions: `admin.user.ban`, `admin.user.unban`, `admin.user.sign_out`. `meta.mailSent: false`
   means mail was off on this server and no letter was queued. Logs hold ids only, never the reason.
+
+## Hand over a workspace whose owner is blocked (UL-1097)
+
+`POST /admin/workspaces/:workspaceId/ownership` with `{ userId, reason }` makes an active member of the
+workspace its owner; the former owner becomes an admin. It needs Admin Mode and a reason of 3 to 500
+characters, and asks for the admin's rights again inside the transaction, like a ban. There is no
+button in the web admin yet.
+
+- It works only while the account of the present owner is blocked. Otherwise it answers
+  `409 admin.workspace_owner_active`: an owner who can sign in transfers the workspace themselves.
+- The owner's row stays locked from that check to the commit, and an unban needs the same row. Of the
+  two at the same moment, either the unban wins and the owner keeps the workspace, or the transfer wins
+  and the account opens as an admin's. An unban after a transfer does not give the workspace back.
+- The new owner must be an active member: `404 workspace.member_not_found`. When the owner changed while
+  the request waited, the answer is `409 workspace.member_changed`; read the workspace again.
+- Naming the present, active owner answers `200` and changes and records nothing, so a repeat is safe.
+- The platform admin gets no role in the workspace.
+- Audit action: `admin.workspace.ownership_transfer`, with the ids of both owners and the reason. Both
+  people get the `workspace:changed` event; no letter is sent.
 
 ## Index a channel for the AI search
 

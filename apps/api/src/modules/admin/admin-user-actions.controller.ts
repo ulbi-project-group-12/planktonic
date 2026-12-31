@@ -17,7 +17,7 @@ import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentSessionId } from '../auth/decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { type AdminHttpRequest, adminRequestFacts } from './admin-request.js';
+import { type CallerRequest, callerOf } from './admin-caller.js';
 import { AdminUserActionsService } from './admin-user-actions.service.js';
 
 const unauthorizedResponse = HttpErrorResponse.pick({
@@ -26,21 +26,10 @@ const unauthorizedResponse = HttpErrorResponse.pick({
   message: true,
 });
 
-type CallerRequest = AdminHttpRequest & { method?: string; originalUrl?: string };
-
 const INVALID = 'Invalid user id or reason';
 const FORBIDDEN =
   'The user is a platform admin, two-factor authentication is not enabled or Admin Mode is not open';
 const NOT_FOUND = 'No such user, or the caller is not a platform admin';
-
-function callerOf(admin: AuthenticatedUser, sessionId: string, request: CallerRequest) {
-  return {
-    userId: admin.id,
-    sessionId,
-    request: adminRequestFacts(request),
-    route: { method: request.method, originalUrl: request.originalUrl },
-  };
-}
 
 /** What a platform admin does to an account (UL-565): in Admin Mode, always with a reason. */
 @Controller('admin/users/:userId')

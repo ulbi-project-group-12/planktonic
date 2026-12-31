@@ -156,6 +156,7 @@ describe('pnpm openapi:export', () => {
       'post /api/admin/users/{userId}/ban Admin_banUser',
       'post /api/admin/users/{userId}/sign-out Admin_signOutUser',
       'post /api/admin/users/{userId}/unban Admin_unbanUser',
+      'post /api/admin/workspaces/{workspaceId}/ownership Admin_transferWorkspace',
       'post /api/ai/requests AiRequest_create',
       'post /api/ai/requests/{requestId}/cancel AiRequest_cancel',
       'post /api/auth/apple Auth_appleSignIn',

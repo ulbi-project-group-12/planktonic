@@ -1,7 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { AdminSignOutUserResponse, AdminUserDetailsResponse } from '@app/contracts';
-import { platformVerdict } from '../../core/access/access.service.js';
-import { platformRefusal } from '../../core/access/platform-refusal.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MailService } from '../../core/mail/mail.service.js';
@@ -11,18 +9,10 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { AiRequestsService } from '../ai/ai-requests.service.js';
 import { ImpersonationService } from '../impersonation/impersonation.service.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
-import type { AdminRequestFacts } from './admin-mode.service.js';
+import { type AdminCaller as Caller, checkLockedCaller } from './admin-caller.js';
 import { AdminOverviewRepository } from './admin-overview.repository.js';
 import { userCard } from './admin-overview.service.js';
 import { AdminUserActionsRepository, type LockedUser } from './admin-user-actions.repository.js';
-
-interface Caller {
-  userId: string;
-  sessionId: string;
-  request: AdminRequestFacts;
-  /** Only for a refusal that hides the route: it names the path, as for a path nobody serves. */
-  route: { method?: string; originalUrl?: string };
-}
 
 interface EndedSessions {
   /** How many live sessions of the user this call ended, support sign-ins not counted. */
@@ -140,22 +130,8 @@ export class AdminUserActionsService {
   }
 
   /**
-   * The guard let the request in, but the admin may have lost the role, the second factor, Admin
-   * Mode or the session since: asked again under the lock, with the guard's own answers.
-   */
-  private async checkCaller(
-    tx: Prisma.TransactionClient,
-    { userId, sessionId, route }: Caller,
-  ): Promise<void> {
-    const caller = await this.repository.lockCaller(tx, userId, sessionId);
-    if (!caller) throw apiError(401, 'auth.unauthorized');
-    const verdict = platformVerdict('platform.users.manage', caller);
-    if (verdict !== 'granted') throw platformRefusal(verdict, route);
-  }
-
-  /**
-   * The user, locked, after the admin (`checkCaller`). Another platform admin, and the caller, are out of reach here: the role is
-   * revoked first, on the server (ADR-0007 §2). Read under the lock, so of a ban and a grant of the
+   * The user, locked, after the admin (`checkLockedCaller`). Another platform admin, and the
+   * caller, are out of reach here: the role is revoked first, on the server (ADR-0007 §2). Read under the lock, so of a ban and a grant of the
    * role that race, the second one is refused.
    */
   private async lockTarget(
@@ -163,7 +139,7 @@ export class AdminUserActionsService {
     userId: string,
     caller: Caller,
   ): Promise<LockedUser> {
-    await this.checkCaller(tx, caller);
+    await checkLockedCaller(this.repository, tx, 'platform.users.manage', caller);
     const user = await this.repository.lockUser(tx, userId);
     if (!user) throw apiError(404, 'admin.user_not_found');
     if (user.platformRole !== null) throw apiError(403, 'admin.user_protected');

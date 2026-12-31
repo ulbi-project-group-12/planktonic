@@ -194,6 +194,16 @@ export class WorkspaceService {
     return WorkspacePresenceResponseSchema.parse({ onlineUserIds });
   }
 
+  /**
+   * To somebody who may not remove the member. The member lists hide a blocked one, so the answer is
+   * the one about a person who left: it must not tell that the account is blocked (rule P-4).
+   */
+  private async removalRefusal(workspaceId: string, targetUserId: string) {
+    return (await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId))
+      ? apiError(403, 'workspace.member_remove_forbidden')
+      : apiError(404, 'workspace.member_not_found');
+  }
+
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {
     const actor = { id: actorId };
     const userId = targetUserId.toLowerCase();
@@ -205,10 +215,11 @@ export class WorkspaceService {
         throw apiError(404, 'workspace.not_found');
       }
       const workspaceId = ws.id;
-      const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
+      // A member whose account is blocked is removed like any other one (UL-1097).
+      const targetRole = await this.repository.findMemberRole(workspaceId, targetUserId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
       if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
-        throw apiError(403, 'workspace.member_remove_forbidden');
+        throw await this.removalRefusal(workspaceId, targetUserId);
       }
 
       // What the user may read here before the removal: `channel:removed` lists only channels from
@@ -225,13 +236,16 @@ export class WorkspaceService {
       );
       return { workspace: ws, readableBefore: before, outcome: removed };
     });
-    if (outcome === 'forbidden') throw apiError(403, 'workspace.member_remove_forbidden');
+    if (outcome === 'forbidden') throw await this.removalRefusal(workspace.id, targetUserId);
     if (outcome === 'conflict') {
       throw apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
       });
     }
-    if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
+    // Joined with those read under the locks, as for a project: a blocked member reads nothing by
+    // the access rule, and may be unblocked and back before this removal ends.
+    const lost = [...new Set([...(readableBefore ?? []), ...outcome.readableChannelIds])];
+    if (lost.length > 0) await this.announceLostChannels(workspace.id, userId, lost);
     // Voice revocations for every workspace channel committed with the membership removal and
     // are executed durably by the worker (UL-767); no post-commit voice list is needed.
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);

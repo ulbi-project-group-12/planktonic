@@ -269,7 +269,8 @@
     "admin": {
       "user_not_found": "There is no such user.",
       "user_protected": "A platform admin cannot be banned or signed out here.",
-      "workspace_not_found": "There is no such workspace."
+      "workspace_not_found": "There is no such workspace.",
+      "workspace_owner_active": "The owner's account is not blocked: they can transfer the workspace themselves."
     },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
