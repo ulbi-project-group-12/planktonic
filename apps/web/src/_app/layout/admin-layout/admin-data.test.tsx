@@ -2,16 +2,17 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { AdminUsersPage } from '@/_pages/admin/users';
+import { AdminUserPage, AdminUsersPage } from '@/_pages/admin/users';
 import { AdminWorkspacesPage } from '@/_pages/admin/workspaces';
 import { createQueryClient, getAdminModeQueryKey } from '@/shared/api';
-import { createAdminHandlers, mockAdminUser } from '@/shared/api-mocks';
+import { createAdminHandlers, MOCK_ADMIN_CODE, mockAdminUser } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
 import { AdminAccess } from './admin-access';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/admin/users',
+  useParams: () => ({ userId: '019a8f00-0000-7000-8000-cc0000000002' }),
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -288,5 +289,46 @@ describe('the admin screens behind the gate', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Turn on two-factor authentication to open the platform admin.',
     );
+  });
+
+  it('asks for the code when the mode ended before a block, and keeps the typed reason', async () => {
+    openMode();
+    renderWithApi(
+      <AdminAccess>
+        <AdminUserPage />
+      </AdminAccess>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Block' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Spam in channels');
+
+    // The mode closed on the server: the action is refused and the code screen comes back.
+    server.use(...createAdminHandlers({ role: 'platform_admin' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Block' }));
+    const code = await screen.findByLabelText(/Authentication code/);
+    expect(screen.queryByText('boris.with.a.rather', { exact: false })).not.toBeInTheDocument();
+
+    await userEvent.type(code, MOCK_ADMIN_CODE);
+    await userEvent.click(screen.getByRole('button', { name: 'Enter Admin Mode' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Block' }));
+
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Spam in channels');
+  });
+
+  it('shows the not-found page when the role is gone at the press of Block', async () => {
+    openMode();
+    renderWithApi(
+      <AdminAccess>
+        <AdminUserPage />
+      </AdminAccess>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Block' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Spam');
+
+    server.use(...createAdminHandlers());
+    await userEvent.click(screen.getByRole('button', { name: 'Block' }));
+
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    expect(screen.queryByText('Boris Unverified')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

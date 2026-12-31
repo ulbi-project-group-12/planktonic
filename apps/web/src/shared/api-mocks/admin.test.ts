@@ -18,6 +18,7 @@ import {
   MOCK_ADMIN_CODE,
   MOCK_ADMIN_RATE_LIMITED_CODE,
   mockAdminUser,
+  mockAdminWorkspace,
 } from '.';
 import { server } from '../api-mocks-node';
 
@@ -423,4 +424,59 @@ it('answers 404 with its code for a record that does not exist', async () => {
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toMatchObject({ code });
   }
+});
+
+it('bans, unbans and signs out as the api does', async () => {
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      users: [mockAdminUser(1), mockAdminUser(2, { platformRole: 'PLATFORM_ADMIN' })],
+    }),
+  );
+  await enterMode();
+  const act = async (n: number, action: string, reason = 'Spam') => {
+    const response = await adminFetch(`/admin/users/${mockAdminUser(n).id}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+
+  expect((await act(1, 'ban', '  ')).status).toBe(400);
+  expect((await act(1, 'ban')).body).toMatchObject({ deactivationReason: 'Spam' });
+  // A repeat changes and journals nothing.
+  expect((await act(1, 'ban', 'Again')).body).toMatchObject({ deactivationReason: 'Spam' });
+  expect((await act(1, 'unban')).body).toMatchObject({ deactivatedAt: null });
+  expect((await act(1, 'sign-out')).body).toEqual({ revokedCount: 0 });
+  expect((await act(2, 'sign-out')).body).toMatchObject({ code: 'admin.user_protected' });
+  expect((await act(3, 'ban')).body).toMatchObject({ code: 'admin.user_not_found' });
+  expect(await audit('?action=admin.user.*')).toHaveLength(3);
+});
+
+it('counts the blocked and marks the owner after a block and an unblock, once each', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+  const clara = mockAdminUser(3).id;
+  const state = async () => {
+    const stats = AdminStatsResponseSchema.parse(await (await adminFetch('/admin/stats')).json());
+    const acme = AdminWorkspaceDetailsResponseSchema.parse(
+      await (await adminFetch(`/admin/workspaces/${mockAdminWorkspace(1).id}`)).json(),
+    );
+    return {
+      deactivated: stats.users.deactivated,
+      owner: acme.owners.find((owner) => owner.id === clara)?.deactivatedAt,
+    };
+  };
+  const act = (action: string) =>
+    adminFetch(`/admin/users/${clara}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'Appeal' }),
+    });
+
+  await act('unban');
+  await act('unban');
+  expect(await state()).toEqual({ deactivated: 0, owner: null });
+  await act('ban');
+  await act('ban');
+  expect(await state()).toEqual({ deactivated: 1, owner: expect.any(String) as string });
 });

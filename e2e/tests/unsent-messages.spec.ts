@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
+import {
+  chooseChannelAction,
+  messageRow,
+  openOwnerApi,
+  openSeedUserApi,
+  sendMessage,
+} from '../support/channel-scenario.js';
 import { loginAsSeedUser, submitPasswordLogin } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
@@ -126,5 +133,60 @@ test('messages of two tabs whose session ended come back once after signing in i
       await expect(row).toHaveCount(1);
       await expect(row.getByRole('button', { name: retryName })).toHaveCount(0);
     }
+  }
+});
+
+/**
+ * UL-1021: a leave deletes what is unsent in the channel. After a new invitation neither the tab that
+ * left nor another one brings it back.
+ */
+test('an unsent message is deleted with the channel that is left, in both tabs', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { member } = seedUsers;
+  const body = `ul1021-${randomUUID()}`;
+  const ownerApi = await openOwnerApi(baseURL!);
+  const memberApi = await openSeedUserApi(baseURL!, member);
+  try {
+    const memberId = await memberApi.userId();
+    const channel = await ownerApi.createChannel('PRIVATE');
+    const join = async () => {
+      await memberApi.acceptInvite(channel.id, await ownerApi.createInvite(channel.id, memberId));
+    };
+    await join();
+    await loginAsSeedUser(page, member);
+    await page.goto(channel.path);
+    const composer = page.getByLabel(t('chat.composer.label'), { exact: true });
+    await expect(composer).toBeEditable();
+
+    const messagesUrl = `**/api/channels/${channel.id}/messages`;
+    await page.route(messagesUrl, (route) =>
+      route.request().method() === 'POST' ? route.abort('connectionrefused') : route.fallback(),
+    );
+    await composer.fill(body);
+    await page.getByRole('button', { name: t('chat.composer.send') }).click();
+    const retry = { name: t('common.actions.retry') };
+    await expect(messageRow(page, body).getByRole('button', retry)).toBeVisible();
+    await page.unroute(messagesUrl);
+
+    await chooseChannelAction(page, t('channel.leave.button'));
+    const dialog = page.getByRole('dialog', { name: t('channel.leave.title') });
+    await expect(dialog.getByText(t('channel.leave.unsentMessages', { count: '1' }))).toBeVisible();
+    await dialog.getByRole('button', { name: t('channel.leave.confirm'), exact: true }).click();
+    await expect(page).not.toHaveURL((url) => url.pathname === channel.path);
+
+    await join();
+    const neighbour = await context.newPage();
+    for (const tab of [page, neighbour]) {
+      await tab.goto(channel.path);
+      // By the time a tab has stored and confirmed a message of its own, it has settled what it
+      // found in the storage.
+      await sendMessage(tab, `ul1021-${randomUUID()}`);
+      await expect(messageRow(tab, body)).toHaveCount(0);
+    }
+  } finally {
+    await Promise.all([ownerApi.dispose(), memberApi.dispose()]);
   }
 });

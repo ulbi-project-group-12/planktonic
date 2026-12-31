@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
+import { useEffect, useRef } from 'react';
 import {
   AdminLink,
   AdminLoadError,
@@ -15,20 +16,33 @@ import {
 } from '@/entities/platform-admin';
 import { getApiErrorCode, useAdminUser } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Chip, Typography } from '@/shared/ui';
+import { Alert, Chip, Typography } from '@/shared/ui';
+import { OvertakenAnswerError, readUserCard } from '../model/admin-user-cache';
+import { UserActions } from './user-actions';
 import { UserBadges } from './user-badges';
 
 const ROLE_LABELS = { OWNER: 'roleOwner', ADMIN: 'roleAdmin', MEMBER: 'roleMember' } as const;
 
-/** One user's card (UL-564). Reading it is journaled (`admin.user.view`). No actions here. */
+/** One user's card (UL-564). Reading it is journaled (`admin.user.view`). */
 export function AdminUserPage() {
   const t = useTranslations('admin.users');
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
   const { userId } = useParams<{ userId: string }>();
-  const user = useAdminUser(userId, { query: ON_DEMAND_READ });
+  const user = useAdminUser(userId, {
+    query: { ...ON_DEMAND_READ, queryFn: readUserCard(userId) },
+  });
+  const overtaken = user.error instanceof OvertakenAnswerError;
   const missing = getApiErrorCode(user.error)?.code === 'admin.user_not_found';
   const data = missing ? undefined : user.data;
+  /** An action found the user deleted: the buttons that had the focus are gone with the card. */
+  const goneRef = useRef(false);
+  const goneTextRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!missing || !goneRef.current) return;
+    goneRef.current = false;
+    goneTextRef.current?.focus();
+  }, [missing]);
 
   const when = (value: string) => format.dateTime(new Date(value), 'dateTime');
   const yesNo = (value: boolean) => (value ? tCommon('yes') : tCommon('no'));
@@ -52,8 +66,15 @@ export function AdminUserPage() {
         )
       }
     >
-      {missing ? <NoSuchRecord text={t('notFound')} /> : null}
-      {user.error && !missing ? (
+      {missing ? (
+        <div ref={goneTextRef} tabIndex={-1}>
+          <NoSuchRecord text={t('notFound')} />
+        </div>
+      ) : null}
+      {overtaken ? (
+        <Alert palette="warning" title={t('overtaken')} description={t('overtakenHint')} />
+      ) : null}
+      {user.error && !missing && !overtaken ? (
         <AdminLoadError
           error={user.error}
           onRetry={() => void user.refetch({ cancelRefetch: false })}
@@ -63,13 +84,27 @@ export function AdminUserPage() {
 
       {data ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <UserBadges platformRole={data.platformRole} deactivatedAt={data.deactivatedAt} />
-            {data.deactivatedAt === null ? null : (
-              <Typography size="caption" color="text-secondary">
-                {t('deactivatedSince', { date: when(data.deactivatedAt) })}
-              </Typography>
-            )}
+          <div className="flex flex-col gap-2">
+            {/* Two lines on a phone: a block adds them, and nothing under them may move. */}
+            <div className="flex min-h-12 flex-wrap content-center items-center gap-2 desktop-s:min-h-6">
+              <UserBadges platformRole={data.platformRole} deactivatedAt={data.deactivatedAt} />
+              {data.deactivatedAt === null ? null : (
+                <Typography size="caption" color="text-secondary">
+                  {t('deactivatedSince', { date: when(data.deactivatedAt) })}
+                </Typography>
+              )}
+            </div>
+            {/* The api refuses both for a platform admin, and so for oneself: no buttons. */}
+            {data.platformRole === null && !data.sessions.some((session) => session.current) ? (
+              <UserActions
+                key={data.id}
+                user={data}
+                readAt={user.dataUpdatedAt}
+                onGone={() => {
+                  goneRef.current = true;
+                }}
+              />
+            ) : null}
           </div>
           <div className="grid grid-cols-1 items-start gap-4 desktop-s:grid-cols-2">
             <CardBlock title={t('account')}>
@@ -150,6 +185,15 @@ export function AdminUserPage() {
                 </ul>
               )}
             </CardBlock>
+
+            {/* Last: it comes and goes with a block, and nothing under it can be moved. */}
+            {data.deactivatedAt === null || data.deactivationReason === null ? null : (
+              <CardBlock title={t('blockReason')}>
+                <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
+                  {data.deactivationReason}
+                </Typography>
+              </CardBlock>
+            )}
           </div>
         </>
       ) : null}
