@@ -65,8 +65,8 @@ function board(columns: Partial<Record<TaskStatus, BoardTask[]>>): BoardResponse
   };
 }
 
-function Board({ data }: { data: BoardResponse }) {
-  return <KanbanBoard board={data} workspaceSlug="alpha-team" projectKey="WEB" />;
+function Board({ data, isShown }: { data: BoardResponse; isShown?: (task: BoardTask) => boolean }) {
+  return <KanbanBoard board={data} workspaceSlug="alpha-team" projectKey="WEB" isShown={isShown} />;
 }
 
 function column(name: string) {
@@ -149,9 +149,9 @@ const reviewId = start.columns[2]?.id;
 const doneId = start.columns[3]?.id;
 
 /** The board as the page shows it: read from the api, so a re-read changes the screen. */
-function LiveBoard() {
+function LiveBoard({ isShown }: { isShown?: (task: BoardTask) => boolean }) {
   const { data } = useBoard('alpha-team', 'WEB');
-  return data ? <Board data={data} /> : null;
+  return data ? <Board data={data} isShown={isShown} /> : null;
 }
 
 /** `LiveBoard` of a project the test chooses. */
@@ -761,6 +761,32 @@ describe('dropping a card between two cards (UL-297)', () => {
     over(cardLink(/Task 2/), 200, 'drop');
 
     expect(lines(container)).toEqual([]);
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(api.moves).toEqual([
+        {
+          taskKey: 'WEB-1',
+          body: { toColumnId: todoId, beforeId: b.id, afterId: c.id, version: 3 },
+        },
+      ]);
+    });
+  });
+
+  it('draws only the cards the page lets through and still moves on the whole board', async () => {
+    const api = serve(accepted);
+    api.current = three;
+    renderWithApi(<LiveBoard isShown={({ id }) => id !== b.id} />);
+    await screen.findByRole('link', { name: /Task 1/ });
+    expect(screen.queryByRole('link', { name: /Task 2/ })).not.toBeInTheDocument();
+    expect(within(region('To do')).getByText('2 tasks')).toBeInTheDocument();
+    layOutCards();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+
+    // Above «Task 3» on the screen: between it and the hidden «Task 2», where the api expects it.
+    drag('dragstart', cardLink(/Task 1/));
+    over(cardLink(/Task 3/), 118, 'dragenter');
+    over(cardLink(/Task 3/), 118);
+    over(cardLink(/Task 3/), 118, 'drop');
     vi.useRealTimers();
     await waitFor(() => {
       expect(api.moves).toEqual([

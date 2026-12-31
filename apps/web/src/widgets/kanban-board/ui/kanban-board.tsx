@@ -2,7 +2,7 @@
 
 import { type ComponentProps, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
+import type { BoardColumnWithTasks, BoardResponse, BoardTask } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
 import {
   DraggableTask,
@@ -21,6 +21,12 @@ interface KanbanBoardProps {
   board: BoardResponse;
   workspaceSlug: string;
   projectKey: string;
+  /**
+   * Which cards to draw (the page's filters, UL-302); without it, all. Only the drawing: a move is
+   * always worked out on the whole board, so a drop above a card names its real neighbour, also a
+   * hidden one, and «the bottom» is the end of the whole column.
+   */
+  isShown?: (task: BoardTask, column: BoardColumnWithTasks) => boolean;
 }
 
 /**
@@ -30,7 +36,12 @@ interface KanbanBoardProps {
  * menu (UL-203). It stands there at once and goes back when the server does not take the move
  * (UL-298).
  */
-export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: KanbanBoardProps) {
+export function KanbanBoard({
+  board: readBoard,
+  workspaceSlug,
+  projectKey,
+  isShown,
+}: KanbanBoardProps) {
   const t = useTranslations('task');
   const { board, move, pendingTaskKeys, landed, failures, retry, dismiss } = useMoveTask(
     workspaceSlug,
@@ -162,6 +173,7 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
           <KanbanColumn
             key={column.id}
             column={column}
+            tasks={isShown ? column.tasks.filter((task) => isShown(task, column)) : column.tasks}
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
             boardId={boardId}
@@ -244,6 +256,8 @@ function showColumn(column: Element, scrolledAtPickup: number) {
 
 interface KanbanColumnProps {
   column: BoardColumnWithTasks;
+  /** The cards of the column that are drawn. */
+  tasks: BoardTask[];
   workspaceSlug: string;
   projectKey: string;
   boardId: string;
@@ -256,6 +270,7 @@ interface KanbanColumnProps {
 
 function KanbanColumn({
   column,
+  tasks,
   workspaceSlug,
   projectKey,
   boardId,
@@ -280,17 +295,17 @@ function KanbanColumn({
           {name}
         </Typography>
         <Typography as="span" size="caption" color="text-secondary">
-          {t('board.taskCount', { count: column.tasks.length })}
+          {t('board.taskCount', { count: tasks.length })}
         </Typography>
       </header>
-      {column.tasks.length === 0 ? (
+      {tasks.length === 0 ? (
         <Typography size="caption" color="text-secondary" className="px-1 py-4 text-center">
-          {t('board.emptyColumn')}
+          {column.tasks.length === 0 ? t('board.emptyColumn') : t('board.filters.noneInColumn')}
         </Typography>
       ) : (
         // The items touch and reach into the column's padding (`DraggableTask`).
         <ol className="-my-1 flex flex-col">
-          {column.tasks.map((task) => (
+          {tasks.map((task) => (
             <DraggableTask
               key={task.id}
               // The pseudo element: the line of a drop beside no card, under the last one.

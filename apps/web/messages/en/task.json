@@ -61,6 +61,30 @@
     "refreshFailed": "Couldn’t refresh the board",
     "refreshFailedHint": "Showing the last loaded board. Check your connection and try again.",
     "backToProject": "Back to project",
+    "filters": {
+      "label": "Board filters",
+      "assignee": "Assignee",
+      "everyone": "Everyone",
+      "noAssignee": "No assignee",
+      "notInProject": "Not in this project",
+      "unnamed": "Chosen member",
+      "loading": "Loading…",
+      "priority": "Priority: {value}",
+      "anyPriority": "Any priority",
+      "priorityCount": "Priorities: {count}",
+      "due": "Due date",
+      "anyDue": "Any due date",
+      "dueOptions": {
+        "overdue": "Overdue",
+        "today": "Today",
+        "week": "This week",
+        "none": "No due date"
+      },
+      "reset": "Reset",
+      "noneInColumn": "Nothing matches",
+      "noneOnBoard": "No tasks match the filters",
+      "reloadMembers": "Reload members"
+    },
     "move": {
       "failed": "Couldn’t move {key}",
       "noAnswer": "No answer from the server. Check your connection: the move may not have been saved.",
