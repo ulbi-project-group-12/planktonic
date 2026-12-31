@@ -33,6 +33,7 @@ import {
   hasDraftFiles,
   isSameMessage,
   noteDraftFiles,
+  noteThreadChannel,
   requestToName,
   type ScheduleAttempt,
   setChannelDraft,
@@ -396,6 +397,9 @@ export function MessageComposer({
       visitRef.current = null;
     };
   }, [draftKey]);
+  useLayoutEffect(() => {
+    if (draftKey !== channelId) noteThreadChannel(draftKey, channelId);
+  }, [draftKey, channelId]);
   const hasFiles = uploads.length > 0;
   useLayoutEffect(() => {
     noteDraftFiles(draftKey, hasFiles);

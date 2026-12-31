@@ -28,6 +28,8 @@ const TAB_LOCK_PREFIX = `${PRODUCT_SLUG}_outbox_tab_`;
 export interface StoredSend {
   readonly clientMsgId: string;
   readonly channelId: string;
+  /** For a reply, whose `channelId` is the key of its thread: the channel. Missing in old records. */
+  readonly threadIn?: string;
   readonly userId: string;
   readonly tabId: string;
   /**

@@ -20,6 +20,16 @@ describe('Modal', () => {
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Удалить канал?');
   });
 
+  it('is described by the element it is given', () => {
+    renderRu(
+      <Modal isShown title="Удалить канал?" descriptionId="why">
+        <p id="why">Навсегда.</p>
+        <p>Не описание</p>
+      </Modal>,
+    );
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Навсегда.');
+  });
+
   it('renders a visually hidden title when title is not given', () => {
     renderRu(<Modal isShown>Тело модалки</Modal>);
     expect(screen.getByText('Диалог')).toBeInTheDocument();

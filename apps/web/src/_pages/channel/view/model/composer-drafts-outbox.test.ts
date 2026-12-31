@@ -235,6 +235,47 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(seen('changed')).toBeUndefined();
   });
 
+  describe('a leave of the channel (UL-1021)', () => {
+    const THREAD = `thread:${ID_C}`;
+    const failure = { retryable: true, reason: 'offline' } as const;
+
+    it('takes the stored copies too, also of a reply whose thread was not opened since', async () => {
+      const first = await openPage();
+      first.drafts.noteThreadChannel(THREAD, CHANNEL.toUpperCase());
+      first.drafts.addPendingChannelSend(THREAD, pending(ID_A, 'a reply', 100));
+      first.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'hello', 200));
+      first.drafts.failPendingChannelSend(CHANNEL, ID_B, failure);
+      first.drafts.addPendingChannelSend(OTHER_CHANNEL, pending(ID_C, 'elsewhere', 300));
+      await closePage(first);
+
+      const second = await openPage();
+      const { deleteUnsent } = await import('./unsent');
+      expect(Object.keys(second.drafts.composerDraftsStore.getState().pendingSends)).toHaveLength(
+        3,
+      );
+      deleteUnsent(CHANNEL);
+      expect(bodies(await second.api.readStoredSends())).toEqual(['elsewhere']);
+      expect(second.drafts.getPendingChannelSend(THREAD, ID_A)).toBeUndefined();
+      await closePage(second);
+
+      const third = await openPage();
+      expect(third.drafts.getPendingChannelSend(CHANNEL, ID_B)).toBeUndefined();
+      expect(third.drafts.getPendingChannelSend(OTHER_CHANNEL, ID_C)).toBeDefined();
+    });
+
+    it('leaves the message of another open tab to that tab', async () => {
+      const other = await openPage();
+      other.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'of the other tab', 100));
+      await other.api.readStoredSends();
+      stubLiveTabs([other.api.OUTBOX_TAB_ID]);
+      const mine = await openPage();
+      const { deleteUnsent } = await import('./unsent');
+      mine.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'mine', 200));
+      deleteUnsent(CHANNEL);
+      expect(bodies(await mine.api.readStoredSends())).toEqual(['of the other tab']);
+    });
+  });
+
   it('drops a send from storage once it is confirmed or removed by the user', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed', 100));

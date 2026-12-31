@@ -110,6 +110,23 @@ let restoreDone = false;
 /** Set while a store update must not reach IndexedDB (a session reset, a restore). */
 let mirrorSuspended = false;
 
+/**
+ * The channel (lower-case) of each thread that had a composer here or an unsent reply in storage: the
+ * key of a thread's draft does not name it. Ids only, and a thread never changes its channel.
+ */
+const channelOfThread = new Map<string, string>();
+
+/** Notes which channel the drafts and the sends under this key of a thread belong to. */
+export function noteThreadChannel(threadKey: string, channelId: string): void {
+  channelOfThread.set(threadKey, channelId.toLowerCase());
+}
+
+/** Tells the draft keys of the channel: its own, however the address spells it, and its threads'. */
+export function draftKeysOf(channelId: string): (draftKey: string) => boolean {
+  const id = channelId.toLowerCase();
+  return (draftKey) => draftKey.toLowerCase() === id || channelOfThread.get(draftKey) === id;
+}
+
 function withoutMirror(update: () => void): void {
   mirrorSuspended = true;
   try {
@@ -162,7 +179,9 @@ function saveSend(owner: string, channelId: string, row: OutgoingMessage): void 
   // Storage may let this page take the closed page's copy over now.
   const late = unclaimed.get(key);
   if (late) void claimStoredSend(late);
-  void saveStoredSend({ clientMsgId: key, channelId, userId: owner, row }, () =>
+  const threadIn = channelOfThread.get(channelId);
+  const send = { clientMsgId: key, channelId, userId: owner, row };
+  void saveStoredSend(threadIn === undefined ? send : { ...send, threadIn }, () =>
     sessionResets === resets
       ? hasPendingChannelSend(channelId, key)
       : sessionStore.getState().signedOut !== true,
@@ -284,6 +303,7 @@ export async function restorePendingSends(userId: string): Promise<void> {
       // This page's own records come back too: after a session reset (an expired session, the
       // same account signing in again) the store was emptied but the sends are still unsent.
       comeBack.push({ ...send, row: send.row });
+      if (typeof send.threadIn === 'string') noteThreadChannel(send.channelId, send.threadIn);
     }
   }
   comeBack.sort((a, b) => a.row.createdAt - b.row.createdAt);
@@ -429,17 +449,24 @@ export function requestToName(
 }
 
 /** The drafts that have files beside the text in an open composer. The files themselves live there. */
-const draftsWithFiles = new Set<string>();
+const draftsWithFiles = createStore<ReadonlySet<string>>()(() => new Set());
 
 /** Notes whether the open composer of this draft holds files, whatever their state. */
 export function noteDraftFiles(draftKey: string, hasFiles: boolean): void {
-  if (hasFiles) draftsWithFiles.add(draftKey);
-  else draftsWithFiles.delete(draftKey);
+  const before = draftsWithFiles.getState();
+  if (before.has(draftKey) === hasFiles) return;
+  const others = [...before].filter((key) => key !== draftKey);
+  draftsWithFiles.setState(new Set(hasFiles ? [...others, draftKey] : others), true);
 }
 
 /** Whether the draft has files now, also in a composer opened after the asking one was closed. */
 export function hasDraftFiles(draftKey: string): boolean {
-  return draftsWithFiles.has(draftKey);
+  return draftsWithFiles.getState().has(draftKey);
+}
+
+/** Whether an open composer whose draft key `isOne` holds files, followed as they come and go. */
+export function useHasFilesIn(isOne: (draftKey: string) => boolean): boolean {
+  return useStore(draftsWithFiles, (keys) => [...keys].some(isOne));
 }
 
 /** The unsettled scheduling of one draft, if any. */
