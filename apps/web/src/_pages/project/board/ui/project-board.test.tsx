@@ -418,6 +418,55 @@ describe('board filters (UL-302)', () => {
     expect(screen.getByText('Reset').closest('button')).toHaveClass('invisible');
   });
 
+  it('keeps the focus on the filters after Reset, on the assignee field', async () => {
+    const user = userEvent.setup();
+    await open('assignee=none');
+    await screen.findByRole('button', { name: 'Assignee No assignee' });
+    screen.getByRole('button', { name: 'Reset' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Assignee Everyone' })).toHaveFocus();
+  });
+
+  it('gives the focus to the priority while the members are still being read', async () => {
+    const user = userEvent.setup();
+    nativeReplace({ __NA: true }, '', `${PATH}?assignee=none`);
+    server.use(
+      http.get(url, () => HttpResponse.json(boardWith([[free], [], [], []]))),
+      http.get(`/api/workspaces/${SLUG}/projects/${KEY}/assignees`, async () => {
+        await delay('infinite');
+        return HttpResponse.json([]);
+      }),
+    );
+    renderWithApi(<ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />);
+    await screen.findByRole('region', { name: 'Project board' });
+    // Nothing to choose from yet.
+    expect(screen.getByRole('button', { name: 'Assignee Loading…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('button', { name: /^Priority:/ })).toHaveFocus();
+  });
+
+  it('puts the filters above what comes and goes by itself', async () => {
+    let failing = false;
+    server.use(
+      http.get(url, () =>
+        failing
+          ? HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'No', error: 'No' },
+              { status: 500 },
+            )
+          : HttpResponse.json(boardWith()),
+      ),
+    );
+    const { queryClient } = renderWithApi(<ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />);
+    const filters = await screen.findByRole('group', { name: 'Board filters' });
+    failing = true;
+    await act(() => queryClient.invalidateQueries());
+    const failed = await screen.findByText('Couldn’t refresh the board');
+    for (const below of [failed, screen.getByText('No tasks yet')]) {
+      expect(filters.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  });
+
   it('keeps a filter for somebody who is not in the project and shows no cards', async () => {
     await open(`assignee=${GONE}`);
     expect(shown()).toEqual([]);

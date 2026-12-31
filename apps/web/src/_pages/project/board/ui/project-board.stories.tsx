@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { HttpResponse, http } from 'msw';
+import { delay, HttpResponse, http } from 'msw';
 import type { BoardResponse, BoardTask } from '@app/contracts';
 import { startApiMocks } from '@/shared/api-mocks';
 import { ProjectBoard } from './project-board';
@@ -76,11 +76,14 @@ const meta = {
   parameters: { layout: 'fullscreen', ...at({}) },
   args: { workspaceSlug: 'alpha-team', projectKey: 'WEB' },
   loaders: [
-    async () => {
+    async ({ parameters }) => {
       await startApiMocks({
         workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
         handlers: [
-          http.get('*/api/workspaces/:slug/projects/:key/board', () => HttpResponse.json(board())),
+          http.get('*/api/workspaces/:slug/projects/:key/board', async () => {
+            if (parameters.neverAnswers) await delay('infinite');
+            return HttpResponse.json(board());
+          }),
           http.get('*/api/workspaces/:slug/projects/:key/assignees', () =>
             HttpResponse.json([ann]),
           ),
@@ -95,6 +98,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const NoFilters: Story = {};
+
+export const Loading: Story = { parameters: { neverAnswers: true } };
 
 export const Filtered: Story = {
   parameters: at({ assignee: ann.id, priority: 'HIGH,URGENT', due: 'week' }),

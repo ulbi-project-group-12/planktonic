@@ -51,6 +51,7 @@ export function BoardFilterPanel({
   const t = useTranslations('task.board.filters');
   const tPriority = useTranslations('task.priority');
   const assigneeId = useId();
+  const priorityId = useId();
   const dueId = useId();
   const members = useTaskListAssignees(workspaceSlug, projectKey);
   const { assignee, priorities, due } = filters;
@@ -103,6 +104,7 @@ export function BoardFilterPanel({
       <Dropdown>
         <DropdownTrigger>
           <button
+            id={priorityId}
             type="button"
             aria-label={t('priority', {
               value:
@@ -168,6 +170,8 @@ export function BoardFilterPanel({
         className={cn('h-10 justify-self-start', !hasBoardFilters(filters) && 'invisible')}
         onClick={() => {
           onChange(() => NO_FILTERS);
+          // The button is about to hide: the focus goes to the first field, not to <body>.
+          document.getElementById(members.isPending ? priorityId : assigneeId)?.focus();
         }}
       >
         {t('reset')}

@@ -36,6 +36,10 @@ describe('the address of the board filters (UL-302)', () => {
     expect(decodeURIComponent(query)).toBe(`assignee=${ANN}&priority=HIGH,URGENT&due=week`);
   });
 
+  it('reads a user id written in capitals', () => {
+    expect(parse(`assignee=${ANN.toUpperCase()}`).assignee).toBe(ANN);
+  });
+
   it('drops unknown values and reads "none"', () => {
     expect(parse('assignee=nobody&priority=NOW,low&due=tomorrow')).toEqual(NO_FILTERS);
     expect(parse('assignee=none&priority=NOW,LOW&due=none')).toEqual({

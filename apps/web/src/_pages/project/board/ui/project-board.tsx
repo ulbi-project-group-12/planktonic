@@ -101,6 +101,26 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
         </Typography>
       </div>
 
+      {/* Above all that comes and goes by itself, so the controls never move (UL-836). */}
+      <div className="flex flex-col gap-2">
+        <BoardFilterPanel
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          filters={filters}
+          onChange={setFilters}
+        />
+        {/* Always there, with its room: what comes here moves nothing. Two lines on a phone, where
+            larger text does not fit one. */}
+        <Typography
+          as="p"
+          size="caption"
+          color="text-secondary"
+          role="status"
+          className="min-h-[2lh] mobile-l:min-h-[1lh]"
+        >
+          {nothingShown ? t('board.filters.noneOnBoard') : null}
+        </Typography>
+      </div>
       {board.isError ? (
         <Alert
           palette="warning"
@@ -127,24 +147,6 @@ export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
           </Link>
         </div>
       ) : null}
-      <div className="flex flex-col gap-2">
-        <BoardFilterPanel
-          workspaceSlug={workspaceSlug}
-          projectKey={projectKey}
-          filters={filters}
-          onChange={setFilters}
-        />
-        {/* Always there, with the height of one line: what comes here moves nothing. */}
-        <Typography
-          as="p"
-          size="caption"
-          color="text-secondary"
-          role="status"
-          className="min-h-[1lh] truncate"
-        >
-          {nothingShown ? t('board.filters.noneOnBoard') : null}
-        </Typography>
-      </div>
       <KanbanBoard
         board={board.data}
         workspaceSlug={workspaceSlug}
