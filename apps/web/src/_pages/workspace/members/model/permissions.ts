@@ -21,3 +21,12 @@ export function canChangeMemberRole(
 ): boolean {
   return viewerRole === 'OWNER' && (targetRole === 'ADMIN' || targetRole === 'MEMBER');
 }
+
+/**
+ * The api lists a blocked member only to whoever may remove them (UL-1106), so the mark is the
+ * right. A blocked owner is listed too, but nobody removes an owner: a platform admin hands the
+ * workspace over.
+ */
+export function canRemoveBlockedMember(member: { role: WorkspaceRole; blocked?: true }): boolean {
+  return member.blocked === true && member.role !== 'OWNER';
+}

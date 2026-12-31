@@ -13,4 +13,5 @@ export type ProjectListMembers200Item = {
   /** @nullable */
   avatarUrl: string | null;
   role: ProjectListMembers200ItemRole;
+  blocked?: true;
 };

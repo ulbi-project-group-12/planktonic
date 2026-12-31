@@ -9,7 +9,27 @@ export const WorkspaceMemberSchema = z.object({
 
 export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;
 
-export const ListWorkspaceMembersResponseSchema = z.array(WorkspaceMemberSchema);
+/**
+ * Query of the member lists of a workspace, a project and a channel (UL-1106). The lists hide
+ * members whose account is blocked. With `includeBlocked=true` whoever may remove such a member
+ * gets them too, marked `blocked`; anybody else gets the same answer as without the parameter.
+ * One exception: in the workspace list an admin also gets a blocked owner, whom they cannot remove.
+ */
+export const MemberListQuerySchema = z.object({
+  includeBlocked: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+});
+
+export type MemberListQuery = z.infer<typeof MemberListQuerySchema>;
+
+/** Present only on a member whose account is blocked, and only when the caller asked for them. */
+export const BlockedMemberMarkSchema = z.literal(true).optional();
+
+export const ListWorkspaceMembersResponseSchema = z.array(
+  WorkspaceMemberSchema.extend({ blocked: BlockedMemberMarkSchema }),
+);
 
 export type ListWorkspaceMembersResponse = z.infer<typeof ListWorkspaceMembersResponseSchema>;
 

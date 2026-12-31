@@ -39,6 +39,14 @@ export function useProjectMembers(slug: string, key: string) {
   return useProjectListMembers(slug, key);
 }
 
+/**
+ * For the member screen only (UL-1106): with the blocked members when the viewer may remove them.
+ * Its key starts with the key of the list above, so whatever refreshes that one refreshes both.
+ */
+export function useProjectMembersToManage(slug: string, key: string) {
+  return useProjectListMembers(slug, key, { includeBlocked: 'true' });
+}
+
 export function useProjectMemberCandidates(slug: string, key: string, enabled = true) {
   return useProjectListMemberCandidates(slug, key, { query: { enabled } });
 }

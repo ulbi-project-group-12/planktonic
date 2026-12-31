@@ -30,3 +30,39 @@ describe('ChannelsRepository: a deadlock victim runs again (UL-767)', () => {
     expect($transaction).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('ChannelsRepository.listMembers: a member blocked while the list is read (UL-1106)', () => {
+  const row = (userId: string, role: 'ADMIN' | 'MEMBER', deactivatedAt: Date | null) => ({
+    userId,
+    role,
+    user: { name: userId, deactivatedAt },
+  });
+  const rows = [
+    row('admin', 'ADMIN', null),
+    row('blocked', 'MEMBER', new Date()),
+    row('peer', 'MEMBER', null),
+  ];
+  const channel = { workspaceId: 'w', projectId: 'p', type: 'PRIVATE', archivedAt: null };
+  const tx = {
+    $queryRaw: () => Promise.resolve([channel]),
+    channelMember: { findMany: () => Promise.resolve(rows) },
+    user: { findMany: () => Promise.resolve([]) },
+  };
+  const repository = new ChannelsRepository({
+    $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+  } as unknown as PrismaService);
+
+  it.each([
+    ['admin', true, [undefined, true, undefined]],
+    ['admin', false, [undefined, undefined]],
+    ['peer', true, [undefined, undefined]],
+    ['peer', false, [undefined, undefined]],
+  ])('%s, asked for the blocked: %s', async (as, includeBlocked, marks) => {
+    const list = await repository.listMembers('team', 'c', as, includeBlocked);
+    expect(list?.members.map((member) => 'blocked' in member || undefined)).toEqual(marks);
+  });
+
+  it('does not show the list to a caller blocked meanwhile', async () => {
+    await expect(repository.listMembers('team', 'c', 'blocked', true)).resolves.toBeNull();
+  });
+});

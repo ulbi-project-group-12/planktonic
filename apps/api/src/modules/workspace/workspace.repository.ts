@@ -146,12 +146,29 @@ export class WorkspaceRepository {
     });
   }
 
-  listMembers(workspaceId: string) {
-    return this.prisma.workspaceMember.findMany({
-      where: { workspaceId, user: { deactivatedAt: null } },
-      select: { userId: true, role: true, user: { select: { name: true } } },
+  /**
+   * The active members and, of the roles in `blockedRoles`, the blocked ones (UL-1106). Prisma may
+   * read the accounts in a second query, so a ban between the two finds an active member's row here:
+   * only a role the caller may see blocked is ever marked.
+   */
+  async listMembers(workspaceId: string, blockedRoles: readonly WsRole[] = []) {
+    const active = { user: { deactivatedAt: null } };
+    const members = await this.prisma.workspaceMember.findMany({
+      where: {
+        workspaceId,
+        ...(blockedRoles.length > 0
+          ? { OR: [active, { role: { in: [...blockedRoles] } }] }
+          : active),
+      },
+      select: { userId: true, role: true, user: { select: { name: true, deactivatedAt: true } } },
       orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
     });
+    return members.map(({ userId, role, user }) => ({
+      userId,
+      role,
+      name: user.name,
+      blocked: blockedRoles.includes(role) && user.deactivatedAt !== null,
+    }));
   }
 
   /**
@@ -473,15 +490,25 @@ export class WorkspaceRepository {
     });
   }
 
-  listProjectMembers(workspaceId: string, projectId: string) {
-    return this.prisma.projectMember.findMany({
+  /** The active members and, with `withBlocked`, the blocked ones, marked as in `listMembers`. */
+  async listProjectMembers(workspaceId: string, projectId: string, withBlocked = false) {
+    const members = await this.prisma.projectMember.findMany({
       where: {
         projectId,
-        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+        user: {
+          ...(withBlocked ? {} : { deactivatedAt: null }),
+          workspaceMemberships: { some: { workspaceId } },
+        },
       },
-      select: { userId: true, role: true, user: { select: { name: true } } },
+      select: { userId: true, role: true, user: { select: { name: true, deactivatedAt: true } } },
       orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
     });
+    return members.map(({ userId, role, user }) => ({
+      userId,
+      role,
+      name: user.name,
+      blocked: withBlocked && user.deactivatedAt !== null,
+    }));
   }
 
   listProjectMemberCandidates(workspaceId: string, projectId: string) {

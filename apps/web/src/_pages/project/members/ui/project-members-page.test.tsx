@@ -445,6 +445,9 @@ describe('ProjectMembersSection role, remove and leave', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     let dialog = screen.getByRole('dialog', { name: 'Remove from project?' });
     expect(dialog).toHaveTextContent('Bob Member');
+    expect(dialog).toHaveTextContent(
+      'their tasks in it will have no assignee. They can be added back later',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(deleted).toEqual([]);
@@ -465,6 +468,45 @@ describe('ProjectMembersSection role, remove and leave', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByText('Bob Member')).not.toBeInTheDocument());
+  });
+
+  it('marks a blocked member, who can only be removed (UL-1106)', async () => {
+    const state = mockProject();
+    const list = [ada, { ...bob, blocked: true as const }];
+    const deleted: string[] = [];
+    server.use(
+      http.get(MEMBERS_URL, ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get('includeBlocked') === 'true'
+            ? list.filter(({ userId }) => !deleted.includes(userId))
+            : state.members,
+        ),
+      ),
+      http.delete(`${MEMBERS_URL}/:userId`, ({ params }) => {
+        deleted.push(String(params.userId));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />);
+
+    expect(await screen.findByText('Blocked')).toBeVisible();
+    expect(screen.getAllByText('Blocked')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Role: Admin, Ada Admin' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Role: Member, Bob Member' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Actions: Bob Member' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove from project?' });
+    expect(dialog).toHaveTextContent('their tasks in it will have no assignee');
+    expect(dialog).toHaveTextContent('only after their account is unblocked');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(screen.queryByText('Bob Member')).not.toBeInTheDocument());
+    expect(deleted).toEqual([BOB_ID]);
+    expect(screen.getByRole('heading', { name: 'Project members' })).toHaveFocus();
   });
 
   it('confirms leave, POSTs leave, refreshes lists and redirects to the workspace', async () => {
@@ -607,9 +649,11 @@ describe('ProjectMembersSection role, remove and leave', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Leave project' }));
 
       await waitFor(() => {
-        expect(queryClient.getQueryState(getProjectListMembersQueryKey(SLUG, KEY))?.status).toBe(
-          'error',
-        );
+        expect(
+          queryClient.getQueryState(
+            getProjectListMembersQueryKey(SLUG, KEY, { includeBlocked: 'true' }),
+          )?.status,
+        ).toBe('error');
       });
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(routerReplaceMock).toHaveBeenCalledWith(routes.workspace(SLUG));

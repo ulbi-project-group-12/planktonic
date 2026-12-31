@@ -349,7 +349,9 @@ describe('WorkspaceService.listMembers', () => {
     const { service, findBySlug, can, listMembers } = setup();
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
-    listMembers.mockResolvedValue([{ userId: memberId, role: 'ADMIN', user: { name: 'Ada' } }]);
+    listMembers.mockResolvedValue([
+      { userId: memberId, role: 'ADMIN', name: 'Ada', blocked: false },
+    ]);
 
     await expect(service.listMembers(input.slug, userId)).resolves.toEqual([
       { userId: memberId, name: 'Ada', role: 'ADMIN' },
@@ -357,7 +359,31 @@ describe('WorkspaceService.listMembers', () => {
     expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.member.list', {
       workspaceId: workspace.id,
     });
-    expect(listMembers).toHaveBeenCalledExactlyOnceWith(workspace.id);
+    expect(listMembers).toHaveBeenCalledExactlyOnceWith(workspace.id, []);
+  });
+
+  // UL-1106: the roles of the blocked members the repository is asked for follow the removal right.
+  it.each([
+    ['an owner', ['MEMBER', 'ADMIN'], ['MEMBER', 'ADMIN', 'OWNER']],
+    ['an admin', ['MEMBER'], ['MEMBER', 'OWNER']],
+    ['somebody without the right, or a support session', [], []],
+  ])('asks for the blocked members %s may remove', async (_who, removable, asked) => {
+    const { service, findBySlug, can, listMembers } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockImplementation((_user, permission, scope) =>
+      Promise.resolve(
+        permission === 'workspace.member.list' ||
+          (permission === 'workspace.member.remove' && removable.includes(scope?.targetRole ?? '')),
+      ),
+    );
+    listMembers.mockResolvedValue([
+      { userId: memberId, role: 'MEMBER', name: 'Ada', blocked: true },
+    ]);
+
+    await expect(service.listMembers(input.slug, userId, true)).resolves.toEqual([
+      { userId: memberId, name: 'Ada', role: 'MEMBER', blocked: true },
+    ]);
+    expect(listMembers).toHaveBeenCalledExactlyOnceWith(workspace.id, asked);
   });
 
   it.each([workspace, null])(
@@ -385,8 +411,8 @@ describe('WorkspaceService.presenceSnapshot', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     listMembers.mockResolvedValue([
-      { userId: ada, role: 'ADMIN', user: { name: 'Ada' } },
-      { userId: bob, role: 'MEMBER', user: { name: 'Bob' } },
+      { userId: ada, role: 'ADMIN', name: 'Ada', blocked: false },
+      { userId: bob, role: 'MEMBER', name: 'Bob', blocked: false },
     ]);
     online.mockResolvedValue([bob]);
 
@@ -418,7 +444,7 @@ describe('WorkspaceService.presenceSnapshot', () => {
     const { service, findBySlug, can, listMembers, online } = setup();
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
-    listMembers.mockResolvedValue([{ userId: ada, role: 'ADMIN', user: { name: 'Ada' } }]);
+    listMembers.mockResolvedValue([{ userId: ada, role: 'ADMIN', name: 'Ada', blocked: false }]);
     online.mockRejectedValue(new Error('redis down'));
 
     await expect(service.presenceSnapshot(input.slug, userId)).rejects.toThrow(

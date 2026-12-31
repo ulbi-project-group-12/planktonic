@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HttpErrorResponse, ValidationIssue } from './errors.js';
 import { ChannelUnreadSchema } from './read-state.js';
 import { WorkspaceSlugParamsSchema } from './workspace.js';
+import { BlockedMemberMarkSchema } from './workspace-member.js';
 
 /** Channel address in URLs: its uuid (the name can change, the id cannot). */
 export const ChannelId = z.uuid().brand<'ChannelId'>();
@@ -210,6 +211,7 @@ export const ChannelMembersResponseSchema = z.object({
       name: z.string(),
       role: ChannelMemberRoleSchema,
       canRemove: z.boolean(),
+      blocked: BlockedMemberMarkSchema,
     }),
   ),
 });

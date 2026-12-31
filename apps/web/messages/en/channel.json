@@ -143,6 +143,7 @@
   "removeConfirm": {
     "title": "Remove {name} from the channel?",
     "description": "They will lose access to this private channel and its history. To come back, they will need a new invitation.",
+    "descriptionBlocked": "They will lose access to this private channel and its history. They can come back by a new invitation once their account is unblocked.",
     "confirm": "Remove"
   },
   "allJoined": "Everyone in the project is already in this channel.",

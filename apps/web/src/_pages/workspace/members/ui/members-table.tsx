@@ -15,7 +15,11 @@ import {
 import { routes } from '@/shared/config';
 import { Alert, Avatar, Button, Chip, Table, type TableColumn } from '@/shared/ui';
 import { useChangeMemberRole } from '../api/change-member-role';
-import { canChangeMemberRole, type AssignableRole } from '../model/permissions';
+import {
+  canChangeMemberRole,
+  canRemoveBlockedMember,
+  type AssignableRole,
+} from '../model/permissions';
 import { MemberRoleSelect } from './member-role-select';
 
 type MemberRow = WorkspaceListMembers200Item;
@@ -47,6 +51,8 @@ interface MembersTableProps {
   onError: (message: string | undefined) => void;
   /** The owner chose to transfer the workspace to this member. */
   onTransfer: (member: MemberRow) => void;
+  /** Remove a blocked member; `opener` is the button that was pressed. */
+  onRemove: (member: MemberRow, opener: HTMLElement) => void;
 }
 
 /**
@@ -54,6 +60,7 @@ interface MembersTableProps {
  * right — the owner gets the brand chip, read-only roles a neutral chip, and rows the
  * viewer may edit a dropdown between ADMIN and MEMBER (ADR-0002 §2). A failed change keeps
  * the row as the server holds it: the list only updates through the refetch after the request.
+ * A member with a blocked account has a mark and can only be removed (UL-1106).
  */
 export function MembersTable({
   members,
@@ -61,6 +68,7 @@ export function MembersTable({
   viewerRole,
   onError,
   onTransfer,
+  onRemove,
 }: MembersTableProps) {
   const t = useTranslations('members');
   const roleChangeErrorMessage = useRoleChangeErrorMessage();
@@ -95,7 +103,14 @@ export function MembersTable({
             shape="squircle"
             presence={presenceOf(member.userId)}
           />
-          <span className="min-w-0 truncate font-medium">{member.name}</span>
+          <span className="flex min-w-0 flex-col items-start">
+            <span className="max-w-full truncate font-medium">{member.name}</span>
+            {member.blocked ? (
+              <Chip palette="danger" className="h-5 px-1.5">
+                {t('blocked')}
+              </Chip>
+            ) : null}
+          </span>
         </div>
       ),
     },
@@ -106,7 +121,7 @@ export function MembersTable({
       align: 'center',
       accessor: (member) => member.role,
       cell: (member) => {
-        if (canChangeMemberRole(viewerRole, member.role)) {
+        if (!member.blocked && canChangeMemberRole(viewerRole, member.role)) {
           return (
             <MemberRoleSelect
               memberName={member.name}
@@ -136,7 +151,20 @@ export function MembersTable({
       width: 128,
       align: 'right',
       cell: (member) =>
-        me.data && member.userId !== me.data.id ? (
+        canRemoveBlockedMember(member) ? (
+          <Button
+            type="button"
+            variant="secondary"
+            palette="danger"
+            size="s"
+            aria-label={t('roster.removeMember', { name: member.name })}
+            onClick={(event) => {
+              onRemove(member, event.currentTarget);
+            }}
+          >
+            {t('roster.remove')}
+          </Button>
+        ) : !member.blocked && me.data && member.userId !== me.data.id ? (
           <Button
             type="button"
             variant="secondary"

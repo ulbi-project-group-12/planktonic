@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
   type AddProjectMemberRequest,
@@ -17,6 +17,8 @@ import {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
   HttpErrorResponse,
+  type MemberListQuery,
+  MemberListQuerySchema,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
   type ListProjectMemberCandidatesResponse,
@@ -59,6 +61,7 @@ import {
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
 } from '@app/contracts';
+import { BLOCKED_MEMBERS_NOTE } from './blocked-members-note.js';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -123,9 +126,13 @@ export class WorkspaceController {
 
   @Get(':slug/members')
   @RequireAccess({ kind: 'authenticated' })
-  @ApiOperation({ summary: 'List workspace members', operationId: 'Workspace_listMembers' })
+  @ApiOperation({
+    summary: 'List workspace members',
+    description: BLOCKED_MEMBERS_NOTE,
+    operationId: 'Workspace_listMembers',
+  })
   @ApiZodResponse(200, 'Workspace members', ListWorkspaceMembersResponseSchema)
-  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(400, 'Invalid workspace slug or query parameter', ValidationErrorResponse)
   @ApiZodResponse(
     401,
     'Authentication required',
@@ -134,9 +141,10 @@ export class WorkspaceController {
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
   listMembers(
     @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Query({ schema: MemberListQuerySchema }) { includeBlocked }: MemberListQuery,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListWorkspaceMembersResponse> {
-    return this.workspaceService.listMembers(slug, user.id);
+    return this.workspaceService.listMembers(slug, user.id, includeBlocked);
   }
 
   @Get(':slug/presence')
@@ -250,9 +258,17 @@ export class WorkspaceController {
 
   @Get(':slug/projects/:key/members')
   @RequireAccess({ kind: 'authenticated' })
-  @ApiOperation({ summary: 'List project members', operationId: 'Project_listMembers' })
+  @ApiOperation({
+    summary: 'List project members',
+    description: BLOCKED_MEMBERS_NOTE,
+    operationId: 'Project_listMembers',
+  })
   @ApiZodResponse(200, 'List project members', ListProjectMembersResponseSchema)
-  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key or query parameter',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(
     401,
     'Authentication required',
@@ -262,9 +278,10 @@ export class WorkspaceController {
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
   listProjectMembers(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Query({ schema: MemberListQuerySchema }) { includeBlocked }: MemberListQuery,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListProjectMembersResponse> {
-    return this.workspaceService.listProjectMembers(slug, key, user.id);
+    return this.workspaceService.listProjectMembers(slug, key, user.id, includeBlocked);
   }
 
   @Get(':slug/projects/:key/member-candidates')

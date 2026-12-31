@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { type RefObject, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
-  useChannelMembers,
+  useChannelMembersToManage,
   useRemoveChannelMember,
   useUpdateChannelMemberRole,
 } from '@/entities/channel';
@@ -15,6 +15,7 @@ import { type DialogOpener, useExternalOpen } from './use-external-open';
 import {
   Alert,
   Button,
+  Chip,
   Dropdown,
   DropdownContent,
   DropdownItem,
@@ -39,15 +40,18 @@ export function ChannelMembers({
   openRef,
 }: ChannelMembersProps) {
   const t = useTranslations('channel');
+  const tMembers = useTranslations('members');
   const tCommon = useTranslations('common');
   const [open, setOpen] = useState(false);
   const [revokedInviteIds, setRevokedInviteIds] = useState<string[]>([]);
   // The member whose removal waits for confirmation: removal is destructive (the member loses the
   // channel history), so it is confirmed like archiving.
-  const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(
-    null,
-  );
-  const roster = useChannelMembers(workspaceSlug, channelId, open);
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    userId: string;
+    name: string;
+    blocked?: true;
+  } | null>(null);
+  const roster = useChannelMembersToManage(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
   const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
   const errorText = useApiErrorText();
@@ -104,7 +108,14 @@ export function ChannelMembers({
             <Typography as="p" className="wrap-anywhere">
               {t('removeConfirm.title', { name: pendingRemoval.name })}
             </Typography>
-            <Alert palette="warning" title={t('removeConfirm.description')} />
+            <Alert
+              palette="warning"
+              title={t(
+                pendingRemoval.blocked
+                  ? 'removeConfirm.descriptionBlocked'
+                  : 'removeConfirm.description',
+              )}
+            />
           </div>
         ) : roster.isPending ? (
           <div role="status" aria-label={t('loadingMembers')}>
@@ -165,8 +176,15 @@ export function ChannelMembers({
             <ul className="divide-y divide-line">
               {roster.data.members.map((member) => (
                 <li key={member.userId} className="flex items-center justify-between gap-3 py-3">
-                  <Typography className="min-w-0 wrap-anywhere">{member.name}</Typography>
-                  {roster.data.canInvite || canManagePublicChannel ? (
+                  <div className="min-w-0">
+                    <Typography className="wrap-anywhere">{member.name}</Typography>
+                    {member.blocked ? (
+                      <Chip palette="danger" className="h-5 px-1.5">
+                        {tMembers('blocked')}
+                      </Chip>
+                    ) : null}
+                  </div>
+                  {!member.blocked && (roster.data.canInvite || canManagePublicChannel) ? (
                     <Dropdown>
                       <DropdownTrigger>
                         <Button
@@ -216,7 +234,11 @@ export function ChannelMembers({
                       }
                       onClick={() => {
                         removeMember.reset();
-                        setPendingRemoval({ userId: member.userId, name: member.name });
+                        setPendingRemoval({
+                          userId: member.userId,
+                          name: member.name,
+                          blocked: member.blocked,
+                        });
                       }}
                     >
                       {t('remove')}

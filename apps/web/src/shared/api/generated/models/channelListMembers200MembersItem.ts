@@ -12,4 +12,5 @@ export type ChannelListMembers200MembersItem = {
   name: string;
   role: ChannelListMembers200MembersItemRole;
   canRemove: boolean;
+  blocked?: true;
 };

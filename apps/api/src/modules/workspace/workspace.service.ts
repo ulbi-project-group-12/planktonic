@@ -47,6 +47,7 @@ import {
   WorkspacePresenceResponseSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
+  type WorkspaceRole,
   WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
@@ -147,7 +148,15 @@ export class WorkspaceService {
     return WorkspaceResponseSchema.parse(updated);
   }
 
-  async listMembers(slug: string, userId: string): Promise<ListWorkspaceMembersResponse> {
+  /**
+   * `includeBlocked` adds the members with a blocked account whom the caller may remove, and their
+   * blocked owner if they may remove anybody (UL-1106). Without the right it changes nothing.
+   */
+  async listMembers(
+    slug: string,
+    userId: string,
+    includeBlocked = false,
+  ): Promise<ListWorkspaceMembersResponse> {
     const workspace = await this.repository.findBySlug(slug);
     if (
       !workspace ||
@@ -158,10 +167,29 @@ export class WorkspaceService {
       throw apiError(404, 'workspace.not_found');
     }
 
-    const members = await this.repository.listMembers(workspace.id);
-    return ListWorkspaceMembersResponseSchema.parse(
-      members.map(({ userId, role, user }) => ({ userId, role, name: user.name })),
+    const members = await this.repository.listMembers(
+      workspace.id,
+      includeBlocked ? await this.removableRoles(workspace.id, userId) : [],
     );
+    return ListWorkspaceMembersResponseSchema.parse(
+      members.map(({ blocked, ...member }) => ({ ...member, ...(blocked && { blocked }) })),
+    );
+  }
+
+  private mayRemoveMember(workspaceId: string, actorId: string, targetRole: WorkspaceRole) {
+    return this.access.can({ id: actorId }, 'workspace.member.remove', { workspaceId, targetRole });
+  }
+
+  /**
+   * The roles whose blocked holders the caller sees: those they may remove. Nobody removes the
+   * owner, but whoever removes members has to learn that the workspace needs a new one (UL-1097).
+   */
+  private async removableRoles(workspaceId: string, actorId: string): Promise<WorkspaceRole[]> {
+    const roles: WorkspaceRole[] = [];
+    for (const role of ['MEMBER', 'ADMIN'] as const) {
+      if (await this.mayRemoveMember(workspaceId, actorId, role)) roles.push(role);
+    }
+    return roles.length > 0 ? [...roles, 'OWNER'] : [];
   }
 
   /**
@@ -195,8 +223,8 @@ export class WorkspaceService {
   }
 
   /**
-   * To somebody who may not remove the member. The member lists hide a blocked one, so the answer is
-   * the one about a person who left: it must not tell that the account is blocked (rule P-4).
+   * To somebody who may not remove the member. The member lists hide a blocked one from them, so the
+   * answer is the one about a person who left: it must not tell that the account is blocked (rule P-4).
    */
   private async removalRefusal(workspaceId: string, targetUserId: string) {
     return (await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId))
@@ -218,7 +246,7 @@ export class WorkspaceService {
       // A member whose account is blocked is removed like any other one (UL-1097).
       const targetRole = await this.repository.findMemberRole(workspaceId, targetUserId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
-      if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
+      if (!(await this.mayRemoveMember(workspaceId, actorId, targetRole))) {
         throw await this.removalRefusal(workspaceId, targetUserId);
       }
 
@@ -428,10 +456,12 @@ export class WorkspaceService {
     return ProjectDetailsResponseSchema.parse({ ...project, ...capabilities });
   }
 
+  /** `includeBlocked` as in `listMembers`: whoever may remove a project member removes any of them. */
   async listProjectMembers(
     slug: string,
     key: string,
     userId: string,
+    includeBlocked = false,
   ): Promise<ListProjectMembersResponse> {
     const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
     // Today `project.member.list` equals `project.read`; this 403 keeps the list closed if they diverge.
@@ -443,10 +473,22 @@ export class WorkspaceService {
     ) {
       throw apiError(403, 'project.member_list_forbidden');
     }
-    const members = await this.repository.listProjectMembers(workspaceId, project.id);
-    return ListProjectMembersResponseSchema.parse(
-      members.map(({ userId, role, user }) => ({ userId, role, name: user.name, avatarUrl: null })),
+    const members = await this.repository.listProjectMembers(
+      workspaceId,
+      project.id,
+      includeBlocked && (await this.mayRemoveProjectMember(workspaceId, project.id, userId)),
     );
+    return ListProjectMembersResponseSchema.parse(
+      members.map(({ blocked, ...member }) => ({
+        ...member,
+        avatarUrl: null,
+        ...(blocked && { blocked }),
+      })),
+    );
+  }
+
+  private mayRemoveProjectMember(workspaceId: string, projectId: string, actorId: string) {
+    return this.access.can({ id: actorId }, 'project.member.remove', { workspaceId, projectId });
   }
 
   async listProjectMemberCandidates(
@@ -602,10 +644,7 @@ export class WorkspaceService {
     const { workspaceId, project, readableBefore, outcome } = await withDeadlockRetry(async () => {
       const readable = await this.findReadableProject(slug, key, actorId);
       if (
-        !(await this.access.can({ id: actorId }, 'project.member.remove', {
-          workspaceId: readable.workspaceId,
-          projectId: readable.project.id,
-        }))
+        !(await this.mayRemoveProjectMember(readable.workspaceId, readable.project.id, actorId))
       ) {
         throw apiError(403, 'project.member_remove_forbidden');
       }
