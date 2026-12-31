@@ -17,7 +17,10 @@ import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { ChannelType } from '../../src/generated/prisma/enums.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { DeliveryScheduleService } from '../../src/modules/notifications/delivery/delivery-schedule.service.js';
 import {
+  LONGEST_BACKOFF_MS,
+  type QuietSettings,
   telegramJobId,
   telegramJobOptions,
   type TelegramSendJob,
@@ -53,6 +56,8 @@ const ANN = DEFAULT_AUTHOR_ID;
 const CHAT = 777_000_356n;
 const SECRET = 'the launch code is 4711';
 const HOUR_MS = 60 * 60_000;
+/** Bob's settings: no quiet time (test/integration/telegram-quiet-time.int-spec.ts has it). */
+const ALWAYS: QuietSettings = { dndUntil: null, tz: 'UTC', workHours: null };
 const MINUTE_MS = 60_000;
 
 const accepted = () => Promise.resolve({ ok: true, result: {} });
@@ -102,8 +107,15 @@ function worker() {
   standIn(sender);
   const deliveries = new NotificationDeliveryRepository(prisma);
   const messages = new TelegramMessageService(deliveries, app.get(AccessService), config);
-  const deliver = new NotificationDeliveryProcessor(deliveries, sender, {} as Queue, sends);
-  const send = new TelegramSendProcessor(deliveries, messages, sender);
+  const schedules = new DeliveryScheduleService(deliveries, sends);
+  const deliver = new NotificationDeliveryProcessor(
+    deliveries,
+    sender,
+    schedules,
+    {} as Queue,
+    sends,
+  );
+  const send = new TelegramSendProcessor(deliveries, messages, sender, schedules);
   return {
     messages,
     deliveries,
@@ -447,7 +459,7 @@ describe('one notification, one message (UL-356)', () => {
     const { id } = await (await team()).mentioned('PUBLIC');
     const { deliver, send, deliveries } = worker();
     await deliver(id);
-    expect(await deliveries.claim(id, CHAT)).toBe(true);
+    expect(await deliveries.claim(id, CHAT, ALWAYS)).toBe(true);
     await expect(send(id)).resolves.toBe('unknown_outcome');
     expect(calls).toEqual([]);
     expect(await delivery(id)).toEqual({ state: 'FAILED', skipReason: 'unknown_outcome' });
@@ -474,7 +486,7 @@ describe('one notification, one message (UL-356)', () => {
     await age(id, 3 * MINUTE_MS);
     await other.sweep();
     await other.deliver(id);
-    expect(await other.deliveries.claim(id, CHAT)).toBe(false);
+    expect(await other.deliveries.claim(id, CHAT, ALWAYS)).toBe(false);
     expect(calls).toHaveLength(1);
 
     refuse(await refused());
@@ -494,7 +506,7 @@ describe('one notification, one message (UL-356)', () => {
     const { id: gaveUp } = await mentioned('DM');
     for (const id of [skipped, gaveUp]) await deliver(id);
     await deliveries.skip(skipped, 'read');
-    await deliveries.claim(gaveUp, CHAT);
+    await deliveries.claim(gaveUp, CHAT, ALWAYS);
     await deliveries.fail(gaveUp, 'gave_up');
     for (const id of [skipped, gaveUp]) await deliveries.putBack(id);
     expect(await delivery(skipped)).toEqual({ state: 'SKIPPED', skipReason: 'read' });
@@ -658,7 +670,7 @@ describe('who gets no message (UL-356)', () => {
     },
   );
 
-  it('no message to a chat that was replaced after the text was composed', async () => {
+  it('a chat replaced after the text was composed gets the message, the old one does not', async () => {
     const { bob, mentioned } = await team();
     const { id } = await mentioned('PUBLIC');
     const { deliver, send, messages } = worker();
@@ -669,10 +681,8 @@ describe('who gets no message (UL-356)', () => {
       await stand.prisma.user.update({ where: { id: bob }, data: { telegramChatId: CHAT + 1n } });
       return message;
     });
-    await expect(send(id)).resolves.toBe('done');
-    expect(calls).toEqual([]);
-    // The row still waits: the next try writes to the new chat.
     await expect(send(id)).resolves.toBe('sent');
+    expect(calls).toHaveLength(1);
     expect(calls[0]?.chat_id).toBe((CHAT + 1n).toString());
   });
 
@@ -823,7 +833,7 @@ describe('the sweep (UL-356)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('leaves a delayed job alone', async () => {
+  it('leaves a job between two tries alone', async () => {
     const { id } = await (await team()).mentioned('PUBLIC');
     const { deliver, sweep } = worker();
     await deliver(id);
@@ -831,7 +841,7 @@ describe('the sweep (UL-356)', () => {
     await sends.add(
       'send',
       { notificationId: id },
-      { ...telegramJobOptions(id), delay: HOUR_MS, priority: 7 },
+      { ...telegramJobOptions(id), delay: LONGEST_BACKOFF_MS, priority: 7 },
     );
     await age(id, 3 * MINUTE_MS);
     await sweep();

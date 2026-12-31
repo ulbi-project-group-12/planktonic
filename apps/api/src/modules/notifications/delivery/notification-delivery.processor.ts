@@ -4,19 +4,21 @@ import type { Job, Queue } from 'bullmq';
 import {
   type NotificationCreatedPayload,
   NotificationCreatedPayloadSchema,
+  QuietTimeChangedPayloadSchema,
 } from '../../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../../core/queue/queue-processor.js';
 import { TelegramSender } from '../../telegram/telegram-sender.js';
 import {
   DELIVER_CREATED_JOB,
+  DELIVER_RESCHEDULE_JOB,
   DELIVER_SWEEP_JOB,
   DELIVERY_MAX_AGE_MS,
-  TELEGRAM_SEND_JOB,
+  planSend,
   type TelegramSendJob,
   telegramJobId,
-  telegramJobOptions,
 } from './delivery.js';
+import { DeliveryScheduleService } from './delivery-schedule.service.js';
 import {
   NotificationDeliveryRepository,
   type OverdueDelivery,
@@ -37,15 +39,17 @@ export const DELIVERY_SWEEP_MAX_ROWS = 10_000;
 const LOST_STATES: ReadonlySet<string> = new Set(['failed', 'completed', 'unknown']);
 
 /**
- * The `notify.deliver` queue (UL-356): which channels outside the app carry a new notification. Today
+ * The `notify.deliver` queue (UL-356): which channels outside the app carry a new notification, and
+ * when: in quiet time the message waits for its end (UL-358), the row in the center never does. Today
  * that is Telegram, for the types that have a text there and people who linked a chat; anything else
  * leaves no row. Whether to send is decided again by `telegram.send`, right before the call.
  *
  * - `created`, a `notification.created` outbox event: the delivery row, then its job. The job is
  *   added also when the row exists already, so a run that died between the two is made good by its
  *   repeat; the id of the job makes a second `add` a no-op.
- * - `sweep`, every minute: puts back the job of a waiting row that has none, ends rows left in
- *   SENDING, and gives up those a day late. For a Redis that lost its jobs, and for a job that
+ * - `reschedule`, a `quiet_time.changed` outbox event: the person's held messages move to the new end.
+ * - `sweep`, every minute: puts back the job of a waiting row that has none, wakes one that sleeps
+ *   although the row is due, ends rows left in SENDING, and gives up those a day late. For a Redis that lost its jobs, and for a job that
  *   BullMQ failed by itself.
  *
  * A provider of `WorkerModule` only.
@@ -60,6 +64,7 @@ export class NotificationDeliveryProcessor
   constructor(
     private readonly deliveries: NotificationDeliveryRepository,
     private readonly sender: TelegramSender,
+    private readonly schedules: DeliveryScheduleService,
     @InjectQueue(QUEUES.notifyDeliver) private readonly queue: Queue,
     @InjectQueue(QUEUES.telegramSend) private readonly sends: Queue<TelegramSendJob>,
   ) {
@@ -82,6 +87,8 @@ export class NotificationDeliveryProcessor
     switch (job.name) {
       case DELIVER_CREATED_JOB:
         return this.deliver(NotificationCreatedPayloadSchema.parse(job.data));
+      case DELIVER_RESCHEDULE_JOB:
+        return this.schedules.reschedule(QuietTimeChangedPayloadSchema.parse(job.data).userId);
       case DELIVER_SWEEP_JOB:
         return this.sweep();
       default:
@@ -96,8 +103,14 @@ export class NotificationDeliveryProcessor
     if (row.user.telegramChatId === null || row.user.deactivatedAt !== null) return;
     // An event that waited for a release that knows it, or for a stopped worker.
     if (Date.now() - row.createdAt.getTime() > DELIVERY_MAX_AGE_MS) return;
-    const delivery = await this.deliveries.open(notificationId, row.userId);
-    if (delivery?.state === 'PENDING') await this.enqueue(notificationId);
+    const { userId, user } = row;
+    const delivery = await this.deliveries.open(notificationId, userId, planSend(user, new Date()));
+    if (delivery?.state !== 'PENDING') return;
+    await this.schedules.enqueue(notificationId, delivery.sendAfter);
+    if (delivery.sendAfter.getTime() <= Date.now()) return;
+    // Held. An older run may have opened the row by settings nobody knows any more.
+    if (!delivery.created) return this.schedules.reschedule(userId);
+    await this.schedules.recheck(userId, user);
   }
 
   private async sweep(): Promise<void> {
@@ -107,11 +120,12 @@ export class NotificationDeliveryProcessor
     for await (const { notificationId } of this.overdue()) {
       // The job is the proof, never the age: one between two tries or in a long queue is alive.
       const state = await this.sends.getJobState(telegramJobId(notificationId));
+      if (state === 'delayed' && (await this.schedules.wakeSleeper(notificationId))) queued += 1;
       if (!LOST_STATES.has(state)) continue;
       // A finished job keeps its id, and `add` would do nothing. Should another worker have queued it
       // again meanwhile, this takes that job and adds its own: one job either way.
       await this.sends.remove(telegramJobId(notificationId));
-      await this.enqueue(notificationId);
+      await this.schedules.enqueue(notificationId);
       queued += 1;
     }
     if (interrupted + old + queued > 0) {
@@ -138,10 +152,6 @@ export class NotificationDeliveryProcessor
     this.logger.warn(
       `The sweep stopped after ${String(DELIVERY_SWEEP_MAX_ROWS)} waiting Telegram deliveries`,
     );
-  }
-
-  private async enqueue(notificationId: string): Promise<void> {
-    await this.sends.add(TELEGRAM_SEND_JOB, { notificationId }, telegramJobOptions(notificationId));
   }
 
   private schedule(): void {

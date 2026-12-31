@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { UpdateMeRequest } from '@app/contracts';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
 interface StoredProfile {
@@ -13,13 +14,28 @@ interface StoredProfile {
 
 @Injectable()
 export class UsersRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   async updateProfile(id: string, patch: UpdateMeRequest): Promise<StoredProfile> {
-    return this.prisma.user.update({
-      where: { id },
-      data: patch,
-      select: { id: true, name: true, email: true, tz: true, locale: true, emailVerifiedAt: true },
+    return this.prisma.$transaction(async (tx) => {
+      const stored = await tx.user.update({
+        where: { id },
+        data: patch,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          tz: true,
+          locale: true,
+          emailVerifiedAt: true,
+        },
+      });
+      // Working hours are counted in the zone: held Telegram messages move with it (UL-358).
+      if (patch.tz !== undefined) await this.outbox.add(tx, 'quiet_time.changed', { userId: id });
+      return stored;
     });
   }
 }
