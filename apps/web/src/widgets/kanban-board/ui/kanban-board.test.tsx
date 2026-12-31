@@ -2708,6 +2708,24 @@ describe('moving a card from its menu (UL-203)', () => {
       expect(columns).toEqual(seen);
     });
 
+    it('is not brought back while the person drags it', async () => {
+      const api = serve(refusal(503, 'server.internal'));
+      const answerNext = holdMoves(api, api.answer);
+      await renderSignedIn();
+      await choose('WEB-1', 'Done', 'To the bottom');
+      await waitFor(() => {
+        expect(columns).toEqual(['Done']);
+      });
+
+      drag('dragstart', cardLink(/Task 1/));
+      // The library tells the board about the drag in the next frame.
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      await answerNext();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+      expect(columns).toEqual(['Done']);
+    });
+
     it('is not brought back for a refused drag after its menu move', async () => {
       const api = serve(accepted);
       const { queryClient } = await renderSignedIn();

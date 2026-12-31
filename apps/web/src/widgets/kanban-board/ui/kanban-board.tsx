@@ -60,8 +60,9 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
     const card = boardRef.current?.querySelector(`[data-task-id="${sent.taskId}"]`);
     if (isRefused) {
       revealRef.current = null;
-      // The person has gone on to something else: leave the page where it is.
-      if (!card?.contains(document.activeElement)) return;
+      // The person has gone on to something else, or holds a card over a column (the drop would land
+      // in another one): leave the page where it is.
+      if (isDragging || !card?.contains(document.activeElement)) return;
     } else {
       sent.shown = true;
     }
