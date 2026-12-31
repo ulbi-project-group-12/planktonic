@@ -605,7 +605,7 @@ describe('handleCallback — the identity matrix', () => {
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
-    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.unauthorized`);
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.account_blocked`);
   });
 
   it('links and signs in when the verified email matches a verified local account', async () => {
@@ -792,7 +792,7 @@ describe('handleCallback — the identity matrix', () => {
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
-    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.unauthorized`);
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.account_blocked`);
   });
 });
 
@@ -1382,7 +1382,7 @@ describe('native sign-in (UL-495)', () => {
     expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 
-  it('answers 401 for a deactivated account', async () => {
+  it('answers 403 for a deactivated account', async () => {
     const h = harness();
     h.repository.findLinkWithUser.mockResolvedValue({
       id: 'link-id',
@@ -1398,8 +1398,8 @@ describe('native sign-in (UL-495)', () => {
         '127.0.0.1',
         'IOS',
       ),
-      401,
-      'auth.unauthorized',
+      403,
+      'auth.account_blocked',
     );
   });
 

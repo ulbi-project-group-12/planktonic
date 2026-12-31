@@ -16,6 +16,9 @@ model User {
   passwordHash        String        @map("password_hash")
   tz                  String        @default("Europe/Moscow")
   deactivatedAt       DateTime?     @map("deactivated_at") @db.Timestamptz(3)
+  /// Why a platform admin closed the account (UL-565): shown on the admin's card and in the letter to
+  /// the user, never logged. Null while the account is active.
+  deactivationReason  String?       @map("deactivation_reason")
   /// Set once the user proved they own the address: the confirmation link of UL-158 or an
   /// email sign-in link or code (UL-458). Accounts that existed before UL-158 were set to the
   /// migration's time (20261202183000_email_verifications): nobody had been asked to confirm.
@@ -48,9 +51,9 @@ model User {
   platformRole        PlatformRole? @map("platform_role")
   /// The private chat with the Telegram bot (UL-354): in a private chat its id is the Telegram
   /// user's id. One chat belongs to at most one user and is never moved to another one.
-  telegramChatId     BigInt?   @unique @map("telegram_chat_id")
+  telegramChatId      BigInt?       @unique @map("telegram_chat_id")
   /// When the current chat was linked; null exactly when telegramChatId is (users_telegram_link_check).
-  telegramLinkedAt   DateTime? @map("telegram_linked_at") @db.Timestamptz(3)
+  telegramLinkedAt    DateTime?     @map("telegram_linked_at") @db.Timestamptz(3)
 
   // Raw SQL only (not expressed here): the partial index users_totp_pending_at_idx
   // `(totp_pending_at) WHERE totp_enabled_at IS NULL AND totp_secret_encrypted IS NOT NULL`,

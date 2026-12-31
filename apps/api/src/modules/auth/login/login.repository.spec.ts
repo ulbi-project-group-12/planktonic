@@ -10,23 +10,24 @@ function setup() {
   return { repository, $queryRaw };
 }
 
-describe('LoginRepository.findActiveByEmail', () => {
-  it('binds the email and selects credentials for an active account', async () => {
+describe('LoginRepository.findByEmail', () => {
+  it('binds the email and selects the credentials, and whether the account is deactivated', async () => {
     const { repository, $queryRaw } = setup();
-    const user = { id: 'user-id', passwordHash: 'test-hash' };
+    const user = { id: 'user-id', passwordHash: 'test-hash', deactivatedAt: null };
     $queryRaw.mockResolvedValue([user]);
 
-    await expect(repository.findActiveByEmail(email)).resolves.toEqual(user);
+    await expect(repository.findByEmail(email)).resolves.toEqual(user);
 
     const sql = $queryRaw.mock.calls[0]?.[0] as TemplateStringsArray;
     expect($queryRaw).toHaveBeenCalledExactlyOnceWith(sql, email);
-    expect(sql.join('?')).toContain('WHERE lower(email) = lower(?) AND deactivated_at IS NULL');
+    expect(sql.join('?')).toContain('WHERE lower(email) = lower(?)');
+    expect(sql.join('?')).toContain('deactivated_at AS "deactivatedAt"');
   });
 
-  it('returns null when no active account matches', async () => {
+  it('returns null when no account matches', async () => {
     const { repository, $queryRaw } = setup();
     $queryRaw.mockResolvedValue([]);
 
-    await expect(repository.findActiveByEmail(email)).resolves.toBeNull();
+    await expect(repository.findByEmail(email)).resolves.toBeNull();
   });
 });

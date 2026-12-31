@@ -84,6 +84,27 @@ back. Refusals are not recorded.
 lock that accepting an invite and creating a workspace take (ADR-0007 decision 1.3). A `grant` and an invite accepted at the same moment run one after the other: either the
 membership exists and `grant` refuses, or the role is set and the invite is refused.
 
+## Ban, unban and sign-out of a user (UL-565)
+
+`POST /admin/users/:userId/ban`, `/unban` and `/sign-out` take a `reason` of 3 to 500 characters and
+need Admin Mode. Another platform admin answers `403 admin.user_protected`: revoke the role with the
+CLI first.
+
+A ban sets `users.deactivated_at` and `deactivation_reason`. In the same transaction it revokes every
+session, ends support sign-ins into the account, drops started sign-ins (reset links, sign-in links,
+second-factor steps), queues the end of calls and writes the audit row. After the commit it closes the
+sockets on every replica, cancels unfinished AI requests and mails the user the reason. The socket
+disconnects are also in the outbox, so they happen even if the api stops right after the commit.
+
+- Memberships and roles stay. A workspace whose only owner is banned keeps working; its ownership can
+  be transferred only after an unban.
+- Scheduled messages that come due during the ban become `FAILED` and are not sent by an unban.
+- Sign-in answers `403 auth.account_blocked`, and only after a proven identity (password, passkey or an
+  external account). A wrong password, a password reset and a sign-in link answer as for any address.
+- Repeating a ban changes and records nothing, but closes sockets and cancels AI requests again.
+- Audit actions: `admin.user.ban`, `admin.user.unban`, `admin.user.sign_out`. `meta.mailSent: false`
+  means mail is off on this server and nobody wrote to the user. Logs hold ids only, never the reason.
+
 ## Index a channel for the AI search
 
 Set the `EMBED_*` variables on a server only once every api and every worker there runs a version with

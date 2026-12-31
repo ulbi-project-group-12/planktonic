@@ -112,6 +112,15 @@ export class AiRequestsRepository {
     return this.prisma.aiRequest.findFirst({ where: { id, userId }, select: requestSelect });
   }
 
+  /** The user's unfinished requests. */
+  async listOpenIdsOf(userId: string): Promise<string[]> {
+    const rows = await this.prisma.aiRequest.findMany({
+      where: { userId, status: { in: ['QUEUED', 'RUNNING'] } },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
   /** Where the request stands and the tokens of all its runs so far. */
   findSpent(
     id: string,

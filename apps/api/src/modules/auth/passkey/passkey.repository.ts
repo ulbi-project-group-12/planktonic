@@ -58,6 +58,13 @@ export class PasskeyRepository {
     return this.prisma.passkey.findUnique({ where: { credentialId }, select: ROW_SELECT });
   }
 
+  async isOwnerDeactivated(userId: string): Promise<boolean> {
+    const closed = await this.prisma.user.count({
+      where: { id: userId, deactivatedAt: { not: null } },
+    });
+    return closed > 0;
+  }
+
   /**
    * Inserts the passkey unless the account already holds `limit` of them. The count and the
    * insert run under a lock on the user row, so two parallel registrations cannot both pass it.

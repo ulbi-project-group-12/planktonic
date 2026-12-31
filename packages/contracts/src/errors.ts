@@ -54,6 +54,7 @@ export const ERROR_MESSAGES = {
 
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
+  'auth.account_blocked': 'The account is blocked',
   'auth.too_many_login_attempts': 'Too many login attempts',
   'auth.email_taken': 'Email is already in use',
   'auth.password_too_short': 'Password must be at least {minimum} characters long',
@@ -147,6 +148,7 @@ export const ERROR_MESSAGES = {
   'platform.admin_mode_required':
     'Confirm with your authentication code to open the platform admin',
   'admin.user_not_found': 'User not found',
+  'admin.user_protected': 'A platform admin cannot be banned or signed out',
   'admin.workspace_not_found': 'Workspace not found',
   'settings.unknown_key': 'Unknown setting',
   'settings.env_only': 'This setting is set only in the environment',

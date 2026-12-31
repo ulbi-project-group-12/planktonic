@@ -161,7 +161,7 @@ describe('GoogleSignInService', () => {
     expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 
-  it('answers 401 for a deactivated linked account', async () => {
+  it('answers 403 auth.account_blocked for a deactivated linked account', async () => {
     const h = harness();
     h.data.set(`oauth:google:nonce:${NONCE}`, '1');
     h.repository.findLinkWithUser.mockResolvedValue({
@@ -171,8 +171,8 @@ describe('GoogleSignInService', () => {
     });
 
     expect(await failure(h.signIn())).toMatchObject({
-      status: 401,
-      body: { code: 'auth.unauthorized' },
+      status: 403,
+      body: { code: 'auth.account_blocked' },
     });
   });
 

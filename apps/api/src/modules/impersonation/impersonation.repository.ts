@@ -235,6 +235,16 @@ export class ImpersonationRepository {
     return rows.map(({ id }) => id);
   }
 
+  /** The open sign-ins into one account, in id order. */
+  async listOpenIdsInto(tx: Prisma.TransactionClient, targetUserId: string): Promise<string[]> {
+    const rows = await tx.impersonation.findMany({
+      where: { targetUserId, endedAt: null },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(({ id }) => id);
+  }
+
   /**
    * Open sign-ins that no longer hold, with the reason: their 30 minutes or the admin's Admin
    * Mode ran out (EXPIRED), the admin's session ended or the admin lost the role or was

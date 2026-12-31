@@ -26,7 +26,7 @@ export interface ExternalLoginLink {
 
 /** Why an external identity cannot sign in here. */
 export type ExternalLoginRefusal =
-  /** The matched or linked account is deactivated. */
+  /** The matched or linked account is deactivated (UL-565: banned). */
   | 'deactivated'
   /** The provider has not verified the account's (primary) address. */
   | 'no_verified_email'

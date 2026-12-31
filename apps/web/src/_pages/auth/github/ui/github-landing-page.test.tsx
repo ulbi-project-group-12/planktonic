@@ -135,6 +135,7 @@ describe('GithubLandingPage', () => {
     ['auth.github_unavailable', 'isn’t available'],
     ['auth.github_upstream', 'didn’t answer'],
     ['auth.unauthorized', 'deactivated'],
+    ['auth.account_blocked', 'deactivated'],
   ])('explains the fragment error %s', async (code, excerpt) => {
     openPage(`#error=${code}`);
     renderWithApi(<GithubLandingPage />, { locale: 'en' });

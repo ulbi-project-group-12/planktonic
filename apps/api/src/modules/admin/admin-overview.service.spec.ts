@@ -28,6 +28,7 @@ const TX = { name: 'transaction' };
 function card(passwordHash: string) {
   return {
     ...row,
+    deactivationReason: null,
     tz: 'UTC',
     locale: null,
     passwordHash,

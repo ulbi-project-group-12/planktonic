@@ -106,6 +106,21 @@ export class VoiceRevocationService {
   }
 
   /**
+   * The account closed (UL-565): `record` for every channel the user could be on a call in. Call it
+   * last, with the user's row locked: token signing share-locks that row, so no state appears after.
+   */
+  async recordEverywhere(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const channelIds = await this.repository.listStateChannelIds(tx, userId);
+    await this.record(tx, { channelIds, userId });
+  }
+
+  /** The account opened again: a revocation still in the queue does not end a new call. */
+  async rotateEverywhere(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const channelIds = await this.repository.listStateChannelIds(tx, userId);
+    await this.rotate(tx, { channelIds, userId });
+  }
+
+  /**
    * Executes one durable revocation idempotently. Never completes on a LiveKit or access-check
    * error: errors are rethrown to BullMQ and recovery also keeps the row pending without limit.
    * While voice is off the row is left pending and quiet; the recovery sweep of a worker with voice

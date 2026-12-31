@@ -127,6 +127,9 @@ export type AdminUserParams = z.infer<typeof AdminUserParamsSchema>;
  * (`admin.user.view`).
  */
 export const AdminUserDetailsResponseSchema = AdminUserSchema.extend({
+  deactivationReason: z.string().nullable().meta({
+    description: 'Why an admin closed the account (UL-565); null while it is active.',
+  }),
   tz: z.string(),
   locale: z.string().nullable(),
   signIn: z.object({

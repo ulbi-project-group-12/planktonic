@@ -87,7 +87,7 @@ export class GoogleController {
   @ApiZodResponse(400, 'A body that fails the contract', ValidationErrorResponse)
   @ApiZodResponse(
     401,
-    'An invalid token or nonce, a deactivated account, or the second factor is due',
+    'An invalid token or nonce, or the second factor is due',
     z.union([
       ExternalTokenInvalidResponseSchema,
       LoginTwoFactorRequiredResponseSchema,

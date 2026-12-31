@@ -342,6 +342,10 @@ export class PasskeyService {
     }
     const { verified, authenticationInfo } = verification;
     if (!verified || !authenticationInfo.userVerified) throw invalidPasskey(401);
+    // Said only to whoever holds the key (UL-565); a ban committed after this read issues nothing.
+    if (await this.repository.isOwnerDeactivated(passkey.userId)) {
+      throw apiError(403, 'auth.account_blocked');
+    }
 
     // The use and the session are one transaction, so a passkey removed meanwhile issues nothing.
     const session = await this.sessions.issueForPasskey(

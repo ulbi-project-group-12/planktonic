@@ -290,12 +290,10 @@ it.each(['email', 'IP'])(
 
     const enteredLookup = Promise.withResolvers<boolean>();
     const finishLookup = Promise.withResolvers<null>();
-    const lookup = vi
-      .spyOn(LoginRepository.prototype, 'findActiveByEmail')
-      .mockImplementationOnce(() => {
-        enteredLookup.resolve(true);
-        return finishLookup.promise;
-      });
+    const lookup = vi.spyOn(LoginRepository.prototype, 'findByEmail').mockImplementationOnce(() => {
+      enteredLookup.resolve(true);
+      return finishLookup.promise;
+    });
     const first = failLogin(emailFor(threshold - 1), 0);
 
     try {

@@ -36,10 +36,8 @@ const REFUSAL_CODES = {
   email_ambiguous: 'auth.external_email_ambiguous',
   unlinked: 'auth.external_unlinked',
   account_taken: 'auth.external_account_taken',
-} as const satisfies Record<
-  Exclude<ExternalLoginRefusal, 'deactivated'>,
-  ExternalSigninRefusedResponse['code']
->;
+  deactivated: 'auth.account_blocked',
+} as const satisfies Record<ExternalLoginRefusal, ExternalSigninRefusedResponse['code']>;
 
 function tooManyRequests(retryAfterMs: number): HttpException {
   const code = 'auth.too_many_external_requests';
@@ -52,6 +50,7 @@ function tooManyRequests(retryAfterMs: number): HttpException {
   return new HttpException(body, 429);
 }
 
+/** The account closed while the sign-in ran. */
 function deactivated(): HttpException {
   return apiError(401, 'auth.unauthorized', {
     message: 'The account is deactivated or no longer exists',
@@ -124,10 +123,7 @@ export class GoogleSignInService {
       },
       locale,
     );
-    if (!resolution.ok) {
-      if (resolution.reason === 'deactivated') throw deactivated();
-      throw apiError(403, REFUSAL_CODES[resolution.reason]);
-    }
+    if (!resolution.ok) throw apiError(403, REFUSAL_CODES[resolution.reason]);
 
     const state = await this.repository.findSignInState(resolution.userId);
     if (!state) throw deactivated();

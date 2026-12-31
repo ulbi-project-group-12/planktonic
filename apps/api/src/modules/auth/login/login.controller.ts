@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import {
+  HttpErrorResponse,
   LoginRateLimitResponseSchema,
   type LoginRequest,
   LoginRequestSchema,
@@ -50,6 +51,7 @@ export class LoginController {
   @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
   @ApiZodResponse(400, 'Invalid login fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Invalid email or password', invalidCredentialsResponse)
+  @ApiZodResponse(403, 'The account is blocked', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many login attempts', LoginRateLimitResponseSchema)
   @ApiZodResponse(503, 'Login is unavailable', loginUnavailableResponse)
   async login(

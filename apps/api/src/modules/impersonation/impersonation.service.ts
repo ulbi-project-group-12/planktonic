@@ -19,10 +19,10 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { settingsProductName } from '../../core/settings/settings.product-name.js';
-import type { ImpersonationEndReason } from '../../generated/prisma/client.js';
+import type { ImpersonationEndReason, Prisma } from '../../generated/prisma/client.js';
 import type { AdminRequestFacts } from '../admin/admin-mode.service.js';
 import { SessionIssuer } from '../auth/session/session-issuer.js';
-import { ImpersonationRepository } from './impersonation.repository.js';
+import { type EndedImpersonation, ImpersonationRepository } from './impersonation.repository.js';
 
 const MINUTE_MS = 60_000;
 /** The handoff ticket is spent at once by the admin's browser; a minute is plenty. */
@@ -33,6 +33,9 @@ interface Caller {
   sessionId: string;
   request: AdminRequestFacts;
 }
+
+type EndActor =
+  { kind: 'user'; userId: string; sessionId: string } | { kind: 'system'; name: string };
 
 const hashHandoff = (handoff: string) => createHash('sha256').update(handoff).digest('hex');
 
@@ -191,31 +194,59 @@ export class ImpersonationService {
   async end(
     impersonationId: string,
     reason: ImpersonationEndReason,
-    actor:
-      { kind: 'user'; userId: string; sessionId: string } | { kind: 'system'; name: string } = {
-      kind: 'system',
-      name: 'impersonation',
-    },
+    actor: EndActor = { kind: 'system', name: 'impersonation' },
     request?: AdminRequestFacts,
   ): Promise<boolean> {
-    const ended = await this.repository.transaction(async (tx) => {
-      const row = await this.repository.end(tx, impersonationId, reason);
-      if (!row) return null;
-      await this.audit.record(tx, {
-        actor,
-        action: 'impersonation.end',
-        target: { type: 'impersonation', id: row.id },
-        subjectUserId: row.targetUserId,
-        impersonationId: row.id,
-        maskFieldNames: false,
-        request: request ?? undefined,
-        after: { endReason: reason },
-      });
-      return row;
-    });
+    const ended = await this.repository.transaction((tx) =>
+      this.endIn(tx, impersonationId, reason, actor, request),
+    );
     if (!ended) return false;
     this.afterEnd(ended.sessionId, ended.targetUserId, impersonationId, reason);
     return true;
+  }
+
+  /**
+   * Ends every open sign-in into an account whose sessions an admin ends (UL-565), in the caller's
+   * transaction with the user's row locked. After the commit call the returned function: it drops
+   * the sockets and tells the user, as any other end does.
+   */
+  async endAllInto(
+    tx: Prisma.TransactionClient,
+    targetUserId: string,
+    actor: EndActor,
+    request: AdminRequestFacts,
+  ): Promise<() => void> {
+    const ended: EndedImpersonation[] = [];
+    for (const id of await this.repository.listOpenIdsInto(tx, targetUserId)) {
+      const row = await this.endIn(tx, id, 'STOPPED', actor, request);
+      if (row) ended.push(row);
+    }
+    return () => {
+      for (const row of ended) this.afterEnd(row.sessionId, row.targetUserId, row.id, 'STOPPED');
+    };
+  }
+
+  /** The row, the session and the audit record of one end. Null when it had already ended. */
+  private async endIn(
+    tx: Prisma.TransactionClient,
+    impersonationId: string,
+    reason: ImpersonationEndReason,
+    actor: EndActor,
+    request?: AdminRequestFacts,
+  ): Promise<EndedImpersonation | null> {
+    const row = await this.repository.end(tx, impersonationId, reason);
+    if (!row) return null;
+    await this.audit.record(tx, {
+      actor,
+      action: 'impersonation.end',
+      target: { type: 'impersonation', id: row.id },
+      subjectUserId: row.targetUserId,
+      impersonationId: row.id,
+      maskFieldNames: false,
+      request,
+      after: { endReason: reason },
+    });
+    return row;
   }
 
   /**

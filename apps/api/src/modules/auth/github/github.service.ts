@@ -96,7 +96,7 @@ type LoginLink = ExternalLoginLink;
 
 /** The GitHub error code of each shared refusal (the codes the web fragment already knows). */
 const GITHUB_REFUSAL_CODES = {
-  deactivated: 'auth.unauthorized',
+  deactivated: 'auth.account_blocked',
   no_verified_email: 'auth.github_no_verified_email',
   no_deliverable_email: 'auth.github_no_deliverable_email',
   email_unverified: 'auth.github_email_unverified',
@@ -105,8 +105,8 @@ const GITHUB_REFUSAL_CODES = {
   account_taken: 'auth.github_account_taken',
 } as const satisfies Record<ExternalLoginRefusal, GithubLoginRefusal>;
 
-/** Why a GitHub identity cannot sign in here (`auth.unauthorized`: a deactivated account). */
-type GithubLoginRefusal = GithubNativeRefusedResponse['code'] | 'auth.unauthorized';
+/** Why a GitHub identity cannot sign in here (`auth.account_blocked`: a deactivated account). */
+type GithubLoginRefusal = GithubNativeRefusedResponse['code'];
 
 type LoginResolution =
   { ok: true; userId: string; link: LoginLink | null } | { ok: false; code: GithubLoginRefusal };
@@ -462,14 +462,7 @@ export class GithubOAuthService {
       if (error instanceof GithubUpstreamError) throw apiError(502, 'auth.github_upstream');
       throw error;
     }
-    if (!resolution.ok) {
-      if (resolution.code === 'auth.unauthorized') {
-        throw apiError(401, 'auth.unauthorized', {
-          message: 'The account is deactivated or no longer exists',
-        });
-      }
-      throw apiError(403, resolution.code);
-    }
+    if (!resolution.ok) throw apiError(403, resolution.code);
     await this.requireNoSecondFactorDue(resolution.userId, null);
 
     const session = resolution.link

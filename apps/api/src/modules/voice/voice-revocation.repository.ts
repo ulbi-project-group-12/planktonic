@@ -83,6 +83,18 @@ export class VoiceRevocationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * The channels where the user has a voice state. Signing a token writes one, so these are all the
+   * channels whose calls the user may be in.
+   */
+  async listStateChannelIds(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
+    const states = await tx.voiceAccessState.findMany({
+      where: { userId },
+      select: { channelId: true },
+    });
+    return states.map(({ channelId }) => channelId);
+  }
+
+  /**
    * Ensures a state row exists for every channel and locks them `FOR UPDATE` in ascending
    * `channel_id` order. Must be called after channel and membership locks (lock order:
    * channel → memberships → voice_access_states). Also serializes all `record` writers, which

@@ -270,6 +270,16 @@ export const OUTBOX_EVENTS = {
     options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
+   * Sessions a platform admin ended (UL-565, a ban or a sign-out everywhere): the same job, so
+   * their sockets close even when the api stops right after the commit.
+   */
+  'user.sessions_revoked': route({
+    queue: QUEUES.twoFactorRecovery,
+    job: 'disconnect-sessions',
+    payload: TwoFactorRecoveryDisconnectSessionsPayloadSchema,
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three
    * attempts with backoff for S3 or Redis hiccups; an image it cannot decode fails at once.
    */
