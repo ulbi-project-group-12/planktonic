@@ -106,6 +106,11 @@ const unclaimed = new Map<string, StoredSend>();
  * before that, and drops them. Nobody needs them afterwards.
  */
 const settledHere = new Set<string>();
+/**
+ * Channels left for good in this session, and when: the restore drops what was unsent there by then
+ * instead of bringing it back (UL-1021).
+ */
+const leftAt = new Map<string, number>();
 let restoreDone = false;
 /** Set while a store update must not reach IndexedDB (a session reset, a restore). */
 let mirrorSuspended = false;
@@ -125,6 +130,22 @@ export function noteThreadChannel(threadKey: string, channelId: string): void {
 export function draftKeysOf(channelId: string): (draftKey: string) => boolean {
   const id = channelId.toLowerCase();
   return (draftKey) => draftKey.toLowerCase() === id || channelOfThread.get(draftKey) === id;
+}
+
+/**
+ * The person has left the channel for good. A restore that is not done yet has sends that nobody has
+ * seen here: it drops those of the channel, except what was sent after a return.
+ */
+export function noteChannelLeft(channelId: string): void {
+  leftAt.set(channelId, Date.now());
+}
+
+/** Whether a send that the restore has read is done with here: settled, or left with its channel. */
+function isDoneWith(channelId: string, { clientMsgId, createdAt }: OutgoingMessage): boolean {
+  if (settledHere.has(keyOf(clientMsgId))) return true;
+  // Sent again here since.
+  if (hasPendingChannelSend(channelId, clientMsgId)) return false;
+  return [...leftAt].some(([id, at]) => createdAt <= at && draftKeysOf(id)(channelId));
 }
 
 function withoutMirror(update: () => void): void {
@@ -155,6 +176,7 @@ sessionStore.subscribe((state, prevState) => {
     restoredFor = undefined;
     unclaimed.clear();
     settledHere.clear();
+    leftAt.clear();
     restoreDone = false;
     const { pendingSends } = composerDraftsStore.getState();
     withoutMirror(() => {
@@ -329,7 +351,7 @@ export async function restorePendingSends(userId: string): Promise<void> {
   }
 
   for (const [index, send] of comeBack.entries()) {
-    if (settledHere.has(keyOf(send.clientMsgId))) {
+    if (isDoneWith(send.channelId, send.row)) {
       void deleteAbandonedSend(send);
       void deleteHeldSend(send.clientMsgId);
     } else if (claimed[index] === undefined) unclaimed.set(send.clientMsgId, send);
@@ -342,7 +364,7 @@ export async function restorePendingSends(userId: string): Promise<void> {
         const row = copy && isOutgoingRow(copy.row) ? copy.row : read;
         // A copy that is gone, or that storage did not let it take (`undefined`), does not hide the
         // message. Should another tab show it too, both send it under one key.
-        if (copy === false || settledHere.has(keyOf(row.clientMsgId))) continue;
+        if (copy === false || isDoneWith(channelId, read)) continue;
         const known = [...(state.pendingSends[channelId] ?? []), ...(restored[channelId] ?? [])];
         if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
         restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];
@@ -723,6 +745,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
 export function resetComposerDrafts(): void {
   unclaimed.clear();
   settledHere.clear();
+  leftAt.clear();
   restoreDone = false;
   outboxOwner = undefined;
   restoredFor = undefined;

@@ -37,6 +37,14 @@ interface JsonSchema {
   items?: JsonSchema;
   anyOf?: JsonSchema[];
   oneOf?: JsonSchema[];
+  type?: string;
+  const?: unknown;
+  enum?: unknown[];
+  pattern?: string;
+  maxLength?: number;
+  format?: string;
+  minimum?: number;
+  required?: string[];
 }
 
 /** Where an event names a channel: the way to every field called like that, the shortest first. */
@@ -50,16 +58,39 @@ function channelPaths(schema: JsonSchema): string[][] {
   );
 }
 
+const STRINGS = [CHANNEL, '👍', '2026-12-31T10:00:00.000Z', '1', 'web', 'WEB', 'WEB-1', 'a0'];
+
+/** A payload that fits the schema, with every id being that of the channel. */
+function sampleOf(schema: JsonSchema): unknown {
+  if ('const' in schema) return schema.const;
+  if (schema.enum) return schema.enum[0];
+  const [either] = schema.anyOf ?? schema.oneOf ?? [];
+  if (either) return sampleOf(either);
+  if (schema.type === 'object') {
+    return Object.fromEntries(
+      Object.entries(schema.properties ?? {})
+        .filter(([name]) => schema.required?.includes(name))
+        .map(([name, field]) => [name, sampleOf(field)]),
+    );
+  }
+  if (schema.type === 'array') return schema.items ? [sampleOf(schema.items)] : [];
+  if (schema.type === 'integer' || schema.type === 'number')
+    return Math.max(schema.minimum ?? 0, 1);
+  if (schema.type === 'boolean') return false;
+  if (schema.type === 'null') return null;
+  const { pattern = '', maxLength = Infinity } = schema;
+  return STRINGS.find((text) => text.length <= maxLength && new RegExp(pattern).test(text));
+}
+
 /** Every event of the contract that names a channel. */
 const namingEvents = Object.entries(SERVER_TO_CLIENT_EVENT_SCHEMAS).flatMap(([event, schema]) => {
-  const [path] = channelPaths(z.toJSONSchema(schema, { unrepresentable: 'any' }) as JsonSchema);
-  return path ? [{ event, path }] : [];
+  const json = z.toJSONSchema(schema, { unrepresentable: 'any' }) as JsonSchema;
+  return channelPaths(json).length > 0 ? [{ event, schema, payload: sampleOf(json) }] : [];
 });
 const signs = namingEvents.filter(({ event }) => event !== CHANNEL_REMOVED_EVENT);
 
-/** The event comes over the socket and names the channel. */
-function emit({ event, path }: { event: string; path: string[] }): void {
-  const payload = path.reduceRight<unknown>((value, name) => ({ [name]: value }), CHANNEL);
+/** The event comes over the socket, naming the channel unless told otherwise. */
+function emit({ event, payload }: { event: string; payload: unknown }): void {
   for (const listener of getSocket().listeners(event as (typeof SIGN_EVENTS)[number])) {
     (listener as (payload: unknown) => void)(payload);
   }
@@ -221,11 +252,23 @@ describe('a sign of membership during a leave (UL-1021)', () => {
   });
 
   it.each(signs)('$event after a removal: the channel is asked for', async (sign) => {
+    expect(sign.schema.safeParse(sign.payload).error).toBeUndefined();
     const asked = await requestsWith((queryClient) => {
       void applyChannelRemoved(queryClient, { channelIds: [CHANNEL] });
       emit(sign);
     });
     expect(asked).toEqual(['leave', 'read']);
+  });
+
+  it.each(signs)('$event that is malformed is ignored', async ({ event, payload }) => {
+    const fields = payload as Record<string, unknown>;
+    const [first = ''] = Object.keys(fields);
+    const asked = await requestsWith(() => {
+      emit({ event, payload: null });
+      emit({ event, payload: { channelId: 7 } });
+      emit({ event, payload: { channelId: CHANNEL, message: { channelId: CHANNEL }, [first]: 7 } });
+    });
+    expect(asked).toEqual(['leave']);
   });
 
   const read = (queryKey: string[], data: unknown) => (queryClient: QueryClient) =>

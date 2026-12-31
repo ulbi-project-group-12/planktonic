@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { MESSAGE_NEW_EVENT } from '@app/contracts';
+import { MESSAGE_NEW_EVENT, type MessageNewEvent } from '@app/contracts';
 import { applyChannelRemoved } from '@/entities/channel';
 import {
   createQueryClient,
@@ -422,7 +422,21 @@ describe('what is deleted, and when (UL-1021)', () => {
       queryKey: getChannelGetByIdQueryKey('acme', CHANNEL),
       queryFn: () => ({ id: CHANNEL }),
     });
-  const message = { message: { channelId: CHANNEL.toUpperCase() } };
+  const message: MessageNewEvent = {
+    message: {
+      id: ROOT,
+      seq: '1',
+      channelId: CHANNEL.toUpperCase(),
+      authorId: OTHER,
+      clientMsgId: ROOT,
+      body: 'hi',
+      createdAt: '2026-12-31T10:00:00.000Z',
+      version: 1,
+      editedAt: null,
+      deletedAt: null,
+      deletedByModerator: false,
+    },
+  };
 
   it.each([
     ['a read that has the channel', readsChannel],

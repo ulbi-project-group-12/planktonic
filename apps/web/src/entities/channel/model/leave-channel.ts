@@ -14,12 +14,14 @@ import {
   REACTION_CHANGED_EVENT,
   READ_UPDATED_EVENT,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   TASK_CREATED_EVENT,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
   TYPING_EVENT,
 } from '@app/contracts';
+import type { z } from 'zod';
 import {
   assertSessionStamp,
   channelGetById,
@@ -111,13 +113,18 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
   let reads = 0;
   let live = 0;
   let isRemoved = false;
-  const onLive = (payload: NamesChannel) => {
-    const { message, reply, pin, notification } = payload;
-    const named =
-      payload.channelId ?? (message ?? reply ?? pin ?? notification?.message)?.channelId;
-    if (named?.toLowerCase() === id) live += 1;
-  };
-  for (const event of SIGN_EVENTS) socket.on(event, onLive);
+  const stopLive = SIGN_EVENTS.map((event) => {
+    const schema: z.ZodType<NamesChannel> = SERVER_TO_CLIENT_EVENT_SCHEMAS[event];
+    const onLive = (payload: unknown) => {
+      const { data } = schema.safeParse(payload);
+      if (!data) return;
+      const { message, reply, pin, notification } = data;
+      const named = data.channelId ?? (message ?? reply ?? pin ?? notification?.message)?.channelId;
+      if (named?.toLowerCase() === id) live += 1;
+    };
+    socket.on(event, onLive);
+    return () => socket.off(event, onLive);
+  });
   const stopLost = onChannelsLost(queryClient, (ids) => {
     if (!ids.includes(id)) return;
     isRemoved = true;
@@ -138,7 +145,7 @@ function watchMembership(queryClient: QueryClient, channelId: string) {
     hasSign: () => reads + live > 0,
     isRemoved: () => isRemoved,
     stop: () => {
-      for (const event of SIGN_EVENTS) socket.off(event, onLive);
+      for (const stop of stopLive) stop();
       stopLost();
       stopReads();
     },

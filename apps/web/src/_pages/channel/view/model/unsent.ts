@@ -2,6 +2,7 @@ import { useStore } from 'zustand';
 import {
   composerDraftsStore,
   draftKeysOf,
+  noteChannelLeft,
   removePendingChannelSend,
   useHasFilesIn,
 } from './composer-drafts';
@@ -66,6 +67,8 @@ export function useUnsent(channelId: string): Unsent {
  */
 export function deleteUnsent(channelId: string): void {
   const isOf = draftKeysOf(channelId);
+  // Also what storage still has and this page has not shown yet.
+  noteChannelLeft(channelId);
   // One by one, as the person would remove them: that takes care of the stored copies.
   for (const [key, rows] of entriesOf(composerDraftsStore.getState().pendingSends, isOf)) {
     for (const { clientMsgId } of rows) removePendingChannelSend(key, clientMsgId);
