@@ -80,6 +80,19 @@ describe('OwnProviderSlots', () => {
     expect(slots.take('a')).toBe(true);
   });
 
+  it('is not given back by a job of the same workspace that got none', () => {
+    const slots = new OwnProviderSlots(2);
+    const working = slots.placeOf('ws-1');
+    const refused = slots.placeOf('ws-1');
+    expect([working.take(), refused.take()]).toEqual([true, false]);
+
+    refused.leave();
+    expect(slots.placeOf('ws-1').take()).toBe(false);
+
+    working.leave();
+    expect(slots.placeOf('ws-1').take()).toBe(true);
+  });
+
   it('comes to every workspace, however many of them have a provider that hangs', () => {
     vi.useFakeTimers({ now: 0 });
     const HOLD_MS = 195_000;

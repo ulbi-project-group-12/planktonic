@@ -997,7 +997,14 @@ describe('the text of a request', () => {
     expect(JSON.stringify(lines)).not.toContain(PROMPT);
     const keys = await stand.redis.keys('ai:*');
     expect(keys.join()).toContain(key(ONE, 'open'));
-    const values = await Promise.all(keys.map((name) => stand.redis.get(name)));
-    expect([...keys, ...values].join()).not.toContain(PROMPT);
+    const values = await Promise.all(
+      // The reservation of a request is a hash.
+      keys.map(async (name) =>
+        (await stand.redis.type(name)) === 'hash'
+          ? stand.redis.hGetAll(name)
+          : stand.redis.get(name),
+      ),
+    );
+    expect(JSON.stringify([keys, values])).not.toContain(PROMPT);
   });
 });
