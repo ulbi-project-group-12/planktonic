@@ -116,7 +116,10 @@ function worker() {
     sends,
   );
   // The pace is the matter of telegram-pace.int-spec.ts: here every call has its turn.
-  const pace = { take: () => Promise.resolve({ kind: 'free' }) } as unknown as TelegramPace;
+  const pace = {
+    take: () => Promise.resolve({ kind: 'free' }),
+    began: () => undefined,
+  } as unknown as TelegramPace;
   const links = new TelegramLinkService(new TelegramLinkRepository(prisma));
   const send = new TelegramSendProcessor(deliveries, messages, sender, schedules, pace, links);
 

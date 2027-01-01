@@ -79,6 +79,18 @@ export class TelegramPace implements OnApplicationShutdown {
     return { kind };
   }
 
+  /**
+   * The call begins: the step to the next one counts from here, however long the claim took. Nobody
+   * waits for it, so Redis can neither hold up a claimed row nor fail it; the turn of `take` stays then.
+   */
+  began(chatId: bigint): void {
+    this.run((client) => client.set(chatKey(chatId), '1', { PX: CHAT_STEP_MS })).catch(
+      (error: unknown) => {
+        this.logger.warn(`Telegram pace: the step counts from the turn: ${String(error)}`);
+      },
+    );
+  }
+
   /** Telegram answered 429: no worker calls it for `ms`. */
   async pause(ms: number): Promise<void> {
     const left = await this.run((client) =>

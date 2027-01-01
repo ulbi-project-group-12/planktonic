@@ -130,7 +130,14 @@ class World {
   /** When Redis lost its jobs, with the turns and the pause it knew. */
   private lostAt = 0;
   floods = 0;
-  longFlood = false;
+  /** When the last pause of more than a day ends. */
+  longFloodUntil = 0;
+  /** Whether the chat was linked when the notification was last looked at, and a send skipped for it. */
+  readonly foundLinked = new Map<string, boolean>();
+  readonly foundUnlinked = new Set<string>();
+  /** Deliveries that were over a day late when they ended, and those whose worker died in the call. */
+  readonly endedLate = new Set<string>();
+  readonly interrupted = new Set<string>();
   waitedInChat = 0;
 
   constructor(seed: number) {
@@ -215,6 +222,7 @@ class World {
     const end = (id: string, from: (row: Row) => boolean, state: State, reason: string | null) => {
       const row = this.rows.get(id);
       if (row === undefined || !from(row)) return false;
+      if (past(row, DELIVERY_MAX_AGE_MS)) this.endedLate.add(id);
       Object.assign(row, { state, reason, updatedAt: Date.now() });
       this.say(`${actor.name}: ${id.slice(-2)} ${state} ${reason ?? ''}`);
       return true;
@@ -232,17 +240,20 @@ class World {
     const past = (row: Row, ms: number) => row.sendAfter < Date.now() - ms;
     const repository = {
       findNotification: (id: string) =>
-        at(() => ({
-          userId: USER,
-          type: 'mention',
-          readAt: this.rows.get(id)?.read ? new Date() : null,
-          createdAt: new Date(this.created.find((event) => event.id === id)!.at),
-          user: {
-            telegramChatId: this.linkedAt === null ? null : 1n,
-            deactivatedAt: null,
-            ...this.settings,
-          },
-        })),
+        at(() => {
+          this.foundLinked.set(id, this.linkedAt !== null);
+          return {
+            userId: USER,
+            type: 'mention',
+            readAt: this.rows.get(id)?.read ? new Date() : null,
+            createdAt: new Date(this.created.find((event) => event.id === id)!.at),
+            user: {
+              telegramChatId: this.linkedAt === null ? null : 1n,
+              deactivatedAt: null,
+              ...this.settings,
+            },
+          };
+        }),
       open: async (id: string, _user: string, { external, sendAt }: DeliveryPlan) => {
         const created = await at(() => {
           if (this.rows.has(id)) return false;
@@ -406,8 +417,8 @@ class World {
     if (kind === 'paused') {
       const seconds = this.pick([1, 3, 37, 90, 1_200, 7_200, 26 * 3_600]);
       this.floods += 1;
-      this.longFlood ||= seconds * 1_000 > DELIVERY_MAX_AGE_MS;
       this.floodUntil = Date.now() + seconds * 1_000;
+      if (seconds * 1_000 > DELIVERY_MAX_AGE_MS) this.longFloodUntil = this.floodUntil;
     }
     return kind;
   }
@@ -446,6 +457,9 @@ class World {
           this.chatFreeAt = now + CHAT_STEP_MS;
           return { kind: 'free' };
         }),
+      began: () => {
+        this.chatFreeAt = Date.now() + CHAT_STEP_MS;
+      },
       pause: (ms: number) =>
         this.step(actor, () => {
           this.pausedUntil = Math.max(this.pausedUntil, Date.now() + ms);
@@ -526,13 +540,13 @@ class World {
           this.notifyQueue(actor),
         );
         const compose = () =>
-          this.step(actor, () =>
-            this.rows.get(jobId.slice(3))?.read
-              ? { skip: 'read' as const }
-              : this.linkedAt === null
-                ? { skip: 'not_linked' as const }
-                : { chatId: 1n, text: 'x' },
-          );
+          this.step(actor, () => {
+            const id = jobId.slice(3);
+            if (this.rows.get(id)?.read) return { skip: 'read' as const };
+            if (this.linkedAt !== null) return { chatId: 1n, text: 'x' };
+            this.foundUnlinked.add(id);
+            return { skip: 'not_linked' as const };
+          });
         const processor = new TelegramSendProcessor(
           deliveries,
           { compose } as unknown as TelegramMessageService,
@@ -666,6 +680,8 @@ class World {
     actor.dead = true;
     this.deaths += 1;
     this.say(`${actor.name}: worker died`);
+    const held = actor.jobId?.slice(3) ?? '';
+    if (this.rows.get(held)?.state === 'SENDING') this.interrupted.add(held);
     this.repeat(actor);
     const job = actor.jobId === undefined ? undefined : this.jobs.get(actor.jobId);
     // The lock of the dead runs out and the job is handed out again; a sleeping one just sleeps.
@@ -768,12 +784,15 @@ function check(world: World, seed: number): void {
         row.reason === 'gave_up' &&
         calls.filter((kind) => kind === 'refused').length >= 5) ||
       // A pause of the bot that took longer than a day (UL-357).
-      (world.longFlood && ['gave_up', 'too_old'].includes(row?.reason ?? '')) ||
+      (['gave_up', 'too_old'].includes(row?.reason ?? '') &&
+        world.endedLate.has(id) &&
+        world.longFloodUntil > row!.sendAfter) ||
       (row?.state === 'SKIPPED' && row.reason === 'blocked' && calls.at(-1) === 'gone') ||
-      ((row === undefined || row.reason === 'not_linked') && world.blocks > 0) ||
+      (row === undefined && world.foundLinked.get(id) === false) ||
+      (row?.state === 'SKIPPED' && row.reason === 'not_linked' && world.foundUnlinked.has(id)) ||
       (row?.state === 'FAILED' &&
         row.reason === 'unknown_outcome' &&
-        (calls.includes('unknown') || world.deaths > 0));
+        (calls.includes('unknown') || world.interrupted.has(id)));
     expect(isFine, why).toBe(true);
   }
 }
@@ -987,6 +1006,70 @@ describe('quiet time in a random order (UL-358)', () => {
     await world.pass(MINUTE + 20 * HELD_SPACING_MS);
     expect([...world.rows.values()].every(({ state }) => state === 'SENT')).toBe(true);
     expect([...world.calls.keys()]).toEqual(world.created.map(({ id }) => id));
+  });
+});
+
+describe('the check of a story', () => {
+  /** One notification, handled while the chat is linked or not. */
+  async function one(linked: boolean): Promise<{ world: World; id: string }> {
+    vi.setSystemTime(START);
+    const world = new World(1);
+    world.calm = true;
+    if (!linked) world.linkedAt = null;
+    world.notify();
+    await world.drain();
+    return { world, id: world.created[0]!.id };
+  }
+
+  it('takes a missing row only for a notification that was handled without a link', async () => {
+    const unlinked = await one(false);
+    expect(unlinked.world.rows.size).toBe(0);
+    check(unlinked.world, 1);
+
+    // The bot was blocked once, but not when this one was handled.
+    const { world, id } = await one(true);
+    world.blocks = 1;
+    check(world, 1);
+    world.rows.delete(id);
+    expect(() => {
+      check(world, 1);
+    }).toThrow('ended without a row');
+    world.rows.set(id, {
+      ...{ id, state: 'SKIPPED', reason: 'not_linked', read: false },
+      ...{ sendAfter: START, updatedAt: START },
+    });
+    expect(() => {
+      check(world, 1);
+    }).toThrow('ended SKIPPED not_linked');
+  });
+
+  it('takes a delivery as given up only after its own day or its own refusals', async () => {
+    const { world, id } = await one(true);
+    // The bot is in a pause of more than a day, and this one has just come.
+    world.longFloodUntil = START + 2 * DELIVERY_MAX_AGE_MS;
+    const row = world.rows.get(id)!;
+    world.calls.set(id, ['paused']);
+    for (const [state, reason] of [
+      ['FAILED', 'gave_up'],
+      ['SKIPPED', 'too_old'],
+    ] as const) {
+      Object.assign(row, { state, reason });
+      expect(() => {
+        check(world, 1);
+      }).toThrow(`ended ${state} ${reason}`);
+    }
+    // Nor is the death of another worker an excuse.
+    world.deaths = 1;
+    Object.assign(row, { state: 'FAILED', reason: 'unknown_outcome' });
+    expect(() => {
+      check(world, 1);
+    }).toThrow('ended FAILED unknown_outcome');
+    world.calls.set(
+      id,
+      Array.from({ length: 5 }, () => 'refused' as const),
+    );
+    Object.assign(row, { reason: 'gave_up' });
+    check(world, 1);
   });
 });
 

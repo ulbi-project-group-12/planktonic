@@ -107,6 +107,7 @@ export class TelegramSendProcessor extends QueueProcessor {
     startedAt: Date,
   ): Promise<TelegramSendResult> {
     const { notificationId } = job.data;
+    this.pace.began(chatId);
     const outcome = await this.sender.send(chatId, text);
 
     switch (outcome.kind) {

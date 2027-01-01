@@ -111,6 +111,9 @@ function setup({
       steps.push(`turn ${String(chatId)}`);
       return Promise.resolve(turns.length > 1 ? turns.shift()! : turns[0]!);
     }),
+    began: vi.fn((chatId: bigint) => {
+      steps.push(`began ${String(chatId)}`);
+    }),
     pause: vi.fn((ms: number) => {
       steps.push(`pause ${String(ms)}`);
       return Promise.resolve();
@@ -172,7 +175,7 @@ describe('TelegramSendProcessor (UL-356)', () => {
   it('claims the row as the last step before the call', async () => {
     const { steps, run } = setup();
     await expect(run()).resolves.toBe('sent');
-    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'call', 'sent']);
+    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'began 1', 'call', 'sent']);
   });
 
   it.each(['SENT', 'SKIPPED', 'FAILED', null] as const)('does nothing for %s', async (state) => {
@@ -254,7 +257,14 @@ describe('TelegramSendProcessor (UL-356)', () => {
     const timeout = new HttpError('failed', new Error('timed out after 10 seconds'));
     const { steps, run } = setup({ answer: () => Promise.reject(timeout) });
     await expect(run()).resolves.toBe('unknown_outcome');
-    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'call', 'fail unknown_outcome']);
+    expect(steps).toEqual([
+      'compose',
+      'turn 1',
+      'claim 1',
+      'began 1',
+      'call',
+      'fail unknown_outcome',
+    ]);
   });
 
   it('does not try again after a server error of the Bot API, which may have sent it', async () => {
@@ -367,6 +377,7 @@ describe('TelegramSendProcessor in quiet time (UL-358)', () => {
       'compose',
       'turn 1',
       'claim 1',
+      'began 1',
       'call',
       'put back',
       'hold',
@@ -383,7 +394,15 @@ describe('TelegramSendProcessor and what Telegram answers (UL-357)', () => {
       const { steps, moveToDelayed, run } = setup({ answer: () => Promise.resolve(flood(37)) });
       // BullMQ puts a job that throws this back among the waiting ones and counts nothing.
       await expect(run(attempt)).rejects.toBeInstanceOf(RateLimitError);
-      expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'call', 'put back', 'pause 37000']);
+      expect(steps).toEqual([
+        'compose',
+        'turn 1',
+        'claim 1',
+        'began 1',
+        'call',
+        'put back',
+        'pause 37000',
+      ]);
       expect(moveToDelayed).not.toHaveBeenCalled();
     }
   });
@@ -456,7 +475,7 @@ describe('TelegramSendProcessor and what Telegram answers (UL-357)', () => {
     const before = new Date();
     const { steps, unlinkChat, run } = setup({ answer: () => Promise.resolve(answer) });
     await expect(run()).resolves.toBe('skipped');
-    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'call', 'unlink', 'blocked']);
+    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'began 1', 'call', 'unlink', 'blocked']);
     const [chatId, linkedBefore] = unlinkChat.mock.calls[0]!;
     expect(chatId).toBe(1n);
     expect(linkedBefore!.getTime()).toBeGreaterThanOrEqual(before.getTime());
@@ -483,7 +502,7 @@ describe('TelegramSendProcessor and what Telegram answers (UL-357)', () => {
     const answer = { ok: false, error_code: 400, description: 'Bad Request: message is too long' };
     const { steps, run } = setup({ answer: () => Promise.resolve(answer) });
     await expect(run()).resolves.toBe('rejected');
-    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'call', 'rejected']);
+    expect(steps).toEqual(['compose', 'turn 1', 'claim 1', 'began 1', 'call', 'rejected']);
     expect(logged()).toContain('message is too long');
   });
 

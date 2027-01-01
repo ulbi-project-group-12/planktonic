@@ -104,8 +104,10 @@ pause are kept in Redis, one for all workers:
 
 - a `telegram.send` job starts every 40 ms at most (BullMQ's `limiter`), so 25 a second and no burst
   after a pause;
-- two messages to one chat are at least 1.1 seconds apart (`TelegramPace`). The next ones sleep for a
-  place of their own, the oldest first, and the queue goes on with other people;
+- two messages to one chat are 1.1 seconds apart (`TelegramPace`), counted from the start of the call. The
+  next ones sleep for a place of their own, the oldest first, and the queue goes on with other people. Only
+  a call that starts more than 1.1 seconds after its turn (a very slow database), or Redis failing at that
+  moment, can bring two closer: then a 429 and its pause protect the bot;
 - a pause stops the queue. A message that waited is checked again from the start before it is sent: quiet
   time, access, read or not, and its age;
 - one answer pauses the bot for an hour at most. If `retry_after` was longer, the next call gets a 429

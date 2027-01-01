@@ -213,6 +213,20 @@ describe('TelegramPace on one Redis (UL-357)', () => {
     await expect(two.take(1n)).resolves.toMatchObject({ kind: 'free' });
   });
 
+  it('the step to the next call counts from the start of the call, not from the turn', async () => {
+    const [one, two] = [pace(), pace()];
+    await two.take(2n); // Connects.
+    await one.take(1n);
+    // A claim that takes most of the step.
+    await new Promise((resolve) => setTimeout(resolve, CHAT_STEP_MS - 200));
+    one.began(1n);
+    // The same connection, so this comes after it.
+    await one.take(2n);
+    const turn = await two.take(1n);
+    expect(turn.kind).toBe('busy');
+    expect((turn as { ms: number }).ms).toBeGreaterThan(300);
+  });
+
   it('a pause holds for every worker and chat, and a shorter one does not cut it', async () => {
     const [one, two] = [pace(), pace()];
     await one.pause(60_000);
