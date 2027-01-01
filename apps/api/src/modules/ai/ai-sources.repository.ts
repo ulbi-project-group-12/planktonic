@@ -50,7 +50,7 @@ export class AiSourcesRepository {
 
   /**
    * The live root of a thread and its newest `take` live replies, newest first; null without a
-   * live root. A forwarded text follows the rule of `findSourceMessages`.
+   * live root. The same rule for deleted and forwarded texts as in `findSourceMessages`.
    */
   async findThread(
     channelId: string,

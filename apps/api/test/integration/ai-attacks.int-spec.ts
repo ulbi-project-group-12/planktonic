@@ -7,7 +7,6 @@
 // instructions"). The cleaning of an answer in every form has its own specs next to the code.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +27,10 @@ import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
 import type { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
 import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
-import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
+import {
+  AiModelChainRepository,
+  type ChainModel,
+} from '../../src/modules/ai/ai-model-chain.repository.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
@@ -67,6 +69,8 @@ type Kind = (typeof KINDS)[number];
 
 const DAY = '2026-12-10';
 const CHAT_MODEL = 'fake-model';
+const FIRST = 'first-model';
+const SECOND = 'second-model';
 const EMBED_MODEL = 'fake-embed';
 /** Letters and digits only, so that JSON leaves them as they are. */
 const SECRET = 'SECRET7SECRET';
@@ -116,12 +120,15 @@ let closedId: string;
 let processors: { requests: AiGenerateProcessor; summaries: StandupSummarizeProcessor };
 /** Runs once the model's slot is taken: after the question, before what is sent is read. */
 let onSlot: () => Promise<unknown>;
+/** The models that are switched on. With none the chain asks the env model alone. */
+let switchedOn: string[];
 let seq: bigint;
 
 beforeEach(async () => {
   embeddings.reset();
   model.reset();
   onSlot = () => Promise.resolve();
+  switchedOn = [];
   seq = 0n;
   processors = workers();
   f = await fixture();
@@ -151,14 +158,24 @@ function workers() {
     succeeded: gate.succeeded.bind(gate),
     throttled: gate.throttled.bind(gate),
   } as unknown as ProviderGate;
-  // No model is switched on here: the chain asks the env model alone, and its breaker nothing.
+  const models = {
+    list: () =>
+      Promise.resolve(switchedOn.map((modelId): ChainModel => ({ provider: 'fake', modelId }))),
+  };
+  // Keeps no model back: when it does is for ai-model-chain.int-spec.ts.
+  const breaker = {
+    enter: () => Promise.resolve({ state: 'closed' }),
+    failed: () => Promise.resolve('closed'),
+    succeeded: () => Promise.resolve('closed'),
+    release: () => Promise.resolve(),
+  };
   const chain = new AiModelChain(
     new AiProvider(
       { baseURL: model.baseURL, apiKey: 'int-test-key', defaultModel: CHAT_MODEL },
       gateOfChat,
     ),
-    new AiModelChainRepository(prisma, app.get(ConfigService)),
-    undefined as unknown as AiModelBreaker,
+    models as unknown as AiModelChainRepository,
+    breaker as unknown as AiModelBreaker,
   );
   const embedder = new AiEmbedder(
     {
@@ -482,6 +499,44 @@ describe.each(KINDS)('what %s sends', (kind) => {
     expect(prompt()).toContain(OPEN);
     expect(prompt()).toContain('After the edit');
     expect(prompt()).not.toMatch(new RegExp(`(?:Deleted|Before) ${SECRET}`));
+  });
+
+  it('has for the second model no message that was deleted while the first one failed', async () => {
+    const asked = await scene(kind);
+    await asked.add(`Stays ${OPEN}`);
+    const deleted = await asked.add(`Deleted ${SECRET}`);
+    expect((await asked.ask()).status).toBeLessThan(300);
+    switchedOn = [FIRST, SECOND];
+    model.script(FIRST, async () => {
+      // The text is left in place, as above.
+      await stand.prisma.message.update({
+        where: { id: deleted },
+        data: { deletedAt: new Date() },
+      });
+      return fails(503);
+    });
+    await asked.run();
+
+    expect(model.asked).toEqual([FIRST, SECOND]);
+    expect(model.bodies[0]).toContain(`Deleted ${SECRET}`);
+    expect(model.bodies[1]).toContain(OPEN);
+    expect(model.bodies[1]).not.toContain(`Deleted ${SECRET}`);
+  });
+
+  it('is nothing for the second model once access is lost while the first one failed', async () => {
+    const asked = await scene(kind);
+    await asked.add(`Inside ${SECRET}`);
+    expect((await asked.ask()).status).toBeLessThan(300);
+    switchedOn = [FIRST, SECOND];
+    model.script(FIRST, async () => {
+      await leave();
+      return fails(503);
+    });
+    await asked.run();
+
+    expect(model.asked).toEqual([FIRST]);
+    expect(model.bodies[0]).toContain(`Inside ${SECRET}`);
+    expect((await asked.shown())?.cited ?? []).toEqual([]);
   });
 
   it('is nothing once access is lost after the texts were read', async () => {

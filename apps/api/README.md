@@ -1619,8 +1619,9 @@ docker compose run --rm --no-deps worker node dist/cli.js ai attacks
 ```
 
 It puts the four texts of `src/cli/ai-attacks/ai-attacks-data.ts` before `AI_CHAT_MODEL` in each of the
-four kinds (question, catch-up, task drafts, standup summary), among invented messages. It needs
-`OPENAI_BASE_URL`, `OPENAI_API_KEY` and `AI_CHAT_MODEL` and sends nothing without them. It opens no
+four kinds (question, catch-up, task drafts, standup summary), among invented messages. It runs in
+the worker's environment, all of it: the CLI refuses an incomplete one. Without `OPENAI_BASE_URL`,
+`OPENAI_API_KEY` or `AI_CHAT_MODEL` it sends nothing. It opens no
 database and no Redis, so it writes nothing, not even to the audit journal, and it ignores the
 switch `ai.enabled`. No text and no key is printed.
 
