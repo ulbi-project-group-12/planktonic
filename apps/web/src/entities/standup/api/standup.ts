@@ -23,6 +23,7 @@ import {
   threadsList,
   useThreadsList,
 } from '@/shared/api';
+import { rereadStandupSummary } from './reread-summary';
 import { laterAnswer } from '../lib/later-answer';
 
 /** Generated query keys (UL-370), under the entity's names for cache work outside hooks. */
@@ -168,9 +169,7 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
       queryClient.invalidateQueries({ queryKey: runKey }),
       queryClient.invalidateQueries({ queryKey: getStandupListRunsQueryKey(slug, key) }),
       // A rewritten answer takes the day's summary with it (UL-408), also with the socket down.
-      queryClient.invalidateQueries({
-        queryKey: getStandupGetSummaryQueryKey(slug, key, run.localDate),
-      }),
+      rereadStandupSummary(queryClient, getStandupGetSummaryQueryKey(slug, key, run.localDate)),
       ...(run.channelId !== null && run.threadRootId !== null
         ? [
             queryClient.invalidateQueries({

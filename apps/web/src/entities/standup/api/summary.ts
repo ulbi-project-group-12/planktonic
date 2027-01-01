@@ -12,6 +12,7 @@ import {
   useStandupGenerateSummary,
   useStandupGetSummary,
 } from '@/shared/api';
+import { rereadStandupSummary } from './reread-summary';
 import { isStandupRunRefused } from './standup';
 
 /** How often a summary that is being prepared is read, should its socket event be lost. */
@@ -20,6 +21,12 @@ export const STANDUP_SUMMARY_POLL_MS = 5_000;
 export const STANDUP_SUMMARY_POLL_LIMIT_MS = 15 * 60_000 + 30_000;
 
 export const standupSummaryKey = getStandupGetSummaryQueryKey;
+
+/**
+ * Since when a start was accepted while nothing was read, for the polling to go on. Kept by the
+ * query itself, so it leaves with the page, the day and the session's cache.
+ */
+const acceptedStarts = new WeakMap<object, number>();
 
 /**
  * The AI summary of a standup day (UL-407). Its text is a copy of the answers, so it is shown only
@@ -51,15 +58,21 @@ export function useStandupSummary(
       staleTime: 0,
       refetchOnMount: 'always',
       refetchOnWindowFocus: 'always',
-      refetchInterval: ({ state: { data, error } }) => {
+      refetchInterval: (query) => {
+        const { data, error } = query.state;
         if (pendingRef.current?.queryHash !== queryHash) pendingRef.current = null;
         if (data) {
           pendingRef.current =
             data.status === 'PENDING'
               ? (pendingRef.current ?? { queryHash, since: Date.now() })
               : null;
+          acceptedStarts.delete(query);
         } else if (isStandupRunRefused(error)) {
           pendingRef.current = null;
+          acceptedStarts.delete(query);
+        } else {
+          const since = acceptedStarts.get(query);
+          if (since !== undefined) pendingRef.current ??= { queryHash, since };
         }
         const since = pendingRef.current?.since;
         if (since === undefined || Date.now() - since >= STANDUP_SUMMARY_POLL_LIMIT_MS) {
@@ -76,16 +89,6 @@ export function useStandupSummary(
   });
 }
 
-/** Reads the summary again, with a read that starts now: one under way may predate the news. */
-export async function rereadStandupSummary(
-  queryClient: QueryClient,
-  queryKey: QueryKey,
-): Promise<void> {
-  // `invalidate` alone joins a first load instead of replacing it.
-  await queryClient.cancelQueries({ queryKey, exact: true });
-  await queryClient.invalidateQueries({ queryKey, exact: true });
-}
-
 /** Takes the summary off the screen at once, and reads what may still be shown. */
 export function dropStandupSummary(queryClient: QueryClient, queryKey: QueryKey): Promise<void> {
   return queryClient.resetQueries({ queryKey, exact: true });
@@ -93,8 +96,8 @@ export function dropStandupSummary(queryClient: QueryClient, queryKey: QueryKey)
 
 /**
  * Asks for a summary. The body of the answer is not cached: it may be older than a read made
- * meanwhile, and bring back text that is gone. Only its `PENDING` is taken, and the summary is read
- * again.
+ * meanwhile, and bring back text that is gone. Only its `PENDING` is taken, also when nothing is
+ * read to put it on, and the summary is read again.
  */
 export function useGenerateStandupSummary() {
   const queryClient = useQueryClient();
@@ -111,6 +114,9 @@ export function useGenerateStandupSummary() {
         if (sent.session !== getSessionStamp()) return;
         // Only the status is taken: the text is the last one read, never the answer's.
         if (started.status === 'PENDING') {
+          const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+          // Where something is read, the `PENDING` written on it says the same and drops this.
+          if (query) acceptedStarts.set(query, Date.now());
           queryClient.setQueryData<StandupSummary>(
             queryKey,
             (read) => read && { ...read, status: 'PENDING', error: null, canGenerate: false },

@@ -374,6 +374,59 @@ describe('asking for one', () => {
     expect(screen.getByText(progress)).toBeInTheDocument();
   });
 
+  it.each([
+    [503, 'service.unavailable', {}, /service is temporarily unavailable/],
+    [429, 'request.rate_limited', { retryAfterMs: 90_000 }, /You can ask again in/],
+  ])(
+    'says why a press was refused below every link, and says so by the button: %s %s',
+    async (status, code, extra, text) => {
+      const state = serve();
+      state.post = () => refusal(status, code, extra);
+      show();
+      const button = await findButton('Regenerate');
+      await userEvent.click(button);
+
+      const said = await screen.findByText(text);
+      const links = within(heading()!.closest('section')!).getAllByRole('link');
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        expect(link.compareDocumentPosition(said)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      }
+      const note = screen.getByText('See the message below.');
+      expect(note).toHaveAttribute('role', 'status');
+      expect(button.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    },
+  );
+
+  it('points to no message below when nothing stands between it and the button', async () => {
+    const state = serve(noStandupSummaryMock());
+    state.post = () => refusal(503, 'ai.disabled');
+    show();
+    await userEvent.click(await findButton('Summarize'));
+
+    expect(await screen.findByText(/switched off/)).toBeInTheDocument();
+    expect(screen.queryByText('See the message below.')).not.toBeInTheDocument();
+  });
+
+  it('keeps why a press was refused when the same summary comes back after a failed read', async () => {
+    const state = serve();
+    state.post = () => refusal(503, 'ai.disabled');
+    show();
+    await userEvent.click(await findButton('Regenerate'));
+    expect(await screen.findByText(/switched off/)).toBeInTheDocument();
+
+    const event = { projectId: run.id, localDate: '2026-12-10', status: 'READY' };
+    state.summary = () => HttpResponse.error();
+    receive('standup:summary', event);
+    expect(await screen.findByText('Couldn’t load the summary')).toBeInTheDocument();
+    state.summary = answer(standupSummaryMock());
+    receive('standup:summary', event);
+
+    // The second event's read waits its turn.
+    expect(await screen.findByText(progress, undefined, { timeout: 4_000 })).toBeInTheDocument();
+    expect(screen.getByText(/switched off/)).toBeInTheDocument();
+  });
+
   it.each(['the next press', 'another day'])(
     'drops a rate limit’s alert under a newer summary; its wait line stays until %s',
     async (leaves) => {
@@ -394,6 +447,7 @@ describe('asking for one', () => {
         expect(screen.queryByText('You have asked too many questions.')).not.toBeInTheDocument();
       });
       expect(screen.getByText('You can ask again in 2 minutes.')).toBeInTheDocument();
+      expect(screen.getByText('See the message below.')).toBeInTheDocument();
       expect(button).toHaveAttribute('aria-disabled', 'true');
       await user.click(button);
       expect(state.posts).toBe(1);
@@ -501,6 +555,72 @@ describe('asking for one', () => {
     await act(() => vi.advanceTimersByTimeAsync(STANDUP_SUMMARY_POLL_MS));
 
     expect(await screen.findByText(progress)).toBeInTheDocument();
+  });
+
+  /** A press whose `202` finds nothing read: the read made meanwhile has failed. */
+  async function acceptedWithNothingRead() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = serve(noStandupSummaryMock());
+    const held = holdAnswer(() =>
+      HttpResponse.json(noStandupSummaryMock({ status: 'PENDING' }), { status: 202 }),
+    );
+    const { queryClient } = show();
+    const button = await findButton('Summarize');
+    server.use(http.post(summaryUrl, held.handler));
+    await userEvent.click(button, { advanceTimers: vi.advanceTimersByTimeAsync });
+    await held.asked;
+    state.summary = () => HttpResponse.error();
+    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'PENDING' });
+    await screen.findByText('Couldn’t load the summary');
+    const reads = state.reads;
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(state.reads).toBe(reads + 1);
+    return state;
+  }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('polls for an accepted start of which nothing could be read', async () => {
+    const state = await acceptedWithNothingRead();
+    expect(screen.queryByText(progress)).not.toBeInTheDocument();
+
+    state.summary = answer(standupSummaryMock());
+    await wait(STANDUP_SUMMARY_POLL_MS);
+
+    expect(await screen.findByText(progress)).toBeInTheDocument();
+  });
+
+  it('stops that polling after 15 minutes', async () => {
+    const state = await acceptedWithNothingRead();
+
+    await wait(STANDUP_SUMMARY_POLL_LIMIT_MS + 10_000);
+    const reads = state.reads;
+    expect(reads).toBeGreaterThan(100);
+    await wait(60_000);
+
+    expect(state.reads).toBe(reads);
+  });
+
+  it.each([
+    ['a read says there is nothing to wait for', answer(noStandupSummaryMock())],
+    ['a read is refused', () => refusal(404, 'project.not_found')],
+  ])('forgets an accepted start once %s', async (_name, next) => {
+    const state = await acceptedWithNothingRead();
+    state.summary = next;
+    await wait(STANDUP_SUMMARY_POLL_MS);
+    await waitFor(() => {
+      expect(screen.queryByText('Couldn’t load the summary')).not.toBeInTheDocument();
+    });
+
+    state.summary = () => HttpResponse.error();
+    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'NONE' });
+    await wait(3_000);
+    const reads = state.reads;
+    await wait(60_000);
+
+    expect(state.reads).toBe(reads);
   });
 
   it('forgets a lost answer once the summary is seen being made', async () => {
@@ -782,6 +902,38 @@ describe('what must go', () => {
     });
   });
 
+  it('does not trust a first read that started before the own answer was saved', async () => {
+    const state = serve();
+    server.use(
+      http.put(`${runUrl}/answer`, () =>
+        HttpResponse.json({
+          messageId: '019a8f00-0000-7000-8000-000000000601',
+          version: 2,
+          answers: [{ questionId: run.questions[0]!.id, text: 'Done' }],
+          updatedAt: '2026-12-10T02:00:00.000Z',
+        }),
+      ),
+    );
+    const held = holdAnswer(() => HttpResponse.json(standupSummaryMock()));
+    server.use(http.get(summaryUrl, held.handler, { once: true }));
+    const { queryClient } = show();
+    await held.asked;
+
+    state.summary = answer(noStandupSummaryMock({ canGenerate: false }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Done');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    expect(screen.queryByText(progress)).not.toBeInTheDocument();
+    expect(state.reads).toBe(1);
+  });
+
   it('ignores the event of another day', async () => {
     const state = serve();
     const { queryClient } = show();
@@ -885,6 +1037,49 @@ describe('what must go', () => {
       expect(heading()).not.toBeInTheDocument();
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says why when a press finds the right to write gone and the answers still readable', async () => {
+    const state = serve();
+    const { queryClient } = show();
+    const button = await findButton('Regenerate');
+    state.post = () => refusal(403, 'access.forbidden');
+    const held = holdAnswer(() => HttpResponse.json(noStandupSummaryMock({ canGenerate: false })));
+    server.use(http.get(summaryUrl, held.handler));
+
+    await userEvent.click(button);
+    await held.asked;
+    // The old text is off before the next read, and the focus has not moved.
+    expect(screen.queryByText(progress)).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAccessibleName('Summarize');
+    held.answer();
+
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(await screen.findByText('You do not have permission to do this.')).toBeInTheDocument();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    expect(screen.queryByText(progress)).not.toBeInTheDocument();
+    await userEvent.click(button);
+    expect(state.posts).toBe(1);
+  });
+
+  it('keeps nothing of the block when a 403 of a press is a 403 of the read too', async () => {
+    const state = serve();
+    show();
+    const button = await findButton('Regenerate');
+    state.post = () => refusal(403, 'access.forbidden');
+    state.summary = () => refusal(403, 'access.forbidden');
+
+    await userEvent.click(button);
+
+    await waitFor(() => {
+      expect(heading()).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText('You do not have permission to do this.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
   it('shows nothing of a press of one day on another', async () => {

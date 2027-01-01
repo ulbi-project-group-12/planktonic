@@ -121,22 +121,28 @@ export function StandupSummaryBlock({
   const madeAt = status === 'READY' ? data?.generatedAt : null;
   const madeAtRef = useRef(madeAt);
   useEffect(() => {
-    if (madeAt === madeAtRef.current) return;
+    // A summary off the screen for a while is the same one when it comes back.
+    if (!madeAt || madeAt === madeAtRef.current) return;
     madeAtRef.current = madeAt;
-    if (madeAt && sendError) reset();
+    if (sendError) reset();
   }, [madeAt, sendError, reset]);
 
   // Why a press was refused stays to be read, also when the day now has nothing to show or to ask.
-  // A 403 or 404 with a code says that the day is not the reader's: nothing of it stays.
+  // A 403 or 404 with a code says that the day is not the reader's: nothing of it stays. Except the
+  // right to write alone, lost while the answers are still readable: that is said. Should the read
+  // be refused as well, the block goes.
+  const writeLost =
+    hasApiStatus(sendError, 403) && getApiErrorCode(sendError)?.code === 'access.forbidden';
   const explains =
     sendError !== null &&
-    !(
-      (hasApiStatus(sendError, 403) || hasApiStatus(sendError, 404)) &&
-      getApiErrorCode(sendError) !== undefined
-    );
+    (writeLost ||
+      !(
+        (hasApiStatus(sendError, 403) || hasApiStatus(sendError, 404)) &&
+        getApiErrorCode(sendError) !== undefined
+      ));
 
   if (isStandupRunRefused(failure)) return null;
-  if (!data && !failure) return null;
+  if (!data && !failure && !writeLost) return null;
   // Nothing to show and nothing to ask: nothing is said, of the channel or of the day.
   if (data?.status === 'NONE' && !data.canGenerate && !explains) return null;
 
@@ -144,13 +150,13 @@ export function StandupSummaryBlock({
   const unqueued =
     status === 'PENDING' && getApiErrorCode(generate.error)?.code === 'service.unavailable';
   const preparing = generate.isPending || (status === 'PENDING' && !unqueued);
-  const label = !data
+  const label = failure
     ? 'retry'
     : preparing
       ? 'preparing'
       : status === 'ERROR' || unqueued
         ? 'retry'
-        : data.sections
+        : data?.sections
           ? 'regenerate'
           : 'summarize';
   // An invisible button keeps its place when there is nothing to press.
@@ -181,11 +187,15 @@ export function StandupSummaryBlock({
     );
   };
 
+  // Below a summary's links, what a press came to is out of sight of the button: it is pointed at.
+  const saidBelow = (sendError !== null || wait !== null) && Boolean(data?.sections);
   const statusText = preparing
     ? t(data?.sections ? 'preparingNew' : 'preparingStatus')
-    : status === 'READY' && sawPending
-      ? t('ready')
-      : '';
+    : saidBelow
+      ? t('seeBelow')
+      : status === 'READY' && sawPending
+        ? t('ready')
+        : '';
 
   return (
     <section ref={sectionRef} className="flex min-w-0 flex-col gap-3" aria-labelledby={headingId}>
@@ -221,7 +231,6 @@ export function StandupSummaryBlock({
           {statusText}
         </Typography>
       </div>
-      <SendFailure error={generate.error} wait={wait} />
       {failure ? (
         <Alert palette="danger" className="wrap-anywhere" title={t('loadFailed')} />
       ) : null}
@@ -230,6 +239,9 @@ export function StandupSummaryBlock({
           <SummaryContent data={data} changed={asked && status === 'NONE' && !generate.isPending} />
         </div>
       ) : null}
+      {/* Last in the block, and the block is last on the page: a refusal and its wait move no link
+          and no button, neither as they come nor as their words change. */}
+      <SendFailure error={generate.error} wait={wait} />
     </section>
   );
 }

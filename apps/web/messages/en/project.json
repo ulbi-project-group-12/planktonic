@@ -232,6 +232,7 @@
       "notSent": "Couldn’t confirm that the summary was started. Check the connection and try again.",
       "stale": "Answers changed since this summary was made.",
       "changed": "Answers changed while the summary was being made.",
+      "seeBelow": "See the message below.",
       "coverage": "Only {covered} of {answers} answers fitted into this summary.",
       "progress": "Progress",
       "blockers": "Blockers",

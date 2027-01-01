@@ -126,3 +126,30 @@ export const PressRefused: Story = {
     },
   ],
 };
+
+/** Press the button: the limit is reached, and the block says so below the summary it keeps. */
+export const PressRefusedUnderSummary: Story = {
+  args: { localDate: '2026-12-11' },
+  loaders: [
+    async () => {
+      await startApiMocks({
+        workerUrl: workerUrl(),
+        handlers: [
+          getStandupGetSummaryMockHandler(standupSummaryMock()),
+          http.post('*/standup/runs/:localDate/summary', () =>
+            HttpResponse.json(
+              {
+                statusCode: 429,
+                code: 'request.rate_limited',
+                message: 'Too many requests',
+                retryAfterMs: 90_000,
+              },
+              { status: 429 },
+            ),
+          ),
+        ],
+      });
+      return {};
+    },
+  ],
+};
