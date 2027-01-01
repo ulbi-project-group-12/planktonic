@@ -32,6 +32,7 @@ import { FakeChat, type FakeReply, says } from '../fixtures/fake-chat.js';
 import { recordEvents } from './support/events.js';
 import { authorization, deleteReply, patchReply, postReply } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 
@@ -459,6 +460,38 @@ describe('a deleted or rewritten answer (UL-407)', () => {
       expect(await read()).toMatchObject({ status: 'NONE', sections: null });
     },
   );
+
+  it('waits for a deletion that has not committed when the model answers', async () => {
+    const { messageId } = await answer(f.ada, 'Login page is done');
+    await answer(f.boris, 'Nothing');
+    await press();
+    const job = await currentJob();
+
+    const working = await stand.prisma.$transaction(
+      async (tx) => {
+        // What a deletion holds and has written, in the order of `MessagesRepository.delete`.
+        await tx.$queryRaw`SELECT id FROM channels WHERE id = ${f.channelId}::uuid FOR NO KEY UPDATE`;
+        await tx.message.update({
+          where: { id: messageId },
+          data: { deletedAt: new Date(), body: '', bodyText: '', version: { increment: 1 } },
+        });
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        // In an object: a promise returned from here would be waited for with the lock held.
+        const started = { done: work(job) };
+        await waitFor(async () => {
+          expect(
+            await stand.prisma.$queryRaw`
+              SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`,
+          ).toHaveLength(1);
+        });
+        return started;
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect(await working.done).toBe('NONE');
+    expect(await row()).toBeNull();
+  });
 
   it.each(ways)('takes the old sections while a new one is prepared: %s', async (_way, change) => {
     const { messageId, version } = await answer(f.ada, 'Login page is done');
