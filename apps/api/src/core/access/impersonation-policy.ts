@@ -124,6 +124,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   // included, and the list has no channel filter; the session reads PUBLIC content only.
   'GET /api/workspaces/{slug}/projects/{key}/decisions',
   'GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}',
+  // The titles of the decisions of a task (UL-380): the same free text.
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/decisions',
   // AI (§7.6): even a PUBLIC question spends the user's quota and writes as them.
   'GET /api/ai/*',
   // The AI summary of a standup day (UL-407).

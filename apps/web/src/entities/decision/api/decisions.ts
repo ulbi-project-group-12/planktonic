@@ -4,9 +4,11 @@ import {
   getDecisionGetByIdQueryKey,
   getDecisionListQueryKey,
   getSessionStamp,
+  getTaskListDecisionsQueryKey,
   useDecisionCreate,
   useDecisionList,
   useDecisionSupersede,
+  useTaskListDecisions,
   withinTime,
 } from '@/shared/api';
 
@@ -14,14 +16,25 @@ import {
 export const decisionKeys = {
   list: getDecisionListQueryKey,
   detail: getDecisionGetByIdQueryKey,
+  ofTask: getTaskListDecisionsQueryKey,
 };
 
 /**
  * The project's decision log, newest first (UL-377). Read again on every visit: the reader may have
- * lost a source's channel while the page was closed, and nothing tells a closed list (UL-873).
+ * lost a source's channel while the page was closed, and nothing tells a closed list (UL-873). On a
+ * return to the window too: nothing tells of a task linked elsewhere (UL-380).
  */
 export function useDecisions(slug: string, key: string) {
-  return useDecisionList(slug, key, { query: { refetchOnMount: 'always' } });
+  return useDecisionList(slug, key, {
+    query: { refetchOnMount: 'always', refetchOnWindowFocus: 'always' },
+  });
+}
+
+/** The decisions linked to a task, newest first (UL-380). Read again like the log. */
+export function useTaskDecisions(slug: string, key: string, taskKey: string) {
+  return useTaskListDecisions(slug, key, taskKey, {
+    query: { refetchOnMount: 'always', refetchOnWindowFocus: 'always' },
+  });
 }
 
 const SAVE_TIMEOUT_MS = 30_000;

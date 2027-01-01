@@ -10,6 +10,7 @@ import type { DecisionSupersede201SourceThread } from './decisionSupersede201Sou
 import type { DecisionSupersede201Status } from './decisionSupersede201Status';
 import type { DecisionSupersede201SupersededBy } from './decisionSupersede201SupersededBy';
 import type { DecisionSupersede201Supersedes } from './decisionSupersede201Supersedes';
+import type { DecisionSupersede201TasksItem } from './decisionSupersede201TasksItem';
 
 export type DecisionSupersede201 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -31,4 +32,5 @@ export type DecisionSupersede201 = {
   supersedeReason: string | null;
   /** @nullable */
   supersededBy: DecisionSupersede201SupersededBy;
+  tasks: DecisionSupersede201TasksItem[];
 };

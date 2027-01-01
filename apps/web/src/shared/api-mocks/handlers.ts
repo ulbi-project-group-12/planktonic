@@ -3038,6 +3038,10 @@ function createTaskLinkHandlers(user: { id: string; name: string }) {
   const linkKey = ({ slug, key, taskKey }: Omit<Params, 'messageId'>) =>
     `${slug}/${key}/${taskKey}`;
   return [
+    // No decision is linked to a task in the mock (UL-380).
+    http.get('*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions', () =>
+      HttpResponse.json([]),
+    ),
     // No repository is connected in the mock (UL-333).
     http.get('*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests', () =>
       HttpResponse.json({ pullRequests: [] }),

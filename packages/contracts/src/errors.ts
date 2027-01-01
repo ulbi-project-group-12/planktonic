@@ -217,6 +217,7 @@ export const ERROR_MESSAGES = {
   'decision.write_forbidden': 'Decision write forbidden',
   'decision.source_message_forbidden': 'A decision cannot be saved from this message',
   'decision.already_superseded': 'The decision has already been replaced',
+  'decision.too_many_tasks': 'The decision has too many linked tasks',
   'decision.client_request_id_reused':
     'clientRequestId was already used to save a decision with other content',
 

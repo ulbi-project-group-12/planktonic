@@ -24,6 +24,13 @@ export {
   ListDecisionsResponseSchema,
   type SupersedeDecisionRequest,
   SupersedeDecisionRequestSchema,
+  DECISION_TASKS_MAX,
+  type DecisionTaskParams,
+  DecisionTaskParamsSchema,
+  type TaskDecision,
+  TaskDecisionSchema,
+  type ListTaskDecisionsResponse,
+  ListTaskDecisionsResponseSchema,
 } from './decision.js';
 export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
@@ -163,6 +170,7 @@ export {
   TaskFileParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  TaskKeySchema,
   type TaskPullRequestParams,
   TaskPullRequestParamsSchema,
   type TaskLinkedMessage,

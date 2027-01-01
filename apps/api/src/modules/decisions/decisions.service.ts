@@ -5,11 +5,19 @@ import {
   DecisionResponseSchema,
   type ListDecisionsResponse,
   ListDecisionsResponseSchema,
+  type ListTaskDecisionsResponse,
+  ListTaskDecisionsResponseSchema,
   type SupersedeDecisionRequest,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { DecisionsRepository, type DecisionRow } from './decisions.repository.js';
+import type { ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import { taskNumberForProject } from '../tasks/task-number.js';
+import {
+  DecisionsRepository,
+  type DecisionRow,
+  type TaskLinkResult,
+} from './decisions.repository.js';
 
 interface SourceFacts {
   id: string;
@@ -20,9 +28,13 @@ interface SourceFacts {
 /**
  * `source` is the message or the thread root of the decision when the reader may open it. Without it
  * the answer tells that there is a source and of which kind, and nothing else: no id, and not that it
- * was deleted (UL-873).
+ * was deleted (UL-873). The linked tasks (UL-380) are for a reader of the project's tasks only.
  */
-function toResponse(decision: DecisionRow, source: SourceFacts | undefined): DecisionResponse {
+function toResponse(
+  decision: DecisionRow,
+  source: SourceFacts | undefined,
+  readsTasks: boolean,
+): DecisionResponse {
   const place = {
     channelId: source?.channelId ?? null,
     deleted: source !== undefined && source.deletedAt !== null,
@@ -43,6 +55,13 @@ function toResponse(decision: DecisionRow, source: SourceFacts | undefined): Dec
     supersedes: decision.supersedes,
     supersedeReason: decision.supersedeReason,
     supersededBy: decision.supersededBy,
+    tasks: readsTasks
+      ? decision.taskLinks.map(({ task }) => ({
+          key: `${decision.project.key}-${String(task.number)}`,
+          title: task.title,
+          status: task.column.category,
+        }))
+      : [],
   };
 }
 
@@ -56,7 +75,7 @@ const isSameId = (stored: string | null, sent: string | null | undefined) =>
 
 /**
  * Team decisions of a project: save from a message (UL-377) or a thread (UL-378), list, read one,
- * replace (UL-379).
+ * replace (UL-379), link tasks of the project (UL-380).
  */
 @Injectable()
 export class DecisionsService {
@@ -123,9 +142,17 @@ export class DecisionsService {
     project: { id: string; workspaceId: string },
   ): Promise<DecisionResponse[]> {
     const sources = await this.readableSources(decisions, user, project);
+    const readsTasks = await this.readsTasks(user, project);
     return decisions.map((decision) =>
-      toResponse(decision, sources.get(sourceIdOf(decision) ?? '')),
+      toResponse(decision, sources.get(sourceIdOf(decision) ?? ''), readsTasks),
     );
+  }
+
+  private readsTasks(user: { id: string }, project: { id: string; workspaceId: string }) {
+    return this.access.can(user, 'project.task.read', {
+      workspaceId: project.workspaceId,
+      projectId: project.id,
+    });
   }
 
   async listDecisions(slug: string, key: string, userId: string): Promise<ListDecisionsResponse> {
@@ -262,7 +289,8 @@ export class DecisionsService {
     if (decision === 'source_gone') throw apiError(403, 'decision.source_message_forbidden');
     // Past the gate the source is known, readable and live: no second read after the commit,
     // which could fail and turn a saved decision into a 500 that invites a duplicate retry.
-    return DecisionResponseSchema.parse(toResponse(decision, message));
+    // A new decision has no linked task yet.
+    return DecisionResponseSchema.parse(toResponse(decision, message, false));
   }
 
   /**
@@ -294,6 +322,92 @@ export class DecisionsService {
     if (decision === 'forbidden') throw apiError(403, 'decision.write_forbidden');
     if (decision === 'decision_not_found') throw apiError(404, 'decision.not_found');
     if (decision === 'already_superseded') throw apiError(409, 'decision.already_superseded');
-    return DecisionResponseSchema.parse(toResponse(decision, undefined));
+    return DecisionResponseSchema.parse(toResponse(decision, undefined, false));
+  }
+
+  /**
+   * Links a task of this project to a decision (UL-380), or takes the link away: both are safe to
+   * repeat, and both answer with the decision as it is now. A project member who may write
+   * decisions and read tasks; any status of the decision, a replaced one too.
+   */
+  linkTask(slug: string, key: string, decisionId: string, taskKey: string, userId: string) {
+    return this.changeTasks('linkTask', slug, key, decisionId, taskKey, userId);
+  }
+
+  unlinkTask(slug: string, key: string, decisionId: string, taskKey: string, userId: string) {
+    return this.changeTasks('unlinkTask', slug, key, decisionId, taskKey, userId);
+  }
+
+  private async changeTasks(
+    change: 'linkTask' | 'unlinkTask',
+    slug: string,
+    key: string,
+    decisionId: string,
+    taskKey: string,
+    userId: string,
+  ): Promise<DecisionResponse> {
+    const { user, workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.write',
+    );
+    const scope = { id: project.id, workspaceId: workspace.id };
+    if (!(await this.readsTasks(user, scope))) throw apiError(403, 'task.read_forbidden');
+    // A key of another project ends here, before any task is looked up.
+    const number = taskNumberForProject(project.key, taskKey);
+    const decision: TaskLinkResult = await this.repository[change](
+      workspace.id,
+      project.id,
+      decisionId,
+      number,
+      userId,
+      (workspaceRole: WsRole | null, projectRole: ProjectRole | null) =>
+        this.access.canWriteDecisionFacts(workspaceRole, projectRole) &&
+        this.access.canReadTaskFacts(workspaceRole, projectRole),
+    );
+    if (decision === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (decision === 'forbidden') throw apiError(403, 'decision.write_forbidden');
+    if (decision === 'decision_not_found') throw apiError(404, 'decision.not_found');
+    if (decision === 'task_not_found') throw apiError(404, 'task.not_found');
+    if (decision === 'too_many_tasks') throw apiError(409, 'decision.too_many_tasks');
+    // The source is read again: it follows the reader's channels, not the link.
+    const sources = await this.readableSources([decision], user, scope);
+    return DecisionResponseSchema.parse(
+      toResponse(decision, sources.get(sourceIdOf(decision) ?? ''), true),
+    );
+  }
+
+  /**
+   * The decisions linked to a task (UL-380), for its card. The task first, by the rules of the card
+   * itself (404 an unseen project or a missing task, 403 without the task read right), then the
+   * decision read right: either side alone tells nothing of the other.
+   */
+  async listTaskDecisions(
+    slug: string,
+    key: string,
+    taskKey: string,
+    userId: string,
+  ): Promise<ListTaskDecisionsResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
+    const scope = workspace && project && { workspaceId: workspace.id, projectId: project.id };
+    if (!project || !scope || !(await this.access.can(user, 'project.read', scope))) {
+      throw apiError(404, 'project.not_found');
+    }
+    if (!(await this.access.can(user, 'project.task.read', scope))) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    const number = taskNumberForProject(project.key, taskKey);
+    if ((await this.repository.findTaskByNumber(project.id, number)) === null) {
+      throw apiError(404, 'task.not_found');
+    }
+    if (!(await this.access.can(user, 'project.decision.read', scope))) {
+      throw apiError(403, 'decision.read_forbidden');
+    }
+    return ListTaskDecisionsResponseSchema.parse(
+      await this.repository.listByTask(project.id, number),
+    );
   }
 }

@@ -462,6 +462,12 @@ import type {
   DecisionGetById401,
   DecisionGetById403,
   DecisionGetById404,
+  DecisionLinkTask200,
+  DecisionLinkTask400,
+  DecisionLinkTask401,
+  DecisionLinkTask403,
+  DecisionLinkTask404,
+  DecisionLinkTask409,
   DecisionList200Item,
   DecisionList400,
   DecisionList401,
@@ -474,6 +480,11 @@ import type {
   DecisionSupersede404,
   DecisionSupersede409,
   DecisionSupersedeBody,
+  DecisionUnlinkTask200,
+  DecisionUnlinkTask400,
+  DecisionUnlinkTask401,
+  DecisionUnlinkTask403,
+  DecisionUnlinkTask404,
   DndClear200,
   DndClear401,
   DndGet200,
@@ -865,6 +876,11 @@ import type {
   TaskListAssignees401,
   TaskListAssignees403,
   TaskListAssignees404,
+  TaskListDecisions200Item,
+  TaskListDecisions400,
+  TaskListDecisions401,
+  TaskListDecisions403,
+  TaskListDecisions404,
   TaskListEvents200,
   TaskListEvents400,
   TaskListEvents401,
@@ -24998,6 +25014,11 @@ export const getDecisionCreateResponseMock = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25041,6 +25062,11 @@ export const getDecisionCreateResponseMock201 = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25187,6 +25213,13 @@ export const getDecisionListResponseMock = (): DecisionList200Item[] =>
       { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
       null,
     ]),
+    tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      }),
+    ),
   }));
 
 export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
@@ -25233,6 +25266,13 @@ export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
       { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
       null,
     ]),
+    tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      }),
+    ),
   }));
 
 export const getDecisionListResponseMock400 = (
@@ -25353,6 +25393,11 @@ export const getDecisionGetByIdResponseMock = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25396,6 +25441,11 @@ export const getDecisionGetByIdResponseMock200 = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25517,6 +25567,11 @@ export const getDecisionSupersedeResponseMock = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25560,6 +25615,11 @@ export const getDecisionSupersedeResponseMock201 = (
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
   ...overrideResponse,
 });
 
@@ -25644,6 +25704,477 @@ export const getDecisionSupersedeResponseMock404 = (
 export const getDecisionSupersedeResponseMock409 = (
   overrideResponse: Partial<Extract<DecisionSupersede409, object>> = {},
 ): DecisionSupersede409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock = (
+  overrideResponse: Partial<Extract<DecisionLinkTask200, object>> = {},
+): DecisionLinkTask200 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock200 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask200, object>> = {},
+): DecisionLinkTask200 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock400 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask400, object>> = {},
+): DecisionLinkTask400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock401 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask401, object>> = {},
+): DecisionLinkTask401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock403 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask403, object>> = {},
+): DecisionLinkTask403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock404 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask404, object>> = {},
+): DecisionLinkTask404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionLinkTaskResponseMock409 = (
+  overrideResponse: Partial<Extract<DecisionLinkTask409, object>> = {},
+): DecisionLinkTask409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask200, object>> = {},
+): DecisionUnlinkTask200 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock200 = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask200, object>> = {},
+): DecisionUnlinkTask200 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  })),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock400 = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask400, object>> = {},
+): DecisionUnlinkTask400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock401 = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask401, object>> = {},
+): DecisionUnlinkTask401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock403 = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask403, object>> = {},
+): DecisionUnlinkTask403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionUnlinkTaskResponseMock404 = (
+  overrideResponse: Partial<Extract<DecisionUnlinkTask404, object>> = {},
+): DecisionUnlinkTask404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListDecisionsResponseMock = (): TaskListDecisions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement([
+      'PROPOSED',
+      'ACCEPTED',
+      'SUPERSEDED',
+      'DEPRECATED',
+    ] as const),
+  }));
+
+export const getTaskListDecisionsResponseMock200 = (): TaskListDecisions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement([
+      'PROPOSED',
+      'ACCEPTED',
+      'SUPERSEDED',
+      'DEPRECATED',
+    ] as const),
+  }));
+
+export const getTaskListDecisionsResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskListDecisions400, object>> = {},
+): TaskListDecisions400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskListDecisionsResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskListDecisions401, object>> = {},
+): TaskListDecisions401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListDecisionsResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskListDecisions403, object>> = {},
+): TaskListDecisions403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListDecisionsResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskListDecisions404, object>> = {},
+): TaskListDecisions404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -55426,6 +55957,552 @@ export const getDecisionSupersedeMockHandler409 = (
   );
 };
 
+export const getDecisionLinkTaskMockHandler = (
+  overrideResponse?:
+    | DecisionLinkTask200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask200> | DecisionLinkTask200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler200 = (
+  overrideResponse?:
+    | DecisionLinkTask200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask200> | DecisionLinkTask200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler400 = (
+  overrideResponse?:
+    | DecisionLinkTask400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask400> | DecisionLinkTask400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler401 = (
+  overrideResponse?:
+    | DecisionLinkTask401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask401> | DecisionLinkTask401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler403 = (
+  overrideResponse?:
+    | DecisionLinkTask403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask403> | DecisionLinkTask403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler404 = (
+  overrideResponse?:
+    | DecisionLinkTask404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask404> | DecisionLinkTask404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionLinkTaskMockHandler409 = (
+  overrideResponse?:
+    | DecisionLinkTask409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionLinkTask409> | DecisionLinkTask409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionLinkTaskResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler = (
+  overrideResponse?:
+    | DecisionUnlinkTask200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask200> | DecisionUnlinkTask200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler200 = (
+  overrideResponse?:
+    | DecisionUnlinkTask200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask200> | DecisionUnlinkTask200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler400 = (
+  overrideResponse?:
+    | DecisionUnlinkTask400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask400> | DecisionUnlinkTask400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler401 = (
+  overrideResponse?:
+    | DecisionUnlinkTask401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask401> | DecisionUnlinkTask401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler403 = (
+  overrideResponse?:
+    | DecisionUnlinkTask403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask403> | DecisionUnlinkTask403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionUnlinkTaskMockHandler404 = (
+  overrideResponse?:
+    | DecisionUnlinkTask404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+        >[0],
+      ) => Promise<DecisionUnlinkTask404> | DecisionUnlinkTask404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; decisionId: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; decisionId: string; taskKey: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionUnlinkTaskResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler = (
+  overrideResponse?:
+    | TaskListDecisions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions200Item[]> | TaskListDecisions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler200 = (
+  overrideResponse?:
+    | TaskListDecisions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions200Item[]> | TaskListDecisions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler400 = (
+  overrideResponse?:
+    | TaskListDecisions400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions400> | TaskListDecisions400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler401 = (
+  overrideResponse?:
+    | TaskListDecisions401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions401> | TaskListDecisions401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler403 = (
+  overrideResponse?:
+    | TaskListDecisions403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions403> | TaskListDecisions403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListDecisionsMockHandler404 = (
+  overrideResponse?:
+    | TaskListDecisions404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskListDecisions404> | TaskListDecisions404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListDecisionsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -55733,5 +56810,8 @@ export const getApiMock = () => [
   getDecisionListMockHandler(),
   getDecisionGetByIdMockHandler(),
   getDecisionSupersedeMockHandler(),
+  getDecisionLinkTaskMockHandler(),
+  getDecisionUnlinkTaskMockHandler(),
+  getTaskListDecisionsMockHandler(),
   getUsersUpdateMeMockHandler(),
 ];

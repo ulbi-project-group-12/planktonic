@@ -476,6 +476,12 @@ import type {
   DecisionGetById401,
   DecisionGetById403,
   DecisionGetById404,
+  DecisionLinkTask200,
+  DecisionLinkTask400,
+  DecisionLinkTask401,
+  DecisionLinkTask403,
+  DecisionLinkTask404,
+  DecisionLinkTask409,
   DecisionList200Item,
   DecisionList400,
   DecisionList401,
@@ -488,6 +494,11 @@ import type {
   DecisionSupersede404,
   DecisionSupersede409,
   DecisionSupersedeBody,
+  DecisionUnlinkTask200,
+  DecisionUnlinkTask400,
+  DecisionUnlinkTask401,
+  DecisionUnlinkTask403,
+  DecisionUnlinkTask404,
   DndClear200,
   DndClear401,
   DndGet200,
@@ -888,6 +899,11 @@ import type {
   TaskListAssignees401,
   TaskListAssignees403,
   TaskListAssignees404,
+  TaskListDecisions200Item,
+  TaskListDecisions400,
+  TaskListDecisions401,
+  TaskListDecisions403,
+  TaskListDecisions404,
   TaskListEvents200,
   TaskListEvents400,
   TaskListEvents401,
@@ -26163,6 +26179,384 @@ export const useDecisionSupersede = <
 > => {
   return useMutation(getDecisionSupersedeMutationOptions(options), queryClient);
 };
+
+export const getDecisionLinkTaskUrl = (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Link a task of the project to a decision
+ */
+export const decisionLinkTask = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionLinkTask200> => {
+  return apiFetch<DecisionLinkTask200>(getDecisionLinkTaskUrl(slug, key, decisionId, taskKey), {
+    ...options,
+    method: 'PUT',
+  });
+};
+
+export const getDecisionLinkTaskMutationKey = () => ['decisionLinkTask'] as const;
+
+export const getDecisionLinkTaskMutationOptions = <
+  TError = ErrorType<
+    | DecisionLinkTask400
+    | DecisionLinkTask401
+    | DecisionLinkTask403
+    | DecisionLinkTask404
+    | DecisionLinkTask409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionLinkTask>>,
+    TError,
+    DecisionLinkTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionLinkTask>>,
+  TError,
+  DecisionLinkTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionLinkTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionLinkTask>>,
+    DecisionLinkTaskMutationVariables
+  > = (props) => {
+    const { slug, key, decisionId, taskKey } = props ?? {};
+
+    return decisionLinkTask(slug, key, decisionId, taskKey, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionLinkTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decisionLinkTask>>
+>;
+
+export type DecisionLinkTaskMutationError = ErrorType<
+  | DecisionLinkTask400
+  | DecisionLinkTask401
+  | DecisionLinkTask403
+  | DecisionLinkTask404
+  | DecisionLinkTask409
+>;
+export type DecisionLinkTaskMutationVariables = {
+  slug: string;
+  key: string;
+  decisionId: string;
+  taskKey: string;
+};
+
+/** @summary Link a task of the project to a decision */
+export const useDecisionLinkTask = <
+  TError = ErrorType<
+    | DecisionLinkTask400
+    | DecisionLinkTask401
+    | DecisionLinkTask403
+    | DecisionLinkTask404
+    | DecisionLinkTask409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionLinkTask>>,
+      TError,
+      DecisionLinkTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionLinkTask>>,
+  TError,
+  DecisionLinkTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionLinkTaskMutationOptions(options), queryClient);
+};
+
+export const getDecisionUnlinkTaskUrl = (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Unlink a task from a decision
+ */
+export const decisionUnlinkTask = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionUnlinkTask200> => {
+  return apiFetch<DecisionUnlinkTask200>(getDecisionUnlinkTaskUrl(slug, key, decisionId, taskKey), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDecisionUnlinkTaskMutationKey = () => ['decisionUnlinkTask'] as const;
+
+export const getDecisionUnlinkTaskMutationOptions = <
+  TError = ErrorType<
+    DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionUnlinkTask>>,
+    TError,
+    DecisionUnlinkTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>,
+  TError,
+  DecisionUnlinkTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionUnlinkTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionUnlinkTask>>,
+    DecisionUnlinkTaskMutationVariables
+  > = (props) => {
+    const { slug, key, decisionId, taskKey } = props ?? {};
+
+    return decisionUnlinkTask(slug, key, decisionId, taskKey, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionUnlinkTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>
+>;
+
+export type DecisionUnlinkTaskMutationError = ErrorType<
+  DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+>;
+export type DecisionUnlinkTaskMutationVariables = {
+  slug: string;
+  key: string;
+  decisionId: string;
+  taskKey: string;
+};
+
+/** @summary Unlink a task from a decision */
+export const useDecisionUnlinkTask = <
+  TError = ErrorType<
+    DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionUnlinkTask>>,
+      TError,
+      DecisionUnlinkTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>,
+  TError,
+  DecisionUnlinkTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionUnlinkTaskMutationOptions(options), queryClient);
+};
+
+export const getTaskListDecisionsUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/decisions`;
+};
+
+/**
+ * @summary List the decisions linked to a task
+ */
+export const taskListDecisions = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListDecisions200Item[]> => {
+  return apiFetch<TaskListDecisions200Item[]>(getTaskListDecisionsUrl(slug, key, taskKey), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListDecisionsQueryKey = (slug: string, key: string, taskKey: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}/decisions`] as const;
+};
+
+export const getTaskListDecisionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListDecisionsQueryKey(slug, key, taskKey);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListDecisions>>> = ({ signal }) =>
+    taskListDecisions(slug, key, taskKey, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListDecisionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof taskListDecisions>>
+>;
+export type TaskListDecisionsQueryError = ErrorType<
+  TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+>;
+
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof taskListDecisions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof taskListDecisions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListDecisionsQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

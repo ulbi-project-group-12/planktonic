@@ -38,6 +38,7 @@ import { visibleMessageText } from '../messages/support-view.js';
 import { ChecklistRepository } from './checklist.repository.js';
 import { TaskFilesRepository } from './task-files.repository.js';
 import { toTaskFile } from './task-files.service.js';
+import { taskNumberForProject } from './task-number.js';
 import { taskMovedPayload, taskUpdatedPayload, toPlaque } from './task-realtime-payloads.js';
 import { type KeyedTaskRow, TasksRepository, type TaskRow } from './tasks.repository.js';
 
@@ -123,19 +124,6 @@ export class TasksService {
       throw apiError(404, 'project.not_found');
     }
     return { user, workspace, project };
-  }
-
-  /**
-   * The project-local number part of a composite task key under this route's project. A key of
-   * another well-formed project is a missing task here, exactly like a number nobody took.
-   */
-  private taskNumberForProject(projectKey: string, taskKey: string): number {
-    if (!taskKey.startsWith(`${projectKey}-`)) {
-      throw apiError(404, 'task.not_found');
-    }
-    const number = Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
-    if (number > POSTGRES_INT4_MAX) throw apiError(404, 'task.not_found');
-    return number;
   }
 
   /**
@@ -380,7 +368,7 @@ export class TasksService {
     ) {
       throw apiError(403, 'task.read_forbidden');
     }
-    const number = this.taskNumberForProject(project.key, taskKey);
+    const number = taskNumberForProject(project.key, taskKey);
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
     return { user, task, projectId: project.id, workspaceId: workspace.id };
@@ -433,7 +421,7 @@ export class TasksService {
       ) {
         throw apiError(403, 'task.write_forbidden');
       }
-      const number = this.taskNumberForProject(readable.project.key, taskKey);
+      const number = taskNumberForProject(readable.project.key, taskKey);
       const outcome = await this.repository.updateTask(
         workspace.id,
         readable.project.id,
@@ -507,7 +495,7 @@ export class TasksService {
       ) {
         throw apiError(403, 'task.write_forbidden');
       }
-      const number = this.taskNumberForProject(readable.project.key, taskKey);
+      const number = taskNumberForProject(readable.project.key, taskKey);
       const outcome = await this.repository.moveTask(
         workspace.id,
         readable.project.id,

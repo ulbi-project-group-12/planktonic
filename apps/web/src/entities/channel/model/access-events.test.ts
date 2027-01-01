@@ -3000,3 +3000,49 @@ describe('first connect (UL-845)', () => {
     },
   );
 });
+
+describe('the titles that tie decisions to tasks (UL-380)', () => {
+  const LOG = getDecisionListQueryKey('team', 'WEB');
+  const log = [{ id: 'd1', tasks: [{ key: 'WEB-1', title: 'Secret', status: 'TODO' }] }];
+  const stripped = [{ id: 'd1', tasks: [] }];
+
+  /** A log on screen: one read succeeds, every later one fails or hangs. */
+  async function shown(later: () => Promise<unknown>) {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi.fn<() => Promise<unknown>>(later).mockResolvedValueOnce(log);
+    const observer = new QueryObserver(queryClient, { queryKey: LOG, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(LOG)).toEqual(log);
+    });
+    return { queryClient, queryFn, stop };
+  }
+
+  it('leave when the read after a reconnect fails', async () => {
+    const { queryClient, stop } = await shown(() =>
+      Promise.reject(new ApiError(500, { statusCode: 500 })),
+    );
+    const unsubscribe = subscribeToChannelAccess(queryClient, {
+      on: vi.fn(),
+      off: vi.fn(),
+      connected: false,
+    });
+
+    await Promise.all([...connectionMocks.tasks].map((task) => task()));
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(LOG)).toEqual(stripped);
+    });
+    unsubscribe();
+    stop();
+  });
+
+  it('leave at once on project:removed, also while the page asks first', async () => {
+    const { queryClient, stop } = await shown(() => new Promise<unknown>(() => undefined));
+
+    void applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryData(LOG)).toEqual(stripped);
+    stop();
+  });
+});
