@@ -44,7 +44,12 @@ import {
   type StandupRunDetail,
   unconfirmedState,
 } from '@/shared/api';
-import { dropAiAnswers, isAiAnswerRead, isAiRequest } from '@/entities/ai-request/@x/channel';
+import {
+  dropAiAnswers,
+  isAiAnswer,
+  isAiAnswerRead,
+  isAiRequest,
+} from '@/entities/ai-request/@x/channel';
 import { doubtDecisionLinks, dropDecisionLinksOfProject } from '@/entities/decision/@x/channel';
 import {
   dropNotificationsOfChannels,
@@ -137,7 +142,8 @@ function isUnconfirmedList(query: Query): boolean {
 /**
  * The same for pages with a text field (UL-1120): their data stays in the cache, and the page hides
  * it. The channel, its feed, which answers for a window of older messages too, and its threads; the
- * task card with its discussion, linked messages and pull requests (UL-1123).
+ * task card with its discussion, linked messages and pull requests (UL-1123); the answers of the AI
+ * panel, whose question and place in the answer stay (UL-1128).
  */
 function isUnconfirmedPage(query: Query): boolean {
   const key = firstKey(query);
@@ -148,7 +154,8 @@ function isUnconfirmedPage(query: Query): boolean {
     // `threadQueryKey` of the channel page: `['thread', channelId, rootId]`.
     key === 'thread' ||
     // `taskThreadKey` of the task card: `['task-thread', channelId, rootId]`.
-    key === 'task-thread'
+    key === 'task-thread' ||
+    isAiAnswer(query)
   );
 }
 
@@ -987,6 +994,8 @@ export function subscribeToChannelAccess(
     covers: isUnconfirmedPage,
     keepsData: true,
     reread: (query) => {
+      // The api asked to wait: the panel's own poll reads once the wait is over.
+      if (isAiRequest(query) && !isAiAnswerRead(query)) return;
       // An own change of a task ends with a read. One asked before it is stored would take it off
       // the card for a moment; out of view that does no harm.
       const isShown = unconfirmedState(queryClient, query.queryKey) === null;

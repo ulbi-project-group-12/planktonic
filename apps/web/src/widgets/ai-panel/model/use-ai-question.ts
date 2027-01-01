@@ -26,10 +26,12 @@ import {
   getAiRequestGetQueryKey,
   getSessionStamp,
   hasApiStatus,
+  unconfirmedState,
   useAiRequestCancel,
   useAiRequestCreate,
   useAiRequestGet,
   useConnectionStore,
+  useUnconfirmed,
   type AiRequest,
   type AiRequestCreateBody,
 } from '@/shared/api';
@@ -76,7 +78,7 @@ const AI_POLL_MAX_INTERVAL_MS = 15_000;
 const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
 /**
  * Failed reads in a row after which the panel says so, unless an event came between them, and lets
- * go of a finished answer. Those of a `429` count too: nobody has confirmed the answer either way.
+ * go of a finished answer, unless it is only hidden until a read succeeds. Those of a `429` count too: nobody has confirmed the answer either way.
  */
 const AI_POLL_FAILURES_SHOWN = 3;
 
@@ -308,11 +310,17 @@ export function useAiQuestion(workspaceSlug: string) {
     if (lost) clearStoredRequestId(workspaceSlug);
   }, [lost, workspaceSlug]);
 
+  // After a reconnect the answer is out of view until a read has confirmed it (UL-1128).
+  const unconfirmed = useUnconfirmed([getAiRequestGetQueryKey(requestId ?? '')]);
+  const isAnswerHidden = unconfirmed.isHidden && Boolean(request.data?.result);
+
   const { errorUpdatedAt } = request;
   useEffect(() => {
     // Not `silent`: an event says nothing about the access.
     const { requestId: readId, failures } = readsRef.current;
-    if (requestId !== null && readId === requestId && failures >= AI_POLL_FAILURES_SHOWN) {
+    if (requestId === null || readId !== requestId || failures < AI_POLL_FAILURES_SHOWN) return;
+    // One that is hidden already stays in its place, so that it comes back where it was read.
+    if (unconfirmedState(queryClient, getAiRequestGetQueryKey(requestId)) === null) {
       dropUnconfirmedAnswer(queryClient, requestId);
     }
   }, [queryClient, requestId, errorUpdatedAt]);
@@ -478,6 +486,8 @@ export function useAiQuestion(workspaceSlug: string) {
       },
     },
     request: requestId === null ? undefined : request.data,
+    /** Set while the answer must not be seen: nobody has confirmed it since a reconnect. */
+    unconfirmed: isAnswerHidden ? unconfirmed : null,
     /** The answer so far, while it is being written. */
     preview,
     unreachable: silent.requestId === requestId && silent.failures >= AI_POLL_FAILURES_SHOWN,
@@ -530,8 +540,8 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     startNew: () => {
       cancel.reset();
-      // Nothing is known of it yet: it may still be running, so the person can come back to it.
-      if (request.data === undefined) setStoredRequestAside(workspaceSlug);
+      // Nothing is known of it yet, or its answer is out of view: the person can come back to it.
+      if (request.data === undefined || isAnswerHidden) setStoredRequestAside(workspaceSlug);
       else clearStoredRequestId(workspaceSlug);
     },
     /** For a question whose state cannot be read: the person gives it up. */

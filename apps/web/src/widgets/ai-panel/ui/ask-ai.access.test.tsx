@@ -344,7 +344,8 @@ describe('AskAi after missed events', () => {
     respond = failed;
     reconnect();
     await advance(1000);
-    expect(secrets()).toEqual([EXCERPT, ANSWER]);
+    // Out of view meanwhile (`ask-ai.reconnect.test.tsx`).
+    expect(screen.getByText(EXCERPT).closest('.invisible')).not.toBeNull();
     respond = hidden;
     await advance(4000);
     expect(screen.getByText(HIDDEN)).toBeInTheDocument();
@@ -368,9 +369,9 @@ describe('AskAi after missed events', () => {
     const view = await openAnswer();
     respond = answer;
     const before = reads;
-    reconnect();
+    // No event was missed here: the read of every minute fails.
     for (let ms = 0; reads - before < 2; ms += 500) {
-      expect(ms).toBeLessThan(20_000);
+      expect(ms).toBeLessThan(80_000);
       await advance(500);
     }
     expect(secrets()).toEqual([EXCERPT, ANSWER]);
@@ -398,7 +399,7 @@ describe('AskAi after missed events', () => {
     respond = failed;
     reconnect();
     await advance(500);
-    expect(secrets()).toEqual([EXCERPT, ANSWER]);
+    expect(inCache(view.queryClient)).toBe(true);
     view.rerender(<Page isOpen={false} />);
     expect(inCache(view.queryClient)).toBe(false);
   });
