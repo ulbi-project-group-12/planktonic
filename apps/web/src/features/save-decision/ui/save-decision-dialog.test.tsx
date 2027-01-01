@@ -270,6 +270,58 @@ describe('SaveDecisionDialog', () => {
       expect(writeText).toHaveBeenLastCalledWith(TYPED);
     });
 
+    describe.each([false, true])(
+      'the message was edited after a lost answer, thread %s',
+      (isThread) => {
+        /** Saves without an answer and closes; the message is edited, and the window opened again. */
+        async function reopenEdited(typed = '') {
+          const user = userEvent.setup();
+          const message = source();
+          server.use(http.post(url, () => HttpResponse.error()));
+          const first = renderDialog(message, { isThread });
+          if (typed !== '') await user.type(screen.getByLabelText(/^Decision/), typed);
+          await save(user);
+          await screen.findByRole('alert');
+          await user.click(screen.getByRole('button', { name: 'Cancel' }));
+          first.unmount();
+          vi.mocked(toast).mockClear();
+          return { user, ...renderDialog({ ...message, body: 'Another text' }, { isThread }) };
+        }
+
+        it('offers nothing when nobody typed', async () => {
+          const { unmount } = await reopenEdited();
+          expect(screen.getByLabelText(/^Decision/)).toHaveValue('Use PostgreSQL for the main DB');
+          unmount();
+          await Promise.resolve();
+          expect(calls()).toEqual([]);
+        });
+
+        it('offers only the field that was typed in', async () => {
+          const { unmount } = await reopenEdited(', version 18');
+          unmount();
+          await waitFor(() => {
+            expect(calls()).toHaveLength(1);
+          });
+          calls()[0]?.action?.onClick();
+          expect(writeText).toHaveBeenLastCalledWith(TYPED);
+        });
+
+        it('offers nothing when a second save, still untouched, is refused', async () => {
+          const { user, unmount } = await reopenEdited();
+          const held = holdAnswer(() => denied());
+          server.use(http.post(url, held.handler));
+          await save(user);
+          await held.asked;
+          unmount();
+          held.answer();
+          await waitFor(() => {
+            expect(calls()).toHaveLength(1);
+          });
+          expect(calls()[0]).not.toHaveProperty('action');
+        });
+      },
+    );
+
     it.each([
       ['taken away', 'refused', () => denied(), 'Couldn’t save the decision'],
       ['taken away', 'lost', () => HttpResponse.error(), 'The decision may already be saved'],

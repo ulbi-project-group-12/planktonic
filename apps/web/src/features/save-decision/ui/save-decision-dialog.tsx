@@ -43,6 +43,18 @@ interface SaveDecisionDialogProps {
 }
 
 /**
+ * The fields the person changed, and never an untouched one: that is the message, and they may not
+ * read its channel any more.
+ */
+function typedText(fields: DecisionFormValues, prefill: DecisionFormValues): string {
+  return (['title', 'body'] as const)
+    .filter((name) => fields[name].trim() !== prefill[name].trim())
+    .map((name) => fields[name].trim())
+    .filter((text) => text !== '')
+    .join('\n\n');
+}
+
+/**
  * The «save as decision» window (UL-377). The reader stays in the channel: success is a toast
  * with a link to the project's decisions tab, not a navigation.
  *
@@ -71,8 +83,15 @@ export function SaveDecisionDialog({
   const submitting = attempt?.sending ?? false;
   const failure = attempt?.failure ?? null;
 
-  const initialValues = () =>
-    saveAttempts.get(attemptId)?.content ?? decisionDraftFromMessage(sourceMessage.body);
+  const initialValues = (): DecisionFormValues => {
+    const kept = saveAttempts.get(attemptId)?.content;
+    return kept
+      ? { title: kept.title, body: kept.body }
+      : decisionDraftFromMessage(sourceMessage.body);
+  };
+  const initialPrefill = () =>
+    saveAttempts.get(attemptId)?.content.prefill ?? decisionDraftFromMessage(sourceMessage.body);
+  const prefillRef = useRef(initialPrefill());
   const { register, handleSubmit, reset, control, getValues, formState } =
     useForm<DecisionFormValues>({
       resolver: zodResolver(decisionFormSchema),
@@ -85,22 +104,15 @@ export function SaveDecisionDialog({
   // Something other than these fields may be stored.
   const isEdited = unanswered.some((sent) => !isSameDecision({ title, body }, sent));
 
-  // What the person wrote, and not the message: they may not read its channel any more. Not by the
-  // form's defaults, which after a lost answer are the text that was sent.
-  const typedText = (fields: DecisionFormValues) => {
-    const draft = decisionDraftFromMessage(sourceMessage.body);
-    return (['title', 'body'] as const)
-      .filter((name) => fields[name].trim() !== draft[name].trim())
-      .map((name) => fields[name].trim())
-      .filter((text) => text !== '')
-      .join('\n\n');
-  };
-  const lostText = useLostText(attemptId, isShown, () => typedText(getValues()));
+  const lostText = useLostText(attemptId, isShown, () =>
+    typedText(getValues(), prefillRef.current),
+  );
 
   const close = () => {
     lostText.noteClosed();
     saveAttempts.close(attemptId);
     reset(initialValues());
+    prefillRef.current = initialPrefill();
     onClose();
   };
 
@@ -112,7 +124,9 @@ export function SaveDecisionDialog({
     wasSubmittingRef.current = submitting;
     if (!isSaved) return;
     noteClosed();
-    reset(decisionDraftFromMessage(sourceMessage.body));
+    const draft = decisionDraftFromMessage(sourceMessage.body);
+    reset(draft);
+    prefillRef.current = draft;
     if (isShown) onClose();
   }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body, noteClosed]);
 
@@ -138,7 +152,8 @@ export function SaveDecisionDialog({
   const send = async (press: FormPress | null, values: DecisionFormValues) => {
     // Not the rectangle: the opening animation scales it.
     setFormHeight((height) => height ?? formRef.current?.offsetHeight);
-    const outcome = await saveAttempts.run(press, values, (clientRequestId) =>
+    const prefill = prefillRef.current;
+    const outcome = await saveAttempts.run(press, { ...values, prefill }, (clientRequestId) =>
       saveDecision.mutateAsync({
         slug: workspaceSlug,
         key: projectKey,
@@ -172,7 +187,7 @@ export function SaveDecisionDialog({
       outcome.status === 'refused' &&
       (hasApiStatus(outcome.error, 403) || hasApiStatus(outcome.error, 404));
     if (lostText.isWindowTaken() || isRefused) {
-      lostText.offer(typedText(values), {
+      lostText.offer(typedText(values, prefill), {
         ...(outcome.status === 'refused'
           ? {
               palette: 'danger',
