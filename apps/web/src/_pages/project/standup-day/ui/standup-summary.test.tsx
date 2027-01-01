@@ -374,32 +374,60 @@ describe('asking for one', () => {
     expect(screen.getByText(progress)).toBeInTheDocument();
   });
 
-  it('drops a rate limit’s alert under a newer summary, and still waits it out', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const state = serve();
-    state.post = () => refusal(429, 'request.rate_limited', { retryAfterMs: 90_000 });
-    show();
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
-    const button = await findButton('Regenerate');
-    await user.click(button);
-    expect(await screen.findByText('You have asked too many questions.')).toBeInTheDocument();
+  it.each(['the next press', 'another day'])(
+    'drops a rate limit’s alert under a newer summary; its wait line stays until %s',
+    async (leaves) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const state = serve();
+      state.post = () => refusal(429, 'request.rate_limited', { retryAfterMs: 90_000 });
+      const { queryClient, rerender } = show();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
+      const button = await findButton('Regenerate');
+      await user.click(button);
+      expect(await screen.findByText('You have asked too many questions.')).toBeInTheDocument();
 
-    state.summary = answer(standupSummaryMock({ generatedAt: '2026-12-10T10:00:00.000Z' }));
-    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'READY' });
-    await act(() => vi.advanceTimersByTimeAsync(3_000));
+      state.summary = answer(standupSummaryMock({ generatedAt: '2026-12-10T10:00:00.000Z' }));
+      receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'READY' });
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
 
-    await waitFor(() => {
-      expect(screen.queryByText('You have asked too many questions.')).not.toBeInTheDocument();
-    });
-    expect(screen.getByText('You can ask again in 2 minutes.')).toBeInTheDocument();
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    await user.click(button);
-    expect(state.posts).toBe(1);
+      await waitFor(() => {
+        expect(screen.queryByText('You have asked too many questions.')).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('You can ask again in 2 minutes.')).toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      await user.click(button);
+      expect(state.posts).toBe(1);
 
-    await act(() => vi.advanceTimersByTimeAsync(90_000));
-    expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
-    expect(button).not.toHaveAttribute('aria-disabled');
-  });
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      // The line stays, so that nothing under it moves by itself.
+      expect(screen.getByText('You can ask again now.')).toBeInTheDocument();
+      expect(button).not.toHaveAttribute('aria-disabled');
+
+      if (leaves === 'the next press') {
+        state.post = () =>
+          HttpResponse.json(noStandupSummaryMock({ status: 'PENDING' }), { status: 202 });
+        await user.click(button);
+      } else {
+        const other = {
+          ...run,
+          id: '019a8f00-0000-7000-8000-000000000311',
+          localDate: '2026-12-11',
+        };
+        server.use(
+          http.get(`${runs}/2026-12-11`, () => HttpResponse.json(other)),
+          http.get(`${runs}/2026-12-11/summary`, () => HttpResponse.json(standupSummaryMock())),
+        );
+        queryClient.setQueryData(getStandupGetRunQueryKey(slug, key, other.localDate), other);
+        rerender(
+          <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-11" aiAssistant />,
+        );
+        await findButton('Regenerate');
+      }
+      await waitFor(() => {
+        expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
+      });
+    },
+  );
 
   it('stays preparing when an event replaces the read after the press', async () => {
     const state = serve();

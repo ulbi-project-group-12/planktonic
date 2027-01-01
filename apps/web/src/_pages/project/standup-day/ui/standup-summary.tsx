@@ -55,15 +55,16 @@ function useFocusKeeper(onGone: () => void) {
 /** The text of a refusal of `POST`, which stays until the next press. */
 function SendFailure({ error, wait }: { error: unknown; wait: RateLimitWait | null }) {
   const t = useTranslations('project.standupDay.summary');
-  const { errorMessage, waitMessage, waiting } = useSendFailure(error, wait);
+  const { errorMessage, waitMessage } = useSendFailure(error, wait);
   // Only an answer of the api has words of its own; anything else may have started the summary.
   const unanswered = wait === null && error && !isApiError(error);
-  // Without an error the refusal is dropped: a wait that still runs only says why the button is off.
+  // Without an error the refusal is dropped. The wait line stays until the next press, over or not:
+  // a line that left by itself would move the links under it.
   const message = !error ? undefined : unanswered ? t('notSent') : errorMessage;
   return (
     <>
       {message ? <Alert palette="danger" className="wrap-anywhere" title={message} /> : null}
-      {waitMessage && (error || waiting) ? (
+      {waitMessage ? (
         <Typography color="text-secondary" role="status">
           {waitMessage}
         </Typography>
