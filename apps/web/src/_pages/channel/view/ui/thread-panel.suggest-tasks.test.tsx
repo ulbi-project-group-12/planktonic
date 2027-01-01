@@ -62,6 +62,7 @@ function renderPanel(
         rootId={ROOT}
         isArchived={isArchived}
         canModerate={false}
+        projectKey={suggestTasksIn}
         suggestTasksIn={suggestTasksIn}
         isPrivate={isPrivate}
       />

@@ -1830,6 +1830,7 @@ export function ChannelMessages({
           workspaceSlug={workspaceSlug}
           projectKey={channelProjectKey}
           sourceMessage={{ id: decisionSource.id, body: decisionSource.body }}
+          isPrivate={channelType === 'PRIVATE'}
           isShown
           onClose={() => {
             setDecisionSource(null);

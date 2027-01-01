@@ -31,18 +31,15 @@ const decision = (overrides: Record<string, unknown> = {}) => ({
     deleted: false,
     channelReadable: true,
   },
+  sourceThread: null,
   supersedes: null,
   supersedeReason: null,
   supersededBy: null,
   ...overrides,
 });
 
-const HIDDEN_SOURCE = {
-  messageId: null,
-  channelId: null,
-  deleted: false,
-  channelReadable: false,
-};
+const HIDDEN_PLACE = { channelId: null, deleted: false, channelReadable: false };
+const HIDDEN_SOURCE = { messageId: null, ...HIDDEN_PLACE };
 
 describe('ProjectDecisions', () => {
   afterEach(() => {
@@ -82,6 +79,44 @@ describe('ProjectDecisions', () => {
       await screen.findByText('The discussion is in a channel you can’t read'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Open the discussion/ })).not.toBeInTheDocument();
+  });
+
+  describe('the source of a decision (UL-378)', () => {
+    const open = { channelId: CHANNEL_ID, deleted: false, channelReadable: true };
+    const message = (place: object) => ({ sourceMessage: { messageId: MESSAGE_ID, ...place } });
+    const thread = (place: object) => ({
+      sourceMessage: null,
+      sourceThread: { rootId: MESSAGE_ID, ...place },
+    });
+    const channelPath = `/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    const DELETED = 'The source message was deleted';
+    const NO_ACCESS = 'The discussion is in a channel you can’t read';
+    const hiddenThread = { sourceMessage: null, sourceThread: { ...HIDDEN_PLACE, rootId: null } };
+
+    it.each([
+      ['a message', message(open), null, ['Open the discussion', `?message=${MESSAGE_ID}`]],
+      ['a deleted message', message({ ...open, deleted: true }), DELETED, null],
+      ['a hidden message', { sourceMessage: HIDDEN_SOURCE }, NO_ACCESS, null],
+      ['a thread', thread(open), null, ['Open the thread', `?thread=${MESSAGE_ID}`]],
+      [
+        'a thread whose first message is deleted: the replies are still there',
+        thread({ ...open, deleted: true }),
+        DELETED,
+        ['Open the thread', `?thread=${MESSAGE_ID}`],
+      ],
+      ['a hidden thread', hiddenThread, NO_ACCESS, null],
+    ] as const)('shows %s', async (_name, source, text, link) => {
+      server.use(http.get(url, () => HttpResponse.json([decision(source)])));
+      renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'en' });
+      await screen.findByText('Transactions and JSONB.');
+
+      const texts = [DELETED, NO_ACCESS].filter((known) => screen.queryByText(known) !== null);
+      expect(texts).toEqual(text === null ? [] : [text]);
+      const links = screen
+        .queryAllByRole('link')
+        .map((element) => [element.textContent, element.getAttribute('href')]);
+      expect(links).toEqual(link === null ? [] : [[link[0], `${channelPath}${link[1]}`]]);
+    });
   });
 
   it('takes the link away while the page is open when the reader loses the channel', async () => {

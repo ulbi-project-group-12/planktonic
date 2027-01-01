@@ -2,7 +2,7 @@ import type { ErrorCode } from '@app/contracts';
 import { createAttemptStore } from '@/shared/api';
 import type { DecisionFormValues } from './form-schema';
 
-/** The decisions being saved, by source message. */
+/** The decisions being saved, by source: the id of the message, `thread:` before it for its thread. */
 export const saveAttempts = createAttemptStore<DecisionFormValues>(
   'decision.client_request_id_reused' satisfies ErrorCode,
 );

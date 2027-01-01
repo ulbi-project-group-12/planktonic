@@ -46,6 +46,7 @@ function decision(n: number, title: string, body: string): DecisionResponse {
     author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876eff', name: 'Ann' },
     createdAt: `2026-12-1${String(n)}T09:00:00.000Z`,
     sourceMessage: null,
+    sourceThread: null,
     supersedes: null,
     supersedeReason: null,
     supersededBy: null,
@@ -88,6 +89,35 @@ export const HiddenSource: Story = {
     },
   ]),
 };
+
+const CHANNEL = '0198e99f-5b4d-7b3f-b58f-0e675c876ea2';
+const ROOT = '0198e99f-5b4d-7b3f-b58f-0e675c876ea1';
+
+/** Every state of the two kinds of source: a message and a whole thread (UL-378). */
+export const Sources: Story = {
+  loaders: withDecisions(
+    [
+      { channelId: CHANNEL, deleted: false, channelReadable: true },
+      { channelId: CHANNEL, deleted: true, channelReadable: true },
+      { channelId: null, deleted: false, channelReadable: false },
+    ].flatMap((place, index): DecisionResponse[] => {
+      const id = place.channelReadable ? ROOT : null;
+      const text = 'Transactions and JSON; the team knows it.';
+      return [
+        {
+          ...decision(index + 1, 'Saved from a message', text),
+          sourceMessage: { messageId: id, ...place },
+        },
+        {
+          ...decision(index + 4, 'Saved from a thread', text),
+          sourceThread: { rootId: id, ...place },
+        },
+      ];
+    }),
+  ),
+};
+
+export const SourcesRussian: Story = { ...Sources, globals: { locale: 'ru' } };
 
 function longTexts() {
   const older = decision(1, 'PostgreSQL'.repeat(12), 'why '.repeat(400));

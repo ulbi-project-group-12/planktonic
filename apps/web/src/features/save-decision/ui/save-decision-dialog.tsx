@@ -18,6 +18,7 @@ import {
   type DecisionFormValues,
   type DecisionValidationKey,
 } from '../model/form-schema';
+import { useOfferLostText } from '../model/lost-text';
 import { isSameDecision, saveAttempts } from '../model/save-attempts';
 
 interface SaveDecisionDialogProps {
@@ -27,8 +28,12 @@ interface SaveDecisionDialogProps {
    * discussion. DMs and groups belong to no project, so the menu never offers this window there.
    */
   projectKey: string;
-  /** The message the decision is saved from; its text prefills the form. */
+  /** The message the decision is saved from, or the root of its thread; its text prefills the form. */
   sourceMessage: { id: string; body: string };
+  /** The decision refers to the whole thread of that message (UL-378). */
+  isThread?: boolean;
+  /** The channel is private: the form says that the whole project will read the text. */
+  isPrivate?: boolean;
   isShown: boolean;
   onClose: () => void;
 }
@@ -44,6 +49,8 @@ export function SaveDecisionDialog({
   workspaceSlug,
   projectKey,
   sourceMessage,
+  isThread = false,
+  isPrivate = false,
   isShown,
   onClose,
 }: SaveDecisionDialogProps) {
@@ -52,32 +59,40 @@ export function SaveDecisionDialog({
   const errorText = useApiErrorText();
   const router = useRouter();
   const saveDecision = useSaveDecision(workspaceSlug);
+  // A message and its thread are two sources with one id: each has its own unfinished save.
+  const attemptId = isThread ? `thread:${sourceMessage.id}` : sourceMessage.id;
   // The save outlives this window: closed, it goes on, and the next opening shows what came of it.
-  const attempt = saveAttempts.useAttempt(sourceMessage.id);
-  saveAttempts.useShownForm(sourceMessage.id, isShown);
+  const attempt = saveAttempts.useAttempt(attemptId);
+  saveAttempts.useShownForm(attemptId, isShown);
   const submitting = attempt?.sending ?? false;
   const failure = attempt?.failure ?? null;
 
   const initialValues = () =>
-    saveAttempts.get(sourceMessage.id)?.content ?? decisionDraftFromMessage(sourceMessage.body);
-  const {
-    register,
-    handleSubmit,
-    reset,
-    control,
-    formState: { errors },
-  } = useForm<DecisionFormValues>({
-    resolver: zodResolver(decisionFormSchema),
-    defaultValues: initialValues(),
-  });
+    saveAttempts.get(attemptId)?.content ?? decisionDraftFromMessage(sourceMessage.body);
+  const { register, handleSubmit, reset, control, getValues, formState } =
+    useForm<DecisionFormValues>({
+      resolver: zodResolver(decisionFormSchema),
+      defaultValues: initialValues(),
+    });
+  const { errors } = formState;
   const [title, body] = useWatch({ control, name: ['title', 'body'] });
 
   const unanswered = attempt?.unanswered ?? [];
   // Something other than these fields may be stored.
   const isEdited = unanswered.some((sent) => !isSameDecision({ title, body }, sent));
 
+  const noteClosed = useOfferLostText(attemptId, isShown, () => {
+    const { defaultValues } = formState;
+    const fields = getValues();
+    return (['title', 'body'] as const)
+      .filter((name) => fields[name] !== defaultValues?.[name])
+      .map((name) => fields[name].trim())
+      .filter((text) => text !== '');
+  });
+
   const close = () => {
-    saveAttempts.close(sourceMessage.id);
+    noteClosed();
+    saveAttempts.close(attemptId);
     reset(initialValues());
     onClose();
   };
@@ -88,9 +103,10 @@ export function SaveDecisionDialog({
     const isSaved = wasSubmittingRef.current && attempt === undefined;
     wasSubmittingRef.current = submitting;
     if (!isSaved) return;
+    noteClosed();
     reset(decisionDraftFromMessage(sourceMessage.body));
     if (isShown) onClose();
-  }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body]);
+  }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body, noteClosed]);
 
   // A message must not move the buttons (UL-836): from the first save on the form keeps its height,
   // and the message takes its room from the fields, which then scroll.
@@ -100,9 +116,9 @@ export function SaveDecisionDialog({
     (form: HTMLFormElement | null) => {
       formRef.current = form;
       // Opened while an earlier window's save is still under way.
-      if (form && saveAttempts.get(sourceMessage.id)?.sending) setFormHeight(form.offsetHeight);
+      if (form && saveAttempts.get(attemptId)?.sending) setFormHeight(form.offsetHeight);
     },
-    [sourceMessage.id],
+    [attemptId],
   );
   const actionsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,6 +126,7 @@ export function SaveDecisionDialog({
     if (failure) actionsRef.current?.scrollIntoView({ block: 'nearest' });
   }, [failure]);
 
+  const source = isThread ? 'thread' : 'message';
   const send = async (press: FormPress | null, values: DecisionFormValues) => {
     // Not the rectangle: the opening animation scales it.
     setFormHeight((height) => height ?? formRef.current?.offsetHeight);
@@ -117,7 +134,13 @@ export function SaveDecisionDialog({
       saveDecision.mutateAsync({
         slug: workspaceSlug,
         key: projectKey,
-        data: { ...values, sourceMessageId: sourceMessage.id, clientRequestId },
+        data: {
+          ...values,
+          ...(isThread
+            ? { sourceThreadRootId: sourceMessage.id }
+            : { sourceMessageId: sourceMessage.id }),
+          clientRequestId,
+        },
       }),
     );
     if (outcome === null) return;
@@ -141,30 +164,34 @@ export function SaveDecisionDialog({
         toast({
           palette: 'warning',
           title: t('save.unclearTitle'),
-          description: t('save.unclearClosed'),
+          description: t('save.unclearClosed', { source }),
         });
         break;
       case 'keyUsed':
         toast({
           palette: 'warning',
           title: t('save.earlierSavedTitle'),
-          description: t('save.earlierSavedClosed'),
+          description: t('save.earlierSavedClosed', { source }),
         });
         break;
       case 'refused':
         toast({
           palette: 'danger',
           title: t('save.failed'),
-          description: t('save.failedClosed', { reason: reasonText(outcome.error) }),
+          description: t('save.failedClosed', { source, reason: reasonText(outcome.error) }),
         });
     }
   };
 
   const onSubmit = (event: SyntheticEvent) => {
     // Now: after the validation the window may be another one.
-    const press = saveAttempts.press(sourceMessage.id);
+    const press = saveAttempts.press(attemptId);
     void handleSubmit((values) => send(press, values))(event);
   };
+
+  const bodyHint = isPrivate
+    ? `${t('form.bodyHint')} ${t('form.privateHint', { project: projectKey })}`
+    : t('form.bodyHint');
 
   const reasonText = (error: unknown) =>
     isApiError(error) ? errorText(error) : tCommon('errors.network');
@@ -216,7 +243,7 @@ export function SaveDecisionDialog({
               {...register('title')}
             />
           </Field>
-          <Field label={t('form.body')} hint={t('form.bodyHint')} error={fieldError(errors.body)}>
+          <Field label={t('form.body')} hint={bodyHint} error={fieldError(errors.body)}>
             <Textarea
               placeholder={t('form.bodyPlaceholder')}
               rows={6}

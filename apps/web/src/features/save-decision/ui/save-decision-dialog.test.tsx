@@ -15,8 +15,8 @@ import {
   renderWithApi,
   startTestSession,
 } from '@/shared/lib/testing';
-import { toast } from '@/shared/ui/toast';
-vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
+import { dismissToast, toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn(() => 'toast-id'), dismissToast: vi.fn() }));
 
 const SLUG = 'team';
 const MESSAGE = {
@@ -72,19 +72,23 @@ function useApi(status = 201) {
   return () => posted;
 }
 
-function renderDialog(sourceMessage = MESSAGE) {
+function renderDialog(
+  sourceMessage = MESSAGE,
+  props: { isThread?: boolean; isPrivate?: boolean } = {},
+) {
   const onClose = vi.fn();
-  renderWithApi(
+  const { unmount } = renderWithApi(
     <SaveDecisionDialog
       workspaceSlug={SLUG}
       projectKey="WEB"
       sourceMessage={sourceMessage}
       isShown
       onClose={onClose}
+      {...props}
     />,
     { locale: 'en' },
   );
-  return { onClose };
+  return { onClose, unmount };
 }
 
 describe('SaveDecisionDialog', () => {
@@ -118,6 +122,105 @@ describe('SaveDecisionDialog', () => {
       body: MESSAGE.body,
       sourceMessageId: MESSAGE.id,
       clientRequestId: expect.any(String) as string,
+    });
+  });
+
+  it('saves a thread by its root, apart from a save of that message (UL-378)', async () => {
+    const source = { ...MESSAGE, id: uuidv7() };
+    const user = userEvent.setup();
+    const sent: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`/api/workspaces/${SLUG}/projects/WEB/decisions`, async ({ request }) => {
+        sent.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.error();
+      }),
+    );
+    for (const isThread of [false, true]) {
+      const { unmount } = renderDialog(source, { isThread });
+      // The lost answer of the message's save is not shown here.
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save decision' }));
+      await screen.findByRole('alert');
+      unmount();
+    }
+    expect(sent[0]).toMatchObject({ sourceMessageId: source.id });
+    expect(sent[0]).not.toHaveProperty('sourceThreadRootId');
+    expect(sent[1]).toMatchObject({ sourceThreadRootId: source.id });
+    expect(sent[1]).not.toHaveProperty('sourceMessageId');
+    expect(sent[1]?.clientRequestId).not.toBe(sent[0]?.clientRequestId);
+  });
+
+  it.each([true, false])('says who will read the text: private channel %s', (isPrivate) => {
+    renderDialog(MESSAGE, { isPrivate });
+    const body = screen.getByLabelText(/^Context and reasons/);
+    const warning = /everyone in project WEB will see this text/;
+    if (isPrivate) expect(body).toHaveAccessibleDescription(warning);
+    else expect(body).not.toHaveAccessibleDescription(warning);
+  });
+
+  describe('a window that goes without being closed (UL-378)', () => {
+    const offered = () =>
+      vi.mocked(toast).mock.calls.filter(([{ action }]) => action?.label === 'Copy my text');
+    beforeEach(() => {
+      vi.mocked(toast).mockClear();
+    });
+
+    it('offers what was typed to copy, and again when the copying fails', async () => {
+      const user = userEvent.setup();
+      const writeText = vi
+        .spyOn(navigator.clipboard, 'writeText')
+        .mockRejectedValueOnce(new Error('denied'))
+        .mockResolvedValue();
+      const { unmount } = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      unmount();
+
+      expect(offered()).toHaveLength(1);
+      offered()[0]?.[0].action?.onClick();
+      await waitFor(() => {
+        expect(offered()).toHaveLength(2);
+      });
+      offered()[1]?.[0].action?.onClick();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalledWith({ palette: 'success', title: 'Text copied' });
+      });
+      // Only the field that was changed.
+      expect(writeText).toHaveBeenLastCalledWith('Use PostgreSQL for the main DB, version 18');
+    });
+
+    it('goes with the session, and gives nothing to the next account', async () => {
+      startTestSession();
+      const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+      writeText.mockClear();
+      const { unmount } = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      unmount();
+      expect(offered()).toHaveLength(1);
+      await leaveFromAnotherTab();
+      expect(dismissToast).toHaveBeenCalledWith('toast-id');
+      offered()[0]?.[0].action?.onClick();
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('says nothing when nothing was typed, or the person closed it or saved', async () => {
+      const user = userEvent.setup();
+      renderDialog().unmount();
+
+      const closed = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), '!');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      closed.unmount();
+
+      useApi();
+      const saved = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), '!');
+      await user.click(screen.getByRole('button', { name: 'Save decision' }));
+      await waitFor(() => {
+        expect(saved.onClose).toHaveBeenCalled();
+      });
+      saved.unmount();
+      expect(offered()).toHaveLength(0);
     });
   });
 

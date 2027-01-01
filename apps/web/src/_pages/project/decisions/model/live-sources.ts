@@ -8,9 +8,12 @@ import {
 import { decisionKeys } from '@/entities/decision';
 import { type AppSocket, getSocket } from '@/shared/api';
 
+/** What the api tells of a source in a channel the reader may not read. */
+const HIDDEN_PLACE = { channelId: null, deleted: false, channelReadable: false };
+
 /**
  * Keeps the links of an open decision log in step with the reader's channels (UL-873). A lost
- * channel (`channel:removed`) takes the ids of its messages off the page at once, whatever the read
+ * channel (`channel:removed`) takes the ids of its messages and threads off the page at once, whatever the read
  * that follows answers; that read replaces one in flight, which may predate the loss. An event sent
  * while the socket was down is covered by the catch-up of every project list after a reconnect.
  */
@@ -26,9 +29,10 @@ export function subscribeToDecisionSources(
     const parsed = ChannelRemovedEvent.safeParse(payload);
     if (!parsed.success) return;
     const lost = new Set(parsed.data.channelIds.map((id) => id.toLowerCase()));
-    const isLost = ({ sourceMessage }: ListDecisionsResponse[number]) =>
-      typeof sourceMessage?.channelId === 'string' &&
-      lost.has(sourceMessage.channelId.toLowerCase());
+    const isLost = ({ sourceMessage, sourceThread }: ListDecisionsResponse[number]) => {
+      const channelId = (sourceThread ?? sourceMessage)?.channelId;
+      return typeof channelId === 'string' && lost.has(channelId.toLowerCase());
+    };
 
     const shown = queryClient.getQueryData<ListDecisionsResponse>(queryKey);
     const affected = shown?.some(isLost) ?? false;
@@ -41,12 +45,8 @@ export function subscribeToDecisionSources(
           isLost(decision)
             ? {
                 ...decision,
-                sourceMessage: {
-                  messageId: null,
-                  channelId: null,
-                  deleted: false,
-                  channelReadable: false,
-                },
+                sourceMessage: decision.sourceMessage && { messageId: null, ...HIDDEN_PLACE },
+                sourceThread: decision.sourceThread && { rootId: null, ...HIDDEN_PLACE },
               }
             : decision,
         ),

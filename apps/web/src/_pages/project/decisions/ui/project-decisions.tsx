@@ -19,30 +19,57 @@ interface ProjectDecisionsProps {
 
 const columnClass = 'mx-auto flex w-full max-w-3xl flex-col gap-6 p-8';
 
+/**
+ * As tall as the tallest state (two lines on a narrow screen): the list is read again while it is
+ * open, and the "Replace" button below must not move when a source is deleted or closed (UL-836).
+ */
+const sourceClass =
+  'flex min-h-5 flex-wrap content-start items-baseline gap-x-3 max-desktop-s:min-h-10';
+
+/** The discussion a decision was saved from, as far as this reader may follow it. */
 function DecisionSource({
   workspaceSlug,
-  source,
+  decision: { sourceMessage, sourceThread },
 }: {
   workspaceSlug: string;
-  source: NonNullable<DecisionResponse['sourceMessage']>;
+  decision: DecisionResponse;
 }) {
   const t = useTranslations('project.decisions');
+  const source = sourceThread ?? sourceMessage;
+  if (!source) return null;
+  const id = sourceThread ? sourceThread.rootId : sourceMessage?.messageId;
   // The link is only worth following when the reader may read the channel: a project member
   // outside a private channel sees the decision, not the discussion.
-  if (!source.channelReadable || source.channelId === null || source.messageId === null) {
+  if (!source.channelReadable || source.channelId === null || id == null) {
     return (
-      <Typography size="caption" color="text-secondary">
-        {t('source.noAccess')}
-      </Typography>
+      <div className={sourceClass}>
+        <Typography size="caption" color="text-secondary">
+          {t('source.noAccess')}
+        </Typography>
+      </div>
     );
   }
   return (
-    <Link
-      href={routes.channel(workspaceSlug, source.channelId, { message: source.messageId })}
-      className="w-fit text-body-s text-brand-text hover:underline"
-    >
-      {source.deleted ? t('source.openDeleted') : t('source.open')}
-    </Link>
+    <div className={sourceClass}>
+      {source.deleted ? (
+        <Typography size="caption" color="text-secondary">
+          {t('source.deleted')}
+        </Typography>
+      ) : null}
+      {/* The replies of a thread outlive its first message; of a deleted message nothing is left. */}
+      {sourceThread || !source.deleted ? (
+        <Link
+          href={routes.channel(
+            workspaceSlug,
+            source.channelId,
+            sourceThread ? { thread: id } : { message: id },
+          )}
+          className="w-fit text-body-s text-brand-text hover:underline"
+        >
+          {sourceThread ? t('source.openThread') : t('source.open')}
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -71,9 +98,7 @@ function DecisionText({
       <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
         {decision.body}
       </Typography>
-      {decision.sourceMessage ? (
-        <DecisionSource workspaceSlug={workspaceSlug} source={decision.sourceMessage} />
-      ) : null}
+      <DecisionSource workspaceSlug={workspaceSlug} decision={decision} />
     </>
   );
 }
