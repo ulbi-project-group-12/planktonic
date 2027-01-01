@@ -577,7 +577,7 @@ export async function catchUpChannelMessages(
 ): Promise<void> {
   const read = beginPartialRead(queryClient, messagesQueryKey(channelId));
   try {
-    await catchUpFeed(queryClient, channelId, firstLoad, async () => {
+    await catchUpFeed(queryClient, channelId, firstLoad, read.extend, async () => {
       const isAsked = await catchUpHistoryCount(queryClient, channelId);
       if (read.isInDoubt() && !(isAsked && read.confirm())) await read.readWhole();
     });
@@ -591,6 +591,7 @@ async function catchUpFeed(
   queryClient: QueryClient,
   channelId: string,
   firstLoad: FirstLoadPolicy,
+  onAnswered: () => void,
   catchUpHistory: () => Promise<void>,
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
@@ -626,6 +627,7 @@ async function catchUpFeed(
   }
   // It was read as somebody else: the feed is the next person's by now.
   if (stamp !== getSessionStamp()) return;
+  onAnswered();
   // The reader may have scrolled into history while the request ran.
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     await catchUpHistory();

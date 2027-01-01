@@ -415,6 +415,7 @@ export function ChannelView({
             jumpToSeq={jumpToSeq}
             channelType={channel.data.type}
             sendCount={sendCount}
+            hasComposer={!isArchived && !(isDirectMessage && peer?.active !== true)}
             isArchived={isArchived}
             canManageChannel={channel.data.canManageChannel}
             isConversation={isDirectMessage || isGroup}

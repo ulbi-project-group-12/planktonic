@@ -5,7 +5,7 @@ import { getChannelGetByIdQueryKey, useUnconfirmedState } from '@/shared/api';
 export interface Unconfirmed {
   /** The data is off the screen, and nothing is sent to the place it is of. */
   isHidden: boolean;
-  /** A read has failed since, and none has succeeded: Retry is offered. */
+  /** A read has failed since, and none has succeeded. */
   isFailed: boolean;
   isReading: boolean;
   retry: () => void;
@@ -32,8 +32,11 @@ export function useUnconfirmed(
     isFailed: channel === 'failed' || part === 'failed',
     isReading: (channel !== null && isChannelRead) || (part !== null && isPartRead),
     retry: () => {
-      if (channel !== null) void queryClient.refetchQueries({ queryKey: channelKey, exact: true });
-      if (part !== null && partKey !== undefined)
+      // It cancels the read under way. A part without an answer that is not being read waits for its
+      // catch-up, which reads the whole next: nothing is asked twice at once.
+      if (channel === 'failed' || (channel !== null && isChannelRead))
+        void queryClient.refetchQueries({ queryKey: channelKey, exact: true });
+      if (partKey !== undefined && (part === 'failed' || (part !== null && isPartRead)))
         void queryClient.refetchQueries({ queryKey: partKey, exact: true });
     },
   };

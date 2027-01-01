@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { type ComponentProps, useRef } from 'react';
@@ -89,6 +89,13 @@ describe('ChannelSettingsDialog', () => {
 
   it('keeps what was typed and hides the rest while the channel is not confirmed (UL-1120)', async () => {
     const user = userEvent.setup();
+    let patched = 0;
+    server.use(
+      http.patch(`*/api/workspaces/${SLUG}/channels/:id`, () => {
+        patched += 1;
+        return HttpResponse.json(null, { status: 503 });
+      }),
+    );
     const settings = (isWaiting: boolean) => (
       <SettingsFromMenu
         workspaceSlug={SLUG}
@@ -108,6 +115,11 @@ describe('ChannelSettingsDialog', () => {
     expect(name.closest('.invisible')).toBeNull();
     expect(description.closest('.invisible')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // Enter sends a form past its disabled button.
+    await user.type(name, '{Enter}');
+    fireEvent.submit(name.closest('form')!);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(patched).toBe(0);
 
     rerender(settings(false));
     expect(description.closest('.invisible')).toBeNull();

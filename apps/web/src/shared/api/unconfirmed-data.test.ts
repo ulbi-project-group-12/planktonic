@@ -328,6 +328,29 @@ describe('keepUnconfirmedDataOut for a page that keeps its data (UL-1120)', () =
     expect(state()).toBeNull();
   });
 
+  it('gives the read after a good partial one the whole limit, and only after this connect', async () => {
+    const { queryClient, keeper, list, reread, state } = await page();
+    keeper.doubt();
+    const before = beginPartialRead(queryClient, ['list', 1]);
+    await settle(6_000);
+    before.extend();
+    await reread();
+    await settle(6_000);
+    expect(state()).toBeNull();
+    keeper.doubt();
+    before.extend();
+    await settle(PAGE_CONFIRM_LIMIT_MS - 6_000);
+    expect(state()).toBe('late');
+    await reread();
+    list.reads.at(-1)!.fail();
+    await settle();
+    expect(state()).toBe('failed');
+    // What is hidden has no limit to give: the error stays one.
+    beginPartialRead(queryClient, ['list', 1]).extend();
+    await settle(PAGE_CONFIRM_LIMIT_MS);
+    expect(state()).toBe('failed');
+  });
+
   it('takes no answer and no failure of a read that was asked before the connect', async () => {
     const { keeper, list, reread, state } = await page();
     await reread();

@@ -308,6 +308,84 @@ describe('the channel page after a reconnect (UL-1120)', () => {
     });
   }, 20_000);
 
+  it('keeps the focus on Retry through a read that fails again', async () => {
+    const { reconnect, settled, user } = await open();
+    modes.feed = 'broken';
+    reconnect();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    await settled();
+    modes.feed = 'held';
+    await user.click(retry);
+    await waitFor(() => {
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+    });
+    // Chromium takes the focus from a disabled button, jsdom does not.
+    expect(retry).toBeEnabled();
+    const asked = held.length;
+    await user.click(retry);
+    expect(held).toHaveLength(asked);
+    modes.feed = 'broken';
+    for (const go of held.splice(0)) go();
+    await waitFor(() => {
+      expect(retry).not.toHaveAttribute('aria-disabled');
+    });
+    expect(retry).toHaveFocus();
+  }, 15_000);
+
+  it('does not hide the feed of a server that takes 6 s for each of its two reads', async () => {
+    const { reconnect } = await open();
+    modes.feed = 'held';
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      reconnect();
+      for (let read = 0; read < 2; read += 1) {
+        await waitFor(() => {
+          expect(held).toHaveLength(1);
+        });
+        await act(() => vi.advanceTimersByTimeAsync(6000));
+        expect(screen.getByText('Root text')).toBeVisible();
+        modes.feed = 'good';
+        held.pop()!();
+        // This one is let through, the next one waits again.
+        await Promise.resolve();
+        await Promise.resolve();
+        modes.feed = 'held';
+      }
+      await act(() => vi.advanceTimersByTimeAsync(PAGE_CONFIRM_LIMIT_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByTestId('unconfirmed-notice')).not.toBeInTheDocument();
+  }, 20_000);
+
+  it('asks anew on Retry when nobody answers, and gives the old read up', async () => {
+    const { reconnect, user } = await open();
+    const signals: AbortSignal[] = [];
+    server.use(
+      http.get(`*/api/workspaces/${slug}/channels/${channelId}`, async ({ request }) => {
+        signals.push(request.signal);
+        await new Promise<void>((resolve) => held.push(resolve));
+      }),
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      reconnect();
+      await act(() => vi.advanceTimersByTimeAsync(PAGE_CONFIRM_LIMIT_MS + 100));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByTestId('unconfirmed-notice')).toHaveTextContent('Loading messages');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(signals).toHaveLength(2);
+    });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+    for (const go of held.splice(0)) go();
+    await waitFor(() => {
+      expect(screen.getByText('Root text')).toBeVisible();
+    });
+  }, 20_000);
+
   it('leaves an open editor and its text in view, and closes an open menu', async () => {
     const { reconnect, user } = await open();
     const openMenu = async () => {

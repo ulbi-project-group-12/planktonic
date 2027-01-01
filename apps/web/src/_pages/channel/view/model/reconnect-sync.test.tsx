@@ -1,4 +1,4 @@
-import type { InfiniteData } from '@tanstack/react-query';
+import { focusManager, type InfiniteData } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
@@ -332,11 +332,12 @@ describe('reconnect catch-up integration (UL-186)', () => {
   });
 
   it.each([
-    ['the newest page', null],
-    ['a page of history', { beforeSeq: '3', endOffset: 0 }],
+    ['the newest page', null, 'connect'],
+    ['a page of history', { beforeSeq: '3', endOffset: 0 }, 'connect'],
+    ['a page of history', { beforeSeq: '3', endOffset: 0 }, 'focus'],
   ])(
-    'hides %s when its catch-up fails, and shows the same rows after a good one (UL-1120)',
-    async (_name, pageParam) => {
+    'hides %s when its catch-up fails, and shows the same rows after a good one (UL-1120): %j, %s',
+    async (_name, pageParam, means) => {
       let isDown = false;
       const stored = [msg(1), msg(2), msg(3), msg(4)];
       server.use(
@@ -394,7 +395,14 @@ describe('reconnect catch-up integration (UL-186)', () => {
       });
       expect(shownSeqs()).toEqual(rows.map(({ seq }) => seq));
       isDown = false;
-      await reconnect();
+      if (means === 'connect') await reconnect();
+      else {
+        // The window is looked at again.
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      }
       await waitFor(() => {
         expect(state()).toBe('shown');
       });

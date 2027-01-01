@@ -553,6 +553,7 @@ export function ThreadPanel({
           unconfirmed={unconfirmed}
           loading={t('loading')}
           failed={t('loadFailed')}
+          holdsSending={!isArchived}
           onFocusLost={focusPanel}
         />
       ) : null}

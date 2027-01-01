@@ -2,6 +2,7 @@
 
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
+import { LoaderCircle } from 'lucide-react';
 import { Button, Spinner, Typography } from '@/shared/ui';
 import type { Unconfirmed } from '../model/unconfirmed';
 
@@ -9,6 +10,8 @@ interface UnconfirmedNoticeProps {
   unconfirmed: Unconfirmed;
   loading: string;
   failed: string;
+  /** Whether a composer below waits for the content too. */
+  holdsSending: boolean;
   /** Takes the focus that Retry had when the content is back and the notice goes. */
   onFocusLost: () => void;
 }
@@ -21,9 +24,13 @@ export function UnconfirmedNotice({
   unconfirmed: { isFailed, isReading, retry },
   loading,
   failed,
+  holdsSending,
   onFocusLost,
 }: UnconfirmedNoticeProps) {
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
+  // While nobody has answered yet, Retry gives the read up and asks anew.
+  const isBusy = isFailed && isReading;
   const ref = useRef<HTMLDivElement>(null);
   useFocusLost(ref, onFocusLost);
   return (
@@ -36,11 +43,29 @@ export function UnconfirmedNotice({
       <Typography as="span" size="body-s" color="text-secondary">
         {isFailed ? failed : loading}
       </Typography>
-      {isFailed ? (
-        // Busy and not gone during the next read: the focus stays on it.
-        <Button type="button" size="s" variant="secondary" loading={isReading} onClick={retry}>
-          {tCommon('retry')}
-        </Button>
+      {/* Not `loading`, which disables it: Chromium takes the focus from a disabled button. */}
+      <Button
+        type="button"
+        size="s"
+        variant="secondary"
+        aria-disabled={isBusy || undefined}
+        aria-busy={isBusy || undefined}
+        onClick={isBusy ? undefined : retry}
+      >
+        {isBusy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
+        {tCommon('retry')}
+      </Button>
+      {holdsSending ? (
+        // A wide composer says it itself, and to a screen reader at any width.
+        <Typography
+          as="span"
+          size="caption"
+          color="text-secondary"
+          aria-hidden
+          className="w-full text-center desktop-s:hidden"
+        >
+          {tComposer('sendWaitsForPage')}
+        </Typography>
       ) : null}
     </div>
   );

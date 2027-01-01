@@ -41,6 +41,8 @@ interface Doubt {
   since: object;
   /** Ends the doubt. */
   confirm: () => void;
+  /** Gives the data on screen the whole limit again. */
+  extend: () => void;
 }
 
 /** `late`: nobody has answered yet. `failed`: a read has failed, and none has succeeded since. */
@@ -96,6 +98,14 @@ export function beginPartialRead(queryClient: QueryClient, queryKey: QueryKey) {
       if (doubt.limit === undefined || doubt.since !== since) return false;
       doubt.confirm();
       return true;
+    },
+    /**
+     * The requests have succeeded, and the query is to be read after them: the server answers and
+     * lets the person in, so that read has the whole limit to itself.
+     */
+    extend: (): void => {
+      const doubt = find();
+      if (doubt?.since === since) doubt?.extend();
     },
     readWhole: (): Promise<void> =>
       // A read on its way is joined only if it was asked after the connect.
@@ -169,10 +179,23 @@ export function keepUnconfirmedDataOut(
       confirm: () => {
         confirm(query);
       },
+      extend: () => {
+        if (doubt.limit === undefined) return;
+        clearTimeout(doubt.limit);
+        startLimit(query, doubt);
+      },
     };
     doubts.set(query, doubt);
     openDoubts.set(query, doubt);
     return doubt;
+  };
+
+  const startLimit = (query: Query, doubt: Doubt) => {
+    doubt.limit = setTimeout(() => {
+      holdBack(query, 'late');
+      // Somebody has cancelled the reread: without a new one the list would load for ever.
+      if (isOnScreen(query) && query.state.fetchStatus === 'idle') void reread(query);
+    }, limitMs);
   };
 
   const confirm = (query: Query) => {
@@ -186,7 +209,7 @@ export function keepUnconfirmedDataOut(
     clearTimeout(doubt.limit);
     doubt.limit = undefined;
     const known = heldBack.get(query);
-    if (known !== state && known !== 'failed') {
+    if (known !== state) {
       heldBack.set(query, state);
       tellListeners();
     }
@@ -249,12 +272,7 @@ export function keepUnconfirmedDataOut(
           if (keepsData) query.invalidate();
         } else if (!doubt && query.state.data !== undefined) {
           // Connects one after another share the limit of the first.
-          const limit = setTimeout(() => {
-            holdBack(query, 'late');
-            // Somebody has cancelled the reread: without a new one the list would load for ever.
-            if (isOnScreen(query) && query.state.fetchStatus === 'idle') void reread(query);
-          }, limitMs);
-          open(query).limit = limit;
+          startLimit(query, open(query));
         }
       }
     },

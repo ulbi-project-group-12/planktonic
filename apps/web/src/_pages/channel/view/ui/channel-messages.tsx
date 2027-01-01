@@ -131,6 +131,8 @@ interface ChannelMessagesProps {
    * whether it could (the composer may be disabled or not mounted); otherwise the feed takes focus.
    */
   onFocusComposer?: () => boolean;
+  /** Whether the channel has a composer that the person can send with. */
+  hasComposer?: boolean;
   /** An archived channel is read-only: its messages offer no Edit or Delete. */
   isArchived?: boolean;
   /**
@@ -205,6 +207,7 @@ export function ChannelMessages({
   channelProjectKey = null,
   channelType = 'PUBLIC',
   sendCount = 0,
+  hasComposer = false,
   onFocusComposer,
   isArchived = false,
   canManageChannel = false,
@@ -1921,6 +1924,7 @@ export function ChannelMessages({
           unconfirmed={unconfirmed}
           loading={t('loading')}
           failed={t('loadFailed')}
+          holdsSending={hasComposer}
           onFocusLost={() => {
             (windowScroller ?? scrollerElement)?.focus({ preventScroll: true });
           }}
