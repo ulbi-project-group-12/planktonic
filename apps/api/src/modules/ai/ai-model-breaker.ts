@@ -64,7 +64,8 @@ export function openTimes(baseMs: number, capMs: number): number[] {
  * Five keys per model, `ai:breaker:<provider>:<model id>:*`:
  *
  * - `open`      exists while the breaker is open; its TTL is the time left. `gone`
- *               when the provider does not know the model, else `1`.
+ *               when the provider does not know the model, `upstream` after a 429 of its upstream,
+ *               else `1`.
  * - `step`      openings since the last success. With no `open` next to it: half-open.
  * - `opened`    when the breaker opened last (ms). A success keeps it: it is there for the calls that
  *               began before that opening, and expires once they must all have ended.
@@ -107,7 +108,7 @@ const FAILED_SCRIPT = `${NOW}
   redis.call('PEXPIRE', KEYS[2], ARGV[6])
   redis.call('SET', KEYS[5], string.format('%.0f', now), 'PX', ARGV[7])
   redis.call('DEL', KEYS[4])
-  redis.call('SET', KEYS[1], ARGV[3] == 'gone' and 'gone' or '1', 'PX', ARGV[7 + math.min(step, #ARGV - 7)])
+  redis.call('SET', KEYS[1], ARGV[3] == '' and '1' or ARGV[3], 'PX', ARGV[7 + math.min(step, #ARGV - 7)])
   return 1
 `;
 
@@ -136,6 +137,22 @@ const NEXT_FREE_SCRIPT = `
     if left >= 0 and (least < 0 or left < least) then least = left end
   end
   return least
+`;
+
+// KEYS: open of each model in turn. The ms until the first of them may be tried, when a request that
+// runs now would wait for that: each is open, and the one tried all the same (the first that is not
+// gone) was refused by its upstream. 0 when a request would be answered or fail at once.
+const REST_SCRIPT = `
+  local least = 0
+  local tried
+  for i = 1, #KEYS do
+    local open = redis.call('GET', KEYS[i])
+    if not open then return 0 end
+    if open ~= 'gone' then tried = tried or open end
+    local left = redis.call('PTTL', KEYS[i])
+    if i == 1 or left < least then least = left end
+  end
+  return tried == 'upstream' and least or 0
 `;
 
 /**
@@ -192,7 +209,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
         arguments: [
           pass.token ?? '',
           String(pass.at ?? 0),
-          gone ? 'gone' : upstream ? '1' : '',
+          gone ? 'gone' : upstream ? 'upstream' : '',
           String(failureThreshold),
           String(BREAKER_WINDOW_MS),
           String(STEP_TTL_MS),
@@ -235,6 +252,13 @@ export class AiModelBreaker implements OnApplicationShutdown {
   async nextFreeIn(models: readonly ChainModel[]): Promise<number | undefined> {
     const keys = models.flatMap((model) => [keysOf(model).open, keysOf(model).step]);
     const left = await this.run((client) => client.eval(NEXT_FREE_SCRIPT, { keys }));
+    return left === undefined ? undefined : Math.max(0, Number(left));
+  }
+
+  /** How long the models rest together; 0 when they do not, undefined without Redis. */
+  async restOf(models: readonly ChainModel[]): Promise<number | undefined> {
+    const keys = models.map((model) => keysOf(model).open);
+    const left = await this.run((client) => client.eval(REST_SCRIPT, { keys }));
     return left === undefined ? undefined : Math.max(0, Number(left));
   }
 

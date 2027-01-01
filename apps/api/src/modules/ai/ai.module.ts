@@ -16,6 +16,7 @@ import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import { AiModelBreaker } from './ai-model-breaker.js';
 import { AiModelChain } from './ai-model-chain.js';
 import { AiModelChainRepository } from './ai-model-chain.repository.js';
+import { AiModelRest } from './ai-model-rest.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
@@ -55,6 +56,18 @@ const providerGate = {
     new ProviderGate(config.get('REDIS_URL', { infer: true }), settings),
 };
 
+/** The api only reads the breakers, for the time it tells the author of a waiting request. */
+const modelRest: Provider[] = [
+  {
+    provide: AiModelBreaker,
+    inject: [ConfigService, SettingsService],
+    useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+      new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+  },
+  AiModelChainRepository,
+  AiModelRest,
+];
+
 /** Every queue whose jobs may sleep at the gate (`AiGateWaiters`). */
 const gateQueues = QueueModule.forFeature(
   QUEUES.aiGenerate,
@@ -81,6 +94,7 @@ const gateQueues = QueueModule.forFeature(
     providerGate,
     AiGateWaiters,
     aiTokenBudgetProvider,
+    ...modelRest,
   ],
   // All but the first and the last for the standup summary (UL-407), which has a table and routes of
   // its own; the gate and its waiters for the admin's release of a pause (UL-848).
@@ -137,13 +151,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   AiScopeAccess,
   AiCancelBus,
   // The model chain (UL-548): what the handlers call.
-  {
-    provide: AiModelBreaker,
-    inject: [ConfigService, SettingsService],
-    useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
-      new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
-  },
-  AiModelChainRepository,
+  ...modelRest,
   AiModelChain,
   // The search index (UL-387): a new source adds its handler to both places.
   AiChunkRepository,

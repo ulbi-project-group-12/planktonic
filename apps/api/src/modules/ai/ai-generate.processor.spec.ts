@@ -27,6 +27,7 @@ import {
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import type { AiModelRest } from './ai-model-rest.js';
 import {
   type ProviderGate,
   ProviderGateBusyError,
@@ -94,6 +95,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     },
   };
   const budget = new AiTokenBudgetStub();
+  const leftMs = vi.fn().mockResolvedValue(0);
   const processor = new AiGenerateProcessor(
     repository as unknown as AiRequestsRepository,
     { canStillRead } as unknown as AiScopeAccess,
@@ -104,6 +106,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     metrics,
     settings as unknown as SettingsService,
     budget,
+    { leftMs } as unknown as AiModelRest,
   );
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
   // Kept between the runs of the job, as Redis does.
@@ -138,6 +141,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     settings,
     ai,
     ensureFresh,
+    leftMs,
     budget,
   };
 }
@@ -652,7 +656,7 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
   it.each([
     ['the daily limit', 'day'],
     // Not known to the gate, which would let the job through.
-    ['overloaded models', 'cooldown'],
+    ['overloaded models', 'models'],
   ] as const)('sleeps out a long wait for %s in steps, then runs', async (_name, reason) => {
     const waitMs = 2.5 * AI_MAX_SLEEP_MS;
     const run = vi.fn<AiHandler['run']>().mockResolvedValue(output);
@@ -660,7 +664,7 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
     if (reason === 'day') {
       t.gate.peek.mockResolvedValueOnce({ allowed: false, reason, retryInMs: waitMs });
     } else {
-      run.mockRejectedValueOnce(new ProviderGateBusyError({ reason, retryInMs: waitMs }));
+      run.mockRejectedValueOnce(new ProviderGateBusyError({ reason, retryInMs: waitMs }, null));
     }
     const wake = async (at: number) => {
       vi.setSystemTime(at);
@@ -1357,14 +1361,50 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
     expect(t.gate.peek).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the author how long it waits for overloaded models, asked now or still in the line', async () => {
+    const busy = new ProviderGateBusyError({ reason: 'models', retryInMs: 300_000 }, null);
+    const told = (t: ReturnType<typeof setup>) => t.publish.mock.lastCall?.[2] as unknown;
+    const asked = setup(row({ priority: 5 }), rejecting(busy));
+    await sleeps(asked);
+    expect(told(asked)).toMatchObject({ status: 'QUEUED', position: 3, etaMs: 300_000 });
+
+    const inLine = setup(row({ priority: 5 }));
+    inLine.gate.peek.mockResolvedValue(MINUTE);
+    inLine.leftMs.mockResolvedValue(600_000);
+    await sleeps(inLine);
+    expect(told(inLine)).toMatchObject({ status: 'QUEUED', etaMs: 600_000 });
+  });
+
+  it('stores and tells the end of a second wait for models, not of the first', async () => {
+    const waits = [300_000, 120_000];
+    const t = setup(row({ priority: 5 }), () =>
+      Promise.reject(
+        new ProviderGateBusyError({ reason: 'models', retryInMs: waits.shift()! }, null),
+      ),
+    );
+    await sleeps(t);
+    expect(t.job().data.gate).toEqual({ key: null, until: NOW + 300_000 });
+
+    vi.setSystemTime(NOW + 300_000);
+    await sleeps(t);
+
+    // The api reads it for `etaMs`.
+    expect(t.job().data.gate).toEqual({ key: null, until: NOW + 420_000 });
+    expect(t.publish.mock.lastCall?.[2]).toMatchObject({ status: 'QUEUED', etaMs: 120_000 });
+  });
+
   it('keeps a wait for overloaded models through a release', async () => {
     const retryInMs = 2 * AI_MAX_SLEEP_MS;
-    const busy = new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, null);
+    const busy = new ProviderGateBusyError({ reason: 'models', retryInMs }, null);
     const t = setup(row({ priority: 5 }), rejecting(busy));
     t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValueOnce('0').mockResolvedValue('1');
     await sleeps(t);
     expect(t.job().data).toEqual({
-      ...{ requestId: 'request-1', notBefore: NOW + retryInMs, gate: { key: null } },
+      ...{
+        requestId: 'request-1',
+        notBefore: NOW + retryInMs,
+        gate: { key: null, until: NOW + retryInMs },
+      },
     });
     expect(t.promote).not.toHaveBeenCalled();
     vi.setSystemTime(NOW + AI_MAX_SLEEP_MS);

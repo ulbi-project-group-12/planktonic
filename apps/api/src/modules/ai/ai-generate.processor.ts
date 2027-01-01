@@ -19,6 +19,7 @@ import {
   spentTokens,
 } from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
+import { AiModelRest } from './ai-model-rest.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
   AI_PRIORITY,
@@ -128,6 +129,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     private readonly metrics: MetricsService,
     private readonly settings: SettingsService,
     private readonly budget: AiTokenBudget,
+    private readonly modelRest: AiModelRest,
   ) {
     super();
     this.handlers = new Map(handlers.map((handler) => [handler.kind, handler]));
@@ -262,7 +264,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   ): Promise<AiGenerateResult> {
     // A point in time, not a duration: the queries below take their own time.
     const opensAt = Date.now() + retryInMs;
-    const position = await this.tellPlace(request);
+    const position = await this.tellPlace(request, key === null ? retryInMs : 0);
     let wakeAt =
       reason === 'minute' && key === AI_CHAT_GATE_KEY
         ? opensAt + this.gate.turnMs(request.priority as AiPriority, (position ?? 1) - left)
@@ -273,7 +275,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       wakeAt = Math.min(wakeAt, request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS + 1);
     }
     const asked = askedOf(key, epochs);
-    const gate: AiGateWait = { key };
+    const gate: AiGateWait = key === null ? { key, until: wakeAt } : { key };
     if (asked?.epoch) gate.mark = this.markOf(asked.key, asked.epoch);
     return this.sleep(job, token, request, wakeAt, gate, asked, () => {
       this.metrics.aiGateDelayed.inc({ key: gateLabel(key), reason });
@@ -283,11 +285,13 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   /**
    * Tells the author where a request that goes back to sleep stands, and returns it; null when it is
    * not known. Called while its job still holds the lock: once it is delayed, another slot may run it,
-   * and its RUNNING must not be followed by this QUEUED.
+   * and its RUNNING must not be followed by this QUEUED. `sleepsMs`: its own wait for models.
    */
-  private async tellPlace(request: AiRequestRow): Promise<number | null> {
+  private async tellPlace(request: AiRequestRow, sleepsMs = 0): Promise<number | null> {
     try {
-      const place = await queuePlace(this.repository, this.gate, request);
+      const place = await queuePlace(this.repository, this.gate, request, async () =>
+        Math.max(sleepsMs, await this.modelRest.leftMs()),
+      );
       // Null: cancelled meanwhile, and the author has heard it.
       if (!place) return null;
       publishAiStatus(this.publisher, request.userId, request.id, 'QUEUED', null, place);
@@ -321,7 +325,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       if (
         notBefore !== before.notBefore ||
         now?.key !== before.gate?.key ||
-        now?.mark !== before.gate?.mark
+        now?.mark !== before.gate?.mark ||
+        now?.until !== before.gate?.until
       ) {
         await job.updateData({
           requestId: before.requestId,

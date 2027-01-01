@@ -17,6 +17,7 @@ import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiCitationAccess } from './ai-citation-access.js';
+import { AiModelRest } from './ai-model-rest.js';
 import {
   AI_GENERATE_JOB,
   AI_KIND_PRIORITY,
@@ -59,6 +60,7 @@ export class AiRequestsService {
     private readonly citations: AiCitationAccess,
     private readonly budget: AiTokenBudget,
     private readonly waiters: AiGateWaiters,
+    private readonly modelRest: AiModelRest,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
@@ -124,7 +126,19 @@ export class AiRequestsService {
     const row = await this.repository.findOwn(requestId, userId);
     if (!row) throw apiError(404, 'ai.request_not_found');
     if (row.status !== 'QUEUED') return this.view(row);
-    return toAiRequest(row, await queuePlace(this.repository, this.gate, row));
+    const place = await queuePlace(this.repository, this.gate, row, async () =>
+      Math.max(...(await Promise.all([this.modelRest.leftMs(), this.sleepOf(requestId)]))),
+    );
+    return toAiRequest(row, place);
+  }
+
+  /**
+   * How long the job of a request still sleeps for overloaded models. Nothing wakes it earlier, also
+   * when a model is back before.
+   */
+  private async sleepOf(requestId: string): Promise<number> {
+    const gate = (await this.queue.getJob(requestId))?.data.gate;
+    return gate?.key === null ? (gate.until ?? 0) - Date.now() : 0;
   }
 
   async cancelRequest(requestId: string, userId: string): Promise<AiRequest> {

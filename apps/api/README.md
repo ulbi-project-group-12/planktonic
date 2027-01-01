@@ -1085,10 +1085,11 @@ failure does:
 | 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job   |
 | any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked |
 | 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                      |
-| 404: the provider does not have the model                                                        | out for 6 h (the catalog sync's interval); next model   |
+| 404, or a 400 that says this id "is not a valid model ID": no such model, or nobody runs it      | out for 6 h (the catalog sync's interval); next model   |
+| 403 of the model's own moderation (`provider_name` with `reasons` or a policy `error_type`)      | next model; the breaker hears nothing                   |
 | our own timeout, the body included                                                               | counted; the job's second attempt is left               |
 | an answer that is empty or not the JSON asked for                                                | one more try on the next model, then final              |
-| 400, 401, 402, 403, `insufficient_quota`, a truncated answer, a cancel, lost access              | the call fails; no other model                          |
+| any other 400 or 403, 401, 402, `insufficient_quota`, a truncated answer, a cancel, lost access  | the call fails; no other model                          |
 
 The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
 after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
@@ -1104,8 +1105,13 @@ answers: it uses the same `REDIS_URL` and is asked before every run, so without 
 called at all.
 
 A failure counts the same wherever it comes: in the status, in the body of a 200 (`error`, or
-`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. A bad
-answer is final after its second try, because another attempt would pay for the same one again.
+`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. What a
+body that broke off cost is not known, so the request keeps at least its reservation. A bad answer is
+final after its second try, because another attempt would pay for the same one again.
+
+The live answers of 2027-01-01 gave the 400 and the 404. The moderation 403 and the error inside a 200
+are read as OpenRouter documents them. A moderation refusal never opens a breaker: one person's text
+would take the model away from everybody. When it is all that the models answered, the request ends.
 
 When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
 limit: until 30 minutes after the request was made (10 for an interactive one), then it fails
@@ -1114,6 +1120,12 @@ handler did before counts), so that a model that hangs is counted and the job ke
 attempt. No further model is asked when less than 60 s of the run are left, or when the gate has no
 slot after a failure of another kind: that failure then ends the call. A pause of our key makes the
 job wait after such a failure too, except after a bad answer.
+
+While such a wait lasts, `etaMs` of a waiting request is at least the time until the first model may be
+tried (`AiModelRest`, also for a request whose turn has not come) and until its own job wakes, which no
+recovery of a model brings forward. Without Redis there is no such addition. An interactive request is
+never told more than is left of its 10 minutes in the queue, whatever it waits for: it ends
+`ai.queue_timeout` then.
 
 A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 
@@ -1810,7 +1822,8 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
 
-The worker also serves `ai_gate_delayed_total{key, reason}` and `ai_queue_wait_seconds{key}`
+The worker also serves `ai_gate_delayed_total{key, reason}` (`reason` is `models` while every model is
+overloaded, else the limit of the key: `minute`, `day` or `cooldown`) and `ai_queue_wait_seconds{key}`
 (UL-539), `ai_requests_swept_total{outcome}` (UL-847) and `retention_deleted_total{table}` (UL-910).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`

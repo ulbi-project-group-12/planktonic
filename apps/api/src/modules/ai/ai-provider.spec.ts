@@ -11,7 +11,9 @@ import {
   type FakeReply,
   fails,
   failsIn200,
+  moderated,
   says,
+  unknownModel,
 } from '../../../test/fixtures/fake-chat.js';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
 import { AI_CONTEXT_MAX_CHARS, AI_OUTPUT_MAX_TOKENS } from './ai-context-budget.js';
@@ -22,9 +24,11 @@ import {
   AiUnsentTimeoutError,
 } from './ai-errors.js';
 import {
+  AiModelRefusedError,
   AiModelUnavailableError,
   classifyAiFailure,
   classifyModelFailure,
+  isUnmetered,
   rootOf,
   spentTokens,
 } from './ai-failure.js';
@@ -500,6 +504,61 @@ describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
     expect((error as Error).cause).toBeUndefined();
     expect((error as Error).message).not.toContain(ANSWER);
   });
+
+  it.each([
+    ['right after the headers', ''],
+    ['after spaces that keep it alive', '  \n'],
+    ['half-way', '{"choices":[{"message":{"content":"half'],
+  ])('a socket destroyed %s is the model’s failure, of unknown cost', async (_name, sent) => {
+    const server = createServer((request, response) => {
+      request.resume().on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '5000' });
+        response.flushHeaders();
+        response.write(sent, () => setTimeout(() => response.destroy(), 20));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+
+    const error = await ask(providerFor({ OPENAI_BASE_URL: url, AI_CHAT_MODEL: 'm' })).catch(
+      (caught: unknown) => caught,
+    );
+    server.close();
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect(classifyAiFailure(error)).toEqual({ code: 'ai.provider_unreachable', retryable: true });
+    expect(isUnmetered(spentTokens(error))).toBe(true);
+  });
+
+  it('a connection lost before any answer costs nothing', async () => {
+    const error = await ask(
+      providerFor({ OPENAI_BASE_URL: 'http://127.0.0.1:1/v1', AI_CHAT_MODEL: 'm' }),
+    ).catch((caught: unknown) => caught);
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect(isUnmetered(spentTokens(error))).toBe(false);
+  });
+
+  it('names a model whose id is gone, for the env model too', async () => {
+    const error = await failure(unknownModel('m'));
+
+    expect(error).toBeInstanceOf(AiModelRefusedError);
+    expect(classifyAiFailure(error).code).toBe('ai.provider_model_not_found');
+  });
+
+  it.each([403, 200])(
+    'keeps the quoted prompt out of a moderation refusal (%i)',
+    async (status) => {
+      const error = await failure({ ...moderated(PROMPT), status });
+
+      expect(classifyModelFailure(error)).toBe('moderated');
+      expect(classifyAiFailure(error)).toEqual({ code: 'ai.generation_failed', retryable: false });
+      expect((error as Error).cause).toBeUndefined();
+      expect(JSON.stringify(error) + String((error as Error).stack)).not.toContain(PROMPT);
+      expect(loggedText()).not.toContain(PROMPT);
+      expect(gate.throttled).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [502, 'unavailable', true],

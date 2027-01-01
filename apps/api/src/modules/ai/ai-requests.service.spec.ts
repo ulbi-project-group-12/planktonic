@@ -16,6 +16,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { storedAnswer } from './ai-stored-answer.js';
 import type { AiScopeAccess, AskedAiScope } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import { noModelRests } from './ai-model-rest.testing.js';
 import type { ProviderGate } from './provider-gate.js';
 
 const CHANNEL: AskedAiScope = {
@@ -83,6 +84,7 @@ function setup(settings = settingsStub()) {
     { load } as unknown as AiCitationAccess,
     budget,
     {} as AiGateWaiters,
+    noModelRests,
   );
   return {
     service,

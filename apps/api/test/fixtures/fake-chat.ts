@@ -57,6 +57,25 @@ export const fails = (status: number, message = 'down'): FakeReply => ({
   body: { error: { message, code: status } },
 });
 
+/** OpenRouter's whole answer about an id it does not know (live, 2027-01-01). */
+export const unknownModel = (model: string): FakeReply =>
+  fails(400, `${model} is not a valid model ID`);
+
+/** A moderation refusal of the model's provider, as OpenRouter documents it; it quotes the text. */
+export const moderated = (flagged: string): FakeReply => ({
+  status: 403,
+  body: {
+    error: {
+      message: `Flagged: ${flagged}`,
+      code: 403,
+      metadata: {
+        ...{ reasons: ['violence'], flagged_input: flagged },
+        ...{ provider_name: 'Upstream', model_slug: 'vendor/one' },
+      },
+    },
+  },
+});
+
 /** A provider that failed after its 200 was sent, as OpenRouter documents it. */
 export const failsIn200 = (code: number): FakeReply => ({
   status: 200,

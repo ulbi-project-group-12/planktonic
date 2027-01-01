@@ -55,6 +55,8 @@ export interface AiGateWait {
   key: string | null;
   /** The gate's epoch and limits at that time. When they have changed, the job asks at once. */
   mark?: string;
+  /** For overloaded models: when the sleep ends (ms since the epoch), for the time its author sees. */
+  until?: number;
 }
 
 /**

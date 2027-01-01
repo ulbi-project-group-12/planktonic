@@ -29,6 +29,7 @@ import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.
 import { QaHandler } from '../../src/modules/ai/handlers/qa.handler.js';
 import { AI_NOT_ENOUGH_TEXT } from '../../src/modules/ai/handlers/qa.prompt.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
@@ -125,6 +126,7 @@ beforeEach(async () => {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
   f = await fixture();
 });

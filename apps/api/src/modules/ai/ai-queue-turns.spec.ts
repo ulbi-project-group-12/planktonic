@@ -16,6 +16,7 @@ import {
 } from './ai-priority.js';
 import type { AiRequestRow } from './ai-requests.repository.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import { noModelRests } from './ai-model-rest.testing.js';
 import {
   type AiSharedLimits,
   gateLimits,
@@ -183,6 +184,7 @@ function world(limits: AiSharedLimits, random: () => number) {
     new MetricsService(),
     settings,
     new AiTokenBudgetStub(),
+    noModelRests,
   );
 
   const toWaiting = (job: Sleeper) => {

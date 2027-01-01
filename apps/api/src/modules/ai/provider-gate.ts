@@ -32,7 +32,8 @@ const TURN_SPREAD_MS = 250;
 /** How long a job sleeps that may take no slot at all: only an admin's change can help it. */
 const NO_SHARE_WINDOWS = 10;
 
-export type ProviderGateReason = 'minute' | 'day' | 'cooldown';
+/** `models`: every model is overloaded, the key itself is free. Only the model chain says so. */
+export type ProviderGateReason = 'minute' | 'day' | 'cooldown' | 'models';
 
 export type ProviderGateDecision =
   | {

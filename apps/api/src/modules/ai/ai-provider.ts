@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
+import OpenAI, { APIConnectionTimeoutError, APIError } from 'openai';
 import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import type { AiEnv } from '../../core/config/worker-env.js';
@@ -9,6 +9,7 @@ import {
   estimateTokens,
 } from './ai-context-budget.js';
 import {
+  AiAnswerLostError,
   AiNotConfiguredError,
   AiPromptTooLongError,
   AiResponseInvalidError,
@@ -17,6 +18,7 @@ import {
 import {
   AiModelUnavailableError,
   AiTokensSpentError,
+  asModelRefusal,
   asProviderThrottle,
   failureInBody,
   field,
@@ -226,7 +228,7 @@ export class AiProvider {
         `chat failed model=${model} status=${status} error=${kind} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`,
       );
       const throttle = asProviderThrottle(error);
-      if (throttle === null) throw withTokens(error);
+      if (throttle === null) throw withTokens(asModelRefusal(error, model) ?? error);
       // After a 200 it can only be the upstream's: our key was let through.
       if (request.fallback === true && (failedIn200 || isUpstreamThrottle(error))) {
         throw withTokens(new AiModelUnavailableError(model, throttle.retryAfterMs));
@@ -280,8 +282,9 @@ function failureOf(
   // The status came before the limit; only the body of the error did not.
   if (caught instanceof APIError && typeof caught.status === 'number') return caught;
   if (deadline.aborted) return new APIConnectionTimeoutError();
-  // A connection lost in the body, or a body cut short. No cause: it may quote the answer.
-  return caught instanceof APIError ? caught : new APIConnectionError({});
+  // The SDK lets what breaks in the body of a 200 through as it is: undici's TypeError, or the
+  // SyntaxError of a body cut short. No cause: it may quote the answer.
+  return caught instanceof APIError ? caught : new AiAnswerLostError();
 }
 
 /**

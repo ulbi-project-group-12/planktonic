@@ -11,6 +11,7 @@ import { AiCancelBus } from '../../modules/ai/ai-cancel.bus.js';
 import { AiEmbedder } from '../../modules/ai/ai-embedder.js';
 import { AiGenerateProcessor } from '../../modules/ai/ai-generate.processor.js';
 import { AiModelChain } from '../../modules/ai/ai-model-chain.js';
+import { AiModelRest } from '../../modules/ai/ai-model-rest.js';
 import type { AiGenerateJob } from '../../modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../modules/ai/ai-requests.repository.js';
 import { AiRequestsService } from '../../modules/ai/ai-requests.service.js';
@@ -81,6 +82,7 @@ export class AiEvalService {
     private readonly decisionSources: AiDecisionSources,
     private readonly chain: AiModelChain,
     private readonly embedder: AiEmbedder,
+    private readonly modelRest: AiModelRest,
   ) {}
 
   /** The exit code: 0 passed, 1 refused or not passed. */
@@ -207,6 +209,7 @@ export class AiEvalService {
       this.metrics,
       this.settings,
       this.budget,
+      this.modelRest,
     );
   }
 

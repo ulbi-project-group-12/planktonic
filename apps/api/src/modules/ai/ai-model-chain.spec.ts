@@ -13,8 +13,14 @@ import {
   vi,
 } from 'vitest';
 import { z } from 'zod';
-import { AiAccessLostError, AiResponseInvalidError, AiRunLostError } from './ai-errors.js';
 import {
+  AiAccessLostError,
+  AiAnswerLostError,
+  AiResponseInvalidError,
+  AiRunLostError,
+} from './ai-errors.js';
+import {
+  AiModelRefusedError,
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyAiFailure,
@@ -314,7 +320,7 @@ describe('AiModelChain: a model that another job is trying', () => {
 
   it('is not asked, and the job waits when it is the only one left', async () => {
     const only = setup(['one'], ['ok'], { one: busy });
-    await expect(only.ask()).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
+    await expect(only.ask()).rejects.toMatchObject({ reason: 'models', retryInMs: 10_000 });
     expect(only.asked()).toEqual([]);
 
     const gone = setup(['one', 'two'], ['ok'], { one: { state: 'gone' }, two: busy });
@@ -339,7 +345,7 @@ describe('AiModelChain: a model that another job is trying', () => {
   it('is not asked when that job came first after the last open time ended', async () => {
     const { ask, asked, breaker } = setup(['one'], ['ok']);
     breaker.enter.mockResolvedValueOnce({ state: 'open' }).mockResolvedValueOnce(busy);
-    await expect(ask()).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
+    await expect(ask()).rejects.toMatchObject({ reason: 'models', retryInMs: 10_000 });
     expect(asked()).toEqual([]);
   });
 });
@@ -354,7 +360,7 @@ describe('AiModelChain: every model is overloaded upstream', () => {
       const error = await ask().catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(ProviderGateBusyError);
-      expect(error).toMatchObject({ key: null, reason: 'cooldown', retryInMs: 45_000 });
+      expect(error).toMatchObject({ key: null, reason: 'models', retryInMs: 45_000 });
       expect(asked()).toEqual(models);
     }
   });
@@ -364,7 +370,7 @@ describe('AiModelChain: every model is overloaded upstream', () => {
     const { ask, breaker } = setup(['one', 'two'], [overloaded('one'), busy]);
     breaker.nextFreeIn.mockResolvedValue(0);
 
-    await expect(ask()).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 1_000 });
+    await expect(ask()).rejects.toMatchObject({ reason: 'models', retryInMs: 1_000 });
   });
 
   it.each([
@@ -502,7 +508,7 @@ describe('AiModelChain: a model the provider no longer has', () => {
       const error = await setup(['one', 'two'], script)
         .ask()
         .catch((caught: unknown) => caught);
-      expect(error).toMatchObject({ key: null, reason: 'cooldown', retryInMs: 45_000 });
+      expect(error).toMatchObject({ key: null, reason: 'models', retryInMs: 45_000 });
     }
   });
 
@@ -530,11 +536,91 @@ describe('AiModelChain: a model the provider no longer has', () => {
   });
 });
 
+describe('AiModelChain: a model that refused the text (UL-869)', () => {
+  const moderated = (model = 'one') => new AiModelRefusedError(model, 'moderated', 403);
+
+  it('sends the request to the next one, and its breaker hears nothing', async () => {
+    const probe: BreakerPass = { state: 'probe', token: 't' };
+    const { ask, breaker } = setup(['one', 'two'], [moderated(), 'ok'], { one: probe });
+
+    expect((await ask()).model).toBe('two');
+    // Or one person's text could take the model away from everybody.
+    expect(breaker.failed).not.toHaveBeenCalled();
+    expect(breaker.release).toHaveBeenCalledWith(expect.anything(), probe);
+  });
+
+  it('ends the call at three, without a second attempt', async () => {
+    const models = ['one', 'two', 'three', 'four'];
+    const { ask, asked } = setup(models, models.map(moderated));
+
+    const error = await ask().catch((caught: unknown) => caught);
+
+    expect(asked()).toHaveLength(AI_CHAIN_MAX_MODELS);
+    expect(classifyAiFailure(error)).toEqual({ code: 'ai.generation_failed', retryable: false });
+  });
+
+  it('leaves the retry to a model that was down, in either order', async () => {
+    const last = down(503);
+    for (const script of [
+      [last, moderated()],
+      [moderated(), last],
+    ]) {
+      await expect(setup(['one', 'two'], script).ask()).rejects.toBe(last);
+    }
+  });
+
+  it('does not wait beside an overloaded one: it would only be asked again', async () => {
+    const overloaded = new AiModelUnavailableError('one');
+    const { ask, breaker } = setup(['one', 'two'], [overloaded, moderated('two')]);
+
+    await expect(ask()).rejects.toBe(overloaded);
+    expect(breaker.nextFreeIn).not.toHaveBeenCalled();
+  });
+
+  it('is not paid for again after a bad answer', async () => {
+    const error = await setup(['one', 'two', 'three'], [invalid('one'), moderated('two')])
+      .ask()
+      .catch((caught: unknown) => caught);
+
+    expect(classifyAiFailure(error).retryable).toBe(false);
+    expect(spentTokens(error)).toMatchObject({ tokensIn: 10, tokensOut: 5 });
+  });
+});
+
+describe('AiModelChain: an id the provider does not know (UL-869)', () => {
+  it('goes to the next model, and its breaker opens as for a 404', async () => {
+    const gone = new AiModelRefusedError('one', 'gone', 400);
+    const { ask, breaker } = setup(['one', 'two'], [gone, 'ok']);
+
+    expect((await ask()).model).toBe('two');
+    expect(breaker.failed.mock.calls[0]![2]).toMatchObject({ gone: true, upstream: false });
+  });
+});
+
+describe('AiModelChain: an answer lost on the way (UL-869)', () => {
+  it('goes to the next model, and the cost of both together stays unknown', async () => {
+    const answer = await setup(['one', 'two'], [new AiAnswerLostError(), 'ok']).ask();
+
+    expect(answer).toMatchObject({ model: 'two', tokensIn: 7, unmetered: true });
+  });
+
+  it('leaves the job its one retry', async () => {
+    const error = await setup(['one'], [new AiAnswerLostError()])
+      .ask()
+      .catch((caught: unknown) => caught);
+
+    expect(classifyAiFailure(error).retryable).toBe(true);
+    expect(isUnmetered(spentTokens(error))).toBe(true);
+  });
+});
+
 describe('AiModelChain: what another model would not cure', () => {
   it.each([
     ['our key’s limit', new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 1 })],
     ['a wrong key', down(401)],
     ['no credits', down(402)],
+    ['a bad request', down(400)],
+    ['a 403 of our key', down(403)],
     ['a cut-off answer', invalid('one', 'truncated')],
     ['lost access', new AiAccessLostError()],
     ['a lost run', new AiRunLostError()],

@@ -66,6 +66,7 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
   'upstream_throttled',
   'unavailable',
   'gone',
+  'moderated',
   'bad_answer',
 ]);
 
@@ -75,8 +76,10 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
  *
  * - The model's upstream is overloaded, the model is down or the route to it is: the next model,
  *   in the same job. {@link AiModelBreaker} remembers it, so later jobs skip the model for a while.
- * - The provider does not know the model (404): the next one, and this one is out until the catalog
- *   sync has had its turn to switch it off.
+ * - The provider does not know the model or has nobody to run it: the next one, and this one is out
+ *   until the catalog sync has had its turn to switch it off.
+ * - The model's moderation refused the text: the next one. The breaker hears nothing, or one person's
+ *   text could take the model away from everybody.
  * - An answer that is not the JSON we asked for: one more try, on the next model.
  * - Every model asked is overloaded upstream: the job waits for the first breaker to end, as it
  *   does for our key's limit, but not for ever ({@link AI_CHAIN_MAX_WAIT_MS}). It waits the same
@@ -147,8 +150,8 @@ export class AiModelChain {
       }
       const own = spentTokens(error);
       const { model, tokensIn, tokensOut } = own;
-      // A model that is gone says least: it never hides how another one failed.
-      if (failure !== 'gone' || !told) {
+      // These say least: they never hide how another model failed, which a retry may cure.
+      if (!told || (failure !== 'gone' && failure !== 'moderated')) {
         last = error;
         final = answeredBadly;
       }
@@ -191,7 +194,7 @@ export class AiModelChain {
     const freeInMs = models ? await this.breaker.nextFreeIn(models) : PROBE_WAIT_MS;
     if (freeInMs === undefined) return undefined;
     const retryInMs = Math.min(Math.max(freeInMs, MIN_WAIT_MS), leftMs);
-    return new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, null);
+    return new ProviderGateBusyError({ reason: 'models', retryInMs }, null);
   }
 
   /**
@@ -258,7 +261,7 @@ export class AiModelChain {
       const failure = request.signal?.aborted ? 'other' : classifyModelFailure(error);
       const cause = rootOf(error);
       let state: BreakerPass['state'] = pass.state;
-      if (failure === 'bad_answer' || failure === 'other') {
+      if (failure === 'bad_answer' || failure === 'moderated' || failure === 'other') {
         await this.breaker.release(model, pass);
       } else {
         state = await this.breaker.failed(model, pass, {
