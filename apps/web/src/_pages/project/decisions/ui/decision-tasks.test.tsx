@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -623,6 +623,49 @@ describe('the tasks of a decision (UL-380)', () => {
     });
     await act(() => queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) }));
     expect(scrolled).toHaveLength(1);
+    window.location.hash = '';
+  });
+
+  /** A cached log, and a read on its way that brings `fresh`. */
+  function openCached(cached: unknown[], fresh: unknown[]) {
+    const held = holdAnswer(() => HttpResponse.json(fresh));
+    server.use(http.get(url, held.handler));
+    window.location.hash = `#decision-${ID}`;
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getDecisionListQueryKey(SLUG, KEY), cached, { updatedAt: 0 });
+    renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, {
+      locale: 'en',
+      queryClient,
+    });
+    return held;
+  }
+
+  it.each(['wheel', 'touchMove', 'pointerDown', 'keyDown'] as const)(
+    'does not jump once the person has moved on (%s)',
+    async (input) => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+      const held = openCached([], [decision()]);
+      await held.asked;
+
+      fireEvent[input](window);
+      held.answer();
+
+      await screen.findByText('Use PostgreSQL');
+      expect(scroll).not.toHaveBeenCalled();
+      window.location.hash = '';
+    },
+  );
+
+  it('does not scroll again to a decision it has found while the read was on its way', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const held = openCached([decision()], [decision({ title: 'Use PostgreSQL 18' })]);
+    await held.asked;
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    held.answer();
+
+    await screen.findByText('Use PostgreSQL 18');
+    expect(scroll).toHaveBeenCalledTimes(1);
     window.location.hash = '';
   });
 

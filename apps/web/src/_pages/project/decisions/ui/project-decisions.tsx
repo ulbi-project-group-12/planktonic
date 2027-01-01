@@ -130,16 +130,33 @@ const anchorClass = 'w-fit text-body-s wrap-anywhere text-brand-text hover:under
 /**
  * A link from a task card names a decision in the address (UL-380). The browser looks for it before
  * the list is read, so the page scrolls to it once, when it is there. A cached log may not have it
- * yet: the read on its way is waited for, and none after it, so the page never jumps later.
+ * yet: the read on its way is waited for, and none after it. A person who has scrolled, pressed or
+ * typed meanwhile is left where they are.
  */
 function useScrollToAnchor(log: unknown, isFetching: boolean): void {
   const isDoneRef = useRef(false);
   useEffect(() => {
-    if (log === undefined || isDoneRef.current) return;
-    const { hash } = window.location;
-    const named = hash.startsWith('#decision-') ? document.getElementById(hash.slice(1)) : null;
-    named?.scrollIntoView({ block: 'start' });
-    isDoneRef.current = named !== null || !isFetching;
+    if (isDoneRef.current) return;
+    if (log !== undefined) {
+      const { hash } = window.location;
+      const named = hash.startsWith('#decision-') ? document.getElementById(hash.slice(1)) : null;
+      named?.scrollIntoView({ block: 'start' });
+      isDoneRef.current = named !== null || !isFetching;
+      if (isDoneRef.current) return;
+    }
+    const inputs = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+    // One abort takes every listener off: at the first input, before the next read, on unmount.
+    const listening = new AbortController();
+    const leave = () => {
+      isDoneRef.current = true;
+      listening.abort();
+    };
+    for (const input of inputs) {
+      window.addEventListener(input, leave, { passive: true, signal: listening.signal });
+    }
+    return () => {
+      listening.abort();
+    };
   }, [log, isFetching]);
 }
 
