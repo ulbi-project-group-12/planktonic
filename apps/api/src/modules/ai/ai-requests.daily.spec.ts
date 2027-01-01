@@ -11,6 +11,7 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import type { AiCitationAccess } from './ai-citation-access.js';
+import type { AiGateWaiters } from './ai-gate-waiters.js';
 import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
@@ -158,6 +159,7 @@ function stand(random: (below: number) => number) {
       { peek: () => Promise.resolve({ allowed: true }) } as unknown as ProviderGate,
       {} as AiCitationAccess,
       budget,
+      { lineShortened: () => undefined } as unknown as AiGateWaiters,
     );
   };
   return { budget, rows, unknown, replica };

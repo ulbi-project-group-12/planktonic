@@ -6,6 +6,7 @@ import { DelayedError, type Job } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import { AI_LINE_WAKE_MS } from './ai-gate-waiters.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import {
   AI_PRIORITY,
@@ -64,6 +65,8 @@ function world(limits: AiSharedLimits, random: () => number) {
   const running: { at: number; done: () => void }[] = [];
   const gate = { epoch: 0, pausedUntil: 0, outOn: -1, throttle: 0 };
   let order = 0;
+  /** The timer of `AiGateWaiters.lineShortened`. */
+  let lineWakeAt = Infinity;
 
   const count = (key: string) => counts.get(key) ?? 0;
   const slotOf = (at: number) => Math.floor(at / MINUTE);
@@ -238,7 +241,11 @@ function world(limits: AiSharedLimits, random: () => number) {
     await runReady();
     for (;;) {
       const asleep = [...jobs.values()].filter(({ state }) => state === 'delayed');
-      const next = Math.min(...asleep.map(({ wakeAt }) => wakeAt), ...running.map(({ at }) => at));
+      const next = Math.min(
+        lineWakeAt,
+        ...asleep.map(({ wakeAt }) => wakeAt),
+        ...running.map(({ at }) => at),
+      );
       if (next > until) break;
       vi.setSystemTime(Math.max(next, Date.now()));
       for (const job of asleep.sort((a, b) => a.wakeAt - b.wakeAt)) {
@@ -247,6 +254,11 @@ function world(limits: AiSharedLimits, random: () => number) {
       for (const call of running.splice(0)) {
         if (call.at <= Date.now()) call.done();
         else running.push(call);
+      }
+      if (lineWakeAt <= Date.now()) {
+        lineWakeAt = Infinity;
+        const decision = check(AI_PRIORITY.INTERACTIVE, false);
+        if (decision.allowed || decision.reason === 'minute') wakeAll();
       }
       await runReady();
     }
@@ -272,6 +284,15 @@ function world(limits: AiSharedLimits, random: () => number) {
       } as AiRequestRow);
       const job = { id, priority, data: { requestId: id }, wakeAt: 0, attemptsStarted: 0 };
       jobs.set(id, { ...job, state: 'waiting', order: order++ });
+    },
+    /** What AiRequestsService does with a request that waits; any other one is left alone. */
+    cancel(id: string): void {
+      const row = rows.get(id)!;
+      if (row.status !== 'QUEUED') return;
+      Object.assign(row, { status: 'CANCELLED', finishedAt: new Date() });
+      const job = jobs.get(id)!;
+      if (job.state !== 'active') job.state = 'gone';
+      lineWakeAt = Math.min(lineWakeAt, Date.now() + AI_LINE_WAKE_MS);
     },
     release(): void {
       Object.assign(gate, { pausedUntil: 0, outOn: -1 });
@@ -347,6 +368,22 @@ describe('requests that wait for the minute', () => {
   });
 });
 
+describe('cancelled requests', () => {
+  it('leave their windows to those behind them', async () => {
+    const w = world({ rpm: 20, rpd: 10_000, backgroundShare: 1 }, () => 0.5);
+    for (let i = 0; i < 120; i += 1) w.add(AI_PRIORITY.USER_ACTION);
+    await w.runTo(START + 50_000);
+    expect(w.calls).toHaveLength(20);
+
+    for (const id of [...w.rows.keys()].slice(0, 100)) w.cancel(id);
+    await w.runTo(START + 2 * MINUTE);
+    await w.finish();
+
+    expect(w.calls).toHaveLength(40);
+    expect([...w.rows.values()].filter(({ status }) => status === 'QUEUED')).toEqual([]);
+  });
+});
+
 describe('random loads', () => {
   it.each(Array.from({ length: 60 }, (_, i) => 848_000 + i))('seed %i', async (seed) => {
     const random = randomFrom(seed);
@@ -373,7 +410,8 @@ describe('random loads', () => {
       } else if (what < 0.7) w.gate.throttle += 1;
       else if (what < 0.75) w.pause(pick([30_000, 20 * MINUTE]));
       else if (what < 0.85) w.release();
-      else if (what < 0.95) w.setLimits(someLimits());
+      else if (what < 0.92) w.setLimits(someLimits());
+      else for (const id of w.rows.keys()) if (random() < 0.5) w.cancel(id);
       at += pick([0, 50, 5_000, 30_000, 3 * MINUTE]);
       await w.runTo(at);
     }
@@ -387,7 +425,7 @@ describe('random loads', () => {
     for (const row of w.rows.values()) {
       const paid = w.calls.filter(({ id, paid }) => id === row.id && paid);
       expect(paid.length, `${row.id} ${row.status}`).toBe(row.status === 'DONE' ? 1 : 0);
-      if (row.status === 'DONE') continue;
+      if (row.status === 'DONE' || row.status === 'CANCELLED') continue;
       // Only a person's request ends without an answer, at its limit and not before or long after.
       expect(row).toMatchObject({
         ...{ status: 'ERROR', priority: AI_PRIORITY.INTERACTIVE, errorCode: 'ai.queue_timeout' },

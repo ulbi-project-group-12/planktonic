@@ -199,7 +199,7 @@ describe('AiEmbedder.embed', () => {
     const error = await errorOf();
 
     expect(error).toBeInstanceOf(ProviderGateBusyError);
-    expect(error).toMatchObject({ reason: 'day', retryInMs: 5000 });
+    expect(error).toMatchObject({ key: 'embed:shared', reason: 'day', retryInMs: 5000 });
     expect(fake.requests).toHaveLength(0);
   });
 
@@ -209,7 +209,7 @@ describe('AiEmbedder.embed', () => {
     const error = await errorOf();
 
     expect(error).toBeInstanceOf(ProviderGateBusyError);
-    expect(error).toMatchObject({ reason: 'cooldown', retryInMs: 3000 });
+    expect(error).toMatchObject({ key: 'embed:shared', reason: 'cooldown', retryInMs: 3000 });
     expect(gate.throttled).toHaveBeenCalledExactlyOnceWith(AI_EMBED_GATE_KEY, 3000);
     expect(gate.settle).not.toHaveBeenCalled();
     expect(fake.requests).toHaveLength(1);

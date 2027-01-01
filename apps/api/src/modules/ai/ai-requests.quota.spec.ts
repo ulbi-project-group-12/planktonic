@@ -11,6 +11,7 @@ import {
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import type { AiGateWaiters } from './ai-gate-waiters.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import type { AiCitationAccess } from './ai-citation-access.js';
 import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
@@ -62,6 +63,7 @@ const gate = { peek: vi.fn<ProviderGate['peek']>() };
 const limiter = { consume: vi.fn<RateLimiter['consume']>() };
 const queue = { add: vi.fn(), getJob: vi.fn(), remove: vi.fn().mockResolvedValue(1) };
 let budget: AiTokenBudgetStub;
+const lineShortened = vi.fn();
 let service: AiRequestsService;
 const build = () =>
   new AiRequestsService(
@@ -81,6 +83,7 @@ const build = () =>
     gate as unknown as ProviderGate,
     {} as AiCitationAccess,
     budget,
+    { lineShortened } as unknown as AiGateWaiters,
   );
 
 function closed(reason: 'minute' | 'day' | 'cooldown', retryInMs: number): ProviderGateDecision {
@@ -423,6 +426,7 @@ describe('AiRequestsService.createRequest and the daily number of requests (UL-1
 });
 
 describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => {
+  beforeEach(() => void lineShortened.mockClear());
   const cancelled = { ...stored, status: 'CANCELLED' } as AiRequestRow;
 
   it('settles a request cancelled in the queue with what an earlier attempt spent', async () => {
@@ -433,6 +437,7 @@ describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => 
     await service.cancelRequest('request-1', 'user-1');
 
     expect(budget.calls).toEqual(['settle request-1 21']);
+    expect(lineShortened).toHaveBeenCalledTimes(1);
   });
 
   it('leaves a RUNNING one to its run', async () => {
@@ -443,5 +448,6 @@ describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => 
 
     expect(cancelBus.publish).toHaveBeenCalled();
     expect(budget.calls).toEqual([]);
+    expect(lineShortened).not.toHaveBeenCalled();
   });
 });

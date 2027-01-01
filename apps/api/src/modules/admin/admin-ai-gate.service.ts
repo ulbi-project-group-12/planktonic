@@ -20,10 +20,11 @@ export class AdminAiGateService {
   ) {}
 
   /**
-   * The pause ends inside the transaction, after its audit record: without the record nothing is
-   * released, and without Redis nothing is recorded. The jobs wake after the commit. Should Redis
-   * fail only then, the gate is open and nobody waits for the pause any more; the jobs still asleep
-   * are what the repeat is for.
+   * The pause ends inside the transaction, after its audit record: when the record cannot be written
+   * nothing is released, and when Redis refuses nothing is recorded. The two stores have no common
+   * commit, though: if Redis ran the script but its answer came too late, or the commit fails after
+   * it, the gate is open without a record. The admin gets an error then, and a repeat records it. The
+   * jobs wake after the commit; those still asleep when Redis fails only then wake with the repeat.
    */
   async release(
     { key, reason }: AdminAiGateReleaseRequest,

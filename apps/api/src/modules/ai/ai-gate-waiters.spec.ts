@@ -5,7 +5,7 @@ import { ErrorCode, type Job, type Queue } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SettingKey } from '../../core/settings/settings.registry.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
-import { AI_WAKE_RETRY_MS, AiGateWaiters } from './ai-gate-waiters.js';
+import { AI_LINE_WAKE_MS, AI_WAKE_RETRY_MS, AiGateWaiters } from './ai-gate-waiters.js';
 import type { ProviderGate } from './provider-gate.js';
 
 const NOW = Date.parse('2027-01-01T12:00:00Z');
@@ -49,7 +49,11 @@ function setup(jobs: { requests?: Job[]; summaries?: Job[]; index?: Job[] } = {}
     listener = added;
     return stop;
   });
-  const gate = { askAgain: vi.fn(() => Promise.resolve()), release: vi.fn() };
+  const gate = {
+    askAgain: vi.fn(() => Promise.resolve()),
+    release: vi.fn(),
+    peek: vi.fn(() => Promise.resolve<object>({ allowed: true })),
+  };
   const queues = [queue(jobs.requests), queue(jobs.summaries), queue(jobs.index)] as const;
   const waiters = new AiGateWaiters(
     gate as unknown as ProviderGate,
@@ -178,5 +182,51 @@ describe('AiGateWaiters and the setting ai.shared_limits', () => {
     await vi.advanceTimersByTimeAsync(10 * AI_WAKE_RETRY_MS);
     expect(gate.askAgain).toHaveBeenCalledTimes(4);
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiGateWaiters.lineShortened', () => {
+  const jobs = () => ({ requests: [sleeper('request')], summaries: [sleeper('summary')] });
+
+  it('wakes the requests once for many cancels, also for one that comes after', async () => {
+    const { waiters, woken, gate, queues } = setup(jobs());
+    for (let i = 0; i < 100; i += 1) waiters.lineShortened();
+    expect(gate.askAgain).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AI_LINE_WAKE_MS);
+    expect(woken).toEqual(['request']);
+    expect(gate.askAgain).toHaveBeenCalledTimes(1);
+    expect(gate.askAgain.mock.invocationCallOrder[0]).toBeLessThan(
+      queues[0].getRanges.mock.invocationCallOrder[0]!,
+    );
+
+    waiters.lineShortened();
+    await vi.advanceTimersByTimeAsync(10 * AI_LINE_WAKE_MS);
+    expect(gate.askAgain).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['day', 0],
+    ['cooldown', 0],
+    ['minute', 1],
+  ])('with the gate closed for %s wakes %i times', async (reason, times) => {
+    const { waiters, gate } = setup(jobs());
+    gate.peek.mockResolvedValue({ allowed: false, reason, retryInMs: 1 });
+    waiters.lineShortened();
+    await vi.advanceTimersByTimeAsync(AI_LINE_WAKE_MS);
+    expect(gate.askAgain).toHaveBeenCalledTimes(times);
+  });
+
+  it('tries again when Redis was away, and not after the stop', async () => {
+    const { waiters, gate, woken } = setup(jobs());
+    gate.peek.mockRejectedValueOnce(new Error('Redis is away'));
+    waiters.lineShortened();
+    await vi.advanceTimersByTimeAsync(2 * AI_LINE_WAKE_MS);
+    expect(woken).toEqual(['request']);
+
+    waiters.lineShortened();
+    waiters.onApplicationShutdown();
+    waiters.lineShortened();
+    await vi.advanceTimersByTimeAsync(2 * AI_LINE_WAKE_MS);
+    expect(gate.askAgain).toHaveBeenCalledTimes(1);
   });
 });

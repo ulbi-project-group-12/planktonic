@@ -9,8 +9,8 @@ import { ErrorCode, type Job, type Queue } from 'bullmq';
 import type { AiGateKey } from '@app/contracts';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
-import type { AiGenerateJob } from './ai-priority.js';
-import { type AiSharedLimits, isRaised, ProviderGate } from './provider-gate.js';
+import { AI_PRIORITY, type AiGenerateJob } from './ai-priority.js';
+import { AI_CHAT_GATE_KEY, type AiSharedLimits, isRaised, ProviderGate } from './provider-gate.js';
 
 /** Jobs read or woken at once. */
 const BATCH = 100;
@@ -18,9 +18,12 @@ const BATCH = 100;
 /** How soon a wake-up that failed is tried again. */
 export const AI_WAKE_RETRY_MS = 5_000;
 
+/** Cancels within this time wake the line once, all together. */
+export const AI_LINE_WAKE_MS = 10_000;
+
 /**
  * Wakes the jobs that sleep because of the provider gate (UL-848): after an admin released a pause,
- * and after `ai.shared_limits` was raised.
+ * after `ai.shared_limits` was raised, and after waiting requests were cancelled.
  *
  * Runs in the api and in every worker. A worker reads a changed setting a little later than the api,
  * so a job that woke at the api's word may be refused by the old limits once more; the worker then
@@ -34,6 +37,7 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
   private limits?: AiSharedLimits;
   private stopListening?: () => void;
   private retry?: NodeJS.Timeout;
+  private lineWake?: NodeJS.Timeout;
   private stopped = false;
 
   constructor(
@@ -59,6 +63,19 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
     this.stopped = true;
     this.stopListening?.();
     clearTimeout(this.retry);
+    clearTimeout(this.lineWake);
+  }
+
+  /**
+   * A waiting request was cancelled: those behind it sleep until the window of a place that is no
+   * longer theirs, so they ask again and get a new one. At most once per {@link AI_LINE_WAKE_MS}.
+   */
+  lineShortened(): void {
+    if (this.stopped) return;
+    this.lineWake ??= setTimeout(() => {
+      this.lineWake = undefined;
+      void this.wakeLine();
+    }, AI_LINE_WAKE_MS).unref();
   }
 
   /**
@@ -72,6 +89,20 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
       key === 'chat:shared' ? [this.requests, this.summaries] : [this.requests, this.index];
     for (const queue of queues) woken += await wakeQueue(queue);
     return woken;
+  }
+
+  private async wakeLine(): Promise<void> {
+    try {
+      const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE);
+      // Places decide nothing during a pause or on a spent day.
+      if (!gate.allowed && gate.reason !== 'minute') return;
+      await this.gate.askAgain();
+      await wakeQueue(this.requests);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`AI requests cancelled, but the line was not woken (${why})`);
+      this.lineShortened();
+    }
   }
 
   private async wakeForLimits(): Promise<void> {

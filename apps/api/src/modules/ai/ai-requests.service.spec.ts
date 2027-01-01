@@ -7,6 +7,7 @@ import type { RateLimitBucket } from '../../core/rate-limit/rate-limit.store.js'
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import type { AiGateWaiters } from './ai-gate-waiters.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import type { AiCitationAccess } from './ai-citation-access.js';
 import type { AiGenerateJob } from './ai-priority.js';
@@ -81,6 +82,7 @@ function setup(settings = settingsStub()) {
     { peek } as unknown as ProviderGate,
     { load } as unknown as AiCitationAccess,
     budget,
+    {} as AiGateWaiters,
   );
   return {
     service,
