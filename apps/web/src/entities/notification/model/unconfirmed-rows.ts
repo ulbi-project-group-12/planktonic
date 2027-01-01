@@ -14,6 +14,11 @@ function isNextPage(query: Query): boolean {
   return query.state.fetchMeta?.fetchMore !== undefined;
 }
 
+/** Whether somebody sees the rows now: a closed center keeps its observer. */
+function isOnScreen(query: Query): boolean {
+  return query.observers.some(({ options }) => options.meta?.isOnScreen === true);
+}
+
 /** Takes the rows out. A failed list stays failed; any other is loading, like one never read. */
 function drop(query: Query): void {
   const { data, error } = query.state;
@@ -27,7 +32,8 @@ function drop(query: Query): void {
  * asked later confirms the list. Rows on screen stay for {@link CONFIRM_LIMIT_MS} at most, so a
  * healthy reread changes nothing that did not change on the server. When it fails or takes longer,
  * the rows leave the cache, whatever their type, and no live event has anything to bring back.
- * Rows nobody looks at, or that a failed read hides already, leave at once.
+ * Rows that are not on screen (a closed center), or that a failed read hides already, leave at once.
+ * While the socket is down the events are not heard, so a read that fails then takes the rows too.
  *
  * As in `keepRefusedDataOut`, one removal is not enough: a cancelled read restores the state saved
  * for it, and a next page brings the older ones along. So every update is checked until the read
@@ -38,9 +44,11 @@ function drop(query: Query): void {
 export function keepUnconfirmedRowsOut(
   queryClient: QueryClient,
   { matches, reread }: ListOfRows,
-): { doubt: () => void; stop: () => void } {
+): { doubt: () => void; unheard: () => void; stop: () => void } {
   const cache = queryClient.getQueryCache();
   let state: 'confirmed' | 'doubted' | 'dropped' = 'confirmed';
+  /** Whether the events of a loss reach this tab: from a connect to the next disconnect. */
+  let isHeard = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
 
   const endLimit = () => {
@@ -53,10 +61,11 @@ export function keepUnconfirmedRowsOut(
     for (const query of cache.findAll({ predicate: matches })) drop(query);
   };
   const unsubscribe = cache.subscribe((event) => {
-    if (state === 'confirmed' || event.type !== 'updated') return;
+    if (event.type !== 'updated') return;
     const query = event.query as Query;
     if (!matches(query)) return;
     const action = event.action as { type: string; manual?: boolean };
+    if (state === 'confirmed' && (isHeard || action.type !== 'error')) return;
     if (action.type === 'success' && !action.manual) {
       if (!isNextPage(query)) {
         endLimit();
@@ -72,11 +81,12 @@ export function keepUnconfirmedRowsOut(
 
   return {
     doubt: () => {
+      isHeard = true;
       // No answer asked before now may confirm the rows. The cancel takes effect at once.
       void queryClient.cancelQueries({ predicate: matches });
       const isShown = cache
         .findAll({ predicate: matches })
-        .some((query) => query.isActive() && query.state.status === 'success');
+        .some((query) => isOnScreen(query) && query.state.status === 'success');
       if (state === 'dropped' || !isShown) {
         dropAll();
         return;
@@ -84,6 +94,9 @@ export function keepUnconfirmedRowsOut(
       state = 'doubted';
       // Connects one after another share the limit of the first.
       limit ??= setTimeout(dropAll, CONFIRM_LIMIT_MS);
+    },
+    unheard: () => {
+      isHeard = false;
     },
     stop: () => {
       endLimit();

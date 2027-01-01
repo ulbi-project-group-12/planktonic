@@ -449,6 +449,7 @@ export function subscribeToNotifications(
     return refetchNotifications(queryClient);
   };
   const unregisterCatchUp = registerCatchUp(catchUp);
+  socket.on('disconnect', rows.unheard);
   socket.on(NOTIFICATION_NEW_EVENT, onNew);
   socket.on(NOTIFICATION_READ_EVENT, onRead);
   socket.on(TASK_PULL_REQUESTS_CHANGED_EVENT, connections.onChanged);
@@ -459,6 +460,7 @@ export function subscribeToNotifications(
     list.stop();
     connections.stop();
     clearTimeout(countTimer);
+    socket.off('disconnect', rows.unheard);
     socket.off(NOTIFICATION_NEW_EVENT, onNew);
     socket.off(NOTIFICATION_READ_EVENT, onRead);
     socket.off(TASK_PULL_REQUESTS_CHANGED_EVENT, connections.onChanged);

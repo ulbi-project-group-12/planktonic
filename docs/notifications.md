@@ -344,8 +344,9 @@ Those events are lost while a tab is offline, and nothing tells it afterwards wh
 ([ADR-0001](adr/0001-realtime-protocol.md)). So after every connect the rows loaded before it are in
 doubt, whatever their type, until a full read of the list asked after the connect succeeds (UL-1113).
 Rows on screen stay for two seconds at most while that read runs, so an ordinary reconnect does not
-blink. If the read fails or takes longer, they leave the browser's memory, and no live event has
-anything to bring back: the center is loading, or says that the list could not be loaded.
+blink; those of a closed center leave at once. If the read fails or takes longer, they leave the
+browser's memory, and no live event has anything to bring back: the center is loading, or says that
+the list could not be loaded. A read that fails while the socket is down takes them out too.
 
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both

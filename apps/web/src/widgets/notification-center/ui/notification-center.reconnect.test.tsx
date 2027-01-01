@@ -243,6 +243,102 @@ describe('NotificationCenter after a reconnect (UL-1113)', () => {
     expect(await screen.findByText('Ann mentioned you in #secret')).toBeInTheDocument();
   });
 
+  it('closed during the reconnect, shows no old row in any frame while the reread is slow', async () => {
+    const { user } = await openCenter([mention]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    const reads = { count: 0 };
+    const held = holdAnswer(() => HttpResponse.json(page([mention])));
+    server.use(
+      http.get('*/api/notifications', () => {
+        reads.count += 1;
+        return held.handler();
+      }),
+    );
+    emit('connect');
+    // A closed center is read again too.
+    await held.asked;
+    const frames: string[] = [];
+    const watch = new MutationObserver(() => frames.push(document.body.innerHTML));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await user.click(bell());
+    expect(screen.getByRole('status', { name: 'Loading notifications' })).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    watch.disconnect();
+    expect(frames).not.toHaveLength(0);
+    expect(frames.filter((frame) => SECRETS.test(frame))).toEqual([]);
+
+    held.answer();
+    expect(await screen.findByText('Ann mentioned you in #secret')).toBeInTheDocument();
+    // Opening joined the read that the reconnect had asked for.
+    expect(reads.count).toBe(1);
+  });
+
+  it('opened again during a reread joins it, but replaces a next page', async () => {
+    const { user } = await openCenter([mention]);
+    const asked: string[] = [];
+    const first = Promise.withResolvers<undefined>();
+    const next = Promise.withResolvers<undefined>();
+    server.use(
+      http.get('*/api/notifications', async ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        asked.push(cursor === null ? 'first' : 'next');
+        if (cursor !== null) await next.promise;
+        else if (asked.length === 1) await first.promise;
+        return HttpResponse.json({ items: [mention], nextCursor: mention.id });
+      }),
+    );
+    const reopen = async () => {
+      await user.keyboard('{Escape}');
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      });
+      await user.click(bell());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    };
+
+    emit('connect');
+    await waitFor(() => {
+      expect(asked).toEqual(['first']);
+    });
+    await reopen();
+    expect(asked).toEqual(['first']);
+
+    first.resolve(undefined);
+    await user.click(await screen.findByRole('menuitem', { name: 'Show older' }));
+    await waitFor(() => {
+      expect(asked).toEqual(['first', 'next']);
+    });
+    await reopen();
+    expect(asked).toEqual(['first', 'next', 'first']);
+    next.resolve(undefined);
+  });
+
+  it('brings no old row back with "Read all" when a read failed before the socket is back', async () => {
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 1 })),
+      http.patch('*/api/notifications/read-all', () =>
+        HttpResponse.json({ upTo: '2026-12-31T10:00:00.000Z', updated: 1 }),
+      ),
+    );
+    const { user, queryClient } = await openCenter([mention]);
+    emit('disconnect', 'transport close');
+    serve('error');
+    await act(() => queryClient.refetchQueries({ queryKey: getNotificationListQueryKey() }));
+    expect(await screen.findByText(FAILED)).toBeInTheDocument();
+
+    const held = holdAnswer(() => HttpResponse.json(page([])));
+    server.use(http.get('*/api/notifications', held.handler));
+    await user.click(screen.getByRole('menuitem', { name: 'Read all' }));
+    await held.asked;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.body).not.toHaveTextContent(SECRETS);
+    held.answer();
+    expect(await screen.findByText(/No notifications yet/)).toBeInTheDocument();
+  });
+
   it('keeps the number on the bell when the list cannot be read', async () => {
     server.use(
       http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 4 })),

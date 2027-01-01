@@ -50,7 +50,7 @@ export function NotificationCenter({ className }: { className?: string }) {
   const [tipOpen, setTipOpen] = useState(false);
   const focusReturn = useQuietFocusReturn();
   const [opened, setOpened] = useState(false);
-  const notifications = useNotifications({ enabled: opened });
+  const notifications = useNotifications({ enabled: opened, isOnScreen: open });
   const unreadCount = useNotificationGetUnreadCount();
   const apiErrorText = useApiErrorText();
   const queryClient = useQueryClient();
@@ -100,7 +100,8 @@ export function NotificationCenter({ className }: { className?: string }) {
     setTipOpen(false);
     // The list follows notification:new live, but a reopen still reads it again: events are at
     // most once, and a fresh read is the cheapest way to settle whatever the stream missed.
-    if (opened) void notifications.refetch();
+    // A reread that runs already is joined: a reconnect has replaced any that was asked before it.
+    if (opened) void notifications.refetch({ cancelRefetch: !notifications.isRefetching });
     else setOpened(true);
   };
 

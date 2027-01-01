@@ -63,11 +63,12 @@ interface Asked {
 }
 
 /** The list against a server the test answers by hand; `asked` holds its requests in order. */
-function setUp({ open = true, retry = false } = {}) {
+function setUp({ open = true, retry = false, isOnScreen = true } = {}) {
   const queryClient = createQueryClient({ retry });
   const asked: Asked[] = [];
   const observer = new InfiniteQueryObserver(queryClient, {
     queryKey: KEY,
+    meta: { isOnScreen },
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       signal.throwIfAborted();
@@ -126,8 +127,11 @@ function setUp({ open = true, retry = false } = {}) {
 }
 
 /** An open center that has read `items` before the connection was lost. */
-async function opened(items = [row('a1')], options: { more?: boolean; retry?: boolean } = {}) {
-  const center = setUp({ retry: options.retry });
+async function opened(
+  items = [row('a1')],
+  options: { more?: boolean; retry?: boolean; isOnScreen?: boolean } = {},
+) {
+  const center = setUp(options);
   await center.asked[0]!.answer(page(items, options.more));
   expect(center.names()).toHaveLength(items.length);
   return center;
@@ -350,10 +354,40 @@ describe('the loaded rows after a reconnect (UL-1113)', () => {
     expect(center.names()).toEqual(['visible']);
   });
 
-  it('leave at once when a failed read hides them already', async () => {
+  it('leave at once when the center is closed, and are read again all the same', async () => {
+    const center = await opened(undefined, { isOnScreen: false });
+    await center.connect();
+    expect(center.names()).toBeUndefined();
+    expect(center.asked).toHaveLength(2);
+    await center.asked[1]!.answer(page([row('a1', 'visible')]));
+    expect(center.names()).toEqual(['visible']);
+  });
+
+  it('leave when a read fails while the events are not heard', async () => {
+    const center = await opened();
+    await center.connect();
+    await center.asked[1]!.answer(page([row('a1')]));
+    center.emit('disconnect', 'transport close');
+    expect(center.names()).toEqual(['secret']);
+    void center.observer.refetch();
+    await center.asked[2]!.fail();
+    center.emit(NOTIFICATION_READ_EVENT, READ);
+    expect(center.names()).toBeUndefined();
+  });
+
+  it('leave when a read fails before the first connect', async () => {
     const center = await opened();
     void center.observer.refetch();
     await center.asked[1]!.fail();
+    expect(center.names()).toBeUndefined();
+  });
+
+  it('leave at once when a failed read hides them already', async () => {
+    const center = await opened();
+    await center.connect();
+    await center.asked[1]!.answer(page([row('a1')]));
+    void center.observer.refetch();
+    await center.asked[2]!.fail();
     expect(center.names()).toEqual(['secret']);
     await center.connect();
     center.emit(NOTIFICATION_READ_EVENT, READ);
