@@ -22,10 +22,12 @@ export const STANDUP_SUMMARY_MAX_WAIT_MS = 15 * 60_000;
 /** A job starts no later than this after the press, so it has ended before another one may start. */
 export const STANDUP_SUMMARY_LAST_START_MS = STANDUP_SUMMARY_MAX_WAIT_MS - AI_GENERATION_TIMEOUT_MS;
 
+export const standupSummaryJobId = (runToken: string): string => `sum-${runToken}`;
+
 /** The token is the job's id: adding the job of one start again does nothing while it is there. */
 export function standupSummaryJobOptions(runToken: string): JobsOptions {
   return {
-    jobId: `sum-${runToken}`,
+    jobId: standupSummaryJobId(runToken),
     attempts: 2,
     backoff: { type: 'exponential', delay: 2_000, jitter: 0.5 },
   };

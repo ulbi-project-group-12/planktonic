@@ -36,6 +36,7 @@ function setup() {
     find: vi.fn(() => Promise.resolve(row)),
     answerVersions: vi.fn(() => Promise.resolve(new Map(MESSAGES.map((id) => [id, 1])))),
     endOverdue: () => Promise.resolve([]),
+    findOwnProvider: () => Promise.resolve(null),
     start: vi.fn((_input: unknown, _read: unknown, judge: (f: MessageSendFacts) => string | null) =>
       Promise.resolve({ status: judge(facts) ?? 'started' }),
     ),

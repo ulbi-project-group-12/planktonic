@@ -1,4 +1,5 @@
 import type { AiResult } from '@app/contracts';
+import type { OwnDay } from './ai-request-limits.js';
 import type { AiRequestRow, AiTokens } from './ai-requests.repository.js';
 
 /** What a handler gets for one run of one request. */
@@ -18,6 +19,11 @@ export interface AiHandlerContext {
    * request has ended or AI was switched off. Let its error through.
    */
   confirmAccess: () => Promise<void>;
+  /**
+   * Lets the request in at the provider that is to answer it, and counts it in the day of that one:
+   * pass it to `AiModelChain.chat`, and let its error through.
+   */
+  countIn: (own: OwnDay) => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */
   emitDelta(text: string): void;
 }

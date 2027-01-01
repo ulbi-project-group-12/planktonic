@@ -189,6 +189,33 @@ describe('AiGateWaiters and the setting ai.shared_limits', () => {
   });
 });
 
+describe('AiGateWaiters.wakeWorkspace (UL-950)', () => {
+  const waiting = { requests: ['request', 'gone'], summaries: ['token'] };
+
+  it('wakes the requests and the summaries that sleep, and no first retry', async () => {
+    const { waiters, woken } = setup({
+      requests: [sleeper('request'), sleeper('other')],
+      summaries: [sleeper('sum-token'), sleeper('sum-other')],
+    });
+    await waiters.wakeWorkspace(waiting);
+    expect(woken).toEqual(['request', 'sum-token']);
+
+    const retry = setup({
+      requests: [sleeper('request', { attemptsStarted: 1, attemptsMade: 1 })],
+    });
+    await retry.waiters.wakeWorkspace(waiting);
+    expect(retry.woken).toEqual([]);
+  });
+
+  it('never throws', async () => {
+    const broken = sleeper('request');
+    broken.promote = () => Promise.reject(new Error('Connection is closed.'));
+    const { waiters } = setup({ requests: [broken] });
+
+    await expect(waiters.wakeWorkspace(waiting)).resolves.toBeUndefined();
+  });
+});
+
 describe('AiGateWaiters.lineShortened', () => {
   const jobs = () => ({ requests: [sleeper('request')], summaries: [sleeper('summary')] });
 

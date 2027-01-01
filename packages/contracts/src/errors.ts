@@ -339,6 +339,7 @@ export const ERROR_MESSAGES = {
   'ai.provider_unreachable': 'The AI provider is unreachable',
   'ai.provider_model_not_found': 'The AI provider has no such model',
   'ai.provider_timeout': 'The AI provider did not answer in time',
+  'ai.provider_refused': 'The AI provider refused the request',
   // Its settings: answers of `/workspaces/:slug/ai-settings`, the last two on a field of the form.
   'ai.own_provider_unavailable': 'This server does not take an AI provider of a workspace',
   'ai.provider_url_not_allowed': 'Expected a public https address of the AI provider',

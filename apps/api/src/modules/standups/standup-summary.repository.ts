@@ -9,6 +9,7 @@ import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AiTokens } from '../ai/ai-requests.repository.js';
+import { type OwnProviderFacts, ownProviderSelect } from '../ai/ai-chat-gate.js';
 import type { SummaryAnswer } from './standup-summary.prompt.js';
 
 /** An answer the summary was made for; `n` is null when it did not fit into the prompt. */
@@ -41,7 +42,17 @@ const summarySelect = {
     select: {
       localDate: true,
       threadRoot: { select: { channelId: true } },
-      config: { select: { projectId: true, project: { select: { workspaceId: true } } } },
+      config: {
+        select: {
+          projectId: true,
+          project: {
+            select: {
+              workspaceId: true,
+              workspace: { select: { aiSettings: { select: ownProviderSelect } } },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
@@ -93,6 +104,14 @@ export class StandupSummaryRepository {
     return sections.success && sources.success
       ? { ...row, sections: sections.data, sources: sources.data }
       : { ...row, sections: null, sources: [] };
+  }
+
+  /** The own AI provider of a workspace (UL-950), or null. */
+  findOwnProvider(workspaceId: string): Promise<OwnProviderFacts | null> {
+    return this.prisma.workspaceAiSettings.findUnique({
+      where: { workspaceId },
+      select: ownProviderSelect,
+    });
   }
 
   /** The live answers of this day only, the first one first, with their text as it is now. */

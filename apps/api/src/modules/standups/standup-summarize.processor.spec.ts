@@ -3,9 +3,12 @@
 import { DelayedError, type Job } from 'bullmq';
 import { APIConnectionTimeoutError, InternalServerError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OWN_SLOT_WAIT_MS } from '../ai/ai-chat-gate.js';
 import { AI_GENERATION_TIMEOUT_MS } from '../ai/ai-priority.js';
 import type { AiChainRequest } from '../ai/ai-model-chain.js';
 import { AiTokensSpentError } from '../ai/ai-failure.js';
+import { AiSwitchUnknownError } from '../ai/ai-switch.js';
+import { AI_ABORT_GRACE_MS } from '../ai/until-aborted.js';
 import { AiTokenBudgetStub } from '../ai/ai-token-budget.testing.js';
 import { ProviderGateBusyError, ProviderGateUnavailableError } from '../ai/provider-gate.js';
 import { StandupSummarizeProcessor } from './standup-summarize.processor.js';
@@ -36,7 +39,10 @@ function setup() {
     run: {
       localDate: '2026-12-10',
       threadRoot: { channelId: 'channel' },
-      config: { projectId: 'project', project: { workspaceId: 'workspace' } },
+      config: {
+        projectId: 'project',
+        project: { workspaceId: 'workspace', workspace: { aiSettings: null as object | null } },
+      },
     },
   };
   const repository = {
@@ -52,6 +58,7 @@ function setup() {
     endOverdue: vi.fn<(before: Date, runId?: string) => Promise<object[]>>(() =>
       Promise.resolve([]),
     ),
+    findOwnProvider: vi.fn<() => Promise<object | null>>(() => Promise.resolve(null)),
     store: vi.fn(() => Promise.resolve('stored' as 'stored' | 'changed' | 'lost')),
   };
   const access = { can: vi.fn(() => Promise.resolve(true)) };
@@ -60,9 +67,17 @@ function setup() {
   const provider = vi.fn<(request: AiChainRequest<unknown>) => Promise<unknown>>(() =>
     Promise.resolve(good),
   );
+  /** The chain's first step: it picks who answers and counts the request there. */
+  const choose = vi.fn<(request: AiChainRequest<unknown>) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
+  /** What the chain does between `beforeSend` and the call: its own last look. */
+  const lastLook = vi.fn(() => Promise.resolve());
   const chain = {
     chat: vi.fn(async (request: AiChainRequest<unknown>) => {
+      await choose(request);
       await request.beforeSend();
+      await lastLook();
       const { messages } = request;
       sent.push(JSON.stringify(typeof messages === 'function' ? messages() : messages));
       return provider(request);
@@ -113,7 +128,7 @@ function setup() {
   const events = () =>
     publishToPeople.mock.calls.map((call: unknown[]) => (call[2] as { status: string }).status);
   return {
-    ...{ row, repository, access, provider, sent, gate, settings, publishToPeople },
+    ...{ row, repository, access, choose, provider, sent, gate, settings, publishToPeople },
     ...{
       promote,
       logged,
@@ -125,6 +140,7 @@ function setup() {
       budget,
       processor,
       upsertJobScheduler,
+      lastLook,
     },
   };
 }
@@ -670,3 +686,148 @@ describe('the reservation of a start in the daily limits (UL-1114)', () => {
 });
 
 type Setup = ReturnType<typeof setup>;
+
+describe('StandupSummarizeProcessor with an own provider of the workspace (UL-950)', () => {
+  const aiSettings = { enabled: true, version: 'v1', rpmLimit: null, dailyTokenBudget: null };
+  it('spends no attempt when the last look of the chain cannot read the switch', async () => {
+    const t = setup();
+    t.lastLook.mockRejectedValue(new AiSwitchUnknownError());
+
+    await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.sent).toEqual([]);
+    expect(t.repository.putBack).toHaveBeenCalledTimes(1);
+    expect(t.repository.fail).not.toHaveBeenCalled();
+  });
+
+  it('counts the start for who answers it, and ends it when that day is full', async () => {
+    const t = setup();
+    Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
+    t.choose.mockImplementation(({ countIn }) => countIn({ dailyTokenBudget: 9 }));
+    await expect(t.run()).resolves.toBe('READY');
+    expect(t.budget.moved).toEqual([
+      expect.objectContaining({
+        ...{ id: 'sum:token', userId: 'ada', workspaceId: 'workspace', own: true },
+        ...{ perWorkspacePerDay: 9, spent: 7 },
+      }),
+    ]);
+
+    const until = { retryAfterMs: 1, resetAt: 1 };
+    t.budget.moveDecision = { allowed: false, spent: 'WORKSPACE', limit: 'TOKENS', ...until };
+    t.budget.calls.length = 0;
+    await expect(t.run(0)).resolves.toBe('ERROR');
+    expect(t.ended()).toEqual(['ai.workspace_token_budget_exhausted']);
+    expect(t.budget.calls).toEqual(['settle sum:token 7']);
+  });
+
+  it('counts nothing for a start that is not its own any more', async () => {
+    const t = setup();
+    t.choose.mockImplementation(({ countIn }) => {
+      t.repository.isRunning.mockResolvedValue(false);
+      return countIn(null);
+    });
+
+    await expect(t.run()).resolves.toBe('SKIPPED');
+
+    expect(t.budget.moved).toEqual([]);
+    expect(t.budget.calls).toEqual(['settle sum:token 0']);
+    expect(t.sent).toEqual([]);
+  });
+
+  it('sleeps when it finds no free slot for a provider chosen after it was let in', async () => {
+    const t = setup();
+    own(t, 'elsewhere');
+    t.provider.mockImplementationOnce(() => new Promise(() => undefined));
+    const other = t.run(1);
+    await vi.advanceTimersByTimeAsync(0);
+    t.repository.find.mockImplementation(() => Promise.resolve(t.row));
+    t.choose.mockImplementation(({ countIn }) => countIn({ dailyTokenBudget: null }));
+    expect(t.sent).toHaveLength(1);
+
+    await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.sent).toHaveLength(1);
+    const wakesAt = t.moveToDelayed.mock.lastCall![0] - Date.now();
+    expect(wakesAt).toBeGreaterThanOrEqual(OWN_SLOT_WAIT_MS);
+    expect(wakesAt).toBeLessThan(OWN_SLOT_WAIT_MS + 1_000);
+    expect(t.repository.putBack).toHaveBeenCalledTimes(1);
+    expect(t.repository.fail).not.toHaveBeenCalled();
+    expect(t.budget.moved).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS + AI_ABORT_GRACE_MS);
+    await other;
+    vi.setSystemTime(NOW);
+    for (let run = 0; run < 2; run += 1) await expect(t.run(1)).resolves.toBe('READY');
+  });
+
+  it('wakes its job when the workspace has another provider once it sleeps', async () => {
+    const t = setup();
+    t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).not.toHaveBeenCalled();
+
+    t.repository.findOwnProvider.mockResolvedValue(aiSettings);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+
+    own(t);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['fails', 'hangs'])('has its slot free again after a run that %s', async (how) => {
+    const t = setup();
+    own(t);
+    t.provider.mockImplementationOnce(() =>
+      how === 'fails' ? Promise.reject(down()) : new Promise(() => undefined),
+    );
+    const first = t.run(1);
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS + AI_ABORT_GRACE_MS);
+    await expect(first).resolves.toBe('ERROR');
+
+    vi.setSystemTime(NOW);
+    await expect(t.run()).resolves.toBe('READY');
+  });
+
+  const own = (t: ReturnType<typeof setup>, workspaceId = 'workspace') => {
+    const project = { workspaceId, workspace: { aiSettings } };
+    const run = { ...t.row.run, config: { ...t.row.run.config, project } };
+    t.repository.find.mockImplementation(() => Promise.resolve({ ...t.row, run }));
+  };
+
+  it('asks for the workspace, at its gate', async () => {
+    const t = setup();
+    own(t);
+
+    await expect(t.run()).resolves.toBe('READY');
+
+    expect(t.provider.mock.calls[0]![0].workspaceId).toBe('workspace');
+    expect(t.gate.peek.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      'chat:ws:workspace:v1',
+    ]);
+  });
+
+  it('keeps one slot of the worker free of own providers', async () => {
+    const t = setup();
+    own(t);
+    let answer: (() => void) | undefined;
+    t.provider.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(good);
+          };
+        }),
+    );
+    const first = t.run();
+    await vi.waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.repository.claim).toHaveBeenCalledTimes(1);
+    answer!();
+    await expect(first).resolves.toBe('READY');
+  });
+});

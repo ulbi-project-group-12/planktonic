@@ -42,6 +42,23 @@ export async function sleepAtGate(
   }
 }
 
+/**
+ * For a job that has just gone to sleep: wakes it when `isElsewhere` says that it waits at the wrong
+ * gate (UL-950). Its workspace may have changed its AI provider while the job ran, when nobody could
+ * wake it. Whoever changes it later finds the job asleep. Never throws: the job has slept already.
+ */
+export async function wakeIfElsewhere(
+  job: Pick<Job, 'id' | 'promote'>,
+  isElsewhere: () => Promise<boolean>,
+): Promise<void> {
+  try {
+    if (await isElsewhere()) await wakeJob(job);
+  } catch (error) {
+    const why = error instanceof Error ? error.name : 'unknown';
+    logger.warn(`Job ${job.id ?? 'unknown'} did not look where it waits, it asks later (${why})`);
+  }
+}
+
 /** Ends the sleep of a job; false when it is no longer asleep. */
 export async function wakeJob(job: Pick<Job, 'promote'>): Promise<boolean> {
   try {

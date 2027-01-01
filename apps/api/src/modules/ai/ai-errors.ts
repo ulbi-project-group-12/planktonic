@@ -1,6 +1,7 @@
 // Errors of the model clients (UL-382, UL-387). Their messages never carry the prompt, the text to
 // embed or the model's answer: a job's failure reason is stored in Redis and may reach a log.
-import { APIConnectionError, APIConnectionTimeoutError } from 'openai';
+import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
+import type { AiRequestErrorCode } from '@app/contracts';
 import type { AiTokens } from './ai-requests.repository.js';
 
 /** The worker has no OPENAI_* variables: AI features are off on this server. */
@@ -10,6 +11,44 @@ export class AiNotConfiguredError extends Error {
     this.name = 'AiNotConfiguredError';
   }
 }
+
+/** The own provider of the workspace (UL-950) cannot be used or refused the request. No provider text. */
+export class AiOwnProviderError extends Error {
+  constructor(readonly code: AiRequestErrorCode) {
+    super(`The AI provider of the workspace cannot answer (${code})`);
+    this.name = 'AiOwnProviderError';
+  }
+}
+
+/** The workspace got another AI provider while the call was prepared: nothing was sent. */
+export class AiProviderChangedError extends Error {
+  constructor() {
+    super('The AI provider of the workspace has changed');
+    this.name = 'AiProviderChangedError';
+  }
+}
+
+/**
+ * The request has to be counted in another day than the one it was asked in, as its workspace has
+ * changed its AI provider since, and that day is full (UL-950). Nothing was sent.
+ */
+export class AiDayFullError extends Error {
+  constructor(readonly code: AiRequestErrorCode) {
+    super(`The AI request has no room in the day of its provider (${code})`);
+    this.name = 'AiDayFullError';
+  }
+}
+
+/** The own provider of a workspace is to answer, and the worker has no free place for one. Nothing was sent. */
+export class AiOwnSlotBusyError extends Error {
+  constructor() {
+    super('No free place for a call to the AI provider of a workspace');
+    this.name = 'AiOwnSlotBusyError';
+  }
+}
+
+/** The run did not end after it was stopped, so it was left behind. Nobody knows what it spent. */
+export class AiRunStuckError extends APIUserAbortError {}
 
 /** The author lost the right to read the scope after the run started: nothing was sent. */
 export class AiAccessLostError extends Error {

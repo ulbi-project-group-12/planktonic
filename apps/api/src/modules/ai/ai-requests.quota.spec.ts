@@ -56,6 +56,7 @@ const repository = {
   insertOrFind: vi.fn(),
   cancel: vi.fn(),
   findOwn: vi.fn(),
+  findOwnProvider: vi.fn().mockResolvedValue(null),
   queuePosition: vi.fn().mockResolvedValue(1),
   findSpent: vi.fn(),
   findLastReadSeq: vi.fn().mockResolvedValue(0n),

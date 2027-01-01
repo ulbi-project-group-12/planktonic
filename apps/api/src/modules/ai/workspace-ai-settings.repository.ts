@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { apiError } from '../../core/errors/api-error.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { Prisma, WsRole } from '../../generated/prisma/client.js';
+import { Prisma, type WsRole } from '../../generated/prisma/client.js';
 import { lockActorRole } from '../workspace/workspace.repository.js';
 
 const settingsSelect = {
@@ -14,6 +14,7 @@ const settingsSelect = {
   dailyTokenBudget: true,
   rpmLimit: true,
   version: true,
+  lastCheckError: true,
 } satisfies Prisma.WorkspaceAiSettingsSelect;
 
 /** With the sealed key: never an answer of the api as it is. */
@@ -21,7 +22,21 @@ export type StoredAiSettings = Prisma.WorkspaceAiSettingsGetPayload<{
   select: typeof settingsSelect;
 }>;
 
-export type NewAiSettings = Omit<StoredAiSettings, 'version'>;
+export type NewAiSettings = Omit<StoredAiSettings, 'version' | 'lastCheckError'>;
+
+/**
+ * A failed write of the row, for the log: an error of Prisma may print what was to be written, or the
+ * row as the database refused it, and the sealed key is in both.
+ */
+function withoutRow(error: unknown): Error {
+  const code =
+    error instanceof Prisma.PrismaClientKnownRequestError
+      ? error.code
+      : error instanceof Error
+        ? error.name
+        : 'unknown';
+  return new Error(`The AI settings of the workspace were not stored (${code})`);
+}
 
 /** Who writes, and the rule for their role, which is read again under the locks. */
 export interface AiSettingsWrite {
@@ -69,14 +84,38 @@ export class WorkspaceAiSettingsRepository {
         lastCheckedAt: null,
         lastCheckError: null,
       };
-      const saved = await tx.workspaceAiSettings.upsert({
-        where: { workspaceId },
-        create: { workspaceId, ...data },
-        update: data,
-        select: settingsSelect,
-      });
+      const saved = await tx.workspaceAiSettings
+        .upsert({
+          where: { workspaceId },
+          create: { workspaceId, ...data },
+          update: data,
+          select: settingsSelect,
+        })
+        .catch((error: unknown) => {
+          throw withoutRow(error);
+        });
       await onSaved(tx, stored, settings);
       return saved;
+    });
+  }
+
+  /**
+   * What a call of `at` says about the settings `version` (UL-950): an error code, or null when it
+   * went well. Nothing for other settings than these, nor after a later call. `version` stays.
+   */
+  async noteCheck(
+    workspaceId: string,
+    version: string,
+    at: Date,
+    error: string | null,
+  ): Promise<void> {
+    await this.prisma.workspaceAiSettings.updateMany({
+      where: {
+        workspaceId,
+        version,
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: at } }],
+      },
+      data: { lastCheckedAt: at, lastCheckError: error },
     });
   }
 

@@ -17,6 +17,7 @@ import { AiModelBreaker } from './ai-model-breaker.js';
 import { AiModelChain } from './ai-model-chain.js';
 import { AiModelChainRepository } from './ai-model-chain.repository.js';
 import { AiModelRest } from './ai-model-rest.js';
+import { AiOwnProviders } from './ai-own-provider.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
@@ -153,6 +154,23 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   // The model chain (UL-548): what the handlers call.
   ...modelRest,
   AiModelChain,
+  // The own providers of workspaces (UL-950), which only the chain asks.
+  WorkspaceAiSettingsRepository,
+  {
+    provide: AiOwnProviders,
+    inject: [WorkspaceAiSettingsRepository, ProviderGate, SettingsService, ConfigService],
+    useFactory: (
+      repository: WorkspaceAiSettingsRepository,
+      gate: ProviderGate,
+      settings: SettingsService,
+      config: ConfigService<WorkerEnv, true>,
+    ) =>
+      new AiOwnProviders(repository, gate, settings, {
+        AI_KEYS_ENCRYPTION_KEYS: config.get('AI_KEYS_ENCRYPTION_KEYS', { infer: true }),
+        AI_BYOK_ALLOWED_HOSTS: config.get('AI_BYOK_ALLOWED_HOSTS', { infer: true }),
+        AI_BYOK_CLOSED_ADDRESSES: config.get('AI_BYOK_CLOSED_ADDRESSES', { infer: true }),
+      }),
+  },
   // The search index (UL-387): a new source adds its handler to both places.
   AiChunkRepository,
   ChannelIndexHandler,
@@ -197,6 +215,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   imports: [AccessModule, MetricsModule, gateQueues],
   providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor, AiGateWaiters],
   // The last three for the standup summary (UL-407), whose processor is a provider of WorkerModule.
-  exports: [AiProvider, AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
+  // Not AiProvider: a text goes to a chat model through AiModelChain only.
+  exports: [AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
 })
 export class AiWorkerModule {}

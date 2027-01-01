@@ -45,6 +45,7 @@ export class TaskDraftsHandler implements AiHandler {
     signal,
     deadlineAt,
     confirmAccess,
+    countIn,
   }: AiHandlerContext): Promise<AiHandlerOutput> {
     const { workspaceId, projectId, channelId, rootMessageId } = request;
     if (projectId === null || channelId === null || rootMessageId === null) {
@@ -62,6 +63,7 @@ export class TaskDraftsHandler implements AiHandler {
     );
 
     const { data, ...usage } = await this.chain.chat({
+      workspaceId,
       messages: prompt.messages,
       schema: taskDraftsAnswerSchema,
       schemaName: 'task_drafts',
@@ -70,6 +72,7 @@ export class TaskDraftsHandler implements AiHandler {
       deadlineAt,
       maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
       signal,
+      countIn,
       beforeSend: () => untilAborted(signal, confirmAccess()),
     });
 

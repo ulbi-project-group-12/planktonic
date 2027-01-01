@@ -1,6 +1,7 @@
 // UL-405: what goes to the model for a catch-up, and what the server keeps of its points. The chain is
 // the real one over a scripted model; the messages are rows a test can change between two steps. The
 // path from POST to the stored answer is test/integration/ai-catchup.int-spec.ts.
+import { ownProvidersStub } from '../ai-own-provider.testing.js';
 import { Logger } from '@nestjs/common';
 import { APIError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,16 +128,19 @@ function setup({
     { gateKey: AI_CHAT_GATE_KEY, chat } as unknown as AiProvider,
     { list: () => Promise.resolve(models) } as never,
     breaker as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const handler = new CatchupHandler(repository, sources, chain);
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const countIn = vi.fn(() => Promise.resolve());
   const run = (change: Partial<AiRequestRow> = {}) =>
     handler.run({
       request: { ...request, ...change },
       signal: controller.signal,
       deadlineAt: performance.now() + 190_000,
       confirmAccess,
+      countIn,
       emitDelta: () => undefined,
     });
   return {

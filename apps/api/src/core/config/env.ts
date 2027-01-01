@@ -9,7 +9,7 @@ import {
 import { createECDH, createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
-import { parseAllowedHosts } from '../http/outbound-address.js';
+import { parseAllowedHosts, parseClosedAddresses } from '../http/outbound-address.js';
 import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
 import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
@@ -361,6 +361,17 @@ export const envSchema = z.object({
       .string()
       .refine((value) => parseAllowedHosts(value) !== null, {
         message: 'must be comma-separated host or host:port entries, without a scheme or a path',
+      })
+      .optional(),
+  ),
+  // Addresses an own provider may never lead to besides the special ranges (UL-950): the public ones of
+  // the deployment's own servers, which may trust each other's. Only the worker connects.
+  AI_BYOK_CLOSED_ADDRESSES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseClosedAddresses(value) !== null, {
+        message: 'must be comma-separated IP addresses or address/prefix entries',
       })
       .optional(),
   ),

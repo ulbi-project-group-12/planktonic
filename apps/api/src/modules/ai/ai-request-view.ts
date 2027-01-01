@@ -9,11 +9,12 @@ import {
 } from '@app/contracts';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import { chatGateOf } from './ai-chat-gate.js';
 import { AI_PRIORITY, AI_QUEUE_MAX_WAIT_MS, type AiPriority } from './ai-priority.js';
 import { catchupAfterSeq } from './ai-request-params.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
-import { AI_CHAT_GATE_KEY, type ProviderGate } from './provider-gate.js';
+import type { ProviderGate } from './provider-gate.js';
 
 /** Where a QUEUED request stands. */
 export interface AiQueuePlace {
@@ -26,6 +27,9 @@ export interface AiQueuePlace {
  * not know of, for overloaded models; it is asked only when the gate has an estimate, and one that
  * cannot be read leaves that as it is. An interactive request is never told more than is left until its
  * queue limit: it waits no longer, and ends `ai.queue_timeout` then.
+ *
+ * A workspace with an own provider has a line of its own, and a wait only while that provider has asked
+ * for a pause or its minute is full: how fast it answers is not known.
  */
 export async function queuePlace(
   repository: AiRequestsRepository,
@@ -35,9 +39,18 @@ export async function queuePlace(
 ): Promise<AiQueuePlace | null> {
   const position = await repository.queuePosition(row);
   if (position === null) return null;
-  const etaMs = await gate.estimateWaitMs(AI_CHAT_GATE_KEY, row.priority as AiPriority, position);
-  if (etaMs === undefined) return { position };
-  const waitMs = Math.max(etaMs, await atLeastMs().catch(() => 0));
+  const priority = row.priority as AiPriority;
+  const { key, limits, own } = chatGateOf(row.workspaceId, row.workspace?.aiSettings);
+  let waitMs: number;
+  if (own) {
+    const now = await gate.peek(key, priority, { limits }).catch(() => null);
+    if (now === null || now.allowed) return { position };
+    waitMs = now.retryInMs;
+  } else {
+    const etaMs = await gate.estimateWaitMs(key, priority, position);
+    if (etaMs === undefined) return { position };
+    waitMs = Math.max(etaMs, await atLeastMs().catch(() => 0));
+  }
   if (row.priority !== AI_PRIORITY.INTERACTIVE) return { position, etaMs: waitMs };
   const leftMs = row.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS - Date.now();
   return { position, etaMs: Math.min(waitMs, Math.max(0, leftMs)) };

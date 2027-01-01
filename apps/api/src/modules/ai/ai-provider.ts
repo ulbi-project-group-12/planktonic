@@ -27,7 +27,12 @@ import {
 } from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
 import type { AiTokens } from './ai-requests.repository.js';
-import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
+import {
+  AI_CHAT_GATE_KEY,
+  type AiSharedLimits,
+  type ProviderGate,
+  ProviderGateBusyError,
+} from './provider-gate.js';
 
 /**
  * Output cap of one answer when the call names none. Free OpenRouter models spend `max_tokens`
@@ -89,6 +94,10 @@ export interface AiProviderConfig {
   baseURL: string;
   apiKey: string;
   defaultModel: string;
+  /** Of its gate; `ai.shared_limits` when omitted. */
+  limits?: AiSharedLimits | undefined;
+  /** How it connects, for an address that is not the operator's (UL-950). */
+  fetch?: typeof fetch;
   /** Tests only: a lower ceiling than AI_CHAT_TIMEOUT_MS. */
   timeoutMs?: number;
 }
@@ -118,6 +127,7 @@ export class AiProvider {
   private readonly client: OpenAI | null;
   private readonly defaultModel: string | null;
   private readonly timeoutMs: number;
+  private readonly limits: AiSharedLimits | undefined;
 
   constructor(
     config: AiProviderConfig | null,
@@ -126,6 +136,7 @@ export class AiProvider {
   ) {
     this.defaultModel = config?.defaultModel ?? null;
     this.timeoutMs = config?.timeoutMs ?? AI_CHAT_TIMEOUT_MS;
+    this.limits = config?.limits;
     this.client =
       config === null
         ? null
@@ -140,6 +151,7 @@ export class AiProvider {
             maxRetries: 0,
             timeout: AI_CHAT_TIMEOUT_MS,
             logLevel: 'off',
+            fetch: config.fetch,
           });
   }
 
@@ -176,7 +188,10 @@ export class AiProvider {
     // For the whole call, the wait before it included.
     const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
     // The cost of any call without one; named, so that the slot says which day it was taken from.
-    const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
+    const slot = await this.gate.acquire(this.gateKey, request.priority, {
+      cost: 1,
+      ...(this.limits && { limits: this.limits }),
+    });
     if (!slot.allowed) throw new ProviderGateBusyError(slot, this.gateKey);
     let params: ChatCompletionCreateParamsNonStreaming;
     try {

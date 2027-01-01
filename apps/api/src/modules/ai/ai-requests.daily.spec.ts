@@ -21,7 +21,7 @@ import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import { noModelRests } from './ai-model-rest.testing.js';
 import type { ProviderGate } from './provider-gate.js';
 
-const LIMITS: AiRequestLimits = { perUserPerDay: 5, perWorkspacePerDay: 8 };
+const LIMITS = { perUserPerDay: 5, perWorkspacePerDay: 8 } satisfies AiRequestLimits;
 
 /** The counting of the script, in memory: a request is in `held` from its reserve to its release. */
 class CountingBudget extends AiTokenBudgetStub {
@@ -42,7 +42,7 @@ class CountingBudget extends AiTokenBudgetStub {
         resetAt: 1,
       });
     if (own + 1 > limits.perUserPerDay) return refuse('USER');
-    if (this.held.size + 1 > limits.perWorkspacePerDay) return refuse('WORKSPACE');
+    if (this.held.size + 1 > (limits.perWorkspacePerDay ?? Infinity)) return refuse('WORKSPACE');
     this.held.set(id, userId);
     return Promise.resolve({ allowed: true });
   }
@@ -128,6 +128,7 @@ function stand(random: (below: number) => number) {
         return Promise.resolve('QUEUED');
       },
       findOwn: (id: string) => Promise.resolve(byId(id)),
+      findOwnProvider: () => Promise.resolve(null),
       findLastReadSeq: () => Promise.resolve(0n),
     };
     const base = settingsStub({

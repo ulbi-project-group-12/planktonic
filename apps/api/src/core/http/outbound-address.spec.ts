@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicAddress, outboundBaseUrl, parseAllowedHosts } from './outbound-address.js';
+import {
+  isPublicAddress,
+  outboundBaseUrl,
+  parseAllowedHosts,
+  parseClosedAddresses,
+} from './outbound-address.js';
 
 const NONE = new Set<string>();
 
@@ -29,6 +34,8 @@ describe('outboundBaseUrl', () => {
     'https://metadata',
     'https://postgres:5432',
     'https://metadata.google.internal',
+    'https://metadata.goog',
+    'https://168.63.129.16',
     'https://metadata.google.internal.',
     'https://printer.local',
     'https://kubernetes.default.svc',
@@ -142,4 +149,21 @@ it('isPublicAddress takes addresses only', () => {
   expect(isPublicAddress('1.1.1.1')).toBe(true);
   expect(isPublicAddress('example.com')).toBe(false);
   expect(isPublicAddress('fe80::1%eth0')).toBe(false);
+});
+
+describe('parseClosedAddresses', () => {
+  it('closes single addresses and ranges', () => {
+    const closed = parseClosedAddresses(' 8.8.8.8, 1.1.1.0/24,2606:4700::/32 ,')!;
+    for (const address of ['8.8.8.8', '1.1.1.77', '2606:4700::1111'])
+      expect(isPublicAddress(address, closed)).toBe(false);
+    for (const address of ['8.8.4.4', '1.1.2.1', '2001:4860:4860::8888'])
+      expect(isPublicAddress(address, closed)).toBe(true);
+  });
+
+  it.each(['example.com', '8.8.8.8/33', '8.8.8', '8.8.8.8/', '2606:4700::/129', '8.8.8.8 1.1.1.1'])(
+    'refuses %s',
+    (value) => {
+      expect(parseClosedAddresses(value)).toBeNull();
+    },
+  );
 });

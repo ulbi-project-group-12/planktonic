@@ -51,6 +51,7 @@ function setup(settings = settingsStub()) {
     insertOrFind,
     listOpenIdsOf,
     findLastReadSeq,
+    findOwnProvider: () => Promise.resolve(null),
     findOwn: (id: string) =>
       Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
     findByClientRequestId: (_userId: string, key: string) => Promise.resolve(rows.get(key) ?? null),

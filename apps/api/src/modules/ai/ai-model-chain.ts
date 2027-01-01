@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AiResponseInvalidError, AiUnsentTimeoutError } from './ai-errors.js';
+import {
+  AiProviderChangedError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import {
   type AiModelFailure,
   AiModelUnavailableError,
@@ -11,6 +15,7 @@ import {
 } from './ai-failure.js';
 import { AiModelBreaker, type BreakerPass, type BreakerState } from './ai-model-breaker.js';
 import { AiModelChainRepository, type ChainModel } from './ai-model-chain.repository.js';
+import { AiOwnProviders } from './ai-own-provider.js';
 import { AI_PRIORITY, AI_QUEUE_MAX_WAIT_MS } from './ai-priority.js';
 import {
   AI_CHAT_TIMEOUT_MS,
@@ -18,8 +23,9 @@ import {
   type AiChatResult,
   AiProvider,
 } from './ai-provider.js';
+import type { OwnDay } from './ai-request-limits.js';
 import type { AiTokens } from './ai-requests.repository.js';
-import { AI_CHAT_GATE_KEY, ProviderGateBusyError } from './provider-gate.js';
+import { ProviderGateBusyError } from './provider-gate.js';
 import { untilAborted } from './until-aborted.js';
 
 /** Models one call of `chat` may ask: each try takes a slot of the shared minute limit. */
@@ -34,6 +40,9 @@ export const AI_CHAIN_MAX_WAIT_MS = 30 * 60_000;
 /** Kept of the run's time after the last call, to store how it ended. */
 export const AI_CHAIN_RESERVE_MS = 10_000;
 
+/** How often one call may find that the workspace has just changed its provider. */
+const MAX_CHANGES = 3;
+
 const MIN_WAIT_MS = 1_000;
 /** How long to wait for the job that is trying the only model left: its call may take minutes. */
 const PROBE_WAIT_MS = 10_000;
@@ -42,11 +51,19 @@ export type AiChainRequest<T> = Omit<
   AiChatRequest<T>,
   'model' | 'fallback' | 'timeoutMs' | 'beforeSend'
 > & {
+  /** Whose text it is: its own provider answers when it has one that is switched on (UL-950). */
+  workspaceId: string;
   /**
    * Required: the last check of access and of the switch `ai.enabled` before each model is asked. A
    * handler passes its `confirmAccess`.
    */
   beforeSend: () => Promise<void>;
+  /**
+   * Counts the request in the day of the provider that is to answer, before it is asked; throws when
+   * that day is full (`countInDay`) or the worker has no free place for an own provider. A handler
+   * passes the one of its context.
+   */
+  countIn: (own: OwnDay) => Promise<void>;
   /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */
   askedAt: Date;
   /** When the run ends (`AiHandlerContext.deadlineAt`): bounds each call. */
@@ -71,7 +88,10 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
 ]);
 
 /**
- * What a handler calls to get an answer (UL-548): the models an admin switched on, in their order,
+ * The one way to an answer for everything that asks a chat model. A workspace with an own provider that
+ * is switched on gets one call to it and no fallback: its text never reaches the shared one (UL-950).
+ *
+ * For all others (UL-548): the models an admin switched on, in their order,
  * until one answers. {@link AiProvider} makes each single call.
  *
  * - The model's upstream is overloaded, the model is down or the route to it is: the next model,
@@ -97,18 +117,46 @@ export class AiModelChain {
     private readonly provider: AiProvider,
     private readonly repository: AiModelChainRepository,
     private readonly breaker: AiModelBreaker,
+    private readonly own: AiOwnProviders,
   ) {}
 
   /**
-   * The answer, the model that gave it, and the tokens of every try together. `provider` other
-   * than the shared one (a workspace's own, UL-537) gets one call and no fallback: its text must
-   * not reach the shared provider.
+   * The answer, the model that gave it, and the tokens of every try together.
+   *
+   * Who answers is decided here for each call, and looked at again as the last thing before each send
+   * (`AiOwnProviders.confirm`): when the workspace has saved, switched or removed its provider since,
+   * nothing is sent and the call starts again with what is stored now.
    */
-  async chat<T>(
-    { askedAt, deadlineAt, ...request }: AiChainRequest<T>,
-    provider: AiProvider = this.provider,
-  ): Promise<AiChatResult<T>> {
-    if (provider.gateKey !== AI_CHAT_GATE_KEY) return provider.chat(request);
+  async chat<T>({ workspaceId, countIn, ...request }: AiChainRequest<T>): Promise<AiChatResult<T>> {
+    const { signal, deadlineAt } = request;
+    const unlessAborted = <R>(work: Promise<R>) => (signal ? untilAborted(signal, work) : work);
+    for (let changes = 1; ; changes += 1) {
+      const own = await unlessAborted(this.own.find(workspaceId));
+      // `confirm` lets nothing leave for any other provider than the one it is counted for here.
+      await unlessAborted(countIn(own));
+      const beforeSend = async () => {
+        await request.beforeSend();
+        await unlessAborted(this.own.confirm(workspaceId, own?.version ?? null));
+      };
+      try {
+        if (!own) return await this.askShared({ ...request, beforeSend });
+        const leftMs = deadlineAt - performance.now() - AI_CHAIN_RESERVE_MS;
+        if (leftMs <= 0) throw new AiUnsentTimeoutError();
+        const timeoutMs = Math.min(AI_CHAT_TIMEOUT_MS, leftMs);
+        return await own.chat({ ...request, beforeSend, timeoutMs });
+      } catch (error) {
+        // One that carries tokens is not caught: an earlier model of the chain was paid.
+        if (!(error instanceof AiProviderChangedError) || changes === MAX_CHANGES) throw error;
+      }
+    }
+  }
+
+  private async askShared<T>({
+    askedAt,
+    deadlineAt,
+    ...request
+  }: Omit<AiChainRequest<T>, 'workspaceId' | 'countIn'>): Promise<AiChatResult<T>> {
+    const { provider } = this;
     // Read per call: an admin's switch applies to the next request.
     const list = this.repository.list();
     const models = await (request.signal ? untilAborted(request.signal, list) : list);
@@ -233,7 +281,7 @@ export class AiModelChain {
   /** One model, its outcome given to its breaker. */
   private async attempt<T>(
     provider: AiProvider,
-    request: Omit<AiChainRequest<T>, 'askedAt' | 'deadlineAt'>,
+    request: Omit<AiChainRequest<T>, 'workspaceId' | 'countIn' | 'askedAt' | 'deadlineAt'>,
     { model, pass }: Candidate,
     timeLeftMs: number,
   ): Promise<Attempt<T>> {

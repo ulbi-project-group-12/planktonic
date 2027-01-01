@@ -6,6 +6,7 @@
 // the chain does not ask the second. Nothing is retried. A call that has left cannot be taken back:
 // its answer is stored and shown. Settings too old to trust send nothing either, and the request
 // waits.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -179,6 +180,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     ),
     new AiModelChainRepository(prisma, openRouter),
     breaker,
+    ownProvidersStub(),
   );
   return new AiGenerateProcessor(
     rows,
@@ -188,8 +190,9 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     [
       {
         kind,
-        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
+        run: async ({ request, signal, deadlineAt, confirmAccess, countIn }) => {
           const { data, ...usage } = await chain.chat({
+            workspaceId: request.workspaceId,
             messages: [{ role: 'user', content: 'int-prompt-ul868' }],
             schema: z.object({ text: z.string() }),
             schemaName: 'answer',
@@ -197,6 +200,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
             askedAt: request.createdAt,
             deadlineAt,
             signal,
+            countIn,
             beforeSend: confirmAccess,
           });
           return { ...usage, result: { text: data.text, sufficient: true, citations: [] } };

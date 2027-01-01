@@ -9,6 +9,7 @@ import type { Job, Queue } from 'bullmq';
 import type { AiGateKey } from '@app/contracts';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
+import { standupSummaryJobId } from '../standups/standup-summary-job.js';
 import { AI_PRIORITY, type AiGenerateJob } from './ai-priority.js';
 import { wakeJob } from './gate-sleep.js';
 import { AI_CHAT_GATE_KEY, type AiSharedLimits, isRaised, ProviderGate } from './provider-gate.js';
@@ -90,6 +91,32 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
       key === 'chat:shared' ? [this.requests, this.summaries] : [this.requests, this.index];
     for (const queue of queues) woken += await wakeQueue(queue, key);
     return woken;
+  }
+
+  /**
+   * Wakes these requests and starts of standup summaries, whatever they sleep for (UL-950): their workspace has saved or removed its AI
+   * provider, so they may wait for the wrong one. Never throws: each asks again within 10 minutes.
+   */
+  async wakeWorkspace(waiting: {
+    requests: readonly string[];
+    /** By the tokens of the starts. */
+    summaries: readonly string[];
+  }): Promise<void> {
+    const summaries = waiting.summaries.map(standupSummaryJobId);
+    try {
+      for (const [queue, ids] of [
+        [this.requests, waiting.requests],
+        [this.summaries, summaries],
+      ] as const) {
+        for (const id of ids) {
+          const job = (await queue.getJob(id)) as Job | undefined;
+          if (job && job.attemptsStarted > job.attemptsMade) await wakeJob(job);
+        }
+      }
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`AI provider changed, but the waiting requests were not woken (${why})`);
+    }
   }
 
   private async wakeLine(): Promise<void> {

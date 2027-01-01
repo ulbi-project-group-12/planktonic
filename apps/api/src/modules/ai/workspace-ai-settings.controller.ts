@@ -20,8 +20,8 @@ import { WorkspaceAiSettingsService } from './workspace-ai-settings.service.js';
 
 const Unauthorized = HttpErrorResponse.pick({ statusCode: true, code: true, message: true });
 
-const STORED_ONLY =
-  'Only stored for now: AI requests of the workspace still go to the shared provider of the server.';
+const IN_USE =
+  'While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.';
 
 /** The own AI provider of a workspace (UL-537), for its owner and admins. */
 @Controller('workspaces/:slug/ai-settings')
@@ -33,7 +33,7 @@ export class WorkspaceAiSettingsController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'Get the own AI provider of a workspace, without its access key',
-    description: STORED_ONLY,
+    description: IN_USE,
     operationId: 'WorkspaceAiSettings_get',
   })
   @ApiZodResponse(200, 'AI settings', WorkspaceAiSettingsResponseSchema)
@@ -52,7 +52,7 @@ export class WorkspaceAiSettingsController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'Save the own AI provider of a workspace',
-    description: `${STORED_ONLY} Without \`apiKey\` the stored key stays, for the same \`baseUrl\` only.`,
+    description: `${IN_USE} Without \`apiKey\` the stored key stays, for the same \`baseUrl\` only.`,
     operationId: 'WorkspaceAiSettings_save',
   })
   @ApiZodResponse(200, 'Saved AI settings', WorkspaceAiSettingsResponseSchema)
