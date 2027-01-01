@@ -83,6 +83,21 @@ function standupRunHref(item: NotificationItem): string | undefined {
   return routes.projectStandupDay(workspaceSlug, projectKey, localDate);
 }
 
+const GITHUB_URL_PREFIX = 'https://github.com/';
+
+/** The pull request on GitHub. The address came from a webhook: no other site is opened. */
+function pullRequestHref(item: NotificationItem): string | undefined {
+  if (item.type !== 'review_requested') return undefined;
+  if (item.entityId !== item.pullRequest?.id) return undefined;
+  const { url } = item.pullRequest;
+  return isGithubHref(url) ? url : undefined;
+}
+
+/** Whether a link of `notificationHref` leaves the app, so it opens in a tab of its own. */
+export function isGithubHref(href: string): boolean {
+  return href.startsWith(GITHUB_URL_PREFIX);
+}
+
 /**
  * Where opening a notification leads (UL-344), or `undefined` when there is nothing safe to open.
  * `entityType` is checked first and exhaustively; `type` then decides where inside that object the
@@ -97,8 +112,7 @@ export function notificationHref(item: NotificationItem): string | undefined {
     case 'TASK':
       return taskHref(item);
     case 'PULL_REQUEST':
-      // The review-requested notification and its pull-request target are UL-346.
-      return undefined;
+      return pullRequestHref(item);
     case 'STANDUP_RUN':
       return standupRunHref(item);
     default: {

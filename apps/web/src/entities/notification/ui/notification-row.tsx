@@ -6,6 +6,8 @@ import { notificationView } from './notification-views';
 
 interface NotificationRowProps {
   item: NotificationItem;
+  /** For a control that is named by what the row says. */
+  id?: string;
   className?: string;
 }
 
@@ -13,7 +15,7 @@ interface NotificationRowProps {
  * One notification: the type's icon, its text and how long ago (UL-341). What each type shows
  * comes from `notificationViews`; an unknown type shows the fallback view.
  */
-export function NotificationRow({ item, className }: NotificationRowProps) {
+export function NotificationRow({ item, id, className }: NotificationRowProps) {
   const format = useFormatter();
   // A long-open list keeps "5 minutes ago" true.
   const now = useNow({ updateInterval: 60_000 });
@@ -22,7 +24,7 @@ export function NotificationRow({ item, className }: NotificationRowProps) {
   const createdAt = new Date(item.createdAt);
 
   return (
-    <div className={cn('flex w-full min-w-0 items-start gap-3', className)}>
+    <div id={id} className={cn('flex w-full min-w-0 items-start gap-3', className)}>
       <Icon className="mt-0.5 size-4 shrink-0 text-fg-muted" aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Typography as="span" size="body-s" className="wrap-anywhere">

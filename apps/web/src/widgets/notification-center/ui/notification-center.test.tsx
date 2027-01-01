@@ -11,7 +11,7 @@ import {
 } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
-import { type AppSocket } from '@/shared/api';
+import { type AppSocket, getNotificationListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -51,6 +51,7 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
     task: null,
+    pullRequest: null,
     ...overrides,
   };
 }
@@ -343,6 +344,103 @@ describe('NotificationCenter (UL-341)', () => {
     },
   );
 
+  const PR_URL = 'https://github.com/acme/web/pull/1346';
+  const reviewItem = (overrides: Partial<NotificationItem> = {}) =>
+    mention('00000000-0000-7000-8000-0000000000e1', {
+      type: 'review_requested',
+      entityType: 'PULL_REQUEST',
+      entityId: TASK,
+      payload: {},
+      message: null,
+      pullRequest: {
+        id: TASK,
+        number: 1346,
+        title: 'Fix {login}',
+        repository: 'acme/web',
+        url: PR_URL,
+      },
+      ...overrides,
+    });
+  const HIDDEN_REVIEW = { entityId: '', actor: null, pullRequest: null };
+
+  it.each([
+    [
+      'en',
+      {},
+      'Ann asked for your review of acme/web#1346: Fix {login}',
+      'opens GitHub in a new tab',
+    ],
+    [
+      'en',
+      { actor: null },
+      'You were asked for a review of acme/web#1346: Fix {login}',
+      'opens GitHub in a new tab',
+    ],
+    [
+      'ru',
+      {},
+      'Ann: нужно ваше ревью acme/web#1346 «Fix {login}»',
+      'откроется GitHub в новой вкладке',
+    ],
+    [
+      'ru',
+      { actor: null },
+      'Вас просят о ревью acme/web#1346 «Fix {login}»',
+      'откроется GitHub в новой вкладке',
+    ],
+  ] as const)(
+    'lists a review request (%s, %o) with a link that says it opens GitHub (UL-346)',
+    async (locale, overrides, text, opens) => {
+      serve({ items: [reviewItem(overrides)], nextCursor: null });
+      const user = userEvent.setup();
+      renderWithApi(<NotificationCenter />, { locale });
+      await user.click(screen.getByRole('button', { name: /^(Notifications|Уведомления)/ }));
+
+      const row = (await screen.findByText(text)).closest('a');
+      expect(row).toHaveAttribute('href', PR_URL);
+      expect(row).toHaveAttribute('target', '_blank');
+      expect(row).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(row).toHaveAccessibleName(expect.stringContaining(opens) as string);
+      expect(row?.querySelector('svg')).toHaveClass('lucide-git-pull-request');
+      // The button beside it reads the row and opens nothing.
+      const read = screen.getByRole('menuitem', { name: /^(Mark read|Отметить прочитанным)/ });
+      expect(read).toHaveAccessibleName(expect.stringContaining(text) as string);
+      expect(read).not.toHaveAccessibleName(expect.stringContaining(opens) as string);
+    },
+  );
+
+  it.each([
+    ['the reader no longer sees', HIDDEN_REVIEW],
+    ['of an older api, without the field', { pullRequest: undefined as unknown as null }],
+  ])('shows a review request %s without a link (UL-346)', async (_state, overrides) => {
+    serve({ items: [reviewItem(overrides)], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', {
+      name: /^A pull request you can no longer see/,
+    });
+    expect(row).not.toHaveAttribute('href');
+    expect(row).not.toHaveAccessibleName(/GitHub/);
+  });
+
+  it('opens no other site, whatever the address says (UL-346)', async () => {
+    const pullRequest = { ...reviewItem().pullRequest!, url: 'https://example.org/pull/1346' };
+    serve({ items: [reviewItem({ pullRequest })], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', { name: /^Ann asked for your review/ });
+    expect(row).not.toHaveAttribute('href');
+  });
+
+  it('keeps a link inside the app in this tab (UL-346)', async () => {
+    serve({ items: [taskItem('task_assigned')], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', { name: /^Ann assigned you/ });
+    expect(row).not.toHaveAttribute('target');
+    expect(row).not.toHaveAccessibleName(/GitHub/);
+  });
+
   async function expectAccessLossHidesRow({
     event,
     payload,
@@ -426,6 +524,20 @@ describe('NotificationCenter (UL-341)', () => {
       taskItem('task_assigned', { id: '00000000-0000-7000-8000-00000000010c' }),
       'Ann assigned you WEB-7: Fix {login}',
     ],
+    [
+      'a pull request by a channel',
+      CHANNEL_REMOVED_EVENT,
+      { channelIds: [CHANNEL] },
+      reviewItem(),
+      'Ann asked for your review of acme/web#1346: Fix {login}',
+    ],
+    [
+      'a pull request by a project',
+      PROJECT_REMOVED_EVENT,
+      { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      reviewItem(),
+      'Ann asked for your review of acme/web#1346: Fix {login}',
+    ],
   ])(
     'keeps the names of %s hidden when the reread fails and a read event follows (UL-1043)',
     async (_case, event, payload, visible, visibleText) => {
@@ -451,6 +563,36 @@ describe('NotificationCenter (UL-341)', () => {
       }
     },
   );
+
+  it('opens without the names of a lost pull request while the reread is slow (UL-346)', async () => {
+    serve({ items: [reviewItem()], nextCursor: null });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText(/^Ann asked for your review/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    const access = accessEvents(queryClient);
+    try {
+      const held = holdAnswer(() => HttpResponse.json({ items: [], nextCursor: null }));
+      server.use(http.get('*/api/notifications', held.handler));
+      access.emit(PROJECT_REMOVED_EVENT, {
+        workspaceSlug: 'team',
+        projectKey: 'WEB',
+        removedAt: '2026-12-28T10:00:00.000Z',
+      });
+      await held.asked;
+      await user.click(screen.getByRole('button', { name: 'Notifications' }));
+
+      const row = await screen.findByRole('menuitem', {
+        name: /^A pull request you can no longer see/,
+      });
+      expect(row).not.toHaveAttribute('href');
+      expect(document.body).not.toHaveTextContent(/acme|1346/);
+      held.answer();
+    } finally {
+      access.stop();
+    }
+  });
 
   it('reads the older page after a reread that is still running (UL-1043)', async () => {
     const visible = mention('00000000-0000-7000-8000-00000000010d');
@@ -593,15 +735,24 @@ describe('NotificationCenter (UL-341)', () => {
       // JSON leaves an undefined field out.
       ...item,
       task: undefined,
+      pullRequest: undefined,
       id: `00000000-0000-7000-8000-0000000000f${String(index)}`,
     }));
     serve({ items: old as unknown as NotificationItem[], nextCursor: null });
-    await openCenter();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
 
     const rows = await screen.findAllByRole('menuitem', { name: /^A task you can no longer see/ });
     expect(rows).toHaveLength(3);
     for (const row of rows) expect(row).not.toHaveAttribute('href');
     expect(screen.getByRole('menuitem', { name: /^Ann mentioned you/ })).toHaveAttribute('href');
+    const data = queryClient.getQueryData<{ pages: { items: unknown[] }[] }>(
+      getNotificationListQueryKey(),
+    );
+    expect(data?.pages[0]?.items).toEqual(
+      old.map(() => expect.objectContaining({ task: null, pullRequest: null }) as unknown),
+    );
   });
 
   it('keeps the link of a deadline row whose payload it cannot read (UL-345)', async () => {
@@ -728,8 +879,14 @@ describe('NotificationCenter (UL-341)', () => {
       );
     });
 
-    it('marks a linked row read when it is selected from the keyboard', async () => {
-      const item = mention('00000000-0000-7000-8000-000000000106');
+    it('marks a review request read when opened', async () => {
+      await expectClickReads(reviewItem(), /^Ann asked for your review/, PR_URL);
+    });
+
+    it.each([
+      ['a mention', mention('00000000-0000-7000-8000-000000000106'), /^Ann mentioned you/],
+      ['a review request', reviewItem(), /^Ann asked for your review/],
+    ])('marks %s read when it is selected from the keyboard', async (_kind, item, name) => {
       const reads: string[] = [];
       server.use(
         http.patch('*/api/notifications/:id/read', ({ params }) => {
@@ -739,7 +896,7 @@ describe('NotificationCenter (UL-341)', () => {
       );
       serve({ items: [item], nextCursor: null });
       const user = await openCenter();
-      const row = await screen.findByRole('menuitem', { name: /^Ann mentioned you/ });
+      const row = await screen.findByRole('menuitem', { name });
 
       for (let step = 0; step < 6 && document.activeElement !== row; step += 1) {
         await user.keyboard('{ArrowDown}');
@@ -752,12 +909,18 @@ describe('NotificationCenter (UL-341)', () => {
       });
     });
 
+    const asMention = [
+      mention('00000000-0000-7000-8000-000000000108'),
+      /^Ann mentioned you/,
+    ] as const;
+    const asReview = [reviewItem(), /^Ann asked for your review/] as const;
     it.each([
-      ['a middle click', '[MouseMiddle]', 1],
-      ['a click with Cmd', '{Meta>}[MouseLeft]{/Meta}', 1],
-      ['a right click', '[MouseRight]', 0],
-    ])('sends %s as %s: %i read(s)', async (_, keys, count) => {
-      const item = mention('00000000-0000-7000-8000-000000000108');
+      ['a middle click', '[MouseMiddle]', 1, ...asMention],
+      ['a click with Cmd', '{Meta>}[MouseLeft]{/Meta}', 1, ...asMention],
+      ['a right click', '[MouseRight]', 0, ...asMention],
+      ['a middle click on a review request', '[MouseMiddle]', 1, ...asReview],
+      ['a right click on a review request', '[MouseRight]', 0, ...asReview],
+    ])('sends %s as %s: %i read(s)', async (_, keys, count, item, name) => {
       const reads: string[] = [];
       server.use(
         http.patch('*/api/notifications/:id/read', ({ params }) => {
@@ -767,7 +930,7 @@ describe('NotificationCenter (UL-341)', () => {
       );
       serve({ items: [item], nextCursor: null });
       const user = await openCenter();
-      const row = await screen.findByRole('menuitem', { name: /^Ann mentioned you/ });
+      const row = await screen.findByRole('menuitem', { name });
 
       await withoutAnchorNavigation(async () => {
         const [press = '', ...rest] = keys.split(/(?=\[)/);

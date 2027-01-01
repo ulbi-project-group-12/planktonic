@@ -818,6 +818,17 @@ applied twice, as long as the pull request has a record. Exceptions are named be
   makes several events; if one of them takes a request back and an older one arrives after it, the
   request shows until the next event. Teams are not stored.
 
+**The notification of a review request** (UL-346, `review-request-notifications.repository.ts`). An
+event `review_requested` for a person writes one `review_requested` notification for the member whose
+linked account has that numeric id, as the last step of the event's transaction, after every lock of
+the handler. It reads the requests as they are after the event, so the order of events does not
+matter, and it runs for an event older than the record too. The dedupe key
+`review:<pullRequestId>:<headSha>` absorbs redeliveries and retries. The row keeps ids only; who
+sees the repository is asked before it is written and at every read. The rules:
+[docs/notifications.md](../../docs/notifications.md#review_requested). `notification:new` goes out
+after the commit. A worker from before UL-346 would finish such an event without the notification,
+hence step 13 of `GITHUB_EVENT_STEPS`.
+
 At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
 failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
 

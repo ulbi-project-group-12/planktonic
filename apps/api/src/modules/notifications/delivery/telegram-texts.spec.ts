@@ -101,6 +101,16 @@ describe('the Telegram text of the other types', () => {
       'Задача WEB-1 заблокирована: Ship it',
     ],
     [
+      { type: 'review_requested', actor: 'Ann', name: 'acme/web#2', title: 'Ship\nit' },
+      'Ann asked for your review of acme/web#2: Ship it',
+      'Ann: нужно ваше ревью acme/web#2: Ship it',
+    ],
+    [
+      { type: 'review_requested', actor: null, name: 'acme/web#2', title: 'Ship it' },
+      'You were asked for a review of acme/web#2: Ship it',
+      'Вас просят о ревью acme/web#2: Ship it',
+    ],
+    [
       { type: 'standup_reminder', project: 'WEB', localDate: '2026-12-31' },
       'Time to fill in the standup: WEB, December 31, 2026',
       'Пора заполнить стендап: WEB, 31 декабря 2026 г.',

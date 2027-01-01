@@ -4,7 +4,7 @@ export {
   applyNotificationRead,
   useNotificationEvents,
 } from './model/notification-events';
-export { notificationHref } from './model/notification-href';
+export { isGithubHref, notificationHref } from './model/notification-href';
 export { NotificationRow } from './ui/notification-row';
 export {
   fallbackNotificationView,

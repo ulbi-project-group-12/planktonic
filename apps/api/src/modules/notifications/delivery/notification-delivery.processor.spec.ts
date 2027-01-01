@@ -170,7 +170,7 @@ describe('a new notification (UL-356)', () => {
     ['without a bot', { enabled: false }],
     ['that is gone', { row: null }],
     ['of a type for the center only', { row: { ...stored, type: 'thread_replies' } }],
-    ['of a type without a text', { row: { ...stored, type: 'review_requested' } }],
+    ['of a type this worker does not know', { row: { ...stored, type: 'something_new' } }],
     ['that was read already', { row: { ...stored, readAt: new Date() } }],
     [
       'of a person without a chat',

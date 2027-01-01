@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureBody } from '../../../../test/fixtures/github-webhooks/send.js';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
 import type { AutomaticMovesRepository } from './automatic-moves.repository.js';
+import type {
+  CommittedNotification,
+  NotificationEventsService,
+} from '../../notifications/notification-events.service.js';
 import { type GithubDelivery, GithubDeliveryIgnored } from '../github-events.js';
 import type { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestEventsHandler } from './pull-request-events.handler.js';
@@ -30,6 +34,7 @@ function setup(
   dropped = 0,
   noColumn = false,
   retryOf: Date | null = null,
+  notified: CommittedNotification | null = null,
 ) {
   const links = { driving: [], newlyDriving: [], changed: ['task'], dropped };
   const applyEvent = vi.fn(() =>
@@ -45,6 +50,7 @@ function setup(
             beforeConnection: false,
             links,
             moves: { moved: ['task-1'], noColumn },
+            notified,
           },
     ),
   );
@@ -58,8 +64,18 @@ function setup(
   const changed = vi.fn(() => Promise.resolve());
   const allChanged = vi.fn(() => Promise.resolve());
   const tasks = { changed, allChanged } as unknown as TaskPullRequestsNotifier;
+  const publishNew = vi.fn(() => Promise.resolve());
+  const notifications = { publishNew } as unknown as NotificationEventsService;
   return {
-    handler: new PullRequestEventsHandler(repository, moves, messages, realtime, tasks),
+    handler: new PullRequestEventsHandler(
+      repository,
+      moves,
+      messages,
+      realtime,
+      tasks,
+      notifications,
+    ),
+    publishNew,
     changed,
     allChanged,
     applyEvent,
@@ -114,6 +130,38 @@ describe('PullRequestEventsHandler', () => {
     expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: null }));
     await handler.handle({ ...delivery(), action: 'review_request_removed', payload });
     expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: 5346n }));
+  });
+
+  it('hands over who asks whom only for a request to a person (UL-346)', async () => {
+    const { handler, applyEvent } = setup();
+    const payload = JSON.parse(
+      fixtureBody('pull-request-review-requested').toString('utf8'),
+    ) as Record<string, unknown>;
+    const asks = (reviewRequest: unknown) => {
+      expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ reviewRequest }));
+    };
+    const event = { ...delivery(), action: 'review_requested' };
+    await handler.handle({ ...event, payload });
+    asks({ reviewerId: 5346n, senderId: 21031067n });
+    await handler.handle({ ...event, payload: { ...payload, sender: null } });
+    asks({ reviewerId: 5346n, senderId: null });
+    const team = { ...payload, requested_reviewer: undefined, requested_team: { id: 1 } };
+    await handler.handle({ ...event, payload: team });
+    asks(null);
+    await handler.handle({ ...event, action: 'review_request_removed', payload });
+    asks(null);
+  });
+
+  it('announces a new notification before anything that can end the attempt (UL-346)', async () => {
+    const notified = { userId: 'rita', dedupeKey: 'review:record:sha' };
+    const { handler, publishNew, findMovedTasks } = setup(true, 0, false, null, notified);
+    findMovedTasks.mockRejectedValueOnce(new Error('unreachable'));
+    await expect(handler.handle(delivery())).rejects.toThrow();
+    expect(publishNew).toHaveBeenCalledExactlyOnceWith([notified]);
+
+    const silent = setup();
+    await silent.handler.handle(delivery());
+    expect(silent.publishNew).not.toHaveBeenCalled();
   });
 
   it('hands over when the pull request was created, not when it changed', async () => {
@@ -225,7 +273,7 @@ describe('PullRequestEventsHandler', () => {
     await setup(true, 7, true).handler.handle(delivery());
     expect(lines).toEqual([
       'GitHub delivery delivery-1: pull request 2 of repository 186853002, opened, applied, ' +
-        'task links changed: 1, tasks moved: 1',
+        'task links changed: 1, tasks moved: 1, reviewer notified: false',
       'GitHub delivery delivery-1: project project-1 has no column to move the tasks to',
       'GitHub delivery delivery-1: pull request 2 of repository 186853002 names too many tasks, ' +
         '7 not linked',

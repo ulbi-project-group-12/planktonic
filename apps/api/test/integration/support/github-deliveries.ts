@@ -34,6 +34,12 @@ import {
 } from '../../../src/modules/github/pull-requests/pull-requests.repository.js';
 import { TaskPullRequestsNotifier } from '../../../src/modules/github/pull-requests/task-pull-requests.notifier.js';
 import { TaskPullRequestsRepository } from '../../../src/modules/github/pull-requests/task-pull-requests.repository.js';
+import { ReviewRequestNotificationsRepository } from '../../../src/modules/github/pull-requests/review-request-notifications.repository.js';
+import { NotificationCenterService } from '../../../src/modules/notifications/notification-center.service.js';
+import { NotificationEventsService } from '../../../src/modules/notifications/notification-events.service.js';
+import { NotificationLevelRepository } from '../../../src/modules/notifications/notification-level.repository.js';
+import { NotificationService } from '../../../src/modules/notifications/notification.service.js';
+import { NotificationsRepository } from '../../../src/modules/notifications/notifications.repository.js';
 import { fixtureBody } from '../../fixtures/github-webhooks/send.js';
 import { waitingOn } from './locks.js';
 import type { Stand } from './stand.js';
@@ -56,6 +62,8 @@ export interface Change {
   pr?: Record<string, unknown>;
   /** Whom `review_requested` or `review_request_removed` is about. */
   reviewer?: number;
+  /** Who sends the event; the account of the fixture otherwise. */
+  sender?: number;
 }
 
 /** A `submitted` or `dismissed` review; user 7 reviews and `at` is the second it was submitted in. */
@@ -144,6 +152,13 @@ export interface Signalled {
   payload: unknown;
 }
 
+/** An event sent to one room. */
+export interface Live {
+  room: string;
+  event: string;
+  payload: unknown;
+}
+
 /** Call it after `useStand`: it builds the processor anew before each test. */
 export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
@@ -156,6 +171,7 @@ export function useGithubDeliveries(stand: Stand) {
   const published: Published[] = [];
   const announced: Announced[] = [];
   const signalled: Signalled[] = [];
+  const live: Live[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
@@ -166,6 +182,7 @@ export function useGithubDeliveries(stand: Stand) {
     published.length = 0;
     announced.length = 0;
     signalled.length = 0;
+    live.length = 0;
     const counted = (count: () => void) =>
       ({
         $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
@@ -174,9 +191,16 @@ export function useGithubDeliveries(stand: Stand) {
         },
       }) as unknown as PrismaService;
     const counting = counted(() => (transactions += 1));
+    const access = stand.apps[0]!.get(AccessService);
+    const outbox = new OutboxService(new OutboxRepository(counting));
+    const notifications = new NotificationsRepository(prisma);
     const repository = new PullRequestsRepository(
       counting,
-      new OutboxService(new OutboxRepository(counting)),
+      outbox,
+      new ReviewRequestNotificationsRepository(
+        access,
+        new NotificationService(notifications, new NotificationLevelRepository(prisma), outbox),
+      ),
     );
     const applyEvent = repository.applyEvent.bind(repository);
     repository.applyEvent = async (event) => {
@@ -201,6 +225,9 @@ export function useGithubDeliveries(stand: Stand) {
       publishToUsers: (userIds: readonly string[], event: string, payload: unknown) => {
         signalled.push({ userIds, event, payload });
       },
+      publish: (room: string, event: string, payload: unknown) => {
+        live.push({ room, event, payload });
+      },
     } as unknown as RealtimePublisher;
     const messages = new PullRequestMessageService(
       new PullRequestMessageRepository(counted(() => (messageTransactions += 1))),
@@ -208,7 +235,7 @@ export function useGithubDeliveries(stand: Stand) {
     );
     const tasks = new TaskPullRequestsNotifier(
       new TaskPullRequestsRepository(prisma),
-      stand.apps[0]!.get(AccessService),
+      access,
       realtime,
     );
     const handlers: Record<string, GithubEventHandler> = {
@@ -218,6 +245,11 @@ export function useGithubDeliveries(stand: Stand) {
         messages,
         realtime,
         tasks,
+        new NotificationEventsService(
+          new NotificationCenterService(notifications, access, realtime),
+          notifications,
+          realtime,
+        ),
       ),
       pull_request_review: new PullRequestReviewHandler(statuses, messages, tasks),
       check_suite: new CheckSuiteHandler(statuses, messages, tasks),
@@ -245,7 +277,13 @@ export function useGithubDeliveries(stand: Stand) {
     });
     const reviewer =
       change.reviewer === undefined ? {} : { requested_reviewer: { id: change.reviewer } };
-    return insert('pull_request', action, { ...payload, ...reviewer }, change.installationId);
+    const sender = change.sender === undefined ? {} : { sender: { id: change.sender } };
+    return insert(
+      'pull_request',
+      action,
+      { ...payload, ...reviewer, ...sender },
+      change.installationId,
+    );
   }
 
   async function insert(
@@ -373,6 +411,8 @@ export function useGithubDeliveries(stand: Stand) {
     announced: () => announced,
     /** What was sent to people by name in this test so far (UL-333). */
     signalled: () => signalled,
+    /** What was sent to a room in this test so far: new notifications (UL-346). */
+    live: () => live,
     /** What the last event did. */
     lastApplied: () => applied.at(-1) ?? null,
   };

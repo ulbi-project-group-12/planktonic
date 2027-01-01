@@ -12,5 +12,7 @@ export interface TelegramNotificationsCopy {
   taskAssigned: (actor: string | null, key: string, title: string) => string;
   taskBlocked: (key: string, title: string) => string;
   taskDueSoon: (key: string, title: string, due: string) => string;
+  /** `actor` is null when who asked is not known here; `name` is `owner/repository#number`. */
+  reviewRequested: (actor: string | null, name: string, title: string) => string;
   standupReminder: (project: string, date: string) => string;
 }

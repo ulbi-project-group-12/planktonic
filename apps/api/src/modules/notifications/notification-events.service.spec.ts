@@ -34,6 +34,7 @@ function item(id: string): NotificationItem {
     actor: null,
     message: null,
     task: null,
+    pullRequest: null,
   };
 }
 

@@ -7,6 +7,7 @@
 import type { NotificationList200ItemsItemActor } from './notificationList200ItemsItemActor';
 import type { NotificationList200ItemsItemMessage } from './notificationList200ItemsItemMessage';
 import type { NotificationList200ItemsItemPayload } from './notificationList200ItemsItemPayload';
+import type { NotificationList200ItemsItemPullRequest } from './notificationList200ItemsItemPullRequest';
 import type { NotificationList200ItemsItemTask } from './notificationList200ItemsItemTask';
 
 export type NotificationList200ItemsItem = {
@@ -31,4 +32,6 @@ export type NotificationList200ItemsItem = {
   message: NotificationList200ItemsItemMessage;
   /** @nullable */
   task: NotificationList200ItemsItemTask;
+  /** @nullable */
+  pullRequest: NotificationList200ItemsItemPullRequest;
 };

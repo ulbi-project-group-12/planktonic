@@ -35,9 +35,10 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * 6: the automatic move to done (UL-327). 7: the way back from review (UL-328).
  * 8: the message in the notification channel (UL-330). 9: its updates, also by reviews and checks
  * (UL-331). 10: the move to review on a review request (UL-204). 11: the signal to the open tasks
- * (UL-333). 12: the first event of a pull request linked by hand (UL-334).
+ * (UL-333). 12: the first event of a pull request linked by hand (UL-334). 13: the notification of a
+ * review request (UL-346).
  */
-export const GITHUB_EVENT_STEPS = 12;
+export const GITHUB_EVENT_STEPS = 13;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {

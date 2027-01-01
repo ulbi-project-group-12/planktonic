@@ -4,9 +4,12 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
 import { getNotificationListQueryKey, notificationList } from '@/shared/api';
 
-/** A page as an api older than this client sends it: rows without the `task` field. */
+/** The fields an api older than this client leaves out of a row. */
+type NewerField = 'task' | 'pullRequest';
+
+/** A page as such an api sends it. */
 type ReceivedPage = Omit<ListNotificationsResponse, 'items'> & {
-  items: (Omit<NotificationItem, 'task'> & Partial<Pick<NotificationItem, 'task'>>)[];
+  items: (Omit<NotificationItem, NewerField> & Partial<Pick<NotificationItem, NewerField>>)[];
 };
 
 /**
@@ -21,7 +24,14 @@ async function readPage(
   const page = (await notificationList(cursor === undefined ? {} : { cursor }, {
     signal,
   })) as ReceivedPage;
-  return { ...page, items: page.items.map((item) => ({ ...item, task: item.task ?? null })) };
+  return {
+    ...page,
+    items: page.items.map((item) => ({
+      ...item,
+      task: item.task ?? null,
+      pullRequest: item.pullRequest ?? null,
+    })),
+  };
 }
 
 /**

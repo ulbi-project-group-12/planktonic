@@ -19857,6 +19857,16 @@ export const getNotificationListResponseMock = (
       },
       null,
     ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        repository: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+      null,
+    ]),
   })),
   nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
   ...overrideResponse,
@@ -19907,6 +19917,16 @@ export const getNotificationListResponseMock200 = (
         title: faker.string.alpha({ length: { min: 10, max: 20 } }),
         projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
         workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+      null,
+    ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        repository: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.string.alpha({ length: { min: 10, max: 20 } }),
       },
       null,
     ]),

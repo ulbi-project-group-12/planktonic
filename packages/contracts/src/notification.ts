@@ -188,14 +188,31 @@ export const NotificationTask = z.object({
 
 export type NotificationTask = z.infer<typeof NotificationTask>;
 
+/**
+ * The pull request a `PULL_REQUEST` notification points at, as it is when the list is read (UL-346).
+ * `null` when its repository is not connected any more or the caller may not see it now
+ * (ADR-0011): the row stays, but names nothing, not even the id.
+ */
+export const NotificationPullRequest = z.object({
+  id: z.uuid(),
+  number: z.number().int().positive(),
+  title: z.string(),
+  /** The repository on GitHub, `owner/name`. */
+  repository: z.string(),
+  /** Its page on GitHub. A client opens it only when it starts with `https://github.com/`. */
+  url: z.string(),
+});
+
+export type NotificationPullRequest = z.infer<typeof NotificationPullRequest>;
+
 export const NotificationItem = z.object({
   id: z.uuid(),
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
   type: z.string(),
   entityType: z.string(),
   /**
-   * Empty for a `MESSAGE` row whose `message` is `null`, and for a `STANDUP_RUN` row of a project
-   * the caller cannot read now.
+   * Empty for a `MESSAGE` row whose `message` is `null`, for a `PULL_REQUEST` row whose `pullRequest`
+   * is `null`, and for a `STANDUP_RUN` row of a project the caller cannot read now.
    */
   entityId: z.string(),
   /** The type's own fields (for `mention`, `MentionNotificationPayload`). */
@@ -212,6 +229,8 @@ export const NotificationItem = z.object({
    * at all (a rolled back release): the same as `null`.
    */
   task: NotificationTask.nullable().default(null),
+  /** Always `null` for a row that is not about a pull request; left out by an older server. */
+  pullRequest: NotificationPullRequest.nullable().default(null),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItem>;

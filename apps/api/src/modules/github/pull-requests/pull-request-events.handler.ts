@@ -2,6 +2,7 @@ import { TASK_MOVED_EVENT, TASK_UPDATED_EVENT, WorkspaceSlug } from '@app/contra
 import { Injectable, Logger } from '@nestjs/common';
 import { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
 import { taskMovedPayload, taskUpdatedPayload } from '../../tasks/task-realtime-payloads.js';
+import { NotificationEventsService } from '../../notifications/notification-events.service.js';
 import {
   type GithubDelivery,
   GithubDeliveryIgnored,
@@ -22,10 +23,11 @@ import { withoutValues } from './without-values.js';
 
 /**
  * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
- * a review (UL-323) current, moves the tasks (UL-326, UL-327, UL-328) and keeps its message current
- * (UL-330, UL-331). The route has checked the signature; the event is ours when its repository and its installation
- * are those of one connection. Safe to run again for one delivery: the same event leaves the same
- * record, moves a task once, tells the open boards again and leaves one message.
+ * a review (UL-323) current, moves the tasks (UL-326, UL-327, UL-328), tells who is asked for a
+ * review (UL-346) and keeps its message current (UL-330, UL-331). The route has checked the
+ * signature; the event is ours when its repository and its installation are those of one
+ * connection. Safe to run again for one delivery: the same event leaves the same record, moves a
+ * task once, tells the open boards again and leaves one notification and one message.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */
@@ -40,6 +42,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     private readonly messages: PullRequestMessageService,
     private readonly realtime: RealtimePublisher,
     private readonly tasks: TaskPullRequestsNotifier,
+    private readonly notifications: NotificationEventsService,
   ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
@@ -47,6 +50,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     const { repository, pull_request: pr } = event;
     if (installationId === null) throw new GithubDeliveryIgnored('no installation');
 
+    const reviewer = event.requested_reviewer?.id ?? null;
     const result = await withoutValues(() =>
       this.pullRequests.applyEvent({
         deliveryId,
@@ -62,10 +66,15 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         body: pr.body ?? null,
         requestedReviewers: requestedReviewersOf(event),
         reviewPending: reviewPendingOf(event),
-        unrequested:
-          action === 'review_request_removed' ? (event.requested_reviewer?.id ?? null) : null,
+        unrequested: action === 'review_request_removed' ? reviewer : null,
+        reviewRequest:
+          action === 'review_requested' && reviewer !== null
+            ? { reviewerId: reviewer, senderId: event.sender?.id ?? null }
+            : null,
       }),
     );
+    // First, and it never throws: the next attempt finds the notification written and is silent.
+    if (result?.notified) await this.notifications.publishNew([result.notified]);
     // Before anything ends this attempt: an earlier one can have moved a task and failed after its
     // commit, whatever became of the connection since.
     await this.publishMoves(deliveryId);
@@ -76,7 +85,8 @@ export class PullRequestEventsHandler implements GithubEventHandler {
       `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
         `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}, ` +
         `task links changed: ${String(result.links?.changed.length ?? 0)}, ` +
-        `tasks moved: ${String(result.moves?.moved.length ?? 0)}`,
+        `tasks moved: ${String(result.moves?.moved.length ?? 0)}, ` +
+        `reviewer notified: ${String(result.notified !== null)}`,
     );
     if (result.moves?.noColumn) {
       this.logger.warn(

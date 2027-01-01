@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { NotificationDeliveryState } from '../../../generated/prisma/enums.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { GITHUB_PROVIDER } from '../../auth/github/github.repository.js';
 import { findMentionNames } from '../../messages/mention-names.repository.js';
 import type { DeliveryPlan } from '../quiet-time.js';
 import {
@@ -341,6 +342,35 @@ export class NotificationDeliveryRepository {
         },
       },
     });
+  }
+
+  /**
+   * A pull request, and whether the person is asked for its review now, by their linked account.
+   * Not an access check: who sees `projectRepoId` is for `AccessService.canSeeRepo` to say.
+   */
+  async findPullRequest(id: string, userId: string) {
+    const account = await this.prisma.externalAccount.findUnique({
+      where: { userId_provider: { userId, provider: GITHUB_PROVIDER } },
+      select: { providerAccountId: true },
+    });
+    const found = await this.prisma.pullRequest.findUnique({
+      where: { id },
+      select: {
+        number: true,
+        title: true,
+        url: true,
+        state: true,
+        projectRepoId: true,
+        projectRepo: { select: { fullName: true } },
+        reviewRequests: { select: { githubUserId: true } },
+      },
+    });
+    if (found === null) return null;
+    const { reviewRequests, ...pullRequest } = found;
+    const isAsked = reviewRequests.some(
+      ({ githubUserId }) => String(githubUserId) === account?.providerAccountId,
+    );
+    return { ...pullRequest, isAsked };
   }
 
   findStandupRun(id: string) {
