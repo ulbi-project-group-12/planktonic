@@ -78,7 +78,8 @@ const AI_POLL_MAX_INTERVAL_MS = 15_000;
 const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
 /**
  * Failed reads in a row after which the panel says so, unless an event came between them, and lets
- * go of a finished answer, unless it is only hidden until a read succeeds. Those of a `429` count too: nobody has confirmed the answer either way.
+ * go of a finished answer; one already hidden after a reconnect stays hidden in its place. Those of a
+ * `429` count too: nobody has confirmed the answer either way.
  */
 const AI_POLL_FAILURES_SHOWN = 3;
 
