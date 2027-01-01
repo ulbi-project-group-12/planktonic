@@ -64,6 +64,7 @@ const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/ru
 const PINS_KEY = /^\/api\/channels\/[^/]+\/pins$/;
 const TASK_LIST_KEY =
   /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/(?:tasks|board|decisions|tasks\/[^/]+\/events)$/;
+const FEED_KEY = /^\/api\/channels\/[^/]+\/messages$/;
 const THREAD_KEY = /^\/api\/channels\/([^/]+)\/messages\/[^/]+\/replies$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
@@ -109,7 +110,7 @@ function isListOfChannelRows(query: Query, workspaceSlug?: string): boolean {
 /**
  * The lists that show nothing of before a connect once their reread has failed or is late (UL-1115):
  * each may hold what the person has lost since. Only lists, whose screens can do without the data:
- * a page with an open form (a task card, a channel, a standup day) would lose the typed text with it.
+ * a page with an open form would lose the typed text with it (`isUnconfirmedPage`).
  */
 function isUnconfirmedList(query: Query): boolean {
   const key = firstKey(query);
@@ -123,6 +124,16 @@ function isUnconfirmedList(query: Query): boolean {
     CHANNEL_MEMBERS_KEY.test(key) ||
     PINS_KEY.test(key)
   );
+}
+
+/**
+ * The same for pages with a text field (UL-1120): their data stays in the cache, and the page hides
+ * it. The channel, its feed, which answers for a window of older messages too, and its threads.
+ */
+function isUnconfirmedPage(query: Query): boolean {
+  const key = firstKey(query);
+  // `threadQueryKey` of the channel page: `['thread', channelId, rootId]`.
+  return CHANNEL_DETAIL_KEY.test(key) || FEED_KEY.test(key) || key === 'thread';
 }
 
 /**
@@ -920,7 +931,8 @@ function invalidateChannelAccessQueries(
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
  * While subscribed, a query the server refuses loses its data (`accessRefusals`), and the lists read
- * before a catch-up lose theirs when it cannot read them again (`isUnconfirmedList`).
+ * before a catch-up lose theirs when it cannot read them again (`isUnconfirmedList`). A page with a
+ * text field hides it instead (`isUnconfirmedPage`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -955,6 +967,7 @@ export function subscribeToChannelAccess(
       void runCatchUp(() => counted(() => apply(queryClient, payload)));
     };
   const lists = keepUnconfirmedDataOut(queryClient, { covers: isUnconfirmedList });
+  const pages = keepUnconfirmedDataOut(queryClient, { covers: isUnconfirmedPage, keepsData: true });
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
@@ -976,8 +989,10 @@ export function subscribeToChannelAccess(
       missedEvents = false;
       firstConnect = false;
       // First: it also ends the reads in flight, whose answers confirm nothing.
-      if (refetchProjects) lists.doubt();
-      else lists.heard();
+      if (refetchProjects) {
+        lists.doubt();
+        pages.doubt();
+      } else lists.heard();
       return invalidateChannelAccessQueries(queryClient, refetchProjects, skipRefused);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
@@ -997,6 +1012,7 @@ export function subscribeToChannelAccess(
     unregisterCatchUp();
     stopDropping();
     lists.stop();
+    pages.stop();
     // The next subscription may belong to another account.
     lastAddedAt.delete(queryClient);
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
