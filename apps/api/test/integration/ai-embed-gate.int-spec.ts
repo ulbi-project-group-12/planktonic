@@ -165,5 +165,8 @@ it('pauses its key after a 429, keeps the reservation and leaves chat alone', as
 
   expect(fake.requests).toHaveLength(1);
   expect(await counters(AI_EMBED_GATE_KEY)).toEqual({ day: 100, background: 0, minute: 1 });
-  expect(await gate.peek(AI_CHAT_GATE_KEY, INTERACTIVE)).toEqual({ allowed: true });
+  expect(await gate.peek(AI_CHAT_GATE_KEY, INTERACTIVE)).toEqual({
+    allowed: true,
+    room: { left: 3, nextWindowInMs: expect.any(Number) as number },
+  });
 });

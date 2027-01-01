@@ -89,6 +89,7 @@ function job(
     embedder,
     settingsStub({ 'ai.enabled': enabled }),
     new MetricsService(),
+    gate,
   );
   const fakeJob = { name, data, updateData: () => Promise.resolve() };
   return processor.process(fakeJob as unknown as Job<Record<string, string>>);

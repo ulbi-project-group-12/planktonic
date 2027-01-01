@@ -8,8 +8,10 @@ import { SettingsService } from '../../../core/settings/settings.service.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from '../ai-switch.js';
+import { sleepAtGate } from '../gate-sleep.js';
 import {
   AI_EMBED_GATE_KEY,
+  ProviderGate,
   ProviderGateBusyError,
   type ProviderGateReason,
 } from '../provider-gate.js';
@@ -35,7 +37,8 @@ const SETTINGS_WAIT_MS = 5_000;
  * - The switch is asked again right before every call. When the settings were not read within the
  *   last minute (ADR-0007), nothing more is sent: the job waits in the delayed set, spends no
  *   attempt and goes on where it was.
- * - While the provider gate is closed the job moves to the delayed set and spends no attempt.
+ * - While the provider gate is closed the job moves to the delayed set and spends no attempt, until
+ *   the gate opens or is released (`AiGateWaiters`).
  * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
  *   the next one would be billed for the same result.
  *
@@ -54,6 +57,7 @@ export class AiIndexProcessor extends QueueProcessor {
     private readonly embedder: AiEmbedder,
     private readonly settings: SettingsService,
     private readonly metrics: MetricsService,
+    private readonly gate: ProviderGate,
   ) {
     super();
     this.handlers = new Map(handlers.map((handler) => [handler.job, handler]));
@@ -68,6 +72,8 @@ export class AiIndexProcessor extends QueueProcessor {
     const handler = this.handlers.get(job.name);
     if (!handler) throw new UnrecoverableError(`AI index: no handler for the job ${job.name}`);
 
+    // Before the gate is asked: a release after this is then seen once the job sleeps.
+    const epoch = await this.gate.epoch();
     let result: AiIndexResult;
     try {
       result = await handler.run({
@@ -83,7 +89,10 @@ export class AiIndexProcessor extends QueueProcessor {
     } catch (error) {
       if (error instanceof ProviderGateBusyError) {
         const jitter = Math.floor(Math.random() * DELAY_JITTER_MS);
-        return await this.delay(job, token, error.retryInMs + jitter, error.reason);
+        return await this.delay(job, token, error.retryInMs + jitter, {
+          reason: error.reason,
+          epoch,
+        });
       }
       if (error instanceof AiSwitchUnknownError) return await this.waitForSettings(job, token);
       if (isPermanent(error)) throw new UnrecoverableError(error.message);
@@ -104,11 +113,11 @@ export class AiIndexProcessor extends QueueProcessor {
     job: Job,
     token: string | undefined,
     ms: number,
-    gateReason?: ProviderGateReason,
+    closed?: { reason: ProviderGateReason; epoch: string | null },
   ): Promise<never> {
-    await job.moveToDelayed(Date.now() + ms, token);
-    if (gateReason) {
-      this.metrics.aiGateDelayed.inc({ key: AI_EMBED_GATE_KEY, reason: gateReason });
+    await sleepAtGate(job, token, Date.now() + ms, this.gate, closed?.epoch ?? null);
+    if (closed) {
+      this.metrics.aiGateDelayed.inc({ key: AI_EMBED_GATE_KEY, reason: closed.reason });
     }
     throw new DelayedError();
   }

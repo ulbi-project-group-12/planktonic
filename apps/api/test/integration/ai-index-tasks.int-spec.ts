@@ -79,6 +79,7 @@ function job(data: Data): Promise<AiIndexResult> {
     embedder,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
   const fakeJob = { name: 'reindex-task', data, updateData: () => Promise.resolve() };
   return processor.process(fakeJob as unknown as Job<Data>);

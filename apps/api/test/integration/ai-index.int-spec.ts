@@ -93,6 +93,7 @@ function processor(batchSize = 10): AiIndexProcessor {
     embedder,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
 }
 

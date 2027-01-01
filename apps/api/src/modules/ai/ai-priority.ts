@@ -46,6 +46,12 @@ export interface AiGenerateJob {
   requestId: string;
   /** A job that sleeps in steps (UL-868): when its whole wait ends, in ms since the epoch. */
   notBefore?: number;
+  /**
+   * With `notBefore`: the releases of the gate and the limits it fell asleep under (UL-848). When
+   * they have changed, the job asks the gate at once. null: it waits for overloaded models, which no
+   * release ends. Missing in a job of an older worker.
+   */
+  gate?: string | null;
 }
 
 /**

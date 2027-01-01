@@ -76,6 +76,7 @@ function job(data: Data, name = 'reindex-thread'): Promise<AiIndexResult> {
     embedder,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
   const fakeJob = { name, data, updateData: () => Promise.resolve() };
   return processor.process(fakeJob as unknown as Job<Data>);

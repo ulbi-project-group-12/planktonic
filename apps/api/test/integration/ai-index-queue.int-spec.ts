@@ -76,6 +76,7 @@ function startWorker(): void {
     embedder,
     settingsStub(settings),
     new MetricsService(),
+    gate,
   );
   const worker = new Worker<Record<string, string>>(
     QUEUES.aiIndex,

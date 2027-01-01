@@ -254,6 +254,7 @@ function database(inTransaction: boolean) {
 }
 
 const gate = {
+  epoch: () => Promise.resolve('0'),
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
@@ -294,6 +295,7 @@ function run(
     embedder,
     settingsStub({ 'ai.enabled': enabled }),
     new MetricsService(),
+    gate as unknown as ProviderGate,
   );
   const job = {
     name,

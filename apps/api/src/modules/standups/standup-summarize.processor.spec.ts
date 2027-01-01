@@ -68,7 +68,11 @@ function setup() {
       return provider(request);
     }),
   };
-  const gate = { peek: vi.fn(() => Promise.resolve<object>({ allowed: true })) };
+  const gate = {
+    peek: vi.fn(() => Promise.resolve<object>({ allowed: true })),
+    epoch: vi.fn(() => Promise.resolve('0')),
+  };
+  const promote = vi.fn(() => Promise.resolve());
   const settings = { enabled: true, fresh: true };
   const publishToPeople = vi.fn(() => Promise.resolve());
   const budget = new AiTokenBudgetStub();
@@ -100,6 +104,7 @@ function setup() {
         attemptsMade,
         opts: { attempts: 2 },
         moveToDelayed,
+        promote,
       } as unknown as Job<StandupSummaryJob>,
       'lock',
     );
@@ -109,7 +114,18 @@ function setup() {
     publishToPeople.mock.calls.map((call: unknown[]) => (call[2] as { status: string }).status);
   return {
     ...{ row, repository, access, provider, sent, gate, settings, publishToPeople },
-    ...{ logged, moveToDelayed, run, sweep, ended, events, budget, processor, upsertJobScheduler },
+    ...{
+      promote,
+      logged,
+      moveToDelayed,
+      run,
+      sweep,
+      ended,
+      events,
+      budget,
+      processor,
+      upsertJobScheduler,
+    },
   };
 }
 
@@ -199,6 +215,18 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     expect(token).toBe('lock');
     expect(t.repository.fail).not.toHaveBeenCalled();
     expect(t.repository.putBack).toHaveBeenCalledTimes(late ? 1 : 0);
+  });
+
+  it('wakes itself when the gate was released before it slept (UL-848)', async () => {
+    const t = setup();
+    t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).not.toHaveBeenCalled();
+
+    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValue('1');
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+    expect(t.moveToDelayed).toHaveBeenCalledTimes(2);
   });
 
   it('wakes no later than its start may begin, and then ends', async () => {

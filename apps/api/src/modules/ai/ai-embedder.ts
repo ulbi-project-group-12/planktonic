@@ -156,7 +156,7 @@ export class AiEmbedder {
     const startedAt = performance.now();
     const estimate = estimateEmbedTokens(inputs);
     const slot = await this.gate.acquire(AI_EMBED_GATE_KEY, priority, { limits, cost: estimate });
-    if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    if (!slot.allowed) throw new ProviderGateBusyError(slot, AI_EMBED_GATE_KEY);
     try {
       await beforeSend?.();
     } catch (error) {
@@ -187,7 +187,7 @@ export class AiEmbedder {
       const throttle = asProviderThrottle(error);
       if (throttle === null) throw new AiEmbedFailedError(kind, status);
       const retryInMs = await this.gate.throttled(AI_EMBED_GATE_KEY, throttle.retryAfterMs);
-      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, AI_EMBED_GATE_KEY);
     } finally {
       clearTimeout(timer);
     }

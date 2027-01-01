@@ -817,6 +817,7 @@ describe('a message edited or deleted after indexing (UL-389)', () => {
       embedder,
       settingsStub(),
       new MetricsService(),
+      gate,
     );
     const job = { name, data, updateData: () => Promise.resolve() };
     return processor.process(job as unknown as Job<Data>);

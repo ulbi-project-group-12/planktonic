@@ -140,6 +140,7 @@ const prisma = {
 
 const fake = new FakeEmbeddings();
 const gate = {
+  epoch: vi.fn<ProviderGate['epoch']>(),
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
@@ -147,6 +148,7 @@ const gate = {
 };
 const updateData = vi.fn<(data: unknown) => Promise<void>>();
 const moveToDelayed = vi.fn<(timestamp: number, token?: string) => Promise<void>>();
+const promote = vi.fn<() => Promise<void>>();
 let aiEnabled: () => boolean;
 /** Whether the settings can be read. */
 let settingsFresh: () => boolean;
@@ -191,8 +193,9 @@ function run({
     embedder,
     settings,
     new MetricsService(),
+    gate as unknown as ProviderGate,
   );
-  const job = { name, data, updateData, moveToDelayed };
+  const job = { name, data, updateData, moveToDelayed, promote };
   return processor.process(job as unknown as Job<Record<string, string>>, 'token');
 }
 const failure = (options?: Parameters<typeof run>[0]) =>
@@ -250,6 +253,8 @@ beforeEach(() => {
     return Promise.resolve();
   });
   moveToDelayed.mockReset().mockResolvedValue(undefined);
+  promote.mockReset().mockResolvedValue(undefined);
+  gate.epoch.mockReset().mockResolvedValue('0');
   for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
     vi.spyOn(Logger.prototype, method).mockImplementation(() => undefined);
   }
@@ -795,6 +800,22 @@ describe('ai.index reindex-channel', () => {
 
     expect(chunks.has('1:0')).toBe(false);
     expect(chunks.size).toBe(fake.requests.length - 3);
+  });
+
+  it.each([
+    ['wakes itself when the gate was released before it slept', '1', 1],
+    ['sleeps when there was no release', '0', 0],
+  ])('%s (UL-848)', async (_name, after, promoted) => {
+    post(5);
+    gate.acquire
+      .mockReset()
+      .mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 60_000 });
+    gate.epoch.mockResolvedValueOnce('0').mockResolvedValue(after);
+
+    await expect(run()).rejects.toBeInstanceOf(DelayedError);
+
+    expect(moveToDelayed).toHaveBeenCalledOnce();
+    expect(promote).toHaveBeenCalledTimes(promoted);
   });
 
   it('waits for the gate without losing what it has written', async () => {
