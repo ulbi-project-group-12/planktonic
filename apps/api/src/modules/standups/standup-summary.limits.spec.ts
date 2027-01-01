@@ -378,7 +378,9 @@ describe('a press that is refused (UL-1114)', () => {
       await t.press();
       expect(t.repository.start).toHaveBeenCalledTimes(1);
       nothingIsLeft(t);
-      // And its turn is over.
+      // And its turn is over: the next press need not wait for it.
+      const turn = ['standup:summary:start:run'];
+      expect(t.limiter.release).toHaveBeenCalledWith({ keys: turn, generations: turn });
       t.state.refusal = null;
       await expect(t.press()).resolves.toBe('PENDING');
       expect(t.repository.start).toHaveBeenCalledTimes(2);

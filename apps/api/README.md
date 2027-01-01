@@ -1437,8 +1437,9 @@ written from.
   `ai.quota_exhausted` at once. A press that joins a start costs nothing and is refused by no limit.
   - Presses of one day take turns in Redis (`standup:summary:start`, at most 3 s), so the second of two
     at once finds the row of the first. Without its turn a press goes on: the lock on the channel row
-    decides, and a start that was not stored under its token gives back all it took. No limit is asked
-    under that lock: every message of the channel would wait for Redis.
+    allows one start, and a start that was not stored under its token gives back all it took. At the last
+    free place such a press may get 429 before the first one is stored; the next press joins. No limit is
+    asked under that lock: every message of the channel would wait for Redis.
   - The reservation is `sum:<token>`. Its run settles it, also when its row was taken meanwhile; a start
     without a run is settled by whoever ends it. The job `sweep` of the same queue ends the starts whose
     job was lost (every 5 minutes, those older than 15), and so does the next press. After a worker that
