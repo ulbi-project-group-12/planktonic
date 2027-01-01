@@ -42,6 +42,7 @@ import {
   runCatchUp,
   sessionStore,
   type StandupRunDetail,
+  unconfirmedState,
 } from '@/shared/api';
 import { dropAiAnswers, isAiAnswerRead, isAiRequest } from '@/entities/ai-request/@x/channel';
 import { doubtDecisionLinks, dropDecisionLinksOfProject } from '@/entities/decision/@x/channel';
@@ -49,7 +50,12 @@ import {
   dropNotificationsOfChannels,
   dropNotificationsOfProject,
 } from '@/entities/notification/@x/channel';
-import { dropTaskPullRequests, dropTaskSources, taskMentionKeys } from '@/entities/task/@x/channel';
+import {
+  dropTaskPullRequests,
+  dropTaskSources,
+  isTaskBeingChanged,
+  taskMentionKeys,
+} from '@/entities/task/@x/channel';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
@@ -64,6 +70,8 @@ const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/ru
 const PINS_KEY = /^\/api\/channels\/[^/]+\/pins$/;
 const TASK_LIST_KEY =
   /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/(?:tasks|board|decisions|tasks\/[^/]+\/events)$/;
+const TASK_CARD_KEY =
+  /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/tasks\/[^/]+(?:\/(?:linked-messages|pull-requests))?$/;
 const FEED_KEY = /^\/api\/channels\/[^/]+\/messages$/;
 const THREAD_KEY = /^\/api\/channels\/([^/]+)\/messages\/[^/]+\/replies$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
@@ -128,12 +136,20 @@ function isUnconfirmedList(query: Query): boolean {
 
 /**
  * The same for pages with a text field (UL-1120): their data stays in the cache, and the page hides
- * it. The channel, its feed, which answers for a window of older messages too, and its threads.
+ * it. The channel, its feed, which answers for a window of older messages too, and its threads; the
+ * task card with its discussion, linked messages and pull requests (UL-1123).
  */
 function isUnconfirmedPage(query: Query): boolean {
   const key = firstKey(query);
-  // `threadQueryKey` of the channel page: `['thread', channelId, rootId]`.
-  return CHANNEL_DETAIL_KEY.test(key) || FEED_KEY.test(key) || key === 'thread';
+  return (
+    CHANNEL_DETAIL_KEY.test(key) ||
+    FEED_KEY.test(key) ||
+    TASK_CARD_KEY.test(key) ||
+    // `threadQueryKey` of the channel page: `['thread', channelId, rootId]`.
+    key === 'thread' ||
+    // `taskThreadKey` of the task card: `['task-thread', channelId, rootId]`.
+    key === 'task-thread'
+  );
 }
 
 /**
@@ -967,7 +983,17 @@ export function subscribeToChannelAccess(
       void runCatchUp(() => counted(() => apply(queryClient, payload)));
     };
   const lists = keepUnconfirmedDataOut(queryClient, { covers: isUnconfirmedList });
-  const pages = keepUnconfirmedDataOut(queryClient, { covers: isUnconfirmedPage, keepsData: true });
+  const pages = keepUnconfirmedDataOut(queryClient, {
+    covers: isUnconfirmedPage,
+    keepsData: true,
+    reread: (query) => {
+      // An own change of a task ends with a read. One asked before it is stored would take it off
+      // the card for a moment; out of view that does no harm.
+      const isShown = unconfirmedState(queryClient, query.queryKey) === null;
+      if (isShown && isTaskBeingChanged(queryClient, query)) return;
+      void queryClient.invalidateQueries({ predicate: (other) => other === query });
+    },
+  });
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);

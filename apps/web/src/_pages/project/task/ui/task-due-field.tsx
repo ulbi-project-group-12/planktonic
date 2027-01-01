@@ -1,25 +1,27 @@
 'use client';
 
-import { type FocusEvent, type KeyboardEvent, useId, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import { TaskDueDate } from '@/entities/task';
+import { getSessionStamp } from '@/shared/api';
 import { cn } from '@/shared/lib';
-import { Button, Input, Typography } from '@/shared/ui';
+import { Button, Input, Typography, useIsConcealed } from '@/shared/ui';
 import { dueAtToLocalInput, localInputToDueAt } from '../model/due-input';
 
 /** A date about as long as a date gets in either language: September, two digits everywhere. */
 const LONGEST_DATE = new Date('2000-09-28T22:58:00.000Z');
 
 interface TaskDueFieldProps {
-  task: Pick<TaskResponse, 'dueAt' | 'status'>;
+  task: Pick<TaskResponse, 'id' | 'dueAt' | 'status'>;
   disabled?: boolean;
   onChange: (dueAt: string | null) => void;
 }
 
 /**
  * Deadline of the task card (UL-279): the formatted deadline (overdue marked), a local
- * date-and-time picker that saves when it loses focus or on Enter, and «Remove» to clear it.
+ * date-and-time picker that saves when it loses focus or on Enter, and «Remove» to clear it. On a
+ * concealed card (UL-1123) a date typed there stays in view, and is saved once the card is back.
  */
 export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
   const t = useTranslations('task');
@@ -30,10 +32,18 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
   // changes the deadline (a 409, another tab) resets it.
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const isWaiting = useIsConcealed();
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** The session and task in which the field was left, or Enter pressed, on a concealed card. */
+  const owedRef = useRef<{ session: string; taskId: string } | null>(null);
   const value = draft !== null && draft.base === stored ? draft.value : stored;
   const errorId = `${inputId}-error`;
 
   const commit = (input: HTMLInputElement) => {
+    if (isWaiting) {
+      owedRef.current = { session: getSessionStamp(), taskId: task.id };
+      return;
+    }
     // A half-typed date reads as '' with `badInput`: that is not a cleared field, so the
     // deadline stays and the reader is told, instead of the deadline being removed.
     if (input.validity.badInput) {
@@ -62,6 +72,14 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
     setInvalid(false);
     if (dueAt !== task.dueAt) onChange(dueAt);
   };
+
+  useEffect(() => {
+    const owed = owedRef.current;
+    if (isWaiting || owed === null) return;
+    owedRef.current = null;
+    const isSame = owed.session === getSessionStamp() && owed.taskId === task.id;
+    if (inputRef.current && isSame) commit(inputRef.current);
+  });
 
   const onBlur = (event: FocusEvent<HTMLInputElement>) => {
     // Focus moving to Remove: the click clears the deadline, so saving the draft first would
@@ -111,14 +129,19 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
       <div className="flex max-w-full items-center justify-center gap-2 @max-[19rem]:flex-col">
         <div className="w-52 max-w-full">
           <Input
+            ref={inputRef}
             id={inputId}
             type="datetime-local"
             value={value}
             disabled={disabled}
+            className={cn(draft !== null && 'visible')}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}
             onChange={(event) => {
               setDraft({ base: stored, value: event.target.value });
+            }}
+            onFocus={() => {
+              owedRef.current = null;
             }}
             onBlur={onBlur}
             onKeyDown={onKeyDown}

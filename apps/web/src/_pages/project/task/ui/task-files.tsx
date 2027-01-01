@@ -21,7 +21,7 @@ import { taskKeys } from '@/entities/task';
 import { ComposerAttachments, FileDropZone, useFileUploads } from '@/features/upload-files';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { fileSizeParts } from '@/shared/i18n';
-import { Button, Typography } from '@/shared/ui';
+import { Button, Typography, useIsConcealed } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useTaskFiles } from '../model/use-task-files';
 import { wrappingButtonClass } from './wrapping-button';
@@ -51,6 +51,8 @@ function asAttachment(file: TaskFile): MessageAttachment {
  * files list with the type icon and size, images as their previews (UL-267); a click downloads,
  * the X detaches. An image still waiting for its previews (PENDING) makes the block poll the
  * task until the worker settles it: there is no realtime event for task files.
+ *
+ * On a concealed card (UL-1123) the person's own uploads stay in view, and attach once it is back.
  */
 export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   const t = useTranslations('task.files');
@@ -68,10 +70,12 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   // because the files list below is where an attached file lives. Each attach is its own
   // promise: two files finishing together must not share the mutation's single callback slot,
   // or the first row would never leave the list.
+  const isWaiting = useIsConcealed();
   const attachingRef = useRef(new Set<string>());
   const attachRef = useRef(mutations.attach);
   attachRef.current = mutations.attach;
   useEffect(() => {
+    if (isWaiting) return;
     for (const upload of uploads) {
       if (upload.status !== 'ready' || attachingRef.current.has(upload.localId)) continue;
       attachingRef.current.add(upload.localId);
@@ -83,7 +87,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
           attachingRef.current.delete(upload.localId);
         });
     }
-  }, [uploads, remove]);
+  }, [uploads, remove, isWaiting]);
 
   useEffect(() => {
     if (mutations.attachError !== null) {
@@ -111,7 +115,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   // effect's dependency is the boolean `hasPending`, which does not change while a file stays
   // PENDING, so a timer that fired once would never be scheduled again.
   const queryClient = useQueryClient();
-  const hasPending = files.some((file) => file.status === 'PENDING');
+  const hasPending = !isWaiting && files.some((file) => file.status === 'PENDING');
   useEffect(() => {
     if (!hasPending) return;
     const timer = setInterval(() => {
@@ -129,6 +133,7 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
 
   // The image shown large (UL-269), like in the feed; the focus returns to its preview on close.
   const [opened, setOpened] = useState<MessageAttachment | null>(null);
+  if (isWaiting && opened) setOpened(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (opened !== null) return;
@@ -180,7 +185,9 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
           />
         </div>
 
-        <ComposerAttachments uploads={uploads} onRemove={remove} onRetry={retry} />
+        <div className="visible empty:hidden">
+          <ComposerAttachments uploads={uploads} onRemove={remove} onRetry={retry} />
+        </div>
 
         {files.length === 0 && uploads.length === 0 ? (
           <Typography size="body-s" color="text-secondary">

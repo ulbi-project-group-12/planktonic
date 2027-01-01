@@ -740,7 +740,7 @@ describe('A reply from the card', () => {
   });
 
   it.each([5, 0])(
-    'asks for an own reply past the gap again on a press when the read after %i failed',
+    'hides the replies when the read after %i failed, and asks for an own one past the gap again',
     async (failed) => {
       const { api, emit } = await openCard(five, (server) => {
         server.pageSize = 2;
@@ -757,24 +757,18 @@ describe('A reply from the card', () => {
       api.refuse = () =>
         api.reads.at(-1) === failed ? new HttpResponse(null, { status: 500 }) : null;
       await emit('connect');
-      expect(await screen.findByText(NOT_LOADED)).toBeInTheDocument();
-      expect(bodies()).toEqual(['Shall we launch?', 'reply 1', 'reply 2', 'mine']);
+      // Nothing of before the reconnect stays in view (UL-1123).
+      const notice = await screen.findByTestId('unconfirmed-notice');
+      expect(notice).toHaveTextContent(NOT_LOADED);
       api.refuse = null;
-      await userEvent.click(screen.getByRole('button', { name: 'Show later replies' }));
+      await userEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
       expect(await within(list()).findByText('Message deleted')).toBeInTheDocument();
-      expect(bodies()).toEqual([
-        'Shall we launch?',
-        'edited 1',
-        'reply 2',
-        'reply 3',
-        'reply 4',
-        'Message deleted',
-      ]);
+      expect(bodies()).toEqual(['Shall we launch?', 'edited 1', 'reply 2', 'Message deleted']);
       // Paid back: the next press reads on from the end.
       api.reads = [];
       await userEvent.click(screen.getByRole('button', { name: 'Show later replies' }));
-      await screen.findByText('reply 5');
-      expect(api.reads).toEqual([4]);
+      await screen.findByText('reply 4');
+      expect(api.reads).toEqual([2]);
     },
   );
 

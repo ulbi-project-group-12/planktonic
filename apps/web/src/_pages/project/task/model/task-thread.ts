@@ -46,6 +46,12 @@ export interface TaskThreadView {
   openedAtSeq: number | null;
 }
 
+export const taskThreadKey = (channelId: string, rootId: string): QueryKey => [
+  'task-thread',
+  channelId,
+  rootId,
+];
+
 let moment = 0;
 
 /** Orders what is asked and what is heard: a later call gives a greater number. */
@@ -193,7 +199,7 @@ export function createThreadReader(
   queryClient: QueryClient,
   { channelId, rootId, onShown, onRefused, onOwnReply }: ReaderOptions,
 ): ThreadReader {
-  const queryKey: QueryKey = ['task-thread', channelId, rootId];
+  const queryKey = taskThreadKey(channelId, rootId);
   // What came while a read was on its way: its answer may be from before.
   const heard = new Map<string, { reply: ThreadReplyResponse; isOwn: boolean }>();
   let heardRoot: MessageResponse | null = null;

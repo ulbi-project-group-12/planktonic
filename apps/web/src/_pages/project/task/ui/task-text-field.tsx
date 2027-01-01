@@ -16,7 +16,8 @@ import {
   taskTitleField,
   useTaskFieldMutation,
 } from '@/entities/task';
-import { Button, Input, Textarea } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Button, Input, Textarea, useIsConcealed, WaitingNote } from '@/shared/ui';
 
 type TextFieldKey = 'title' | 'description';
 
@@ -42,6 +43,8 @@ interface TaskTextFieldProps {
 interface Draft {
   text: string;
   base: TaskFieldBase<string>;
+  /** Also once it is back to what it was: the text must not go from under the cursor. */
+  isTyped?: boolean;
 }
 
 /**
@@ -49,6 +52,8 @@ interface Draft {
  * optimistic value while saving, the server state after a failure — and the save status under it
  * keeps the user's text with Retry. Edit opens the editor on the current value, or on
  * the kept text after a failure, and the base for the optimistic version is taken at that moment.
+ *
+ * On a concealed card (UL-1123) the editor stays in view once something is typed there, and waits.
  */
 export function TaskTextField({
   field,
@@ -67,6 +72,7 @@ export function TaskTextField({
     field: config,
   });
   const { state } = mutation;
+  const isWaiting = useIsConcealed();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [touched, setTouched] = useState(false);
 
@@ -130,6 +136,7 @@ export function TaskTextField({
   const message = touched ? validation : undefined;
 
   const submit = () => {
+    if (isWaiting) return;
     setTouched(true);
     if (validation !== undefined) return;
     setDraft(null);
@@ -173,7 +180,7 @@ export function TaskTextField({
 
   return (
     <form
-      className="flex flex-col gap-2"
+      className={cn('flex flex-col gap-2', draft.isTyped && 'visible')}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -184,25 +191,26 @@ export function TaskTextField({
           {...common}
           rows={6}
           onChange={(event) => {
-            setDraft({ ...draft, text: event.target.value });
+            setDraft({ ...draft, text: event.target.value, isTyped: true });
           }}
         />
       ) : (
         <Input
           {...common}
           onChange={(event) => {
-            setDraft({ ...draft, text: event.target.value });
+            setDraft({ ...draft, text: event.target.value, isTyped: true });
           }}
         />
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="s">
+        <Button type="submit" size="s" disabled={isWaiting}>
           {tCommon('actions.save')}
         </Button>
         <Button type="button" size="s" variant="secondary" onClick={close}>
           {tCommon('actions.cancel')}
         </Button>
       </div>
+      <WaitingNote isShown={isWaiting}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
     </form>
   );
 }

@@ -14,7 +14,8 @@ import {
   TaskFieldSaveStatus,
   useTaskFieldMutation,
 } from '@/entities/task';
-import { Button, Field, Modal, Textarea } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Button, Field, Modal, Textarea, useIsConcealed, WaitingNote } from '@/shared/ui';
 import { wrappingButtonClass } from './wrapping-button';
 
 interface TaskBlockedFieldProps {
@@ -26,6 +27,7 @@ interface TaskBlockedFieldProps {
 interface Draft {
   text: string;
   base: TaskFieldBase<string | null>;
+  isTyped?: boolean;
 }
 
 /**
@@ -34,6 +36,8 @@ interface Draft {
  * The dialog closes as the save starts, so it never waits for the network. The reason is plain
  * text. The block has one height whether the task is blocked or not: somebody else's change must
  * not move what is below it (UL-836), so a long reason scrolls inside.
+ *
+ * Over a concealed card (UL-1123) the dialog waits, and shows the reason only if it was changed here.
  */
 export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlockedFieldProps) {
   const t = useTranslations('task.blocked');
@@ -46,6 +50,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
   });
   const { state } = mutation;
   const saving = state.status === 'saving';
+  const isWaiting = useIsConcealed();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [touched, setTouched] = useState(false);
   // Kept while the window fades out: its title must not change on the way.
@@ -88,7 +93,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
         : t('reasonRequired');
 
   const submit = () => {
-    if (draft === null) return;
+    if (draft === null || isWaiting) return;
     setTouched(true);
     if (validation !== undefined) return;
     // The button that opened the dialog may go away with the new state: keep the focus on the
@@ -212,19 +217,27 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
               <Textarea
                 autoFocus
                 rows={4}
+                className={cn(isWaiting && !draft.isTyped && 'invisible')}
                 placeholder={t('reasonPlaceholder')}
                 value={draft.text}
                 onChange={(event) => {
                   // A pasted NUL is refused by the api and means nothing in a text.
-                  setDraft({ ...draft, text: event.target.value.replaceAll('\u0000', '') });
+                  setDraft({
+                    ...draft,
+                    text: event.target.value.replaceAll('\u0000', ''),
+                    isTyped: true,
+                  });
                 }}
               />
             </Field>
+            <WaitingNote isShown={isWaiting}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
             <div className="flex justify-end gap-3 pt-1">
               <Button type="button" variant="secondary" onClick={close}>
                 {tCommon('actions.cancel')}
               </Button>
-              <Button type="submit">{editing ? tCommon('actions.save') : t('submit')}</Button>
+              <Button type="submit" disabled={isWaiting}>
+                {editing ? tCommon('actions.save') : t('submit')}
+              </Button>
             </div>
           </form>
         ) : null}

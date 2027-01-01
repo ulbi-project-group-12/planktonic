@@ -5,7 +5,8 @@ import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { CHECKLIST_ITEM_TEXT_MAX_LENGTH, type TaskResponse } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
-import { Alert, Button, Checkbox, Input, Progress, Typography } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Alert, Button, Checkbox, Input, Progress, Typography, useIsConcealed } from '@/shared/ui';
 import {
   type ChecklistAction,
   type ChecklistFailure,
@@ -33,6 +34,7 @@ function failureText(action: ChecklistAction): string {
  * The checklist block of the task card (UL-281): items in the order they were added, a
  * «done / total» counter, a field that appends an item, a mark and a delete per item. Changes
  * show at once; a failure is rolled back and leaves a banner with «Retry», like the field edits.
+ * On a concealed card (UL-1123) the text of a new item stays in view and waits.
  */
 export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklistProps) {
   const t = useTranslations('task.checklist');
@@ -40,6 +42,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
   const items = task.checklist ?? [];
   const done = items.filter((item) => item.done).length;
   const checklist = useTaskChecklist({ workspaceSlug, projectKey, taskKey: task.key });
+  const isWaiting = useIsConcealed();
   const [draft, setDraft] = useState('');
   const text = draft.trim();
   // Counted in UTF-16 units, exactly like the api's zod `.max()`, so the form never lets through
@@ -48,7 +51,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (text === '' || tooLong) return;
+    if (text === '' || tooLong || isWaiting) return;
     checklist.add(text);
     setDraft('');
   };
@@ -110,7 +113,10 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
         </Typography>
       )}
 
-      <form onSubmit={submit} className="flex flex-wrap items-start gap-2">
+      <form
+        onSubmit={submit}
+        className={cn('flex flex-wrap items-start gap-2', draft !== '' && 'visible')}
+      >
         {/* Too narrow for both (large text, UL-1104): the button goes under the field. */}
         <div className="min-w-[min(8rem,100%)] flex-1">
           <Input
@@ -124,7 +130,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
             message={tooLong ? t('tooLong', { max: CHECKLIST_ITEM_TEXT_MAX_LENGTH }) : undefined}
           />
         </div>
-        <Button type="submit" variant="secondary" disabled={text === '' || tooLong}>
+        <Button type="submit" variant="secondary" disabled={text === '' || tooLong || isWaiting}>
           {t('add')}
         </Button>
       </form>

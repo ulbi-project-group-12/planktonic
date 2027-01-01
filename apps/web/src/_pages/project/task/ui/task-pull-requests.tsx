@@ -4,8 +4,10 @@ import { type MouseEvent, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { PullRequestCard } from '@/entities/message';
-import { type TaskPullRequest, useTaskPullRequests } from '@/entities/task';
-import { Button, Skeleton, Typography } from '@/shared/ui';
+import { taskKeys, type TaskPullRequest, useTaskPullRequests } from '@/entities/task';
+import { useUnconfirmed } from '@/shared/api';
+import { cn } from '@/shared/lib';
+import { Button, Conceal, Skeleton, Typography, UnconfirmedNotice } from '@/shared/ui';
 import { useManualPullRequestLink } from '../model/use-manual-pull-request-link';
 import { LinkPullRequestDialog, UnlinkPullRequestDialog } from './pull-request-dialogs';
 import { wrappingButtonClass } from './wrapping-button';
@@ -30,6 +32,9 @@ const placeholderClass =
  *
  * Whoever may link one by hand (UL-334) does it in a dialog, so nothing here moves for that either:
  * the row of the heading is as high without its button.
+ *
+ * Since a reconnect that no read has followed the list is not in view (UL-1123). An open dialog stays,
+ * says nothing of it and waits.
  */
 export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPullRequestsProps) {
   const t = useTranslations('task.pullRequests');
@@ -46,7 +51,9 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
 
   const { data } = pullRequests;
   // An older api does not say it, and has no route for it.
-  const canLink = pullRequests.isSuccess && data?.canLink === true;
+  const unconfirmed = useUnconfirmed([taskKeys.pullRequests(workspaceSlug, projectKey, taskKey)]);
+  const isHidden = unconfirmed.isHidden && data !== undefined;
+  const canLink = (pullRequests.isSuccess || isHidden) && data?.canLink === true;
   const isStillByHand = (id: string) =>
     canLink && data.pullRequests.some((one) => one.id === id && one.manual);
 
@@ -76,7 +83,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
                 type="button"
                 variant="secondary"
                 size="s"
-                className={wrappingButtonClass}
+                className={cn(wrappingButtonClass, isHidden && 'invisible')}
                 aria-label={t('linkLabel')}
                 onClick={() => {
                   openerRef.current = null;
@@ -92,12 +99,15 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       </div>
       {/* Taller where the statuses of a card stand one under another. The ring of the focused list is
           here, as the fade of the list would cut it off. */}
-      <div className="h-52 max-w-xl rounded-xl has-[>ul:focus-visible]:ring-3 has-[>ul:focus-visible]:ring-brand-ring sm:h-40">
+      <Conceal
+        isConcealed={isHidden}
+        className="relative h-52 max-w-xl rounded-xl has-[>ul:focus-visible]:ring-3 has-[>ul:focus-visible]:ring-brand-ring sm:h-40"
+      >
         {pullRequests.isPending ? (
           <div role="status" aria-label={t('loading')} className="h-full">
             <Skeleton className="size-full rounded-xl" />
           </div>
-        ) : pullRequests.isError ? (
+        ) : pullRequests.isError && !isHidden ? (
           <div className={placeholderClass}>
             <Typography as="p" color="text-secondary">
               {t('loadFailed')}
@@ -159,11 +169,28 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
             ))}
           </ul>
         )}
-      </div>
+        {isHidden ? (
+          <UnconfirmedNotice
+            unconfirmed={unconfirmed}
+            loading={t('loading')}
+            failed={t('loadFailed')}
+            className="absolute inset-x-0 top-0 max-h-full"
+            onFocusLost={() => {
+              sectionRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
+      </Conceal>
+      <p role="status" className="sr-only">
+        {isHidden
+          ? t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading')
+          : null}
+      </p>
       <LinkPullRequestDialog
         taskKey={taskKey}
         isShown={isLinking}
         byHand={byHand}
+        isWaiting={isHidden}
         onClose={() => {
           setIsLinking(false);
         }}
@@ -175,6 +202,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
         pullRequest={unlinking?.pullRequest}
         isShown={unlinking?.isShown === true && isStillByHand(unlinking.pullRequest.id)}
         byHand={byHand}
+        isWaiting={isHidden}
         onClose={() => {
           setUnlinking((now) => now && { ...now, isShown: false });
         }}
