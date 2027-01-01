@@ -165,6 +165,7 @@ describe('GoogleSignIn', () => {
     expect(terms).toHaveAttribute('href', 'https://policies.google.com/terms');
     expect(terms).toHaveAttribute('target', '_blank');
     expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms).toHaveAttribute('data-variant', 'external');
     expect(terms.parentElement).toHaveTextContent(
       'By continuing with Google, you accept the terms of use',
     );

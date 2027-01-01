@@ -1,4 +1,5 @@
 export { routes } from './routes';
+export { GITHUB_TERMS_URL, PROJECT_REPOSITORY_URL } from './external-links';
 export { takeAddressFragment } from './address-fragment';
 export { noteNavigation, onRepeatedLink } from './repeated-link';
 export {

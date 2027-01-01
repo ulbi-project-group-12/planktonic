@@ -222,7 +222,7 @@ export function GoogleSignIn({
               href="https://policies.google.com/terms"
               target="_blank"
               rel="noopener noreferrer"
-              variant="inline"
+              variant="external"
               className="text-body-xs"
             >
               {chunks}
