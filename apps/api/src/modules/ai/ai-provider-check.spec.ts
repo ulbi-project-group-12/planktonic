@@ -185,7 +185,14 @@ describe('the call of a check', () => {
     ['nothing was written yet', '', 'ok'],
     ['its JSON had begun', ' {"ok": tr', 'ok'],
     ['its fenced JSON had begun', '```json\n{"ok"', 'ok'],
+    ['its bare fenced JSON had begun', '```\n\n{', 'ok'],
+    ['a fence had begun', '``', 'ok'],
+    ['the label of a fence had begun', '```js', 'ok'],
+    ['a fence was still empty', '```json\n', 'ok'],
     // The server ignores the schema, as it will for a real request.
+    ['it was fenced text', '```text\nSorry, I cannot', 'ai.provider_refused'],
+    ['it was fenced code', '```js\n{"ok"', 'ai.provider_refused'],
+    ['it was prose in a fence for JSON', '```json\nSorry, I cannot', 'ai.provider_refused'],
     ['it was prose', `Sure! Here is ${KEY}`, 'ai.provider_refused'],
   ])('judges an answer cut off by our small limit: %s', async (_what, content, outcome) => {
     const cut = says(content);
@@ -560,7 +567,8 @@ describe('the wait for a check', () => {
     of.db.row = settingsOf({ version: 'v2' });
 
     expect(await api.run(WORKSPACE, versionNow)).toBeNull();
-    expect(await first).toBe('ai.provider_unauthorized');
+    // Nor for the one who asked before the save.
+    expect(await first).toBeNull();
     expect(of.db.row).toMatchObject({ version: 'v2', lastCheckError: null });
   });
 
@@ -588,22 +596,44 @@ describe('the wait for a check', () => {
     const of = setup();
     const queue = new FakeQueue();
     queue.worker = of.work;
-    const versions = ['v0', 'v1'];
+    const versions = ['v0', 'v1', 'v1'];
 
     expect(await apiOf(queue).run(WORKSPACE, () => Promise.resolve(versions.shift()!))).toBeNull();
     expect(provider.asked).toHaveLength(1);
   });
 
-  it('checks three versions of the settings for one who asks, and no more', async () => {
+  it('has no outcome for settings that were removed during their check', async () => {
     const queue = new FakeQueue();
-    // Each is replaced while it is checked.
-    queue.worker = vi.fn(() => Promise.resolve('unsent' as const));
-    let saves = 0;
-    const versionNow = () => Promise.resolve(`v${String((saves += 1))}`);
+    const refusal = new Error('nothing stored');
+    let isStored = true;
+    queue.worker = () => {
+      isStored = false;
+      return Promise.resolve('ok' as const);
+    };
+    const versionNow = () => (isStored ? Promise.resolve('v1') : Promise.reject(refusal));
 
-    expect(await apiOf(queue).run(WORKSPACE, versionNow)).toBe('ai.provider_timeout');
-    expect([...queue.jobs.values()].map(({ data }) => data.version)).toEqual(['v1', 'v2', 'v3']);
-  }, 20_000);
+    await expect(apiOf(queue).run(WORKSPACE, versionNow)).rejects.toBe(refusal);
+  });
+
+  it.each([
+    ['given up', 'unsent'],
+    ['answered too late', 'ok'],
+  ] as const)(
+    'checks three versions for one who asks, each %s, and no more',
+    async (_what, outcome) => {
+      const queue = new FakeQueue();
+      queue.worker = vi.fn(() => Promise.resolve(outcome));
+      let saves = 0;
+      // A save before every look.
+      const versionNow = () => Promise.resolve(`v${String((saves += 1))}`);
+
+      expect(await apiOf(queue).run(WORKSPACE, versionNow)).toBe('ai.provider_timeout');
+      const checked = [...queue.jobs.values()].map(({ data }) => data.version);
+      expect(checked).toHaveLength(3);
+      expect(new Set(checked).size).toBe(3);
+    },
+    20_000,
+  );
 
   it('ends without a worker, and what it leaves behind sends nothing and blocks nobody', async () => {
     const of = setup();

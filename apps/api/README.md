@@ -1642,28 +1642,32 @@ the stored provider and answers `{ error }`: `null` when it works, else `ai.prov
 rights are those of a save; 5 a minute and 30 an hour for each person; the journal says who asked.
 
 - **What it tests:** the settings as stored, switched on or not, so an owner can save, check and then
-  switch on. The call is that of a real request (same connection rules, a JSON schema, no fallback), with a
-  fixed text, nothing of the workspace and at most 128 tokens of output. A 429, or an answer that is not the
-  JSON asked for, is `ai.provider_refused`; a 5xx is `ai.provider_unreachable`. An answer cut off by the 128
-  tokens counts as working when it is empty or begins like JSON, and is `ai.provider_refused` when it is
-  prose. A long answer may still fail later: the check proves the connection only.
+  switch on. The call is that of a real request (same connection rules, a JSON schema, no fallback), with
+  a fixed text, nothing of the workspace and at most 128 tokens of output. A 429, or an answer that is not
+  the JSON asked for, is `ai.provider_refused`; a 5xx is `ai.provider_unreachable`. An answer cut off by
+  the 128 tokens counts as working when it is empty or begins like JSON, bare or in a code fence, and is
+  `ai.provider_refused` when it is prose. A long answer may still fail later: the check proves the
+  connection only.
 - **How:** the key is opened in the worker only, so the api adds a job to a queue of its own
   (`ai.provider_check`, 10 at a time in each worker) and looks at the job every 250 ms. It waits for no
-  long request and takes no place of one. One check of a workspace runs at a time, whichever api was asked;
-  who asks meanwhile gets the same outcome. The worker looks at the settings every second
-  of a call: after a save or a removal it gives the call up, so the new settings are checked at once and not
-  after a provider that hangs at the old address. One press checks at most three versions of the settings,
-  then it ends as `ai.provider_timeout`.
-- **At most 15 s**, then `ai.provider_timeout`, also when no worker runs. The job holds the time the owner
-  stops waiting: with less than 6.5 s left nothing is sent, so a late job never asks the provider. Api and
-  worker compare their clocks here. After a crash of the worker during a check, checks of that workspace
-  may time out for about a minute.
+  long request and takes no place of one. One check of a workspace runs at a time, whichever api was
+  asked; who asks meanwhile gets the same outcome. An outcome is given only while the settings it is about
+  are still the stored ones; else the new ones are checked, or it is a 409 after a removal. The worker
+  looks at the settings every second of a call: after a save or a removal it gives the call up, so the new
+  settings are checked at once and not after a provider that hangs at the old address. One press checks at
+  most three versions of the settings, then it ends as `ai.provider_timeout`.
+- **The wait for the check is at most 15 s**, then `ai.provider_timeout`, also when no worker runs. The
+  looks at the rights and the journal around it have no limit of their own, as in every other route. The
+  job holds the time the owner stops waiting: with less than 6.5 s left nothing is sent, so a late job
+  never asks the provider. Api and worker compare their clocks here. After a crash of the worker during a
+  check, checks of that workspace may time out for about a minute.
 - **The gate and the budget** of the workspace are neither asked nor changed: a check goes through during a
   pause or a spent day, a good one does not end the pause, and its tokens are not counted. So "works" may
   stand beside requests that still wait.
 - **`lastCheckedAt` and `lastCheckError`** in `GET` are of the call that was asked last, a check or a real
   request (which stores a good answer and a rejected key only). `version` stays. A check that sent nothing
-  or was given up stores nothing, except for a key that cannot be opened or an address that is no longer allowed.
+  or was given up stores nothing, except for a key that cannot be opened or an address that is no longer
+  allowed.
 - **When it cannot be made:** `409 request.conflict` without stored settings, `503 ai.own_provider_unavailable`
   without a ring or with `ai.byok_enabled` off, `503 ai.disabled` with `ai.enabled` off,
   `503 service.unavailable` when Redis refuses the job or the worker's database fails. A Redis that does not

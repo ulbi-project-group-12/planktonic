@@ -89,7 +89,7 @@ export class WorkspaceAiSettingsController {
   @ApiOperation({
     summary: 'Check the connection to the own AI provider of a workspace',
     description:
-      'Sends one small request without any data of the workspace to the stored provider, switched on or not, and answers within 15 seconds. `error` is `null` when it works. Checks of one workspace at the same time share one request.',
+      'Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.',
     operationId: 'WorkspaceAiSettings_test',
   })
   @ApiZodResponse(200, 'Outcome of the check', WorkspaceAiSettingsTestResponseSchema)

@@ -265,7 +265,7 @@ export class AiProvider {
     const content = textOf(field(field(choice, 'message'), 'content'));
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
-      const isProse = problem === 'truncated' && !/^\s*(?:\{|```|$)/.test(content);
+      const isProse = problem === 'truncated' && !beginsLikeJson(content);
       return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues, isProse);
     };
 
@@ -377,6 +377,21 @@ function withoutCodeFence(content: string): string {
   const info = trimmed.slice(3, firstLineEnd).trim().toLowerCase();
   if (info !== '' && info !== 'json') return content;
   return trimmed.slice(firstLineEnd + 1, -3);
+}
+
+/**
+ * Whether an answer that was cut off could have become the JSON object asked for, bare or in a fence
+ * that {@link withoutCodeFence} drops: nothing was written yet, or only its beginning.
+ */
+function beginsLikeJson(content: string): boolean {
+  const text = content.trimStart();
+  if ('```'.startsWith(text)) return true;
+  if (!text.startsWith('```')) return text.startsWith('{');
+  const firstLineEnd = text.indexOf('\n');
+  if (firstLineEnd === -1) return 'json'.startsWith(text.slice(3).trim().toLowerCase());
+  const info = text.slice(3, firstLineEnd).trim().toLowerCase();
+  const body = text.slice(firstLineEnd + 1).trimStart();
+  return (info === '' || info === 'json') && (body === '' || body.startsWith('{'));
 }
 
 function durationSince(startedAt: number): string {

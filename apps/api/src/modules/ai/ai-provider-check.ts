@@ -55,8 +55,8 @@ export class AiProviderChecks {
   /**
    * What the check of the settings `versionNow` found, null when they work; `ai.provider_timeout` after
    * {@link AI_PROVIDER_CHECK_WAIT_MS}, also when no worker has taken the job, and when the settings were
-   * saved again and again meanwhile. `versionNow` is asked
-   * before each job and throws when there is nothing to check.
+   * saved again and again meanwhile. `versionNow` is asked before each job and before its outcome is
+   * taken, and throws when there is nothing to check.
    */
   async run(
     workspaceId: string,
@@ -97,9 +97,12 @@ export class AiProviderChecks {
       );
       const job = id === undefined ? undefined : await this.ended(id, signal);
       // Else it was the job of somebody who asked earlier, for other settings or with no time left.
-      if (job?.data.version === version) {
-        if (job.failedReason) throw apiError(503, 'service.unavailable');
-        if (job.returnvalue !== 'unsent') return job.returnvalue;
+      if (job?.data.version === version && job.returnvalue !== 'unsent') {
+        // Saved since: what was found is about other settings than the stored ones.
+        if ((await versionNow()) === version) {
+          if (job.failedReason) throw apiError(503, 'service.unavailable');
+          return job.returnvalue;
+        }
       }
       await pause(signal);
     }
