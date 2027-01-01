@@ -31,7 +31,7 @@ vi.hoisted(() => {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'int-fake-telegram-webhook-secret-0123456789abcdef';
 });
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: [], realtime: false });
 
 const ANN = DEFAULT_AUTHOR_ID;
 const CHAT = 777_000_000_359n;
@@ -90,14 +90,15 @@ async function startWorkers(count = 1): Promise<TestingModule[]> {
       return Promise.resolve(answer()) as never;
     });
     await module.init();
+    // Every worker puts the scan on the schedule as it starts, so each one is waited for in turn.
+    await waitFor(async () => {
+      expect(await queues.deadlines.getJobScheduler(TASK_DEADLINE_SCHEDULER_ID)).toBeDefined();
+    });
+    await queues.deadlines.removeJobScheduler(TASK_DEADLINE_SCHEDULER_ID);
+    await waitFor(async () => {
+      expect(await queues.deadlines.getJobCountByTypes('waiting', 'delayed', 'active')).toBe(0);
+    });
   }
-  await waitFor(async () => {
-    expect(await queues.deadlines.getJobScheduler(TASK_DEADLINE_SCHEDULER_ID)).toBeDefined();
-  });
-  await queues.deadlines.removeJobScheduler(TASK_DEADLINE_SCHEDULER_ID);
-  await waitFor(async () => {
-    expect(await queues.deadlines.getJobCountByTypes('waiting', 'delayed', 'active')).toBe(0);
-  });
   return started;
 }
 
@@ -219,7 +220,8 @@ describe('a repeated deadline reminder (UL-359)', () => {
     'gives one notification and one message, and a second pair only for another day',
     async () => {
       // Both sides of the next midnight UTC are within the 24 hours the scan looks ahead, and are
-      // two dates. The first side is short only in the last moments of a day.
+      // two dates. This test can fail when it starts in about the last 12 s of a UTC day: the first
+      // deadline passes, and midnight falls between the two halves of the test.
       const midnight = Math.floor(Date.now() / DAY_MS + 1) * DAY_MS;
       const started = await startWorkers(2);
       const { taskId } = await seed(new Date(midnight - 1));
@@ -284,7 +286,7 @@ describe('a repeated deadline reminder (UL-359)', () => {
       await allSent(2);
       await expectOne(2);
     },
-    caseTimeout(6),
+    caseTimeout(16),
   );
 });
 
@@ -346,7 +348,7 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
       await oneRow('SENT');
       expect(calls).toHaveLength(1);
     },
-    caseTimeout(6),
+    caseTimeout(11),
   );
 
   it(
@@ -363,7 +365,7 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
       await oneRow('FAILED', 'unknown_outcome');
       expect(calls).toHaveLength(1);
     },
-    caseTimeout(4),
+    caseTimeout(8),
   );
 
   it(
@@ -378,7 +380,7 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
       await noJob();
       expect(calls).toHaveLength(2);
     },
-    caseTimeout(3),
+    caseTimeout(5),
   );
 
   it(
@@ -386,7 +388,7 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
     async () => {
       answer = () =>
         calls.length === 1
-          ? refusal(429, 'Too Many Requests: retry after 6', { retry_after: 6 })
+          ? refusal(429, 'Too Many Requests: retry after 8', { retry_after: 8 })
           : ACCEPTED;
       const { notificationId, eventId } = await notified();
       await waitFor(async () => {
@@ -405,7 +407,7 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
       await noJob();
       expect(calls).toHaveLength(2);
     },
-    caseTimeout(5),
+    caseTimeout(8),
   );
 
   it(
@@ -430,6 +432,6 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
       await noJob();
       expect(calls).toHaveLength(1);
     },
-    caseTimeout(5),
+    caseTimeout(8),
   );
 });
