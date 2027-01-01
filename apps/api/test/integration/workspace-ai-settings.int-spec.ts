@@ -143,6 +143,8 @@ describe('access to /api/workspaces/:slug/ai-settings', () => {
 
   it('refuses a member and hides the workspace from everybody else', async () => {
     const { workspaceId, admin, member, outsider } = await setup();
+    // The same rights, but in another workspace.
+    await createWorkspace('second', [[outsider, WsRole.OWNER]]);
     await stand.prisma.workspaceMember.delete({
       where: { workspaceId_userId: { workspaceId, userId: admin } },
     });
