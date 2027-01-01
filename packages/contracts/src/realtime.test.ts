@@ -513,6 +513,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         WORKSPACE_CHANGED_EVENT,
         'ai:status',
         'ai:delta',
+        'standup:summary',
         'notification:new',
         'notification:read',
       ].sort(),
