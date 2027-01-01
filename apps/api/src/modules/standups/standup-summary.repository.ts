@@ -181,9 +181,9 @@ export class StandupSummaryRepository {
   }
 
   /** Gives a claimed start back to wait for its next try, with what it has spent so far. */
-  async putBack(run: SummaryRun, spent: AiTokens): Promise<boolean> {
+  async putBack(run: SummaryRun, spent: AiTokens, startedAt: Date | null): Promise<boolean> {
     const { count } = await this.prisma.standupSummary.updateMany({
-      where: pending(run),
+      where: { ...pending(run), startedAt },
       data: { startedAt: null, ...usageOf(spent) },
     });
     return count === 1;

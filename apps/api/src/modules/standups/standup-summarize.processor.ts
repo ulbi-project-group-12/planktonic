@@ -69,8 +69,10 @@ interface Work {
   requestedById: string;
   place: SummaryPlace;
   spent: AiTokens;
-  /** Set while this run has the start: then only it knows what the start costs. */
+  /** The claim this run has made, or may have made: its answer can be lost. */
   claimedAt: Date | null;
+  /** The claim is certain: then only this run knows what the start costs. */
+  owned: boolean;
 }
 
 /**
@@ -152,7 +154,11 @@ export class StandupSummarizeProcessor
     const channelId = row.run.threadRoot?.channelId;
     const spent = { model: null, tokensIn: row.tokensIn, tokensOut: row.tokensOut };
     if (channelId === undefined || row.requestedById === null) {
-      return this.fail({ row, spent, claimedAt: null }, channelId, 'ai.generation_failed');
+      return this.fail(
+        { row, spent, claimedAt: null, owned: false },
+        channelId,
+        'ai.generation_failed',
+      );
     }
     const { projectId, project } = row.run.config;
     const work: Work = {
@@ -161,6 +167,7 @@ export class StandupSummarizeProcessor
       place: { workspaceId: project.workspaceId, projectId, channelId },
       spent,
       claimedAt: null,
+      owned: false,
     };
     try {
       return await this.run(job, token, work);
@@ -194,7 +201,15 @@ export class StandupSummarizeProcessor
     const startedAt = new Date();
     // Before the claim: should only its answer be lost, the failure still finds the row.
     work.claimedAt = startedAt;
-    if (!(await this.repository.claim(row, startedAt))) return 'SKIPPED';
+    try {
+      work.owned = await this.repository.claim(row, startedAt);
+    } catch (error) {
+      // It may have been stored. Nothing was sent yet, so it is given back: the next attempt would
+      // take it for the claim of a run that died.
+      await this.repository.putBack(row, work.spent, startedAt).catch(() => false);
+      throw error;
+    }
+    if (!work.owned) return 'SKIPPED';
     return this.generate(job, token, work, startedAt);
   }
 
@@ -344,24 +359,25 @@ export class StandupSummarizeProcessor
     if (waitMs === null && (!failure.retryable || isLastAttempt(job))) {
       return this.fail(work, channelId, failure.code);
     }
-    if (!(await this.repository.putBack(row, spent))) {
+    if (!(await this.repository.putBack(row, spent, work.claimedAt))) {
       await this.settle(row, spent);
       return 'SKIPPED';
     }
     work.claimedAt = null;
+    work.owned = false;
     if (waitMs !== null) return this.sleep(job, token, row, waitMs);
     // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
     throw new Error(`Standup summary of ${row.runId} failed (${failure.code}), retrying`);
   }
 
   private async fail(
-    { row, spent, claimedAt }: Pick<Work, 'row' | 'spent' | 'claimedAt'>,
+    { row, spent, claimedAt, owned }: Pick<Work, 'row' | 'spent' | 'claimedAt' | 'owned'>,
     channelId: string | undefined,
     code: AiRequestErrorCode,
   ): Promise<StandupSummarizeResult> {
     const moved = await this.repository.fail(row, code, spent, claimedAt ?? row.startedAt);
-    // Not one that an earlier run had claimed: that run may still live, and settles itself.
-    if (claimedAt !== null || (moved && row.startedAt === null)) await this.settle(row, spent);
+    // Not one that another run has claimed: that run may still live, and settles itself.
+    if (owned || (moved && row.startedAt === null)) await this.settle(row, spent);
     if (!moved) return 'SKIPPED';
     this.logger.warn(`Standup summary of ${row.runId} failed: ${code}`);
     if (channelId !== undefined) await this.announce(row, channelId, 'ERROR');

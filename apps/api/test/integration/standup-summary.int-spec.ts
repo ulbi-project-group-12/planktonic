@@ -213,9 +213,9 @@ async function currentJob(): Promise<StandupSummaryJob> {
   return { runId, runToken };
 }
 
-function work(data: StandupSummaryJob) {
+function work(data: StandupSummaryJob, attemptsMade = 0) {
   const moveToDelayed = vi.fn(() => Promise.resolve());
-  const job = { data, attemptsMade: 0, opts: { attempts: 2 }, moveToDelayed };
+  const job = { data, attemptsMade, opts: { attempts: 2 }, moveToDelayed };
   return processor.process(job as unknown as Job<StandupSummaryJob>);
 }
 
@@ -617,6 +617,51 @@ describe('the daily limits of a start (UL-1114)', () => {
     expect(await used(f.ada)).toEqual({ tokens: 10_100, requests: 2 });
     expect(await work(await currentJob())).toBe('READY');
     expect(await used(f.ada)).toEqual({ tokens: 200, requests: 2 });
+  });
+
+  /** The claim of the next job runs `instead` and then loses its answer. */
+  const loseClaim = (instead: (claim: () => Promise<boolean>) => Promise<unknown>) => {
+    const claim = StandupSummaryRepository.prototype.claim;
+    vi.spyOn(StandupSummaryRepository.prototype, 'claim').mockImplementationOnce(async function (
+      this: StandupSummaryRepository,
+      run,
+      at,
+    ) {
+      await instead(() => claim.call(this, run, at));
+      throw new Error('connection lost');
+    });
+  };
+
+  it('a claim that was stored while its answer was lost is given back for the next attempt', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const job = await currentJob();
+    loseClaim((claim) => claim());
+
+    await expect(work(job)).rejects.toThrow('connection lost');
+    expect(await row()).toMatchObject({ status: 'PENDING', startedAt: null });
+    expect(await used(f.ada)).toEqual(RESERVED);
+
+    expect(await work(job, 1)).toBe('READY');
+    expect(await used(f.ada)).toEqual({ tokens: 100, requests: 1 });
+  });
+
+  it('a claim that fails at last leaves the run of another job and its reservation', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const job = await currentJob();
+    const theirs = new Date(2_000);
+    loseClaim(() =>
+      stand.prisma.standupSummary.update({
+        where: { runId: f.runId },
+        data: { startedAt: theirs },
+      }),
+    );
+
+    expect(await work(job, 1)).toBe('SKIPPED');
+
+    expect(await row()).toMatchObject({ status: 'PENDING', startedAt: theirs });
+    expect(await used(f.ada)).toEqual(RESERVED);
   });
 
   it('a failure of a job does not end the start that another one has claimed', async () => {

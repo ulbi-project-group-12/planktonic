@@ -315,9 +315,13 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     const first = await t.run().catch((error: unknown) => error as Error);
 
     expect(first).toBeInstanceOf(Error);
-    expect(t.repository.putBack).toHaveBeenCalledWith(expect.anything(), {
-      ...{ model: 'm', tokensIn: 5, tokensOut: 2 },
-    });
+    expect(t.repository.putBack).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        ...{ model: 'm', tokensIn: 5, tokensOut: 2 },
+      },
+      NOW,
+    );
     expect(t.repository.fail).not.toHaveBeenCalled();
 
     Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
@@ -553,6 +557,34 @@ describe('the reservation of a start in the daily limits (UL-1114)', () => {
     t.repository.claim.mockResolvedValue(false);
     await expect(t.run()).resolves.toBe('SKIPPED');
     expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is left alone when the last claim fails and another run has the start', async () => {
+    const t = setup();
+    t.repository.claim.mockRejectedValue(new Error('no db'));
+    t.repository.fail.mockResolvedValue(false);
+    await expect(t.run(1)).resolves.toBe('SKIPPED');
+    expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is settled when the last claim fails and the start is ended here', async () => {
+    const t = setup();
+    t.repository.claim.mockRejectedValue(new Error('no db'));
+    t.repository.putBack.mockRejectedValue(new Error('no db'));
+    await expect(t.run(1)).resolves.toBe('ERROR');
+    // The claim may have been stored, so the failure looks for it too.
+    expect(t.repository.fail.mock.calls[0]).toMatchObject([{}, 'ai.generation_failed', {}, NOW]);
+    expect(t.budget.calls).toEqual(settled(0));
+  });
+
+  it('is kept for the next attempt when the answer of the claim is lost', async () => {
+    const t = setup();
+    t.repository.claim.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(t.run()).rejects.toThrow('connection lost');
+    expect(t.repository.putBack.mock.calls).toMatchObject([[data, { tokensIn: 0 }, NOW]]);
+    expect(t.budget.calls).toEqual([]);
+    await expect(t.run(1)).resolves.toBe('READY');
+    expect(t.budget.calls).toEqual(settled(100));
   });
 
   it('is not touched by a job whose start was replaced', async () => {
