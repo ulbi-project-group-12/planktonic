@@ -1375,6 +1375,24 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
     expect(told(inLine)).toMatchObject({ status: 'QUEUED', etaMs: 600_000 });
   });
 
+  it('stores and tells the end of a second wait for models, not of the first', async () => {
+    const waits = [300_000, 120_000];
+    const t = setup(row({ priority: 5 }), () =>
+      Promise.reject(
+        new ProviderGateBusyError({ reason: 'models', retryInMs: waits.shift()! }, null),
+      ),
+    );
+    await sleeps(t);
+    expect(t.job().data.gate).toEqual({ key: null, until: NOW + 300_000 });
+
+    vi.setSystemTime(NOW + 300_000);
+    await sleeps(t);
+
+    // The api reads it for `etaMs`.
+    expect(t.job().data.gate).toEqual({ key: null, until: NOW + 420_000 });
+    expect(t.publish.mock.lastCall?.[2]).toMatchObject({ status: 'QUEUED', etaMs: 120_000 });
+  });
+
   it('keeps a wait for overloaded models through a release', async () => {
     const retryInMs = 2 * AI_MAX_SLEEP_MS;
     const busy = new ProviderGateBusyError({ reason: 'models', retryInMs }, null);

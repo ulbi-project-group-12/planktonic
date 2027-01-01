@@ -236,7 +236,7 @@ function startWorker(using: AiModelChain): void {
 }
 
 /** A stored request of the seeded author over a channel they read. */
-async function request(): Promise<string> {
+async function request(priority: AiPriority = AI_PRIORITY.INTERACTIVE): Promise<string> {
   const slug = `ul548-${randomUUID().slice(0, 8)}`;
   const member = { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' as const } };
   const workspace = await stand.prisma.workspace.create({
@@ -273,18 +273,14 @@ async function request(): Promise<string> {
     scope,
     question: null,
     clientRequestId: randomUUID(),
-    priority: AI_PRIORITY.INTERACTIVE,
+    priority,
   });
   return row.id;
 }
 
-async function enqueue(): Promise<string> {
-  const id = await request();
-  await queue().add(
-    AI_GENERATE_JOB,
-    { requestId: id },
-    aiGenerateJobOptions(id, AI_PRIORITY.INTERACTIVE),
-  );
+async function enqueue(priority: AiPriority = AI_PRIORITY.INTERACTIVE): Promise<string> {
+  const id = await request(priority);
+  await queue().add(AI_GENERATE_JOB, { requestId: id }, aiGenerateJobOptions(id, priority));
   return id;
 }
 
@@ -604,10 +600,10 @@ describe('the time told while every model rests (UL-869)', () => {
       shared.script(ONE, upstream429('busy', 1_500));
       shared.script(TWO, upstream429('busy', 1_200));
       startWorker(chain());
-      const asleep = await enqueue();
+      const asleep = await enqueue(AI_PRIORITY.USER_ACTION);
       await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
       // Stored, and its job has not run.
-      const inLine = await request();
+      const inLine = await request(AI_PRIORITY.USER_ACTION);
 
       for (const id of [asleep, inLine]) {
         const etaMs = await etaOf(id);
@@ -615,11 +611,16 @@ describe('the time told while every model rests (UL-869)', () => {
         expect(etaMs).toBeLessThanOrEqual(1_200_000);
       }
 
-      // One is back, but nothing wakes the job: it sleeps until its own limit of ten minutes.
+      // A question waits no longer than its limit of ten minutes, and is told no more.
+      const question = await etaOf(await request());
+      expect(question).toBeGreaterThan(500_000);
+      expect(question).toBeLessThanOrEqual(600_000);
+
+      // One is back, but nothing wakes the job.
       await elapse(TWO);
       const left = await etaOf(asleep);
-      expect(left).toBeGreaterThan(500_000);
-      expect(left).toBeLessThanOrEqual(600_001);
+      expect(left).toBeGreaterThan(1_100_000);
+      expect(left).toBeLessThanOrEqual(1_200_250);
       expect(await etaOf(inLine)).toBeLessThanOrEqual(120_000);
     },
     caseTimeout(2),

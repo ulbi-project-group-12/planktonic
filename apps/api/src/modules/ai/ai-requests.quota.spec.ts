@@ -112,7 +112,7 @@ beforeEach(() => {
 
 describe('AiRequestsService.getRequest of a waiting request (UL-869)', () => {
   const read = async () => {
-    repository.findOwn.mockResolvedValue({ ...stored, status: 'QUEUED' });
+    repository.findOwn.mockResolvedValue({ ...stored, status: 'QUEUED', priority: 5 });
     return (await service.getRequest('request-1', 'user-1')).etaMs;
   };
   const asleep = (gate: AiGateWait) => {

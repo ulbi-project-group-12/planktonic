@@ -1123,7 +1123,9 @@ job wait after such a failure too, except after a bad answer.
 
 While such a wait lasts, `etaMs` of a waiting request is at least the time until the first model may be
 tried (`AiModelRest`, also for a request whose turn has not come) and until its own job wakes, which no
-recovery of a model brings forward. Without Redis there is no such addition.
+recovery of a model brings forward. Without Redis there is no such addition. An interactive request is
+never told more than is left of its 10 minutes in the queue, whatever it waits for: it ends
+`ai.queue_timeout` then.
 
 A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 
