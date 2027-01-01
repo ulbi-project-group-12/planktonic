@@ -3,21 +3,13 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import {
-  AI_DAILY_REQUESTS_EXHAUSTED_CODE,
-  AI_QUOTA_EXHAUSTED_CODE,
-  AI_TOKEN_BUDGET_EXHAUSTED_CODE,
-  AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
-  AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
-  type AiDailyRequestsExhaustedResponse,
-  type AiQuotaExhaustedResponse,
   type AiRequest,
-  type AiTokenBudgetExhaustedResponse,
   type CreateAiRequest,
   errorMessage,
   fieldConflictIssue,
   type ValidationErrorResponse,
 } from '@app/contracts';
-import { apiError, statusText } from '../../core/errors/api-error.js';
+import { apiError } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
@@ -33,7 +25,7 @@ import {
   aiGenerateJobOptions,
   type AiPriority,
 } from './ai-priority.js';
-import { enforceAiRequestLimit } from './ai-request-limits.js';
+import { dailyRefusal, enforceAiRequestLimit, spentDayRefusal } from './ai-request-limits.js';
 import { catchupParams } from './ai-request-params.js';
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
 import {
@@ -43,8 +35,8 @@ import {
 } from './ai-requests.repository.js';
 import { AiScopeAccess, type AskedAiScope, canReadSources } from './ai-scope-access.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
-import { type AiBudgetDecision, AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
-import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
+import { AiTokenBudget } from './ai-token-budget.js';
+import { ProviderGate } from './provider-gate.js';
 
 /**
  * The api side of the AI pipeline (UL-384): check the scope, store the request QUEUED, enqueue
@@ -102,7 +94,11 @@ export class AiRequestsService {
       // The spent days first: a request they refuse must not count against the limit of ten minutes,
       // and their wait is the longer one. The shared day before the caller's own (UL-1074): it holds
       // for everybody and counts nothing.
-      const refusal = (await this.spentDayRefusal(priority)) ?? (await this.dailyRefusal(input));
+      const refusal =
+        // Other priorities are stored and wait for the next day.
+        (priority === AI_PRIORITY.INTERACTIVE
+          ? await spentDayRefusal(this.gate, priority, AI_QUEUE_MAX_WAIT_MS)
+          : null) ?? (await dailyRefusal(this.budget, this.settings, input));
       if (refusal) {
         // The same request sent twice at once: the other one may have been stored meanwhile.
         earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
@@ -193,59 +189,6 @@ export class AiRequestsService {
   }
 
   /**
-   * `429 ai.quota_exhausted` for a new interactive request once the shared daily quota is spent, or
-   * the provider asked for a pause longer than such a request may wait (one that crosses midnight
-   * UTC outlasts the day's mark): nobody waits that long for an answer on screen. Other priorities
-   * are stored and wait. Fails open without Redis (unlike the per-user limit): the worker's gate
-   * still protects the provider.
-   */
-  private async spentDayRefusal(priority: AiPriority): Promise<HttpException | null> {
-    if (priority !== AI_PRIORITY.INTERACTIVE) return null;
-    const gate = await this.gate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
-    if (gate === null || gate.allowed) return null;
-    const longPause = gate.reason === 'cooldown' && gate.retryInMs > AI_QUEUE_MAX_WAIT_MS;
-    if (gate.reason !== 'day' && !longPause) return null;
-    return spentDay(
-      AI_QUOTA_EXHAUSTED_CODE,
-      gate.retryInMs,
-      gate.resetAt ?? Date.now() + gate.retryInMs,
-    );
-  }
-
-  /**
-   * Counts a new request in the day of its author and of the workspace, both its tokens (UL-386) and
-   * itself (UL-1074), or says which limit is reached; then nothing is counted. Every
-   * priority: these limits bound what one person takes from the others, and waiting does not bring it
-   * back. Without Redis nobody knows what is left, and the request could not be queued either: 503.
-   */
-  private async dailyRefusal({
-    id,
-    userId,
-    workspaceId,
-    kind,
-  }: NewAiRequest & { id: string }): Promise<HttpException | null> {
-    let decision: AiBudgetDecision;
-    try {
-      decision = await this.budget.reserve(
-        { id, userId, workspaceId, tokens: reserveTokensOf(kind) },
-        this.settings.get('ai.token_budgets'),
-        this.settings.get('ai.user_limits'),
-      );
-    } catch (error) {
-      this.logger.warn(`AI token budget was not read: ${String(error)}`);
-      // Only the answer may be lost: then a request that never was is counted.
-      await this.budget.release(id);
-      throw apiError(503, 'service.unavailable');
-    }
-    if (decision.allowed) return null;
-    return spentDay(
-      DAILY_LIMIT_CODES[decision.limit][decision.spent],
-      decision.retryAfterMs,
-      decision.resetAt,
-    );
-  }
-
-  /**
    * Stores a request that is counted in the day. It is uncounted at once when it has no row of its
    * own, and only then: a row that was stored before the error is found by the next send, and runs.
    */
@@ -302,36 +245,6 @@ export class AiRequestsService {
       throw apiError(503, 'service.unavailable', { message: 'AI queue is unavailable' });
     }
   }
-}
-
-const DAILY_LIMIT_CODES = {
-  TOKENS: {
-    USER: AI_TOKEN_BUDGET_EXHAUSTED_CODE,
-    WORKSPACE: AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
-  },
-  REQUESTS: {
-    USER: AI_DAILY_REQUESTS_EXHAUSTED_CODE,
-    WORKSPACE: AI_WORKSPACE_DAILY_REQUESTS_EXHAUSTED_CODE,
-  },
-} as const;
-
-/** The 429 of a limit that comes back at `resetAt`, whichever it is. */
-function spentDay(
-  code: (
-    AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse | AiDailyRequestsExhaustedResponse
-  )['code'],
-  retryAfterMs: number,
-  resetAt: number,
-): HttpException {
-  const body = {
-    statusCode: 429,
-    code,
-    message: errorMessage(code),
-    error: statusText(429),
-    retryAfterMs: Math.max(1, Math.ceil(retryAfterMs)),
-    resetAt: new Date(resetAt).toISOString(),
-  } satisfies Omit<AiQuotaExhaustedResponse, 'code'> & { code: string };
-  return new HttpException(body, 429);
 }
 
 /**

@@ -1,14 +1,20 @@
 // What the worker does around the one model call of a summary (UL-407): waits, failures, stops. The
 // rows, the answers and the rights are tested on a real database in standup-summary.int-spec.ts.
 import { DelayedError, type Job } from 'bullmq';
-import { InternalServerError } from 'openai';
+import { APIConnectionTimeoutError, InternalServerError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_GENERATION_TIMEOUT_MS } from '../ai/ai-priority.js';
 import type { AiChainRequest } from '../ai/ai-model-chain.js';
 import { AiTokensSpentError } from '../ai/ai-failure.js';
+import { AiTokenBudgetStub } from '../ai/ai-token-budget.testing.js';
 import { ProviderGateBusyError, ProviderGateUnavailableError } from '../ai/provider-gate.js';
 import { StandupSummarizeProcessor } from './standup-summarize.processor.js';
-import { STANDUP_SUMMARY_LAST_START_MS, type StandupSummaryJob } from './standup-summary-job.js';
+import {
+  STANDUP_SUMMARY_LAST_START_MS,
+  STANDUP_SUMMARY_MAX_WAIT_MS,
+  STANDUP_SUMMARY_SWEEP_JOB,
+  type StandupSummaryJob,
+} from './standup-summary-job.js';
 
 const SECRET = 'words of the answer';
 const NOW = new Date('2026-12-10T10:00:00.000Z');
@@ -43,6 +49,9 @@ function setup() {
     isRunning: vi.fn(() => Promise.resolve(true)),
     fail: vi.fn(() => Promise.resolve(true)),
     drop: vi.fn(() => Promise.resolve(true)),
+    endOverdue: vi.fn<(before: Date, runId?: string) => Promise<object[]>>(() =>
+      Promise.resolve([]),
+    ),
     store: vi.fn(() => Promise.resolve('stored' as 'stored' | 'changed' | 'lost')),
   };
   const access = { can: vi.fn(() => Promise.resolve(true)) };
@@ -62,6 +71,8 @@ function setup() {
   const gate = { peek: vi.fn(() => Promise.resolve<object>({ allowed: true })) };
   const settings = { enabled: true, fresh: true };
   const publishToPeople = vi.fn(() => Promise.resolve());
+  const budget = new AiTokenBudgetStub();
+  const upsertJobScheduler = vi.fn(() => Promise.resolve());
   const processor = new StandupSummarizeProcessor(
     repository as never,
     access as never,
@@ -72,7 +83,9 @@ function setup() {
       isFresh: () => settings.fresh,
       ensureFresh: () => Promise.resolve(),
     } as never,
+    budget,
     { publishToPeople } as never,
+    { upsertJobScheduler } as never,
   );
   const logged: unknown[] = [];
   const logger = (processor as unknown as { logger: { warn: (text: unknown) => void } }).logger;
@@ -90,12 +103,13 @@ function setup() {
       } as unknown as Job<StandupSummaryJob>,
       'lock',
     );
+  const sweep = () => processor.process({ name: STANDUP_SUMMARY_SWEEP_JOB, data: {} } as never);
   const ended = () => repository.fail.mock.calls.map((call: unknown[]) => call[1]);
   const events = () =>
     publishToPeople.mock.calls.map((call: unknown[]) => (call[2] as { status: string }).status);
   return {
     ...{ row, repository, access, provider, sent, gate, settings, publishToPeople },
-    ...{ logged, moveToDelayed, run, ended, events },
+    ...{ logged, moveToDelayed, run, sweep, ended, events, budget, processor, upsertJobScheduler },
   };
 }
 
@@ -308,9 +322,14 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
 
     Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
     await expect(t.run(1)).resolves.toBe('ERROR');
-    expect(t.repository.fail).toHaveBeenCalledWith(expect.anything(), 'ai.generation_failed', {
-      ...{ model: 'm', tokensIn: 10, tokensOut: 4 },
-    });
+    expect(t.repository.fail).toHaveBeenCalledWith(
+      expect.anything(),
+      'ai.generation_failed',
+      {
+        ...{ model: 'm', tokensIn: 10, tokensOut: 4 },
+      },
+      NOW,
+    );
     expect(JSON.stringify([String(first), t.logged, t.publishToPeople.mock.calls])).not.toContain(
       SECRET,
     );
@@ -346,9 +365,14 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     t.repository.store.mockRejectedValue(error());
     await expect(t.run()).resolves.toBe('ERROR');
     expect(t.repository.putBack).not.toHaveBeenCalled();
-    expect(t.repository.fail).toHaveBeenCalledWith(expect.anything(), 'ai.generation_failed', {
-      ...{ model: 'm', tokensIn: 70, tokensOut: 30 },
-    });
+    expect(t.repository.fail).toHaveBeenCalledWith(
+      expect.anything(),
+      'ai.generation_failed',
+      {
+        ...{ model: 'm', tokensIn: 70, tokensOut: 30 },
+      },
+      NOW,
+    );
     expect(JSON.stringify(t.logged)).not.toContain(SECRET);
   });
 
@@ -385,6 +409,196 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     await expect(t.run()).resolves.toBe('NONE');
     expect(t.repository.drop).toHaveBeenCalledTimes(1);
     expect(t.sent).toEqual([]);
+  });
+});
+
+describe('the reservation of a start in the daily limits (UL-1114)', () => {
+  const settled = (tokens: number) => [`settle sum:token ${String(tokens)}`];
+  const off = (t: Setup) => {
+    t.settings.enabled = false;
+  };
+  const late = () => vi.setSystemTime(NOW.getTime() + STANDUP_SUMMARY_LAST_START_MS + 1);
+  const closesInTheRun = (change: () => void) => (t: Setup) =>
+    t.access.can.mockImplementation(() => {
+      change();
+      return Promise.resolve(true);
+    });
+
+  it.each<[string, string, number, (t: Setup) => unknown]>([
+    ['the summary is ready', 'READY', 100, () => undefined],
+    [
+      'an answer changed meanwhile',
+      'NONE',
+      100,
+      (t) => t.repository.store.mockResolvedValue('changed'),
+    ],
+    ['the row was taken', 'SKIPPED', 100, (t) => t.repository.store.mockResolvedValue('lost')],
+    [
+      'the paid answer cannot be stored',
+      'ERROR',
+      100,
+      (t) => t.repository.store.mockRejectedValue(new Error('no db')),
+    ],
+    [
+      'the paid answer names nobody',
+      'ERROR',
+      100,
+      (t) =>
+        t.provider.mockResolvedValue({
+          ...good,
+          data: { ...good.data, progress: [{ text: 'So', sources: [9] }] },
+        }),
+    ],
+    ['the assistant went off', 'ERROR', 0, off],
+    [
+      'it went off right before the call',
+      'ERROR',
+      0,
+      (t) => {
+        closesInTheRun(() => {
+          off(t);
+        })(t);
+      },
+    ],
+    ['the wait was too long', 'ERROR', 0, late],
+    ['the right was lost', 'ERROR', 0, (t) => t.access.can.mockResolvedValue(false)],
+    ['the answers are gone', 'NONE', 0, (t) => t.repository.listAnswers.mockResolvedValue([])],
+    [
+      'the row was taken before the call',
+      'SKIPPED',
+      0,
+      (t) => t.repository.isRunning.mockResolvedValue(false),
+    ],
+    [
+      'the thread is gone',
+      'ERROR',
+      0,
+      (t) => {
+        t.row.run.threadRoot = null as never;
+      },
+    ],
+  ])('is replaced once with what was spent when %s', async (_why, result, tokens, change) => {
+    const t = setup();
+    change(t);
+    await expect(t.run()).resolves.toBe(result);
+    expect([...new Set(t.budget.calls)]).toEqual(settled(tokens));
+  });
+
+  it('adds what the earlier attempts cost, and is kept between them', async () => {
+    const t = setup();
+    t.provider.mockRejectedValue(new AiTokensSpentError('m', 5, 2, { cause: down() }));
+    await expect(t.run()).rejects.toThrow('retrying');
+    expect(t.budget.calls).toEqual([]);
+
+    Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
+    await expect(t.run(1)).resolves.toBe('ERROR');
+    expect(t.budget.calls).toEqual(settled(14));
+  });
+
+  it('is kept while the job waits for the gate or the settings', async () => {
+    const t = setup();
+    t.gate.peek.mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1_000 });
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    t.provider.mockRejectedValueOnce(
+      new ProviderGateBusyError({ reason: 'minute', retryInMs: 1_000 }),
+    );
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is settled by the run whose row was taken before it went back to wait', async () => {
+    const t = setup();
+    t.provider.mockRejectedValue(new AiTokensSpentError('m', 5, 2, { cause: down() }));
+    t.repository.putBack.mockResolvedValue(false);
+    await expect(t.run()).resolves.toBe('SKIPPED');
+    expect(t.budget.calls).toEqual(settled(7));
+  });
+
+  it.each([
+    ['an answer without usage', () => Promise.resolve({ ...good, tokensIn: 0, tokensOut: 0 }), 0],
+    [
+      'a call that ran out of time',
+      () => Promise.reject(new APIConnectionTimeoutError({ message: 'late' })),
+      1,
+    ],
+  ])('stays whole for %s', async (_what, answer, attemptsMade) => {
+    const t = setup();
+    t.provider.mockImplementation(answer);
+    await t.run(attemptsMade);
+    expect(t.budget.calls).toEqual(['keep sum:token', ...settled(0)]);
+
+    // Redis did not take the note: the row counts a whole reservation itself.
+    const lost = setup();
+    lost.budget.keeps = false;
+    lost.provider.mockImplementation(answer);
+    await lost.run(attemptsMade);
+    expect(lost.budget.calls).toEqual(['keep sum:token', ...settled(10_000)]);
+  });
+
+  it('is left to a run that had the start and may still live', async () => {
+    const t = setup();
+    t.row.startedAt = NOW;
+    await expect(t.run()).resolves.toBe('ERROR');
+    t.row.run.threadRoot = null as never;
+    await expect(t.run()).resolves.toBe('ERROR');
+    expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is left to the run that claimed the start while this job looked at it', async () => {
+    const t = setup();
+    off(t);
+    t.repository.fail.mockResolvedValue(false);
+    await expect(t.run()).resolves.toBe('SKIPPED');
+    t.settings.enabled = true;
+    t.repository.claim.mockResolvedValue(false);
+    await expect(t.run()).resolves.toBe('SKIPPED');
+    expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is not touched by a job whose start was replaced', async () => {
+    const t = setup();
+    t.repository.find.mockResolvedValue({ ...t.row, runToken: 'other' });
+    await expect(t.run()).resolves.toBe('SKIPPED');
+    expect(t.budget.calls).toEqual([]);
+  });
+
+  it('is settled by the last attempt that cannot be put off after it went back', async () => {
+    const t = setup();
+    t.provider.mockRejectedValue(new ProviderGateBusyError({ reason: 'minute', retryInMs: 1_000 }));
+    t.moveToDelayed.mockRejectedValue(new Error('no redis'));
+    await expect(t.run(1)).resolves.toBe('ERROR');
+    // The start is nobody's again, so the failure looks for it there.
+    expect(t.repository.fail.mock.calls[0]).toMatchObject([{}, 'ai.generation_failed', {}, null]);
+    expect(t.budget.calls).toEqual(settled(0));
+  });
+
+  it('comes back from the starts whose job was lost', async () => {
+    const t = setup();
+    t.repository.endOverdue.mockResolvedValueOnce([
+      { runId: 'a', runToken: 'one', tokensIn: 0, tokensOut: 0 },
+      { runId: 'b', runToken: 'two', tokensIn: 5, tokensOut: 2 },
+    ]);
+    await expect(t.sweep()).resolves.toBe('SWEPT');
+    expect(t.repository.endOverdue).toHaveBeenCalledWith(
+      new Date(NOW.getTime() - STANDUP_SUMMARY_MAX_WAIT_MS),
+      undefined,
+    );
+    expect(t.budget.calls).toEqual(['settle sum:one 0', 'settle sum:two 7']);
+    expect(t.repository.find).not.toHaveBeenCalled();
+  });
+
+  it('schedules the sweep at the start of the worker, and again later', () => {
+    const t = setup();
+    t.processor.onApplicationBootstrap();
+    vi.advanceTimersByTime(10 * 60_000);
+    t.processor.onModuleDestroy();
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(t.upsertJobScheduler).toHaveBeenCalledTimes(2);
+    expect(t.upsertJobScheduler).toHaveBeenCalledWith(
+      'standup-summary-sweep',
+      { every: 5 * 60_000 },
+      { name: STANDUP_SUMMARY_SWEEP_JOB },
+    );
   });
 });
 
