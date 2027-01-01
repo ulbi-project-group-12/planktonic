@@ -1190,3 +1190,19 @@ export {
   RepoRuleTargetsSchema,
   type RepoRuleTargets,
 } from './github.js';
+export {
+  AI_PROVIDER_DAILY_TOKENS_MAX,
+  AI_PROVIDER_KEY_MAX_LENGTH,
+  AI_PROVIDER_MODEL_MAX_LENGTH,
+  AI_PROVIDER_RPM_MAX,
+  AI_PROVIDER_URL_MAX_LENGTH,
+  AiProviderKeySchema,
+  AiProviderModelSchema,
+  AiProviderUrlSchema,
+  type UpdateWorkspaceAiSettingsRequest,
+  UpdateWorkspaceAiSettingsRequestSchema,
+  type WorkspaceAiProvider,
+  WorkspaceAiProviderSchema,
+  type WorkspaceAiSettingsResponse,
+  WorkspaceAiSettingsResponseSchema,
+} from './workspace-ai-settings.js';

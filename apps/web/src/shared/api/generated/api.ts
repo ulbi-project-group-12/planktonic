@@ -994,6 +994,23 @@ import type {
   WorkHoursSet400,
   WorkHoursSet401,
   WorkHoursSetBody,
+  WorkspaceAiSettingsGet200,
+  WorkspaceAiSettingsGet400,
+  WorkspaceAiSettingsGet401,
+  WorkspaceAiSettingsGet403,
+  WorkspaceAiSettingsGet404,
+  WorkspaceAiSettingsRemove400,
+  WorkspaceAiSettingsRemove401,
+  WorkspaceAiSettingsRemove403,
+  WorkspaceAiSettingsRemove404,
+  WorkspaceAiSettingsSave200,
+  WorkspaceAiSettingsSave400,
+  WorkspaceAiSettingsSave401,
+  WorkspaceAiSettingsSave403,
+  WorkspaceAiSettingsSave404,
+  WorkspaceAiSettingsSave409,
+  WorkspaceAiSettingsSave503,
+  WorkspaceAiSettingsSaveBody,
   WorkspaceChangeMemberRole200,
   WorkspaceChangeMemberRole400,
   WorkspaceChangeMemberRole401,
@@ -9036,6 +9053,422 @@ export const useAiRequestCancel = <
   TContext
 > => {
   return useMutation(getAiRequestCancelMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsGetUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export const workspaceAiSettingsGet = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsGet200> => {
+  return apiFetch<WorkspaceAiSettingsGet200>(getWorkspaceAiSettingsGetUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getWorkspaceAiSettingsGetQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/ai-settings`] as const;
+};
+
+export const getWorkspaceAiSettingsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getWorkspaceAiSettingsGetQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof workspaceAiSettingsGet>>> = ({ signal }) =>
+    workspaceAiSettingsGet(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type WorkspaceAiSettingsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+>;
+export type WorkspaceAiSettingsGetQueryError = ErrorType<
+  | WorkspaceAiSettingsGet400
+  | WorkspaceAiSettingsGet401
+  | WorkspaceAiSettingsGet403
+  | WorkspaceAiSettingsGet404
+>;
+
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getWorkspaceAiSettingsGetQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getWorkspaceAiSettingsSaveUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * @summary Save the own AI provider of a workspace
+ */
+export const workspaceAiSettingsSave = async (
+  slug: string,
+  workspaceAiSettingsSaveBody: WorkspaceAiSettingsSaveBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsSave200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<WorkspaceAiSettingsSave200>(getWorkspaceAiSettingsSaveUrl(slug), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workspaceAiSettingsSaveBody),
+  });
+};
+
+export const getWorkspaceAiSettingsSaveMutationKey = () => ['workspaceAiSettingsSave'] as const;
+
+export const getWorkspaceAiSettingsSaveMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsSave400
+    | WorkspaceAiSettingsSave401
+    | WorkspaceAiSettingsSave403
+    | WorkspaceAiSettingsSave404
+    | WorkspaceAiSettingsSave409
+    | WorkspaceAiSettingsSave503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+    TError,
+    WorkspaceAiSettingsSaveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+  TError,
+  WorkspaceAiSettingsSaveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsSaveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+    WorkspaceAiSettingsSaveMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return workspaceAiSettingsSave(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsSaveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>
+>;
+export type WorkspaceAiSettingsSaveMutationBody = WorkspaceAiSettingsSaveBody;
+export type WorkspaceAiSettingsSaveMutationError = ErrorType<
+  | WorkspaceAiSettingsSave400
+  | WorkspaceAiSettingsSave401
+  | WorkspaceAiSettingsSave403
+  | WorkspaceAiSettingsSave404
+  | WorkspaceAiSettingsSave409
+  | WorkspaceAiSettingsSave503
+>;
+export type WorkspaceAiSettingsSaveMutationVariables = {
+  slug: string;
+  data: WorkspaceAiSettingsSaveBody;
+};
+
+/**
+ * Only stored for now: AI requests of the workspace still go to the shared provider of the server. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * @summary Save the own AI provider of a workspace
+ */
+export const useWorkspaceAiSettingsSave = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsSave400
+    | WorkspaceAiSettingsSave401
+    | WorkspaceAiSettingsSave403
+    | WorkspaceAiSettingsSave404
+    | WorkspaceAiSettingsSave409
+    | WorkspaceAiSettingsSave503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+      TError,
+      WorkspaceAiSettingsSaveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+  TError,
+  WorkspaceAiSettingsSaveMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsSaveMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsRemoveUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * @summary Remove the own AI provider of a workspace and its access key
+ */
+export const workspaceAiSettingsRemove = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getWorkspaceAiSettingsRemoveUrl(slug), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getWorkspaceAiSettingsRemoveMutationKey = () => ['workspaceAiSettingsRemove'] as const;
+
+export const getWorkspaceAiSettingsRemoveMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsRemove400
+    | WorkspaceAiSettingsRemove401
+    | WorkspaceAiSettingsRemove403
+    | WorkspaceAiSettingsRemove404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+    TError,
+    WorkspaceAiSettingsRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+  TError,
+  WorkspaceAiSettingsRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+    WorkspaceAiSettingsRemoveMutationVariables
+  > = (props) => {
+    const { slug } = props ?? {};
+
+    return workspaceAiSettingsRemove(slug, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>
+>;
+
+export type WorkspaceAiSettingsRemoveMutationError = ErrorType<
+  | WorkspaceAiSettingsRemove400
+  | WorkspaceAiSettingsRemove401
+  | WorkspaceAiSettingsRemove403
+  | WorkspaceAiSettingsRemove404
+>;
+export type WorkspaceAiSettingsRemoveMutationVariables = { slug: string };
+
+/** @summary Remove the own AI provider of a workspace and its access key */
+export const useWorkspaceAiSettingsRemove = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsRemove400
+    | WorkspaceAiSettingsRemove401
+    | WorkspaceAiSettingsRemove403
+    | WorkspaceAiSettingsRemove404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+      TError,
+      WorkspaceAiSettingsRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+  TError,
+  WorkspaceAiSettingsRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsRemoveMutationOptions(options), queryClient);
 };
 
 export const getAdminStartImpersonationUrl = () => {

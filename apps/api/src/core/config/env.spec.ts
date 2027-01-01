@@ -5,6 +5,7 @@ import {
   appPublicUrl,
   isNativeRedirectUri,
   parsePasskeyOrigins,
+  aiKeyRingFromEnv,
   parseTwoFactorKeyRing,
   twoFactorKeyRingFromEnv,
   resolveMailTransport,
@@ -334,6 +335,58 @@ describe('validateEnv', () => {
       JWT_REFRESH_SECRET: 'refresh-signing-secret-of-32-chars-or-more',
     });
     expect(env.JWT_REFRESH_SECRET).not.toBe(env.JWT_ACCESS_SECRET);
+  });
+});
+
+describe('the own AI provider of a workspace (UL-537)', () => {
+  const key = Buffer.from('fedcba9876543210fedcba9876543210').toString('base64');
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('starts without its variables, in production too', () => {
+    const production = {
+      ...base,
+      NODE_ENV: 'production',
+      MAIL_TRANSPORT: 'disabled',
+      TWO_FACTOR_ENCRYPTION_KEY,
+    };
+    for (const env of [
+      validateEnv(production),
+      validateEnv({ ...production, AI_KEYS_ENCRYPTION_KEYS: '', AI_BYOK_ALLOWED_HOSTS: '' }),
+    ]) {
+      expect(env.AI_KEYS_ENCRYPTION_KEYS).toBeUndefined();
+      expect(env.AI_BYOK_ALLOWED_HOSTS).toBeUndefined();
+      expect(aiKeyRingFromEnv(env)).toBeNull();
+    }
+  });
+
+  it('reads a key ring, the first key current', () => {
+    const env = validateEnv({
+      ...base,
+      AI_KEYS_ENCRYPTION_KEYS: `v2:${key},v1:${TWO_FACTOR_ENCRYPTION_KEY}`,
+    });
+    expect(aiKeyRingFromEnv(env)?.currentVersion).toBe('v2');
+  });
+
+  it.each([key, `v1:${key.slice(4)}`, `v1:${key},`])('rejects a ring like %s', (value) => {
+    const message = errorOf({ ...base, AI_KEYS_ENCRYPTION_KEYS: value });
+    expect(message).toContain('AI_KEYS_ENCRYPTION_KEYS: must be comma-separated');
+    expect(message).not.toContain(value);
+  });
+
+  it('rejects a key the two-factor ring has, whatever its version', () => {
+    const message = errorOf({
+      ...base,
+      TWO_FACTOR_ENCRYPTION_KEY,
+      AI_KEYS_ENCRYPTION_KEYS: `v2:${key},v1:${TWO_FACTOR_ENCRYPTION_KEY}`,
+    });
+    expect(message).toContain('AI_KEYS_ENCRYPTION_KEYS: must not reuse a two-factor key');
+    expect(message).not.toContain(TWO_FACTOR_ENCRYPTION_KEY);
+  });
+
+  it('rejects an allowed host with a scheme', () => {
+    expect(errorOf({ ...base, AI_BYOK_ALLOWED_HOSTS: 'http://ollama:11434' })).toContain(
+      'AI_BYOK_ALLOWED_HOSTS: must be comma-separated host',
+    );
   });
 });
 

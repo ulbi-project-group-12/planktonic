@@ -42,6 +42,9 @@ import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 import { AiDecisionSources } from './sources/ai-decision-sources.js';
 import { AiMessageSources } from './sources/ai-message-sources.js';
 import { AiTaskSources } from './sources/ai-task-sources.js';
+import { WorkspaceAiSettingsController } from './workspace-ai-settings.controller.js';
+import { WorkspaceAiSettingsRepository } from './workspace-ai-settings.repository.js';
+import { WorkspaceAiSettingsService } from './workspace-ai-settings.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -52,18 +55,20 @@ const providerGate = {
 };
 
 /**
- * The AI assistant's REST surface (phase 13): stores requests and enqueues `ai.generate`. The
- * worker side is `AiWorkerModule` below.
+ * The AI assistant's REST surface (phase 13): stores requests and enqueues `ai.generate`, and stores
+ * the own provider of a workspace (UL-537). The worker side is `AiWorkerModule` below.
  */
 @Module({
   imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
-  controllers: [AiRequestsController],
+  controllers: [AiRequestsController, WorkspaceAiSettingsController],
   providers: [
     AiRequestsService,
     AiRequestsRepository,
     AiScopeAccess,
     AiSourcesRepository,
     AiCitationAccess,
+    WorkspaceAiSettingsService,
+    WorkspaceAiSettingsRepository,
     AiCancelBus,
     providerGate,
     aiTokenBudgetProvider,

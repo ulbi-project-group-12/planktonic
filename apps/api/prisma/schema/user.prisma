@@ -106,6 +106,7 @@ model User {
   linkedPullRequests        TaskPullRequest[]          @relation("TaskPullRequestLinkedBy")
   standupAnswers            StandupAnswer[]
   standupSummaries          StandupSummary[]
+  updatedAiSettings         WorkspaceAiSettings[]
   pushSubscriptions         PushSubscription[]
   voiceAccessStates         VoiceAccessState[]
 

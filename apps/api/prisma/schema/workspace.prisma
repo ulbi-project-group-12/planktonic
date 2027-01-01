@@ -20,8 +20,39 @@ model Workspace {
   notifications Notification[]
   aiRequests    AiRequest[]
   aiChunks      AiChunk[]
+  aiSettings    WorkspaceAiSettings?
 
   @@map("workspaces")
+}
+
+/// A workspace's own AI provider (UL-537); no row, the shared one. The access key is sealed with
+/// AI_KEYS_ENCRYPTION_KEYS for this workspace and this `baseUrl` (ai-key-secrets.ts), so neither a
+/// row copied to another workspace nor a changed address opens it.
+model WorkspaceAiSettings {
+  workspaceId      String    @id @map("workspace_id") @db.Uuid
+  baseUrl          String    @map("base_url")
+  chatModel        String    @map("chat_model")
+  apiKeyCiphertext String    @map("api_key_ciphertext")
+  /// Null for a key too short to show a part of it.
+  apiKeyLast4      String?   @map("api_key_last4")
+  enabled          Boolean
+  /// Null: no limit of its own.
+  dailyTokenBudget Int?      @map("daily_token_budget")
+  rpmLimit         Int?      @map("rpm_limit")
+  /// Of the last connection check: an error code of the contracts, never the provider's text.
+  lastCheckedAt    DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  lastCheckError   String?   @map("last_check_error")
+  /// New on every save and only there, unlike `updatedAt`, which a connection check moves too.
+  version          String    @db.Uuid
+  updatedById      String?   @map("updated_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  updatedBy User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("workspace_ai_settings")
 }
 
 model WorkspaceMember {

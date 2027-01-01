@@ -968,6 +968,23 @@ import type {
   WorkHoursSet400,
   WorkHoursSet401,
   WorkHoursSetBody,
+  WorkspaceAiSettingsGet200,
+  WorkspaceAiSettingsGet400,
+  WorkspaceAiSettingsGet401,
+  WorkspaceAiSettingsGet403,
+  WorkspaceAiSettingsGet404,
+  WorkspaceAiSettingsRemove400,
+  WorkspaceAiSettingsRemove401,
+  WorkspaceAiSettingsRemove403,
+  WorkspaceAiSettingsRemove404,
+  WorkspaceAiSettingsSave200,
+  WorkspaceAiSettingsSave400,
+  WorkspaceAiSettingsSave401,
+  WorkspaceAiSettingsSave403,
+  WorkspaceAiSettingsSave404,
+  WorkspaceAiSettingsSave409,
+  WorkspaceAiSettingsSave503,
+  WorkspaceAiSettingsSaveBody,
   WorkspaceChangeMemberRole200,
   WorkspaceChangeMemberRole400,
   WorkspaceChangeMemberRole401,
@@ -8507,6 +8524,386 @@ export const getAiRequestCancelResponseMock404 = (
 export const getAiRequestCancelResponseMock409 = (
   overrideResponse: Partial<Extract<AiRequestCancel409, object>> = {},
 ): AiRequestCancel409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet200, object>> = {},
+): WorkspaceAiSettingsGet200 => ({
+  available: faker.datatype.boolean(),
+  own: faker.helpers.arrayElement([
+    {
+      baseUrl: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      chatModel: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      apiKeyLast4: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      apiKeyUsable: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      dailyTokenBudget: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 1000000000 }),
+        null,
+      ]),
+      rpmLimit: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 100000 }), null]),
+      version: faker.string.uuid(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock200 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet200, object>> = {},
+): WorkspaceAiSettingsGet200 => ({
+  available: faker.datatype.boolean(),
+  own: faker.helpers.arrayElement([
+    {
+      baseUrl: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      chatModel: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      apiKeyLast4: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      apiKeyUsable: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      dailyTokenBudget: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 1000000000 }),
+        null,
+      ]),
+      rpmLimit: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 100000 }), null]),
+      version: faker.string.uuid(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet400, object>> = {},
+): WorkspaceAiSettingsGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet401, object>> = {},
+): WorkspaceAiSettingsGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet403, object>> = {},
+): WorkspaceAiSettingsGet403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsGetResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsGet404, object>> = {},
+): WorkspaceAiSettingsGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave200, object>> = {},
+): WorkspaceAiSettingsSave200 => ({
+  available: faker.datatype.boolean(),
+  own: faker.helpers.arrayElement([
+    {
+      baseUrl: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      chatModel: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      apiKeyLast4: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      apiKeyUsable: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      dailyTokenBudget: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 1000000000 }),
+        null,
+      ]),
+      rpmLimit: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 100000 }), null]),
+      version: faker.string.uuid(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock200 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave200, object>> = {},
+): WorkspaceAiSettingsSave200 => ({
+  available: faker.datatype.boolean(),
+  own: faker.helpers.arrayElement([
+    {
+      baseUrl: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      chatModel: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      apiKeyLast4: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      apiKeyUsable: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      dailyTokenBudget: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 1000000000 }),
+        null,
+      ]),
+      rpmLimit: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 100000 }), null]),
+      version: faker.string.uuid(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave400, object>> = {},
+): WorkspaceAiSettingsSave400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave401, object>> = {},
+): WorkspaceAiSettingsSave401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave403, object>> = {},
+): WorkspaceAiSettingsSave403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave404, object>> = {},
+): WorkspaceAiSettingsSave404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock409 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave409, object>> = {},
+): WorkspaceAiSettingsSave409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsSaveResponseMock503 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsSave503, object>> = {},
+): WorkspaceAiSettingsSave503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsRemove400, object>> = {},
+): WorkspaceAiSettingsRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsRemoveResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsRemove401, object>> = {},
+): WorkspaceAiSettingsRemove401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsRemoveResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsRemove403, object>> = {},
+): WorkspaceAiSettingsRemove403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceAiSettingsRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceAiSettingsRemove404, object>> = {},
+): WorkspaceAiSettingsRemove404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -35225,6 +35622,490 @@ export const getAiRequestCancelMockHandler409 = (
   );
 };
 
+export const getWorkspaceAiSettingsGetMockHandler = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet200> | WorkspaceAiSettingsGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsGetMockHandler200 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet200> | WorkspaceAiSettingsGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsGetMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet400> | WorkspaceAiSettingsGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsGetMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet401> | WorkspaceAiSettingsGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsGetMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet403> | WorkspaceAiSettingsGet403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsGetMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsGet404> | WorkspaceAiSettingsGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave200> | WorkspaceAiSettingsSave200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler200 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave200> | WorkspaceAiSettingsSave200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave400> | WorkspaceAiSettingsSave400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave401> | WorkspaceAiSettingsSave401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave403> | WorkspaceAiSettingsSave403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave404> | WorkspaceAiSettingsSave404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler409 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave409
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave409> | WorkspaceAiSettingsSave409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsSaveMockHandler503 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsSave503
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+      ) => Promise<WorkspaceAiSettingsSave503> | WorkspaceAiSettingsSave503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string }, WorkspaceAiSettingsSaveBody>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceAiSettingsSaveBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsSaveResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler204 = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsRemove400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsRemove400> | WorkspaceAiSettingsRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsRemove401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsRemove401> | WorkspaceAiSettingsRemove401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsRemoveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsRemove403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsRemove403> | WorkspaceAiSettingsRemove403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsRemoveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceAiSettingsRemoveMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceAiSettingsRemove404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceAiSettingsRemove404> | WorkspaceAiSettingsRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string }>(
+    '*/api/workspaces/:slug/ai-settings',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceAiSettingsRemoveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAdminStartImpersonationMockHandler = (
   overrideResponse?:
     | AdminStartImpersonation201
@@ -56669,6 +57550,9 @@ export const getApiMock = () => [
   getAiRequestCreateMockHandler(),
   getAiRequestGetMockHandler(),
   getAiRequestCancelMockHandler(),
+  getWorkspaceAiSettingsGetMockHandler(),
+  getWorkspaceAiSettingsSaveMockHandler(),
+  getWorkspaceAiSettingsRemoveMockHandler(),
   getAdminStartImpersonationMockHandler(),
   getAdminStopImpersonationMockHandler(),
   getAuthExchangeImpersonationMockHandler(),
