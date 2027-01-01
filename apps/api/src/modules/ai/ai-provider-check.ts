@@ -13,6 +13,9 @@ export const AI_PROVIDER_CHECK_WAIT_MS = 15_000;
 
 const POLL_MS = 250;
 
+/** Each save during a check starts another call; one who asks gets no more of them than this. */
+const MAX_VERSIONS = 3;
+
 /** No key and no address: the worker reads what is stored. */
 export interface AiProviderCheckJob {
   workspaceId: string;
@@ -51,7 +54,8 @@ export class AiProviderChecks {
 
   /**
    * What the check of the settings `versionNow` found, null when they work; `ai.provider_timeout` after
-   * {@link AI_PROVIDER_CHECK_WAIT_MS}, also when no worker has taken the job. `versionNow` is asked
+   * {@link AI_PROVIDER_CHECK_WAIT_MS}, also when no worker has taken the job, and when the settings were
+   * saved again and again meanwhile. `versionNow` is asked
    * before each job and throws when there is nothing to check.
    */
   async run(
@@ -78,8 +82,10 @@ export class AiProviderChecks {
     waitUntil: number,
     signal: AbortSignal,
   ): Promise<Exclude<AiProviderCheckOutcome, 'unsent'>> {
+    const versions = new Set<string>();
     for (;;) {
       const version = await versionNow();
+      if (versions.add(version).size > MAX_VERSIONS) return 'ai.provider_timeout';
       // Left behind by `run`: nobody waits for another job.
       signal.throwIfAborted();
       const { id } = await this.queued(

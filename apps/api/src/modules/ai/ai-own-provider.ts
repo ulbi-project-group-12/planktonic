@@ -149,7 +149,8 @@ export class AiOwnProviders {
    * `unsent` when the settings are not those of the job any more, when own providers or AI as a whole are
    * not known to be on, or when too little is left of the owner's wait. All of it is looked at again
    * right before the call leaves. A call whose settings are replaced or removed while it runs is given up,
-   * `unsent` as well, so that the check of the new ones need not wait for it. Any failure that is not the provider's is thrown.
+   * `unsent` as well, so that the check of the new ones need not wait for it. Any failure that is not
+   * the provider's is thrown.
    */
   async check({
     workspaceId,
@@ -166,15 +167,23 @@ export class AiOwnProviders {
     if (leftMs < CHECK_MIN_CALL_MS) return 'unsent';
     let outcome: AiProviderCheckOutcome = 'ok';
     const changed = new AbortController();
+    let reading = false;
     const watch = setInterval(() => {
-      this.repository.find(workspaceId).then(
-        (now) => {
+      if (reading) return;
+      reading = true;
+      this.repository
+        .find(workspaceId)
+        .then((now) => {
           if (now?.version !== version) changed.abort();
-        },
+        })
         // Not known: the call goes on, within its limit.
-        () => undefined,
-      );
+        .catch(() => undefined)
+        .finally(() => (reading = false));
     }, CHECK_WATCH_MS);
+    // The call may never end: its look before the send has no limit of its own.
+    const watchEnd = setTimeout(() => {
+      clearInterval(watch);
+    }, leftMs);
     try {
       await this.open(workspaceId, stored, NO_GATE).chat({
         messages: CHECK_MESSAGES,
@@ -195,6 +204,7 @@ export class AiOwnProviders {
       outcome = changed.signal.aborted ? 'unsent' : checkOutcomeOf(error);
     } finally {
       clearInterval(watch);
+      clearTimeout(watchEnd);
     }
     if (outcome !== 'unsent') {
       await this.note(workspaceId, version, at, outcome === 'ok' ? null : outcome);

@@ -1650,9 +1650,10 @@ rights are those of a save; 5 a minute and 30 an hour for each person; the journ
 - **How:** the key is opened in the worker only, so the api adds a job to a queue of its own
   (`ai.provider_check`, 10 at a time in each worker) and looks at the job every 250 ms. It waits for no
   long request and takes no place of one. One check of a workspace runs at a time, whichever api was asked;
-  who asks meanwhile gets the same outcome. The worker looks
-  at the settings every second of a call: after a save or a removal it gives the call up, so the new
-  settings are checked at once and not after a provider that hangs at the old address.
+  who asks meanwhile gets the same outcome. The worker looks at the settings every second
+  of a call: after a save or a removal it gives the call up, so the new settings are checked at once and not
+  after a provider that hangs at the old address. One press checks at most three versions of the settings,
+  then it ends as `ai.provider_timeout`.
 - **At most 15 s**, then `ai.provider_timeout`, also when no worker runs. The job holds the time the owner
   stops waiting: with less than 6.5 s left nothing is sent, so a late job never asks the provider. Api and
   worker compare their clocks here. After a crash of the worker during a check, checks of that workspace

@@ -212,6 +212,45 @@ describe('the call of a check', () => {
     expect(noteCheck).not.toHaveBeenCalled();
   });
 
+  it('reads the settings no more once it is over', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { check, find } = setup();
+
+    expect(await check()).toBe('ok');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  const silence = new Promise<never>(() => undefined);
+  const timers = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] as const;
+
+  it('has one read out at a time when the database goes silent', async () => {
+    vi.useFakeTimers({ toFake: [...timers] });
+    const { check, find } = setup();
+    // The look before the send, and the first one of the watch.
+    find.mockResolvedValueOnce(settingsOf()).mockReturnValue(silence);
+    void check();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(find).toHaveBeenCalledTimes(3);
+    expect(provider.asked).toEqual([]);
+  });
+
+  it('reads the settings no more after the wait when the look before the send hangs', async () => {
+    vi.useFakeTimers({ toFake: [...timers] });
+    const { check, find } = setup();
+    find.mockResolvedValueOnce(settingsOf()).mockReturnValueOnce(silence);
+    void check();
+
+    await vi.advanceTimersByTimeAsync(AI_PROVIDER_CHECK_WAIT_MS);
+    const reads = find.mock.calls.length;
+    expect(reads).toBeGreaterThan(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(find).toHaveBeenCalledTimes(reads);
+    expect(provider.asked).toEqual([]);
+  });
+
   it('goes on when the settings cannot be read while it runs', async () => {
     provider.script(MODEL, () => new Promise((resolve) => setTimeout(resolve, 1_300, OK)) as never);
     const { check, find } = setup();
@@ -554,6 +593,17 @@ describe('the wait for a check', () => {
     expect(await apiOf(queue).run(WORKSPACE, () => Promise.resolve(versions.shift()!))).toBeNull();
     expect(provider.asked).toHaveLength(1);
   });
+
+  it('checks three versions of the settings for one who asks, and no more', async () => {
+    const queue = new FakeQueue();
+    // Each is replaced while it is checked.
+    queue.worker = vi.fn(() => Promise.resolve('unsent' as const));
+    let saves = 0;
+    const versionNow = () => Promise.resolve(`v${String((saves += 1))}`);
+
+    expect(await apiOf(queue).run(WORKSPACE, versionNow)).toBe('ai.provider_timeout');
+    expect([...queue.jobs.values()].map(({ data }) => data.version)).toEqual(['v1', 'v2', 'v3']);
+  }, 20_000);
 
   it('ends without a worker, and what it leaves behind sends nothing and blocks nobody', async () => {
     const of = setup();
