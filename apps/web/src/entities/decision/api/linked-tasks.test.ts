@@ -118,6 +118,26 @@ describe('the linked titles after a connect (UL-380)', () => {
     expect(card.data()).toBeUndefined();
   });
 
+  it('give a second connect its own two seconds', async () => {
+    const { queryClient, decisions, card } = await loaded();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    doubtDecisionLinks(queryClient);
+    // The log is confirmed at once, and the next connect comes a second later.
+    for (const step of [() => decisions.ask(), () => decisions.answer(log('Secret'))]) {
+      const done = step();
+      await vi.advanceTimersByTimeAsync(0);
+      await done;
+    }
+    vi.advanceTimersByTime(1_000);
+    doubtDecisionLinks(queryClient);
+    vi.advanceTimersByTime(CONFIRM_LINKS_LIMIT_MS - 1_000);
+    expect(decisions.data()).toEqual(log('Secret'));
+    // The card was never confirmed: the first limit holds for it.
+    expect(card.data()).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(decisions.data()).toEqual(stripped);
+  });
+
   it('leave at once with the membership of their project, and of no other', async () => {
     const { queryClient, decisions, card, other } = await loaded();
     dropDecisionLinksOfProject(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });

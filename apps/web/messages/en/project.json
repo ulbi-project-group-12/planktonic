@@ -213,6 +213,7 @@
       "remove": "Remove",
       "removeFor": "Remove {task} from “{title}”",
       "linked": "{task} is linked to the decision.",
+      "removed": "{task} removed",
       "unlinked": "{task} is no longer linked to the decision.",
       "linkFailed": "Couldn’t link {task}",
       "unlinkFailed": "Couldn’t remove {task}",

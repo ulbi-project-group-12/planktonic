@@ -213,6 +213,7 @@
       "remove": "Убрать",
       "removeFor": "Убрать {task} из решения «{title}»",
       "linked": "{task} привязана к решению.",
+      "removed": "{task} убрана",
       "unlinked": "{task} больше не привязана к решению.",
       "linkFailed": "Не удалось привязать {task}",
       "unlinkFailed": "Не удалось убрать {task}",

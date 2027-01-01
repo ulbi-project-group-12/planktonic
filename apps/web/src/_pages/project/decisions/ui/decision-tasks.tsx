@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { type SubmitEvent, useId, useRef, useState } from 'react';
+import { type SubmitEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { type DecisionResponse, TaskKeySchema } from '@app/contracts';
 import {
   decisionKeys,
@@ -11,9 +11,10 @@ import {
   useDecisionTaskChange,
   useLinkedTasksState,
 } from '@/entities/decision';
-import { TaskStatusChip } from '@/entities/task';
-import { isApiError, useApiErrorText, useTaskList } from '@/shared/api';
+import { TaskStatusChip, useTasks } from '@/entities/task';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
+import { cn } from '@/shared/lib';
 import { Button, Input, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 
@@ -26,8 +27,23 @@ interface DecisionTasksProps {
 }
 
 /**
+ * A row somebody removed here: where it stood, what it showed and how tall it was. The title goes
+ * with the others when the titles may not be shown.
+ */
+interface Removed {
+  key: string;
+  at: number;
+  height: number;
+  task?: DecisionResponse['tasks'][number] | undefined;
+}
+
+/**
  * The «Tasks» block of a decision (UL-380): the linked tasks with their status, and a field that
  * links one more by its key. The field stands above the list, so that a new row never moves it.
+ *
+ * A removed row stays as it was, struck through, while the block is on screen: rows that closed up
+ * would put the next «Remove» under a second press (UL-836). While the titles may not be shown, only the list
+ * and the choices go: the field stays with its text, and the list's place keeps its height.
  */
 export function DecisionTasks({
   workspaceSlug,
@@ -46,9 +62,17 @@ export function DecisionTasks({
   const [text, setText] = useState('');
   const [isAsked, setIsAsked] = useState(false);
   const state = useLinkedTasksState(workspaceSlug, projectKey);
+  const [removed, setRemoved] = useState<Removed[]>([]);
   // The titles to choose from are asked for only once somebody comes to the field.
-  const projectTasks = useTaskList(workspaceSlug, projectKey, {
-    query: { enabled: canAdd && isAsked },
+  const projectTasks = useTasks(workspaceSlug, projectKey, { enabled: canAdd && isAsked });
+  // As `useKeptHeight` of the task page, which this slice may not import.
+  const listRef = useRef<HTMLDivElement>(null);
+  const heightRef = useRef(0);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.style.minHeight = state === 'shown' ? '' : `${String(heightRef.current)}px`;
+    if (state === 'shown') heightRef.current = list.offsetHeight;
   });
   const change = useDecisionTaskChange(workspaceSlug, projectKey, {
     onDone: ({ change: kind, taskKey }) => {
@@ -69,7 +93,10 @@ export function DecisionTasks({
   });
 
   const tasks = linkedTasksOf(decision);
-  if (!canAdd && tasks.length === 0) return null;
+  // A replaced decision that had tasks keeps its block while they are checked or removed.
+  const [hadTasks, setHadTasks] = useState(false);
+  if (!hadTasks && tasks.length > 0) setHadTasks(true);
+  if (!canAdd && !hadTasks && tasks.length === 0) return null;
 
   const typed = TaskKeySchema.safeParse(text.trim().toUpperCase());
   const send = (kind: 'link' | 'unlink', taskKey: string) => {
@@ -102,41 +129,34 @@ export function DecisionTasks({
       size="caption"
       weight="700"
       color="text-secondary"
-      className="outline-none"
+      className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
       {t('title')}
     </Typography>
   );
 
-  if (state !== 'shown') {
-    return (
-      <section
-        className="flex flex-col items-start gap-2"
-        aria-label={t('titleFor', { title: decision.title })}
-      >
-        {heading}
-        <Typography size="body-s" color="text-secondary" role="status">
-          {t(state === 'checking' ? 'checking' : 'checkFailed')}
-        </Typography>
-        {state === 'failed' ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            onClick={() => {
-              void queryClient.refetchQueries({
-                queryKey: decisionKeys.list(workspaceSlug, projectKey),
-              });
-            }}
-          >
-            {tCommon('actions.retry')}
-          </Button>
-        ) : null}
-      </section>
-    );
+  if (state !== 'shown' && removed.some((gone) => gone.task)) {
+    setRemoved(removed.map(({ key, at, height }) => ({ key, at, height })));
   }
 
   const linked = new Set(tasks.map((task) => task.key));
+  // Each removed row stays where it was: whole again once the task is linked or rolled back.
+  interface Row {
+    key: string;
+    task?: (typeof tasks)[number] | undefined;
+    gone?: Removed;
+  }
+  const rows: Row[] = tasks
+    .filter((task) => !removed.some((gone) => gone.key === task.key))
+    .map((task) => ({ key: task.key, task }));
+  for (const gone of [...removed].sort((a, b) => a.at - b.at)) {
+    const back = tasks.find((task) => task.key === gone.key);
+    rows.splice(
+      gone.at,
+      0,
+      back ? { key: gone.key, task: back } : { key: gone.key, task: gone.task, gone },
+    );
+  }
   return (
     <section className="flex flex-col gap-2" aria-label={t('titleFor', { title: decision.title })}>
       {heading}
@@ -157,20 +177,23 @@ export function DecisionTasks({
                 setText(event.target.value);
               }}
             />
+            {/* Filled only here: every card with every task of a project is too much to build. */}
             <datalist id={listId}>
-              {projectTasks.data
-                ?.filter((task) => !linked.has(task.key))
-                .map((task) => (
-                  <option key={task.key} value={task.key}>
-                    {task.title}
-                  </option>
-                ))}
+              {isAsked && state === 'shown'
+                ? projectTasks.data
+                    ?.filter((task) => !linked.has(task.key))
+                    .map((task) => (
+                      <option key={task.key} value={task.key}>
+                        {task.title}
+                      </option>
+                    ))
+                : null}
             </datalist>
           </div>
           <Button
             type="submit"
             variant="secondary"
-            className="h-auto min-h-10"
+            className="h-auto min-h-10 max-w-full shrink whitespace-normal wrap-anywhere"
             aria-label={t('submitFor', { title: decision.title })}
             disabled={!typed.success || change.isPending}
           >
@@ -187,40 +210,91 @@ export function DecisionTasks({
           </Typography>
         </form>
       ) : null}
-      {tasks.length === 0 ? (
-        <Typography size="body-s" color="text-secondary">
-          {t('empty')}
-        </Typography>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {tasks.map((task) => (
-            <li key={task.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Link
-                href={routes.task(workspaceSlug, projectKey, task.key)}
-                className="min-w-0 flex-[1_1_10rem] text-body-s wrap-anywhere text-brand-text hover:underline"
-              >
-                <span className="font-mono">{task.key}</span> {task.title}
-              </Link>
-              <TaskStatusChip status={task.status} />
+      {/* As tall as one row at least, so that a check of an empty list moves nothing. */}
+      <div ref={listRef} className="flex min-h-8 flex-col items-start gap-2">
+        {state !== 'shown' ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Typography size="body-s" color="text-secondary" role="status">
+              {t(state === 'checking' ? 'checking' : 'checkFailed')}
+            </Typography>
+            {state === 'failed' ? (
               <Button
                 type="button"
-                variant="subtle"
+                variant="secondary"
                 size="s"
-                className="h-auto min-h-8 max-w-full whitespace-normal"
-                aria-label={t('removeFor', { task: task.key, title: decision.title })}
-                disabled={change.isPending}
+                className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere"
                 onClick={() => {
-                  // The button leaves with its row.
-                  headingRef.current?.focus();
-                  send('unlink', task.key);
+                  void queryClient.refetchQueries({
+                    queryKey: decisionKeys.list(workspaceSlug, projectKey),
+                  });
                 }}
               >
-                {t('remove')}
+                {tCommon('actions.retry')}
               </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+            ) : null}
+          </div>
+        ) : rows.length === 0 ? (
+          <Typography size="body-s" color="text-secondary">
+            {t('empty')}
+          </Typography>
+        ) : (
+          <ul className="flex w-full flex-col gap-2">
+            {rows.map(({ key, task, gone }, at) => (
+              <li
+                key={key}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                style={gone && !task ? { minHeight: gone.height } : undefined}
+              >
+                {task ? (
+                  <>
+                    <Link
+                      href={routes.task(workspaceSlug, projectKey, key)}
+                      className={cn(
+                        'min-w-0 flex-[1_1_10rem] text-body-s wrap-anywhere text-brand-text hover:underline',
+                        gone && 'line-through opacity-60',
+                      )}
+                    >
+                      <span className="font-mono">{key}</span> {task.title}
+                    </Link>
+                    <TaskStatusChip status={task.status} />
+                    {gone ? <span className="sr-only">{t('removed', { task: key })}</span> : null}
+                  </>
+                ) : (
+                  <Typography
+                    as="span"
+                    size="body-s"
+                    color="text-secondary"
+                    className="min-w-0 flex-[1_1_10rem]"
+                  >
+                    {t('removed', { task: key })}
+                  </Typography>
+                )}
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="s"
+                  className="h-auto min-h-8 max-w-full whitespace-normal"
+                  aria-label={t('removeFor', { task: key, title: decision.title })}
+                  disabled={gone !== undefined || change.isPending}
+                  onClick={(event) => {
+                    const height = event.currentTarget.closest('li')?.offsetHeight ?? 0;
+                    setRemoved((now) =>
+                      now.some((gone) => gone.key === key)
+                        ? now
+                        : [...now, { key, at, height, task }],
+                    );
+                    // The button is disabled from here on.
+                    headingRef.current?.focus();
+                    send('unlink', key);
+                  }}
+                >
+                  {t('remove')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

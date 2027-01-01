@@ -205,9 +205,11 @@ describe('the tasks of a decision (UL-380)', () => {
     remove.focus();
     await user.keyboard('{Enter}');
 
+    // Marked at once, before the answer.
     await waitFor(() => {
-      expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+      expect(row('WEB-1 Move the data')).toHaveClass('line-through');
     });
+    expect(remove).toBeDisabled();
     expect(screen.getByRole('heading', { name: 'Tasks' })).toHaveFocus();
     // One change of a decision at a time.
     expect(
@@ -216,7 +218,9 @@ describe('the tasks of a decision (UL-380)', () => {
 
     server.use(http.get(url, () => HttpResponse.error()));
     held.answer();
-    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    await waitFor(() => {
+      expect(row('WEB-1 Move the data')).not.toHaveClass('line-through');
+    });
     const rows = within(screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' }))
       .getAllByRole('link')
       .map((link) => link.textContent);
@@ -253,17 +257,62 @@ describe('the tasks of a decision (UL-380)', () => {
 
     await act(() => leaveFromAnotherTab());
     const write = vi.spyOn(queryClient, 'setQueryData');
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
     held.answer();
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(write).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
     expect(toasts).toEqual([]);
   });
 
-  it('hides the block with a retry while the titles may not be shown', async () => {
-    const state = serve([FIRST]);
+  it('keeps the place of a removed row, so that a second press meets nothing else', async () => {
+    const state = serve([FIRST, SECOND]);
+    const { user } = open();
+    const name = 'Remove WEB-1 from “Use PostgreSQL”';
+    await user.click(await screen.findByRole('button', { name }));
+
+    await waitFor(() => {
+      expect(toasts).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    const rows = within(
+      screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' }),
+    ).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    // As it was, struck through: nothing of it changes its size.
+    expect(rows[0]).toHaveTextContent('WEB-1 removed');
+    expect(within(rows[0]!).getByRole('link')).toHaveClass('line-through');
+    expect(within(rows[0]!).getByRole('button', { name })).toBeDisabled();
+    expect(rows[1]).toHaveTextContent('Drop the old base');
+    await user.click(within(rows[0]!).getByRole('button', { name }));
+    expect(state.writes).toEqual(['delete WEB-1']);
+
+    // Linked again, it comes back where it was.
+    await user.type(await field(), 'WEB-1{Enter}');
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    await waitFor(() => {
+      expect(state.reads).toBe(3);
+    });
+    expect(
+      within(screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' }))
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['WEB-1 Move the data', 'WEB-2 Drop the old base']);
+  });
+
+  it('keeps the field, its text and the focus while the titles may not be shown', async () => {
+    serve([FIRST]);
     const { user, queryClient } = open();
     await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    const input = await field();
+    await user.click(input);
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(1);
+    });
+    await user.keyboard('WEB');
     server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
 
     // What a reconnect does.
@@ -272,15 +321,87 @@ describe('the tasks of a decision (UL-380)', () => {
       await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
     });
 
+    expect(await screen.findByText('Couldn’t check the linked tasks.')).toBeInTheDocument();
     expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
     expect(
       JSON.stringify(queryClient.getQueryData(getDecisionListQueryKey(SLUG, KEY))),
     ).not.toContain('Move the data');
-    expect(await screen.findByText('Couldn’t check the linked tasks.')).toBeInTheDocument();
-    expect(state.reads).toBeGreaterThan(0);
+    expect(document.querySelectorAll('datalist option')).toHaveLength(0);
+    expect(await field()).toBe(input);
+    expect(input).toHaveValue('WEB');
+    expect(input).toHaveFocus();
+
     const block = screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' });
     await user.click(within(block).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'WEB-1 Move the data' })).toBeInTheDocument();
+  });
+
+  it('keeps the block of a replaced decision while its titles are checked', async () => {
+    const old = decision({ status: 'SUPERSEDED', tasks: [FIRST] });
+    const current = decision({
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec9',
+      title: 'Use SQLite',
+      supersedes: { id: ID, title: 'Use PostgreSQL' },
+    });
+    server.use(
+      http.get(url, () =>
+        HttpResponse.json([current, { ...old, supersededBy: { id: current.id, title: 'x' } }]),
+      ),
+    );
+    const { queryClient } = open();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
+
+    await act(async () => {
+      doubtDecisionLinks(queryClient);
+      await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+
+    // Both blocks say so: the current one, and the replaced one that had tasks.
+    await waitFor(() => {
+      expect(screen.getAllByText('Couldn’t check the linked tasks.')).toHaveLength(2);
+    });
+  });
+
+  it('keeps no title of a removed row once the titles may not be shown', async () => {
+    const state = serve([FIRST]);
+    const { user, queryClient } = open();
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }),
+    );
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
+    await act(async () => {
+      doubtDecisionLinks(queryClient);
+      await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+    const block = screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' });
+    await waitFor(() => {
+      expect(block).toHaveTextContent('Couldn’t check the linked tasks.');
+    });
+    expect(block).not.toHaveTextContent('Move the data');
+
+    await user.click(within(block).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(block).toHaveTextContent('WEB-1 removed');
+    });
+    expect(block).not.toHaveTextContent('Move the data');
+  });
+
+  it('builds the choices only for the field somebody came to', async () => {
+    const other = decision({ id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec9', title: 'Use SQLite' });
+    serve([]);
+    server.use(http.get(url, () => HttpResponse.json([decision(), other])));
+    const { user } = open();
+
+    await user.click(await field());
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2);
+    });
   });
 
   it('lets a task be removed from a replaced decision, and none be added to it', async () => {

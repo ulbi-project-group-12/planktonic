@@ -61,8 +61,13 @@ function strip(query: Query): void {
   query.setState({ data: log.map((decision) => ({ ...decision, tasks: [] })) });
 }
 
-/** `doubted`: still on screen, waiting for the read. `dropped`: taken out until a read succeeds. */
-type Doubt = 'doubted' | 'dropped';
+/**
+ * The number of the connect whose read the titles on screen wait for, or `dropped`: taken out
+ * until a read succeeds.
+ */
+type Doubt = number | 'dropped';
+
+let connects = 0;
 
 const doubts = new WeakMap<QueryClient, WeakMap<Query, Doubt>>();
 
@@ -101,10 +106,14 @@ function doubtsOf(queryClient: QueryClient): WeakMap<Query, Doubt> {
 export function doubtDecisionLinks(queryClient: QueryClient): void {
   const map = doubtsOf(queryClient);
   const queries = queryClient.getQueryCache().findAll({ predicate: (q) => isDecisionLinksRead(q) });
-  for (const query of queries) if (!map.has(query)) map.set(query, 'doubted');
+  connects += 1;
+  const connect = connects;
+  // A doubt still open keeps its number: its limit does not start again.
+  for (const query of queries) if (!map.has(query)) map.set(query, connect);
   setTimeout(() => {
     for (const query of queries) {
-      if (map.get(query) !== 'doubted') continue;
+      // One confirmed since and doubted again has the later connect's number, and its limit.
+      if (map.get(query) !== connect) continue;
       map.set(query, 'dropped');
       strip(query);
     }
