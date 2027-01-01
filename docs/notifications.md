@@ -165,8 +165,11 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   `AccessService.canSeeRepo` at that moment (ADR-0011): a copy in the row would outlive the right to
   see it.
 - The row is written in the transaction that records the event, and only if the person is asked for a
-  review after it: a request that arrives after its removal or after the review itself gives none. One
-  that a push overtook gives one, with its own head.
+  review after it: a request that arrives after its removal or after the review itself gives none,
+  also when the review came before we had any record of the pull request. One that a push overtook
+  gives one, with its own head. One case stays: a removal of the same second that overtakes its
+  request does not stop it. GitHub's times are whole seconds, so a request taken back cannot be told
+  from one made again, and one notification too many is better than a missed one.
 - A closed, merged or draft pull request gives a row too: GitHub allows the request. Telegram skips a
   closed or merged one as `outdated`.
 - A request from before the repository was connected gives none, also when GitHub sends it again
@@ -331,11 +334,11 @@ standup page: a member, or a workspace owner or admin) is emptied the same way: 
 and read mark, and is full again with the access.
 
 So is a `review_requested` of a repository the person does not see now (`canSeeRepo`, never in a
-support session), and its `pullRequest` is `null` (UL-346). The row does not say what decides who sees
-the repository. So a client empties every loaded row of this kind at once on `channel:removed`,
-`project:removed` and `task:pull-requests:changed` with `taskKeys: null`, then reads the list again. In Telegram it names the repository, the
-number, the title and the address of the pull request, also of a private repository: it goes only to
-a person who sees the repository at that moment.
+support session), and its `pullRequest` is `null` (UL-346). The row does not say what decides who
+sees the repository. So a client empties every loaded row of this kind at once on `channel:removed`,
+`project:removed` and `task:pull-requests:changed` with `taskKeys: null`, then reads the list again.
+In Telegram it names the repository, the number, the title and the address of the pull request, also
+of a private repository: it goes only to a person who sees the repository at that moment.
 
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both

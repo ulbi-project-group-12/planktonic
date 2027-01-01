@@ -381,6 +381,55 @@ describe('events out of order (UL-346)', () => {
     expect(await rows()).toEqual([]);
   });
 
+  describe('a review that comes before any record of the pull request', () => {
+    it.each([
+      ['of the same second', 2],
+      ['of a later one', 3],
+    ])('%s has answered the request', async (_when, at) => {
+      await review('commented', { at, user: REVIEWER.id });
+      await expect(deliver('review_requested', request(2))).resolves.toBe('DONE');
+      expect(await rows()).toEqual([]);
+    });
+
+    it('has answered it too when the record is made by an older event', async () => {
+      await review('approved', { at: 3, user: REVIEWER.id });
+      await deliver('opened', event(1, [REVIEWER]));
+      await deliver('review_requested', request(2));
+      expect(await rows()).toEqual([]);
+    });
+
+    it('does not answer a request made after it', async () => {
+      await review('changes_requested', { at: 2, user: REVIEWER.id });
+      await deliver('review_requested', request(3));
+      expect(await heads()).toEqual([HEAD]);
+    });
+
+    it('does not answer a request that a newer event still names', async () => {
+      await review('changes_requested', { at: 3, user: REVIEWER.id });
+      await deliver('synchronize', event(5, [REVIEWER]));
+      await deliver('review_requested', request(2));
+      expect(await heads()).toEqual([HEAD]);
+    });
+
+    it.each([
+      ['another person', { user: OTHER.id }],
+      ['another pull request', { user: REVIEWER.id, number: 3 }],
+      ['another repository', { user: REVIEWER.id, repoId: 99 }],
+    ])('of %s answers nothing', async (_what, other) => {
+      await review('approved', { at: 3, ...other });
+      await deliver('review_requested', request(2));
+      expect(await heads()).toEqual([HEAD]);
+    });
+  });
+
+  // GitHub's times are whole seconds, so which of the two came last is not known. Told once too often
+  // rather than not at all (docs/notifications.md).
+  it('a removal of the same second that overtakes the request does not stop it', async () => {
+    await deliver('review_request_removed', event(2, [], {}, { reviewer: REVIEWER.id }));
+    await deliver('review_requested', request(2));
+    expect(await heads()).toEqual([HEAD]);
+  });
+
   it('a request on a closed pull request is a request, in either order', async () => {
     await deliver('closed', event(3, [REVIEWER], { state: 'closed', merged: true }));
     await deliver('review_requested', request(2));

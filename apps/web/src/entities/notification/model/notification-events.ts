@@ -306,9 +306,9 @@ export function dropNotificationsOfChannels(
 }
 
 /**
- * The same for the task rows and standup reminders of a project, and for every pull request row;
- * its channels come with
- * `channel:removed`. A workspace admin keeps reading the reminders: the reread brings them back.
+ * The same for the task rows and standup reminders of a project, and for every pull request row; its
+ * channels come with `channel:removed`. A workspace admin keeps reading the reminders: the reread
+ * brings them back.
  */
 export function dropNotificationsOfProject(
   queryClient: QueryClient,

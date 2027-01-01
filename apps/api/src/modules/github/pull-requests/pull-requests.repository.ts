@@ -179,6 +179,7 @@ export class PullRequestsRepository {
         const notify = async () =>
           event.reviewRequest &&
           this.reviewRequests.notify(tx, event.reviewRequest, {
+            event,
             connection: repo,
             pullRequestId,
             headSha: snapshot.headSha,
