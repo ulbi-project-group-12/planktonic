@@ -22,6 +22,7 @@ import {
   Typography,
   type MentionDirectory,
   MentionsProvider,
+  WaitingNote,
 } from '@/shared/ui';
 import {
   removePendingChannelSend,
@@ -439,7 +440,10 @@ export function ThreadPanel({
       </header>
       <Conceal
         isConcealed={isHidden}
-        className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}
+        className={cn(
+          'relative flex flex-1 flex-col justify-end',
+          hasLeftEdit ? 'min-h-12' : 'min-h-0',
+        )}
       >
         <div
           ref={follow.scrollerRef}
@@ -542,21 +546,22 @@ export function ThreadPanel({
             </Button>
           </div>
         ) : null}
+        {isHidden ? (
+          <UnconfirmedNotice
+            unconfirmed={unconfirmed}
+            loading={t('loading')}
+            failed={t('loadFailed')}
+            holdsSending={!isArchived}
+            className="bg-surface"
+            onFocusLost={focusPanel}
+          />
+        ) : null}
       </Conceal>
       <p role="status" className="sr-only">
         {isHidden
           ? t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading')
           : null}
       </p>
-      {isHidden ? (
-        <UnconfirmedNotice
-          unconfirmed={unconfirmed}
-          loading={t('loading')}
-          failed={t('loadFailed')}
-          holdsSending={!isArchived}
-          onFocusLost={focusPanel}
-        />
-      ) : null}
       {hasLeftEdit ? (
         // Also while the thread is loading or could not be loaded: the text needs nothing of it.
         <div className="flex min-h-0 flex-col border-t border-line pt-2">
@@ -586,6 +591,7 @@ export function ThreadPanel({
         foreignAuthorName={
           deleting && deleting.authorId !== currentUserId ? nameOf(deleting.authorId) : undefined
         }
+        isWaiting={isHidden}
         onClose={() => {
           setDeleting(null);
         }}
@@ -819,6 +825,8 @@ interface ReplyDeleteDialogProps {
   rootId: string;
   reply: ThreadReplyResponse | null;
   foreignAuthorName?: string;
+  /** The thread is not confirmed since a reconnect (UL-1120): nothing is deleted. */
+  isWaiting: boolean;
   onClose: () => void;
 }
 
@@ -828,10 +836,12 @@ function ReplyDeleteDialog({
   rootId,
   reply,
   foreignAuthorName,
+  isWaiting,
   onClose,
 }: ReplyDeleteDialogProps) {
   const t = useTranslations('chat.feed.deleteDialog');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const remove = useDeleteReply();
   const isShown = reply !== null;
@@ -854,7 +864,7 @@ function ReplyDeleteDialog({
       primaryAction={{
         label: remove.isPending ? t('pending') : t('confirm'),
         palette: 'danger',
-        disabled: remove.isPending,
+        disabled: remove.isPending || isWaiting,
         onClick: () => {
           if (!reply || remove.isPending) return;
           remove.mutate(
@@ -879,6 +889,7 @@ function ReplyDeleteDialog({
             title={getApiErrorCode(remove.error) ? errorText(remove.error) : t('failed')}
           />
         ) : null}
+        <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
       </div>
     </Modal>
   );

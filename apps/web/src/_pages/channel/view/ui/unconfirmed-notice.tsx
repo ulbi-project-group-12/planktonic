@@ -2,7 +2,7 @@
 
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import { LoaderCircle } from 'lucide-react';
+import { cn } from '@/shared/lib';
 import { Button, Spinner, Typography } from '@/shared/ui';
 import type { Unconfirmed } from '../model/unconfirmed';
 
@@ -12,6 +12,8 @@ interface UnconfirmedNoticeProps {
   failed: string;
   /** Whether a composer below waits for the content too. */
   holdsSending: boolean;
+  /** The background of the place it is in: it can cover something there. */
+  className: string;
   /** Takes the focus that Retry had when the content is back and the notice goes. */
   onFocusLost: () => void;
 }
@@ -25,48 +27,65 @@ export function UnconfirmedNotice({
   loading,
   failed,
   holdsSending,
+  className,
   onFocusLost,
 }: UnconfirmedNoticeProps) {
   const tCommon = useTranslations('common.actions');
   const tComposer = useTranslations('chat.composer');
-  // While nobody has answered yet, Retry gives the read up and asks anew.
   const isBusy = isFailed && isReading;
+  const isLoading = !isFailed || isReading;
   const ref = useRef<HTMLDivElement>(null);
   useFocusLost(ref, onFocusLost);
   return (
+    // It takes its room from the hidden content and never moves what is below. Without that room
+    // (large text on a small screen) it covers what is above by the height of Retry and scrolls,
+    // from the bottom: Retry is what shows first.
     <div
       ref={ref}
       data-testid="unconfirmed-notice"
-      className="flex min-h-11 shrink-0 flex-wrap items-center justify-center gap-2"
+      className={cn('visible relative flex min-h-9 flex-col-reverse overflow-y-auto', className)}
     >
-      {isFailed ? null : <Spinner size="s" aria-hidden />}
-      <Typography as="span" size="body-s" color="text-secondary">
-        {isFailed ? failed : loading}
-      </Typography>
-      {/* Not `loading`, which disables it: Chromium takes the focus from a disabled button. */}
-      <Button
-        type="button"
-        size="s"
-        variant="secondary"
-        aria-disabled={isBusy || undefined}
-        aria-busy={isBusy || undefined}
-        onClick={isBusy ? undefined : retry}
-      >
-        {isBusy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
-        {tCommon('retry')}
-      </Button>
-      {holdsSending ? (
-        // A wide composer says it itself, and to a screen reader at any width.
-        <Typography
-          as="span"
-          size="caption"
-          color="text-secondary"
-          aria-hidden
-          className="w-full text-center desktop-s:hidden"
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 desktop-s:min-h-11">
+        {/* The spinner has its place also when it is not shown, and the text the width of the longer
+            one: Retry does not move under the pointer. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <Spinner size="s" aria-hidden className={cn('shrink-0', !isLoading && 'invisible')} />
+          <Typography
+            as="span"
+            size="body-s"
+            color="text-secondary"
+            data-other={isFailed ? loading : failed}
+            className="min-w-0 after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-other)]"
+          >
+            {isFailed ? failed : loading}
+          </Typography>
+        </div>
+        {holdsSending ? (
+          // A wide composer says it itself, and to a screen reader at any width.
+          <Typography
+            as="span"
+            size="caption"
+            color="text-secondary"
+            aria-hidden
+            className="w-full text-center desktop-s:hidden"
+          >
+            {tComposer('sendWaitsForPage')}
+          </Typography>
+        ) : null}
+        {/* Also during a read, which it gives up and asks anew. Not `loading`: that disables it, and
+            Chromium takes the focus from a disabled button. */}
+        <Button
+          type="button"
+          size="s"
+          variant="secondary"
+          // Inside: the scrolling box would cut it off.
+          className="focus-visible:ring-inset"
+          aria-busy={isBusy || undefined}
+          onClick={retry}
         >
-          {tComposer('sendWaitsForPage')}
-        </Typography>
-      ) : null}
+          {tCommon('retry')}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -317,17 +317,21 @@ describe('the channel page after a reconnect (UL-1120)', () => {
     modes.feed = 'held';
     await user.click(retry);
     await waitFor(() => {
-      expect(retry).toHaveAttribute('aria-disabled', 'true');
+      expect(held).toHaveLength(1);
     });
+    expect(retry).toHaveAttribute('aria-busy', 'true');
     // Chromium takes the focus from a disabled button, jsdom does not.
     expect(retry).toBeEnabled();
-    const asked = held.length;
+    // Pressed again, it gives the slow read up and asks anew.
     await user.click(retry);
-    expect(held).toHaveLength(asked);
+    await waitFor(() => {
+      expect(held).toHaveLength(2);
+    });
+    expect(retry).toHaveFocus();
     modes.feed = 'broken';
     for (const go of held.splice(0)) go();
     await waitFor(() => {
-      expect(retry).not.toHaveAttribute('aria-disabled');
+      expect(retry).not.toHaveAttribute('aria-busy');
     });
     expect(retry).toHaveFocus();
   }, 15_000);
@@ -386,6 +390,49 @@ describe('the channel page after a reconnect (UL-1120)', () => {
     });
   }, 20_000);
 
+  it.each(['feed', 'thread'] as const)(
+    'deletes nothing from a %s that is hidden, and says why',
+    async (place) => {
+      const { reconnect, settled, user } = await open();
+      const deleted = vi.fn();
+      server.use(
+        http.delete('*/api/channels/:id/messages/*', () => {
+          deleted();
+          return HttpResponse.json(null, { status: 503 });
+        }),
+      );
+      const scope = place === 'thread' ? panel : main;
+      const text = place === 'thread' ? 'Old reply' : 'Root text';
+      if (place === 'thread') {
+        act(() => {
+          openThread(channelId, root.id);
+        });
+        await panel().findByText(text);
+        await settled();
+      }
+      await user.hover(scope().getByText(text).closest('article')!);
+      const actions = within(scope().getByText(text).closest('article')!);
+      await user.click(await actions.findByRole('button', { name: /actions/i }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Delete message' }));
+      const why = () => dialog.getByText(/once the page has loaded again/);
+      expect(why()).toHaveClass('invisible');
+      modes[place] = 'broken';
+      reconnect();
+      await waitFor(() => {
+        expect(dialog.getByRole('button', { name: 'Delete' })).toBeDisabled();
+      });
+      expect(why()).not.toHaveClass('invisible');
+      modes[place] = 'good';
+      reconnect();
+      await waitFor(() => {
+        expect(dialog.getByRole('button', { name: 'Delete' })).toBeEnabled();
+      });
+      expect(deleted).not.toHaveBeenCalled();
+    },
+    20_000,
+  );
+
   it('leaves an open editor and its text in view, and closes an open menu', async () => {
     const { reconnect, user } = await open();
     const openMenu = async () => {
@@ -402,6 +449,21 @@ describe('the channel page after a reconnect (UL-1120)', () => {
     });
     modes.feed = 'good';
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(screen.getByText('Root text')).toBeVisible();
+    });
+
+    await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: 'Add reaction' }));
+    await screen.findByRole('dialog', { name: 'Add reaction' });
+    modes.feed = 'broken';
+    reconnect();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    modes.feed = 'good';
+    reconnect();
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.getByText('Root text')).toBeVisible();
     });
@@ -505,7 +567,7 @@ describe('the channel page after a reconnect (UL-1120)', () => {
       const sent: string[] = [];
       let typed = '';
       for (let step = 0; step < 40; step += 1) {
-        const act = below(7);
+        const act = below(8);
         if (act === 0 || act === 1) {
           modes.channel = answers[below(4)]!;
           modes.feed = answers[below(4)]!;
@@ -534,6 +596,9 @@ describe('the channel page after a reconnect (UL-1120)', () => {
           const body = `Live ${String(step)}`;
           // Far above what the mock api counts, so no two messages share a number.
           hear(MESSAGE_NEW_EVENT, live(body, String(BigInt(root.seq) + 1000n + BigInt(step))));
+        } else if (act === 6) {
+          // What an own edit, a reaction or a new task does to a read under way.
+          await queryClient.cancelQueries({ queryKey: messagesQueryKey(channelId) });
         } else {
           const retry = within(screen.getByRole('main')).queryByRole('button', { name: 'Retry' });
           if (retry) fireEvent.click(retry);

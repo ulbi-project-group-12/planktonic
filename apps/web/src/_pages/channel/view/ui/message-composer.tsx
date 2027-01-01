@@ -908,6 +908,7 @@ export function MessageComposer({
                 disabled={scheduleDisabled}
                 disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
                 pending={scheduleBusy !== false}
+                isWaiting={isWaiting}
                 onSchedule={handleSchedule}
               />
             ) : null}

@@ -27,6 +27,8 @@ interface ScheduleSendMenuProps {
   /** Why it is off, shown on hover and focus; only for a reason the author can act on. */
   disabledReason?: string;
   pending: boolean;
+  /** The channel is not confirmed since a reconnect: an open dialog stays and says so. */
+  isWaiting: boolean;
   error?: string;
   /** Resolves once the message is scheduled; the custom-time dialog then closes. */
   onSchedule: (sendAt: Date) => Promise<boolean>;
@@ -37,6 +39,7 @@ export function ScheduleSendMenu({
   disabled,
   disabledReason,
   pending,
+  isWaiting,
   error,
   onSchedule,
 }: ScheduleSendMenuProps) {
@@ -70,7 +73,7 @@ export function ScheduleSendMenu({
   return (
     <>
       <Dropdown
-        open={open}
+        open={open && !isWaiting}
         onOpenChange={(next) => {
           if (next) setNow(new Date());
           setOpen(next);
@@ -124,6 +127,7 @@ export function ScheduleSendMenu({
         title={t('customTitle')}
         confirmLabel={pending ? t('scheduling') : t('confirm')}
         pending={pending}
+        isWaiting={isWaiting}
         error={error}
         onConfirm={(sendAt) => {
           void onSchedule(sendAt).then((scheduled) => {

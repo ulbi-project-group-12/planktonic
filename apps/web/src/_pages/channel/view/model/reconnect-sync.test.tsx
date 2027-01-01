@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 
 const CHANNEL = '00000000-0000-7000-8000-000000000101';
+const NOW = '2026-11-18T12:00:00.000Z';
 const AUTHOR = '00000000-0000-7000-8000-000000000102';
 
 function msg(seq: number): MessageResponse {
@@ -411,6 +412,132 @@ describe('reconnect catch-up integration (UL-186)', () => {
       unsubscribeAccess();
     },
   );
+
+  /**
+   * A reader deep in the history and more than a page missed. Random rows are edited and deleted
+   * meanwhile, also past what one request brings of a page.
+   */
+  it.each([
+    // The last one: how many requests bring the rows back, and how many read a confirmed page again.
+    ['a live page that the read pins', { sizes: [50], isPinned: false, asks: [2, 1], missed: 120 }],
+    [
+      'a live page pinned during the read',
+      { sizes: [50], isPinned: false, asks: [2, 1], missed: 0 },
+    ],
+    [
+      'a pinned page longer than one answer',
+      { sizes: [70], isPinned: true, asks: [3, 1], missed: 120 },
+    ],
+    ['two pinned pages', { sizes: [50, 50], isPinned: true, asks: [4, 2], missed: 120 }],
+  ])('brings no unread row of %s back (UL-1120)', async (_name, example) => {
+    const { sizes, isPinned, asks, missed } = example;
+    for (const seed of [1, 2, 3, 4]) {
+      let random = seed * 7919;
+      const below = (n: number) => {
+        random = (Math.imul(random, 1103515245) + 12345) & 0x7fffffff;
+        return (random >> 8) % n;
+      };
+      const size = sizes.reduce((sum, rows) => sum + rows, 0);
+      const opened = Array.from({ length: size }, (_, index) => msg(index + 1));
+      const stored = new Map(opened.map((message) => [message.seq, message]));
+      let isDown = false;
+      let asked = 0;
+      let onRead: () => unknown = () => undefined;
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+          if (isDown) return HttpResponse.json(null, { status: 503 });
+          const { searchParams } = new URL(request.url);
+          if (!searchParams.has('afterSeq')) {
+            asked += 1;
+            onRead();
+          }
+          const limit = Number(searchParams.get('limit'));
+          const after = searchParams.get('afterSeq');
+          const before = BigInt(searchParams.get('beforeSeq') ?? 100_000);
+          const rows = [...stored.values()].filter(
+            ({ seq }) => BigInt(seq) < before && BigInt(seq) > BigInt(after ?? 0),
+          );
+          return HttpResponse.json({
+            messages: after === null ? rows.slice(-limit) : rows.slice(0, limit),
+            hasMore: rows.length > limit,
+          });
+        }),
+      );
+      const queryClient = createQueryClient({ retry: false });
+      const queryKey = messagesQueryKey(CHANNEL);
+      const pin = { beforeSeq: String(size + 1), endOffset: size };
+      const pages = sizes.map((rows, index) => {
+        const end = size - index * rows;
+        return {
+          messages: opened.slice(end - rows, end),
+          hasMore: end > rows,
+          offset: index * rows,
+        };
+      });
+      const older = pages.slice(1).map(({ offset }) => ({
+        beforeSeq: String(size - offset + 1),
+        endOffset: offset,
+      }));
+      queryClient.setQueryData(queryKey, { pages, pageParams: [isPinned ? pin : null, ...older] });
+      resetConnectionStore();
+      resetSocket();
+      const transport = fakeSocket();
+      vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+      const unsubscribeAccess = subscribeToChannelAccess(queryClient, getSocket());
+      const view = renderWithApi(createElement(StateProbe), { queryClient });
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      getNewMessagesStore(queryClient, CHANNEL).setState({
+        isReadingHistory: true,
+        seenThrough: BigInt(size),
+      });
+      isDown = true;
+      act(() => {
+        transport.accept();
+      });
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      await waitFor(() => {
+        expect(screen.getByTestId('state')).toHaveTextContent('failed');
+      });
+
+      const changed = Array.from({ length: 6 }, (_, index) => {
+        const seq = index === 0 ? 1 : 1 + below(size);
+        const change = index % 2 === 0 ? { body: 'edited' } : { body: '', deletedAt: NOW };
+        const message = { ...msg(seq), ...change, version: 2 + index };
+        stored.set(message.seq, message);
+        return message.seq;
+      });
+      for (let seq = size + 1; seq <= size + missed; seq += 1) stored.set(String(seq), msg(seq));
+      isDown = false;
+      asked = 0;
+      if (missed === 0) {
+        onRead = () => {
+          onRead = () => undefined;
+          queryClient.setQueryData(queryKey, { pages, pageParams: [pin] });
+        };
+      }
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      await waitFor(() => {
+        expect(screen.getByTestId('state')).toHaveTextContent('shown');
+      });
+      expect(asked).toBe(asks[0]);
+      const rows = queryClient
+        .getQueryData<InfiniteData<MessagesList200>>(queryKey)!
+        .pages.toReversed()
+        .flatMap((page) => page.messages);
+      // The reader's place has not moved.
+      expect(rows.map(({ seq }) => seq)).toEqual(opened.map(({ seq }) => seq));
+      for (const seq of changed) {
+        expect(rows.find((row) => row.seq === seq)).toMatchObject(stored.get(seq)!);
+      }
+      asked = 0;
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      expect(asked).toBe(asks[1]);
+      view.unmount();
+      unsubscribeAccess();
+    }
+  });
 
   it('asks only for what a page of history missed while all is well (UL-1120)', async () => {
     const asked: string[] = [];

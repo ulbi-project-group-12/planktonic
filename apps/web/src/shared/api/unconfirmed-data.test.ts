@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './query-client';
+import { sessionStore } from './session';
 import {
   beginPartialRead,
   CONFIRM_LIMIT_MS,
@@ -351,6 +352,52 @@ describe('keepUnconfirmedDataOut for a page that keeps its data (UL-1120)', () =
     expect(state()).toBe('failed');
   });
 
+  it.each(['on screen', 'hidden'])(
+    'reads %s data again when its read is cancelled',
+    async (place) => {
+      const { queryClient, keeper, list, reread, state } = await page();
+      keeper.doubt();
+      if (place === 'hidden') await settle(PAGE_CONFIRM_LIMIT_MS);
+      await reread();
+      const asked = list.reads.length;
+      // An own change: it cancels the read, then writes.
+      await queryClient.cancelQueries({ queryKey: ['list', 1] });
+      queryClient.setQueryData(['list', 1], 'changed');
+      expect(list.reads).toHaveLength(asked);
+      await settle(1);
+      expect(list.reads).toHaveLength(asked + 1);
+      list.reads.at(-1)!.answer('new');
+      await settle();
+      expect(state()).toBeNull();
+      expect(list.data()).toBe('new');
+    },
+  );
+
+  it('leaves it to whoever cancels a read to read again, and to nobody in a closed page', async () => {
+    const { queryClient, keeper, list, close, reread } = await page();
+    keeper.doubt();
+    await reread();
+    const asked = list.reads.length;
+    void queryClient.cancelQueries({ queryKey: ['list', 1] }).then(() => reread());
+    await settle(1);
+    expect(list.reads).toHaveLength(asked + 1);
+    void queryClient.cancelQueries({ queryKey: ['list', 1] }).then(close);
+    await settle(1);
+    expect(list.reads).toHaveLength(asked + 1);
+  });
+
+  it('reads nothing whole for the next person', async () => {
+    const { queryClient, keeper, list } = await page();
+    keeper.doubt();
+    sessionStore.setState({ accessToken: 'first' });
+    const read = beginPartialRead(queryClient, ['list', 1]);
+    const asked = list.reads.length;
+    sessionStore.setState({ accessToken: undefined });
+    await read.readWhole();
+    await settle();
+    expect(list.reads).toHaveLength(asked);
+  });
+
   it('takes no answer and no failure of a read that was asked before the connect', async () => {
     const { keeper, list, reread, state } = await page();
     await reread();
@@ -480,7 +527,7 @@ describe('keepUnconfirmedDataOut for a page that keeps its data (UL-1120)', () =
       let partial: { read: ReturnType<typeof beginPartialRead>; connect: number } | undefined;
 
       for (let step = 0; step < 150; step += 1) {
-        const act = below(10);
+        const act = below(11);
         const last = list.reads.at(-1)!;
         if (act === 0) {
           connects += 1;
@@ -518,6 +565,16 @@ describe('keepUnconfirmedDataOut for a page that keeps its data (UL-1120)', () =
             proven = connects;
           }
           partial = undefined;
+        } else if (act === 9) {
+          const { fetchStatus } = list.query().state;
+          const isAsked = doubtedAt !== undefined && last.connect === connects;
+          await queryClient.cancelQueries({ queryKey: key });
+          await settle(1);
+          // The doubt does not hang: another read has taken its place.
+          if (close && isAsked && fetchStatus === 'fetching') {
+            expect(list.query().state.fetchStatus).toBe('fetching');
+            expect(list.reads.at(-1)).not.toBe(last);
+          }
         } else await settle(below(PAGE_CONFIRM_LIMIT_MS));
         await settle();
 

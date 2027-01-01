@@ -1803,7 +1803,7 @@ export function ChannelMessages({
         }}
       />
       <ReactionPicker
-        isShown={reactingTo !== null}
+        isShown={reactingTo !== null && !isHidden}
         mine={
           (showWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed)
             .find((message) => message.id === reactingTo)
@@ -1914,22 +1914,23 @@ export function ChannelMessages({
       />
       <Conceal
         isConcealed={isHidden}
-        className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}
+        className={cn('flex flex-1 flex-col justify-end', hasLeftEdit ? 'min-h-12' : 'min-h-0')}
       >
         {feed}
+        {isHidden ? (
+          // The feed status region announces it.
+          <UnconfirmedNotice
+            unconfirmed={unconfirmed}
+            loading={t('loading')}
+            failed={t('loadFailed')}
+            holdsSending={hasComposer}
+            className="bg-app"
+            onFocusLost={() => {
+              (windowScroller ?? scrollerElement)?.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
       </Conceal>
-      {isHidden ? (
-        // The feed status region announces it.
-        <UnconfirmedNotice
-          unconfirmed={unconfirmed}
-          loading={t('loading')}
-          failed={t('loadFailed')}
-          holdsSending={hasComposer}
-          onFocusLost={() => {
-            (windowScroller ?? scrollerElement)?.focus({ preventScroll: true });
-          }}
-        />
-      ) : null}
       {hasLeftEdit ? (
         // Left here before going to another channel. Under the feed from the first render on, in
         // whatever state the feed is: its row may be far from the place the channel opens at.

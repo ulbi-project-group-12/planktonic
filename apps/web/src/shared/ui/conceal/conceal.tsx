@@ -2,6 +2,7 @@
 
 import { Component, createContext, createRef, type ReactNode, use } from 'react';
 import { cn } from '@/shared/lib';
+import { Typography } from '../typography';
 
 const ConcealedContext = createContext(false);
 
@@ -11,6 +12,21 @@ const ConcealedContext = createContext(false);
  */
 export function useIsConcealed(): boolean {
   return use(ConcealedContext);
+}
+
+/** Why a window over concealed content waits. Its place is always kept: no button moves (UL-836). */
+export function WaitingNote({ isShown, children }: { isShown: boolean; children: string }) {
+  return (
+    <Typography as="div" role="status" size="caption" color="text-secondary">
+      {isShown ? (
+        <span key="shown">{children}</span>
+      ) : (
+        <span key="kept" aria-hidden className="invisible">
+          {children}
+        </span>
+      )}
+    </Typography>
+  );
 }
 
 interface ConcealProps {

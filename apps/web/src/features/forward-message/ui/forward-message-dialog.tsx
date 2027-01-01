@@ -13,7 +13,16 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, uuidv7 } from '@/shared/lib';
-import { Alert, Button, Field, Modal, Select, Textarea, useIsConcealed } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Field,
+  Modal,
+  Select,
+  Textarea,
+  useIsConcealed,
+  WaitingNote,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { doubtAfter, outcomeOf, pairOf } from '../model/forward-attempts';
 import { useForwardTargets } from '../model/forward-targets';
@@ -44,6 +53,7 @@ export function ForwardMessageDialog({
 }: ForwardMessageDialogProps) {
   const t = useTranslations('chat.forward');
   const tCommon = useTranslations('common');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const router = useRouter();
   // `always`: offline, the default would queue the request and send it later, also after the
@@ -93,7 +103,7 @@ export function ForwardMessageDialog({
 
   const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!targetId || !isTargetKnown || tooLong || forward.isPending) return;
+    if (!targetId || !isTargetKnown || tooLong || forward.isPending || isConcealed) return;
     setError(undefined);
     // Nothing leaves the browser, so nothing new is in doubt.
     if (!navigator.onLine) {
@@ -213,11 +223,16 @@ export function ForwardMessageDialog({
             />
           </div>
         ) : null}
+        <WaitingNote isShown={isConcealed}>{tComposer('sendWaitsForPage')}</WaitingNote>
         <div className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={forward.isPending} disabled={!isTargetKnown || tooLong}>
+          <Button
+            type="submit"
+            loading={forward.isPending}
+            disabled={!isTargetKnown || tooLong || isConcealed}
+          >
             {t('submit')}
           </Button>
         </div>

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { Conceal, useIsConcealed } from './conceal';
+import { Conceal, useIsConcealed, WaitingNote } from './conceal';
 
 function Told() {
   return <output>{useIsConcealed() ? 'concealed' : 'shown'}</output>;
@@ -43,4 +43,16 @@ it('gives the focus back, unless it is somewhere else by then', () => {
   outside.focus();
   rerender(ui(false));
   expect(outside).toHaveFocus();
+});
+
+it('keeps the place of a note that is not shown, and does not read it out', () => {
+  const note = (isShown: boolean) => <WaitingNote isShown={isShown}>Wait</WaitingNote>;
+  const { rerender } = render(note(false));
+  expect(screen.getByText('Wait')).toHaveClass('invisible');
+  expect(screen.getByText('Wait')).toHaveAttribute('aria-hidden', 'true');
+  rerender(note(true));
+  // Another element in the live region: a change of class alone is not announced.
+  expect(screen.getByRole('status')).toHaveTextContent('Wait');
+  expect(screen.getByText('Wait')).not.toHaveClass('invisible');
+  expect(screen.getByText('Wait')).not.toHaveAttribute('aria-hidden');
 });

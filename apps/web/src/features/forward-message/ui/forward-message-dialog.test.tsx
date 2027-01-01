@@ -111,8 +111,8 @@ describe('ForwardMessageDialog (UL-200)', () => {
   });
 });
 
-it('hides the quote of a concealed feed and keeps the note (UL-1120)', async () => {
-  useApi();
+it('hides the quote of a concealed feed, sends nothing and keeps the choice and the note (UL-1120)', async () => {
+  const posted = useApi();
   const dialog = (isConcealed: boolean) => (
     <Conceal isConcealed={isConcealed}>
       <ForwardMessageDialog
@@ -125,13 +125,30 @@ it('hides the quote of a concealed feed and keeps the note (UL-1120)', async () 
     </Conceal>
   );
   const { rerender } = renderWithApi(dialog(false));
-  const note = screen.getByPlaceholderText('Add a note (optional)');
-  await userEvent.type(note, 'FYI');
+  const user = userEvent.setup();
+  // Found anew each time: a dialog mounted again would have lost them.
+  const note = () => screen.getByPlaceholderText('Add a note (optional)');
+  const why = () => screen.getByText(/once the page has loaded again/);
+  await user.click(await screen.findByRole('button', { name: 'Send to' }));
+  await user.click(await screen.findByRole('option', { name: '# secret' }));
+  await user.type(note(), 'FYI');
+  expect(why()).toHaveClass('invisible');
   rerender(dialog(true));
   expect(screen.getByText('Ship on Friday')).toHaveClass('invisible');
-  expect(note).toHaveValue('FYI');
+  expect(note()).toHaveValue('FYI');
+  expect(screen.getByRole('button', { name: 'Send to' })).toHaveTextContent('# secret');
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
+  expect(why()).not.toHaveClass('invisible');
+  fireEvent.submit(note().closest('form')!);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(posted).toEqual([]);
   rerender(dialog(false));
   expect(screen.getByText('Ship on Friday')).not.toHaveClass('invisible');
+  expect(note()).toHaveValue('FYI');
+  await user.click(screen.getByRole('button', { name: 'Forward' }));
+  await waitFor(() => {
+    expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
+  });
 });
 
 describe('an answer after the session ended', () => {

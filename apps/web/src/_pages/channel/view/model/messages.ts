@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   focusManager,
@@ -971,6 +971,23 @@ export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 export function useChannelMessages(channelId: string, currentUserId: string | undefined) {
   const queryClient = useQueryClient();
   const queryKey = messagesQueryKey(channelId);
+  const windowReadRef = useRef<{ signal: AbortSignal; beforeSeq: string | undefined }>(null);
+  /**
+   * A read confirms the feed after a reconnect (UL-1120), but a pinned window does not take its
+   * answer: it keeps its rows, and those that the answer does not hold would come back unread. So
+   * every row of the window is read by its number too, once in a read.
+   */
+  const confirmWindow = async (signal: AbortSignal) => {
+    const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+    const isOlder = queryClient.getQueryState(queryKey)?.fetchMeta?.fetchMore !== undefined;
+    if (isOlder || !data || !isViewingHistory(data)) return;
+    if (!beginPartialRead(queryClient, queryKey).isInDoubt()) return;
+    const beforeSeq = data.pageParams[0]?.beforeSeq;
+    const last = windowReadRef.current;
+    if (last?.signal === signal && last.beforeSeq === beforeSeq) return;
+    await refreshHistoryWindow(queryClient, channelId, signal);
+    windowReadRef.current = { signal, beforeSeq };
+  };
   const feed = useInfiniteQuery({
     queryKey,
     initialPageParam: null as HistoryCursor | null,
@@ -1051,6 +1068,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
           },
           { signal },
         );
+        await confirmWindow(signal);
         return read.take({ ...answer, offset: pageParam.endOffset - answer.messages.length });
       }
 
@@ -1069,8 +1087,10 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         preserveHistoryWindow(queryClient, channelId)
       ) {
         await catchUpHistoryCount(queryClient, channelId, signal);
+        await confirmWindow(signal);
         return currentPage;
       }
+      await confirmWindow(signal);
       return read.take(merged);
     },
   });

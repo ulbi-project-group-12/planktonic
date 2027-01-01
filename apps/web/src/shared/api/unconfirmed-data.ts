@@ -1,4 +1,5 @@
 import { notifyManager, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { getSessionStamp } from './session';
 
 /** How long the data on screen may wait for the read that follows a connect. */
 export const CONFIRM_LIMIT_MS = 2_000;
@@ -90,6 +91,7 @@ export function beginPartialRead(queryClient: QueryClient, queryKey: QueryKey) {
     return query && openDoubts.get(query);
   };
   const since = find()?.since;
+  const session = getSessionStamp();
   return {
     isInDoubt: () => find() !== undefined,
     confirm: (): boolean => {
@@ -107,12 +109,15 @@ export function beginPartialRead(queryClient: QueryClient, queryKey: QueryKey) {
       const doubt = find();
       if (doubt?.since === since) doubt?.extend();
     },
-    readWhole: (): Promise<void> =>
+    readWhole: async (): Promise<void> => {
+      // The query is the next person's by now.
+      if (session !== getSessionStamp()) return;
       // A read on its way is joined only if it was asked after the connect.
-      queryClient.invalidateQueries(
+      await queryClient.invalidateQueries(
         { queryKey, exact: true },
         { cancelRefetch: find()?.isReading !== true },
-      ),
+      );
+    },
   };
 }
 
@@ -236,6 +241,7 @@ export function keepUnconfirmedDataOut(
     // before the answer. A write during a read leaves the read running.
     const isAnswered =
       action.type === 'success' && (action.manual ? doubt.isReading && isIdle : isAsked);
+    const isCancelled = doubt.isReading && isIdle && action.type === 'setState';
     if (isIdle) doubt.isReading = false;
     if (isAnswered) {
       if (!isNextPage(query)) {
@@ -249,6 +255,13 @@ export function keepUnconfirmedDataOut(
       // A page of older messages that could not be loaded says nothing of those on screen.
       if (keepsData && isNextPage(query)) void reread(query);
       else holdBack(query, 'failed');
+    } else if (isCancelled && keepsData) {
+      // An own change (an edit, a reaction, a task) has given the read up and writes its result now.
+      // Then the page is read again: nothing else would end the doubt.
+      setTimeout(() => {
+        const isStill = doubts.get(query) === doubt && query.state.fetchStatus === 'idle';
+        if (isStill) void reread(query);
+      });
     } else if (doubt.limit === undefined && !keepsData) drop(query);
   });
 

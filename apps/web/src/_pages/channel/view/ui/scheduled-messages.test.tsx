@@ -475,3 +475,60 @@ describe('a scheduled text whose earlier version is in the channel already (UL-1
     });
   });
 });
+
+describe('while the channel is not confirmed after a reconnect (UL-1120)', () => {
+  it('keeps the dialog of a chosen time, schedules nothing and says why', async () => {
+    const posts = capturePosts();
+    const user = userEvent.setup();
+    const composer = (isWaiting: boolean) => (
+      <MessageComposer
+        channelId={CHANNEL}
+        channelName="general"
+        isArchived={false}
+        isWaiting={isWaiting}
+      />
+    );
+    const { rerender } = renderWithApi(composer(false));
+    await user.type(screen.getByLabelText('Message'), 'Hello later');
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }));
+    await screen.findByRole('menu');
+    // An open menu only closes: nothing has been chosen there.
+    rerender(composer(true));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    rerender(composer(false));
+    if (!screen.queryByRole('menu')) {
+      await user.click(screen.getByRole('button', { name: 'Schedule message' }));
+    }
+    await user.click(await screen.findByRole('menuitem', { name: /Custom time/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const why = () => dialog.getByText(/once the page has loaded again/);
+    expect(why()).toHaveClass('invisible');
+    rerender(composer(true));
+    expect(dialog.getByRole('button', { name: 'Schedule' })).toBeDisabled();
+    expect(why()).not.toHaveClass('invisible');
+    rerender(composer(false));
+    await user.click(dialog.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+  });
+
+  it('does not send a scheduled message now', async () => {
+    server.use(
+      http.get('*/api/scheduled-messages', () =>
+        HttpResponse.json({ scheduledMessages: [scheduled()] }),
+      ),
+    );
+    const list = (isWaiting: boolean) => (
+      <ScheduledMessagesPanel workspaceSlug="team" channelId={CHANNEL} isWaiting={isWaiting} />
+    );
+    const { rerender } = renderWithApi(list(false));
+    await userEvent.click(await screen.findByRole('button', { name: '1 scheduled' }));
+    expect(await screen.findByRole('button', { name: 'Send now' })).toBeEnabled();
+    rerender(list(true));
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
+    expect(screen.getByText(/once the page has loaded again/)).toBeInTheDocument();
+  });
+});

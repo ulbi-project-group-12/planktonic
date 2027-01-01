@@ -32,11 +32,9 @@ export function useUnconfirmed(
     isFailed: channel === 'failed' || part === 'failed',
     isReading: (channel !== null && isChannelRead) || (part !== null && isPartRead),
     retry: () => {
-      // It cancels the read under way. A part without an answer that is not being read waits for its
-      // catch-up, which reads the whole next: nothing is asked twice at once.
-      if (channel === 'failed' || (channel !== null && isChannelRead))
-        void queryClient.refetchQueries({ queryKey: channelKey, exact: true });
-      if (partKey !== undefined && (part === 'failed' || (part !== null && isPartRead)))
+      // It cancels the read under way, so there is never more than one.
+      if (channel !== null) void queryClient.refetchQueries({ queryKey: channelKey, exact: true });
+      if (part !== null && partKey !== undefined)
         void queryClient.refetchQueries({ queryKey: partKey, exact: true });
     },
   };

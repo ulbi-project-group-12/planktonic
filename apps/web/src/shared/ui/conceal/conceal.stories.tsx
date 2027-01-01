@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useState } from 'react';
 import { Button } from '../button';
 import { Input } from '../input';
-import { Conceal } from './conceal';
+import { Conceal, WaitingNote } from './conceal';
 
 function Example() {
   const [isConcealed, setIsConcealed] = useState(true);
@@ -16,6 +16,7 @@ function Example() {
         <Input className="visible" aria-label="Kept" defaultValue="Typed text stays in view" />
         <p>So is this one.</p>
       </Conceal>
+      <WaitingNote isShown={isConcealed}>You can send once the page has loaded again</WaitingNote>
       <Button
         type="button"
         variant="secondary"
@@ -30,7 +31,7 @@ function Example() {
 }
 
 const meta = {
-  title: 'shared/Atoms/Conceal',
+  title: 'shared/ui/Conceal',
   component: Example,
 } satisfies Meta<typeof Example>;
 

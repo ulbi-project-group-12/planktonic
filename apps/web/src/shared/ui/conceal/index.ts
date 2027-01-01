@@ -1,1 +1,1 @@
-export { Conceal, useIsConcealed } from './conceal';
+export { Conceal, useIsConcealed, WaitingNote } from './conceal';

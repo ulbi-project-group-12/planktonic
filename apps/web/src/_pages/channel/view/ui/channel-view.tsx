@@ -434,7 +434,11 @@ export function ChannelView({
             </Typography>
           ) : (
             <>
-              <ScheduledMessagesPanel workspaceSlug={workspaceSlug} channelId={channelId} />
+              <ScheduledMessagesPanel
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                isWaiting={isFeedHidden}
+              />
               <MessageComposer
                 channelId={channelId}
                 channelName={channelDisplayName}

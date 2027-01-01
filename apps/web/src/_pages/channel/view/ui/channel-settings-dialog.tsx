@@ -11,7 +11,7 @@ import {
   useUpdateChannel,
 } from '@/entities/channel';
 import { getApiIssues, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
-import { Alert, Button, Field, Input, Modal, Textarea, Typography } from '@/shared/ui';
+import { Alert, Button, Field, Input, Modal, Textarea, Typography, WaitingNote } from '@/shared/ui';
 import { type DialogOpener, useExternalOpen } from './use-external-open';
 
 interface ChannelSettingsDialogProps {
@@ -56,14 +56,20 @@ export function ChannelSettingsDialog({
     setError,
     getValues,
     reset,
-    formState: { errors, dirtyFields },
+    formState: { errors },
   } = useForm<ChannelFormValues>({
     resolver: zodResolver(channelFormSchema),
     defaultValues: initialValues,
   });
 
+  // Not `dirtyFields`: text typed back to what it was would go from under the cursor.
+  const [typed, setTyped] = useState<readonly string[]>([]);
+  const noteTyped = (event: { target: { name: string } }) => {
+    const { name } = event.target;
+    setTyped((names) => (names.includes(name) ? names : [...names, name]));
+  };
   const untypedClass = (field: keyof ChannelFormValues) =>
-    isWaiting && !dirtyFields[field] ? 'invisible' : undefined;
+    isWaiting && !typed.includes(field) ? 'invisible' : undefined;
 
   const close = () => {
     setIsOpen(false);
@@ -84,6 +90,7 @@ export function ChannelSettingsDialog({
     if (isOpen && !wasOpenRef.current) {
       dialogSessionRef.current += 1;
       reset(initialValues);
+      setTyped([]);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialValues, reset]);
@@ -178,11 +185,6 @@ export function ChannelSettingsDialog({
         }
       >
         <div className="flex flex-col gap-4">
-          {isWaiting ? (
-            <Typography role="status" color="text-secondary">
-              {tComposer('sendWaitsForPage')}
-            </Typography>
-          ) : null}
           {forbidden ? (
             <Alert
               palette="danger"
@@ -210,12 +212,15 @@ export function ChannelSettingsDialog({
               className="flex flex-col gap-5"
             >
               <Field label={t('nameLabel')} error={fieldError(errors.name)}>
-                <Input {...register('name')} className={untypedClass('name')} />
+                <Input
+                  {...register('name', { onChange: noteTyped })}
+                  className={untypedClass('name')}
+                />
               </Field>
               <Field label={t('descriptionLabel')} error={fieldError(errors.description)}>
                 <Textarea
                   rows={3}
-                  {...register('description')}
+                  {...register('description', { onChange: noteTyped })}
                   className={untypedClass('description')}
                 />
               </Field>
@@ -231,6 +236,7 @@ export function ChannelSettingsDialog({
               </Button>
             </form>
           )}
+          <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
         </div>
       </Modal>
     </>

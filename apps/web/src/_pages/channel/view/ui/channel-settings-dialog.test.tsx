@@ -120,8 +120,17 @@ describe('ChannelSettingsDialog', () => {
     fireEvent.submit(name.closest('form')!);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(patched).toBe(0);
+    // Typed back to what it was: it is still what the person is typing.
+    await user.type(name, '{Backspace>5/}');
+    expect(name).toHaveValue('general');
+    expect(name.closest('.invisible')).toBeNull();
+    const why = () => screen.getByText(/once the page has loaded again/);
+    expect(why()).not.toHaveClass('invisible');
+    await user.type(name, ' talk');
 
     rerender(settings(false));
+    // The reason keeps its place: Save and Cancel do not move.
+    expect(why()).toHaveClass('invisible');
     expect(description.closest('.invisible')).toBeNull();
     expect(name).toHaveValue('general talk');
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();

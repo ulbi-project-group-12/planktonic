@@ -36,8 +36,7 @@ export class KeepHeight extends Component<KeepHeightProps> {
   ): void {
     const { style } = this.ref.current ?? {};
     if (!style) return;
-    // A list that was empty holds nothing: in no height its error could not be seen.
-    if (height) style[this.props.isExact ? 'height' : 'minHeight'] = `${String(height)}px`;
+    if (height !== null) style[this.props.isExact ? 'height' : 'minHeight'] = `${String(height)}px`;
     else if (!this.props.isOut) {
       style.height = '';
       style.minHeight = '';
