@@ -324,7 +324,8 @@ nonce or script errors, offering `common.actions.retry` without a reload.
 
 ## AI panel
 
-The header's AI button and "Suggest tasks" in a thread (UL-410) are rendered only where the web
+The header's AI button, "Suggest tasks" in a thread (UL-410) and the summary block of a standup day
+(UL-408) are rendered only where the web
 server's environment has `AI_PANEL_ENABLED=true` (that exact value; `compose.prod.yml` passes it
 with an empty default). Otherwise there is no button, the panel's code is not loaded and nothing
 asks for a question's status. It is off everywhere until the AI spending

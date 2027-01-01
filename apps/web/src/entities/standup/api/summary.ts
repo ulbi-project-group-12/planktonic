@@ -1,0 +1,121 @@
+'use client';
+
+import { hashKey, type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import {
+  getSessionStamp,
+  getStandupGetSummaryQueryKey,
+  hasApiStatus,
+  isApiError,
+  keepRefusedDataOut,
+  useStandupGenerateSummary,
+  useStandupGetSummary,
+} from '@/shared/api';
+import { isStandupRunRefused } from './standup';
+
+/** How often a summary that is being prepared is read, should its socket event be lost. */
+export const STANDUP_SUMMARY_POLL_MS = 5_000;
+/** The api calls a start lost after 15 minutes: one read past that sees `ERROR`, then no more. */
+export const STANDUP_SUMMARY_POLL_LIMIT_MS = 15 * 60_000 + 30_000;
+
+export const standupSummaryKey = getStandupGetSummaryQueryKey;
+
+/**
+ * The AI summary of a standup day (UL-407). Its text is a copy of the answers, so it is shown only
+ * while the server confirms it: a read that failed for any reason (a refusal, a reconnect, an event
+ * after an edit) takes it off the screen until a read succeeds. Nothing is kept after the page.
+ */
+export function useStandupSummary(
+  slug: string,
+  key: string,
+  localDate: string,
+  { enabled }: { enabled: boolean },
+) {
+  const queryClient = useQueryClient();
+  const queryHash = hashKey(standupSummaryKey(slug, key, localDate));
+  useEffect(
+    () =>
+      keepRefusedDataOut(queryClient, {
+        covers: (query) => query.queryHash === queryHash,
+        refuses: () => true,
+      }),
+    [queryClient, queryHash],
+  );
+  // Since when it has been seen being prepared; a failed poll does not restart the count.
+  const pendingRef = useRef<{ queryHash: string; since: number } | null>(null);
+  return useStandupGetSummary(slug, key, localDate, {
+    query: {
+      enabled,
+      gcTime: 0,
+      staleTime: 0,
+      refetchOnMount: 'always',
+      refetchOnWindowFocus: 'always',
+      refetchInterval: ({ state: { data, error } }) => {
+        if (pendingRef.current?.queryHash !== queryHash) pendingRef.current = null;
+        if (data) {
+          pendingRef.current =
+            data.status === 'PENDING'
+              ? (pendingRef.current ?? { queryHash, since: Date.now() })
+              : null;
+        } else if (isStandupRunRefused(error)) {
+          pendingRef.current = null;
+        }
+        const since = pendingRef.current?.since;
+        if (since === undefined || Date.now() - since >= STANDUP_SUMMARY_POLL_LIMIT_MS) {
+          return false;
+        }
+        // A `429` may ask for longer.
+        const asked =
+          isApiError(error) && error.status === 429
+            ? (error.body as { retryAfterMs?: number } | undefined)?.retryAfterMs
+            : undefined;
+        return Math.max(STANDUP_SUMMARY_POLL_MS, asked ?? 0);
+      },
+    },
+  });
+}
+
+/** Reads the summary again, with a read that starts now: one under way may predate the news. */
+export async function rereadStandupSummary(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+): Promise<void> {
+  // `invalidate` alone joins a first load instead of replacing it.
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  await queryClient.invalidateQueries({ queryKey, exact: true });
+}
+
+/** Takes the summary off the screen at once, and reads what may still be shown. */
+export function dropStandupSummary(queryClient: QueryClient, queryKey: QueryKey): Promise<void> {
+  return queryClient.resetQueries({ queryKey, exact: true });
+}
+
+/**
+ * Asks for a summary. The body of the answer is not cached: it may be older than a read made
+ * meanwhile, and bring back text that is gone. The summary is read again instead, and the mutation
+ * stays pending until that read ends.
+ */
+export function useGenerateStandupSummary() {
+  const queryClient = useQueryClient();
+  return useStandupGenerateSummary({
+    mutation: {
+      // Offline the request must fail and say so, not wait in silence for the network.
+      networkMode: 'always',
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: (_started, { slug, key, localDate }, sent) => {
+        if (sent.session !== getSessionStamp()) return;
+        return rereadStandupSummary(queryClient, standupSummaryKey(slug, key, localDate));
+      },
+      onError: (error, { slug, key, localDate }, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        const queryKey = standupSummaryKey(slug, key, localDate);
+        if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
+          void dropStandupSummary(queryClient, queryKey);
+        } else if (!hasApiStatus(error, 429)) {
+          // The day is not what the page showed, or the answer was lost after the start.
+          void rereadStandupSummary(queryClient, queryKey);
+        }
+      },
+    },
+  });
+}

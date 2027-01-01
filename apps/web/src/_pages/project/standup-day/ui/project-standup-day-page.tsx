@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { ProjectKey, StandupLocalDate } from '@app/contracts';
+import { isAiPanelEnabled } from '@/shared/config';
 import { StandupDay } from './standup-day';
 
 interface ProjectStandupDayPageProps {
@@ -12,5 +13,12 @@ export async function ProjectStandupDayPage({ params }: ProjectStandupDayPagePro
   if (!ProjectKey.safeParse(projectKey).success || !StandupLocalDate.safeParse(localDate).success) {
     notFound();
   }
-  return <StandupDay workspaceSlug={workspaceSlug} projectKey={projectKey} localDate={localDate} />;
+  return (
+    <StandupDay
+      workspaceSlug={workspaceSlug}
+      projectKey={projectKey}
+      localDate={localDate}
+      aiAssistant={isAiPanelEnabled(process.env.AI_PANEL_ENABLED)}
+    />
+  );
 }

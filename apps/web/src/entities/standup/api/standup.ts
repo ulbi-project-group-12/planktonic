@@ -8,6 +8,7 @@ import {
   getSessionStamp,
   getStandupGetRunQueryKey,
   getStandupGetSettingsQueryKey,
+  getStandupGetSummaryQueryKey,
   getStandupListRunsQueryKey,
   getThreadsListQueryKey,
   hasApiStatus,
@@ -166,6 +167,10 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
     Promise.all([
       queryClient.invalidateQueries({ queryKey: runKey }),
       queryClient.invalidateQueries({ queryKey: getStandupListRunsQueryKey(slug, key) }),
+      // A rewritten answer takes the day's summary with it (UL-408), also with the socket down.
+      queryClient.invalidateQueries({
+        queryKey: getStandupGetSummaryQueryKey(slug, key, run.localDate),
+      }),
       ...(run.channelId !== null && run.threadRootId !== null
         ? [
             queryClient.invalidateQueries({

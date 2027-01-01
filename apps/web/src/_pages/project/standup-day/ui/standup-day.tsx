@@ -17,12 +17,15 @@ import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } f
 import { useLiveStandupDay } from '../model/live-day';
 import { AnswerStandupForm } from './answer-standup-form';
 import { StandupParticipants } from './standup-participants';
+import { StandupSummaryBlock } from './standup-summary';
 import { UnsentAnswer } from './unsent-answer';
 
 interface StandupDayProps {
   workspaceSlug: string;
   projectKey: string;
   localDate: string;
+  /** The AI assistant is switched on for this deployment, as on the channel page (UL-405). */
+  aiAssistant?: boolean;
 }
 
 const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
@@ -31,7 +34,12 @@ const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
  * One standup day (UL-375): the questions asked that day and the answers in its thread. The
  * answers come from the thread `GET` of the channel, so they keep the channel's own access check.
  */
-export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayProps) {
+export function StandupDay({
+  workspaceSlug,
+  projectKey,
+  localDate,
+  aiAssistant = false,
+}: StandupDayProps) {
   const t = useTranslations('project.standupDay');
   const tStandups = useTranslations('project.standups');
   const locale = useLocale();
@@ -119,6 +127,22 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
           thread={thread}
         />
       </section>
+      {/* Last, so that nothing of it moves the form; not before the answers, which would push it.
+          Only for a reader of the answers, whose text it is (UL-408). */}
+      {aiAssistant &&
+        run.data.channelId !== null &&
+        run.data.threadRootId !== null &&
+        !isChannelClosed &&
+        !thread.isPending &&
+        !isStandupRunRefused(thread.error) && (
+          <StandupSummaryBlock
+            key={run.data.id}
+            workspaceSlug={workspaceSlug}
+            projectKey={projectKey}
+            localDate={run.data.localDate}
+            onGone={focusHeading}
+          />
+        )}
     </main>
   );
 }
