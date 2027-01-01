@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import type { MessageResponse } from '@app/contracts';
 import { getApiErrorCode, useApiErrorText } from '@/shared/api';
-import { Alert, Modal, Typography } from '@/shared/ui';
+import { Alert, Modal, Typography, useIsConcealed, WaitingNote } from '@/shared/ui';
 import { useDeleteMessage } from '../model/messages';
 
 interface MessageDeleteDialogProps {
@@ -28,6 +28,8 @@ export function MessageDeleteDialog({
 }: MessageDeleteDialogProps) {
   const t = useTranslations('chat.feed.deleteDialog');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
+  const isWaiting = useIsConcealed();
   const errorText = useApiErrorText();
 
   const remove = useDeleteMessage({
@@ -63,7 +65,7 @@ export function MessageDeleteDialog({
       primaryAction={{
         label: remove.isPending ? t('pending') : t('confirm'),
         palette: 'danger',
-        disabled: remove.isPending,
+        disabled: remove.isPending || isWaiting,
         onClick: () => {
           if (!message || remove.isPending) return;
           remove.mutate({ channelId, messageId: message.id });
@@ -85,6 +87,7 @@ export function MessageDeleteDialog({
         {remove.isError && remove.variables.messageId === message?.id ? (
           <Alert palette="danger" title={failure} />
         ) : null}
+        <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
       </div>
     </Modal>
   );

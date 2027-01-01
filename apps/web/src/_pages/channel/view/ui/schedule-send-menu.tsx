@@ -27,6 +27,8 @@ interface ScheduleSendMenuProps {
   /** Why it is off, shown on hover and focus; only for a reason the author can act on. */
   disabledReason?: string;
   pending: boolean;
+  /** The channel is not confirmed since a reconnect: an open dialog stays and says so. */
+  isWaiting: boolean;
   error?: string;
   /** Resolves once the message is scheduled; the custom-time dialog then closes. */
   onSchedule: (sendAt: Date) => Promise<boolean>;
@@ -37,6 +39,7 @@ export function ScheduleSendMenu({
   disabled,
   disabledReason,
   pending,
+  isWaiting,
   error,
   onSchedule,
 }: ScheduleSendMenuProps) {
@@ -46,6 +49,8 @@ export function ScheduleSendMenu({
   const [custom, setCustom] = useState(false);
   // The presets are computed when the menu opens, so "in 1 hour" means an hour from that moment.
   const [now, setNow] = useState<Date | null>(null);
+  // For good: it must not open by itself when the channel is back, with the times of before.
+  if (isWaiting && open) setOpen(false);
 
   if (disabled && disabledReason !== undefined) {
     // A disabled button gets no pointer or focus events, so the tooltip hangs on a focusable wrapper.
@@ -124,6 +129,7 @@ export function ScheduleSendMenu({
         title={t('customTitle')}
         confirmLabel={pending ? t('scheduling') : t('confirm')}
         pending={pending}
+        isWaiting={isWaiting}
         error={error}
         onConfirm={(sendAt) => {
           void onSchedule(sendAt).then((scheduled) => {

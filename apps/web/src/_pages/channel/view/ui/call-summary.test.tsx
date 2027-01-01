@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -276,5 +276,31 @@ describe('CallSummary (UL-448)', () => {
     expect(
       screen.getByText('The channel is archived: the summary can no longer be posted here.'),
     ).toBeInTheDocument();
+  });
+
+  it('keeps the text and posts nothing while the channel is not confirmed (UL-1120)', async () => {
+    const store = voiceStore('connected', CHANNEL);
+    const posts = capturePosts();
+    const user = userEvent.setup();
+    const summary = (isWaiting: boolean) => (
+      <CallSummary channelId={CHANNEL} isWaiting={isWaiting} voiceStore={store} />
+    );
+    const { rerender } = renderWithApi(summary(false));
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+    const text = screen.getByLabelText('What did you agree on?');
+    await user.type(text, 'Ship it');
+    rerender(summary(true));
+    expect(screen.getByRole('button', { name: 'Post to channel' })).toBeDisabled();
+    expect(screen.getByText(/once the page has loaded again/)).toBeInTheDocument();
+    fireEvent.submit(text.closest('form')!);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts).toHaveLength(0);
+    expect(text).toHaveValue('Ship it');
+
+    rerender(summary(false));
+    await user.click(screen.getByRole('button', { name: 'Post to channel' }));
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
   });
 });

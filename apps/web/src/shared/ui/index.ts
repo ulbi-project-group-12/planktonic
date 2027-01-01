@@ -45,6 +45,7 @@ export {
   type DropdownItemProps,
   type DropdownProps,
 } from './dropdown';
+export { Conceal, useIsConcealed, WaitingNote } from './conceal';
 export { Field, type FieldProps } from './field';
 export { GithubMark } from './github-mark';
 export { KeepHeight } from './keep-height';

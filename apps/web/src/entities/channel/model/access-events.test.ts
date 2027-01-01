@@ -1723,8 +1723,8 @@ describe('subscribeToChannelAccess', () => {
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
     });
-    // Only the lists: the feeds refetch on their own connect.
-    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(false);
+    // An open feed refetches on its own connect; one that is not open is read when it opens (UL-1120).
+    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(true);
     unsubscribe();
   });
 

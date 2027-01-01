@@ -12,6 +12,7 @@ import { PinnedMessages } from '@/features/pin-message';
 import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
+import { cn } from '@/shared/lib';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { CallSummary } from './call-summary';
 import { CatchUpButton } from './catch-up-button';
@@ -23,8 +24,10 @@ import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { useChannelRefused } from '../model/channel-access';
 import type { JumpRequest } from '../model/feed-target';
 import { useKeptTextsOf } from '../model/kept-texts';
+import { messagesQueryKey } from '../model/messages';
 import { closeThread, useOpenThread } from '../model/thread';
 import { useThreadLink } from '../model/thread-link';
+import { useUnconfirmed } from '../model/unconfirmed';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { MutedChannelMark, NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
@@ -73,9 +76,18 @@ export function ChannelView({
 }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const channel = useChannel(workspaceSlug, channelId);
   const denied = channel.isError && hasApiStatus(channel.error, 404);
   const forbidden = channel.isError && hasApiStatus(channel.error, 403);
+  // Read before a reconnect and not confirmed since: the page stays, with what was typed there, and
+  // the old name, description and messages are not shown (UL-1120).
+  const { isHidden, isFailed } = useUnconfirmed(workspaceSlug, channelId);
+  const isFeedHidden = useUnconfirmed(
+    workspaceSlug,
+    channelId,
+    messagesQueryKey(channelId),
+  ).isHidden;
   useKeptTextsOf(workspaceSlug, channelId, denied);
   const messagesRefused = useChannelRefused(channelId);
   useDraftsOfRefusedChannel(channelId, denied || forbidden || messagesRefused);
@@ -162,6 +174,7 @@ export function ChannelView({
   } else if (isGroup) {
     title = groupConversationTitle(channel.data.groupParticipants, t('groupConversation'));
   }
+  const shownTitle = isHidden ? '' : title;
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
   const isProjectChannel = isPrivate || channel.data.type === 'PUBLIC';
@@ -190,7 +203,14 @@ export function ChannelView({
   const mentionSource: MentionSource = isConversation
     ? {
         kind: 'people',
-        people: (isDirectMessage ? (peer ? [peer] : []) : (channel.data.groupParticipants ?? []))
+        people: (isHidden
+          ? []
+          : isDirectMessage
+            ? peer
+              ? [peer]
+              : []
+            : (channel.data.groupParticipants ?? [])
+        )
           .filter((person) => person.active)
           .map(({ userId, name }) => ({ userId, name })),
         offerHere: isGroup,
@@ -206,7 +226,13 @@ export function ChannelView({
               call) still moves the whole group under the title (UL-1081). The row aligns at the top,
               so that a call's caption under the buttons does not move the title. */}
           <div className="flex flex-wrap items-center gap-2 desktop-s:items-start">
-            <Icon className="size-6 shrink-0 text-fg-muted desktop-s:mt-2" aria-hidden />
+            <Icon
+              className={cn(
+                'size-6 shrink-0 text-fg-muted desktop-s:mt-2',
+                isHidden && 'invisible',
+              )}
+              aria-hidden
+            />
             <div className="contents max-desktop-s:flex max-desktop-s:min-w-24 max-desktop-s:flex-1 max-desktop-s:items-center max-desktop-s:gap-1">
               {/* Name and description are free text: a long word must wrap, not widen the page. */}
               <Typography
@@ -216,19 +242,27 @@ export function ChannelView({
                 // Two narrow lines are as high as the buttons beside them (44 px): a name that
                 // wraps when the muted mark appears moves nothing.
                 // A wide screen cuts a long name to two lines too: the title gives way to the buttons.
-                title={title}
+                title={isHidden ? undefined : title}
                 // The padding, taken back by the margin, keeps the marks of capitals like U+0419 and
                 // U+0401 inside the clipped box.
                 className="wrap-anywhere desktop-s:mt-px desktop-s:line-clamp-2 desktop-s:min-w-32 desktop-s:flex-1 desktop-s:pt-0.5 max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
               >
-                {title}
+                {/* Hidden in its place, so that no button moves. */}
+                <span className={cn(isHidden && 'invisible')}>{title}</span>
+                {isHidden ? (
+                  <span className="sr-only">{t(isFailed ? 'loadFailed.title' : 'loading')}</span>
+                ) : null}
               </Typography>
               {isProjectChannel ? (
                 <MutedChannelMark key={`muted-${channelId}`} channelId={channelId} />
               ) : null}
               {/* The chip would push a button to a second row; here the icon says it. */}
               {isArchived ? (
-                <span role="img" aria-label={t('archived')} className="shrink-0 desktop-s:hidden">
+                <span
+                  role="img"
+                  aria-label={t('archived')}
+                  className={cn('shrink-0 desktop-s:hidden', isHidden && 'invisible')}
+                >
                   <Archive className="size-4 text-fg-muted" aria-hidden />
                 </span>
               ) : null}
@@ -256,6 +290,7 @@ export function ChannelView({
                       key={`call-${channelId}`}
                       channelId={channelId}
                       disabled={isArchived}
+                      isWaiting={isFeedHidden}
                       onSend={() => {
                         setSendCount((count) => count + 1);
                       }}
@@ -278,7 +313,7 @@ export function ChannelView({
                   <NotificationLevelMenu
                     key={`level-${channelId}`}
                     channelId={channelId}
-                    channelName={title}
+                    channelName={shownTitle}
                     triggerClassName={inMenuClass}
                   />
                 </>
@@ -302,6 +337,7 @@ export function ChannelView({
                     name: channel.data.name,
                     description: channel.data.description,
                   }}
+                  isWaiting={isHidden}
                   openRef={settingsRef}
                 />
               ) : null}
@@ -310,11 +346,11 @@ export function ChannelView({
                 <ChannelActionsMenu
                   key={`actions-${channelId}`}
                   channelId={channelId}
-                  channelName={title}
+                  channelName={shownTitle}
                   withNotificationLevel={isProjectChannel}
                   catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
                   membersRef={isProjectChannel ? membersRef : undefined}
-                  settingsRef={canOpenSettings ? settingsRef : undefined}
+                  settingsRef={canOpenSettings && !isHidden ? settingsRef : undefined}
                   leave={
                     isPrivate || isGroup
                       ? { openRef: leaveRef, kind: isGroup ? 'group' : 'channel' }
@@ -337,7 +373,12 @@ export function ChannelView({
               {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
             </Typography>
             {isArchived ? (
-              <span className="-my-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+              <span
+                className={cn(
+                  '-my-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted',
+                  isHidden && 'invisible',
+                )}
+              >
                 <Archive className="size-3.5" aria-hidden />
                 {t('archived')}
               </span>
@@ -348,7 +389,10 @@ export function ChannelView({
               as="p"
               size="caption"
               color="text-secondary"
-              className="wrap-anywhere line-clamp-2 max-desktop-s:line-clamp-1"
+              className={cn(
+                'wrap-anywhere line-clamp-2 max-desktop-s:line-clamp-1',
+                isHidden && 'invisible',
+              )}
             >
               {channel.data.description}
             </Typography>
@@ -371,6 +415,7 @@ export function ChannelView({
             jumpToSeq={jumpToSeq}
             channelType={channel.data.type}
             sendCount={sendCount}
+            hasComposer={!isArchived && !(isDirectMessage && peer?.active !== true)}
             isArchived={isArchived}
             canManageChannel={channel.data.canManageChannel}
             isConversation={isDirectMessage || isGroup}
@@ -389,11 +434,17 @@ export function ChannelView({
             </Typography>
           ) : (
             <>
-              <ScheduledMessagesPanel workspaceSlug={workspaceSlug} channelId={channelId} />
+              <ScheduledMessagesPanel
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                isWaiting={isFeedHidden}
+              />
               <MessageComposer
                 channelId={channelId}
                 channelName={channelDisplayName}
                 isArchived={isArchived}
+                isWaiting={isFeedHidden}
+                placeholder={isHidden ? tComposer('sendWaitsForPage') : undefined}
                 inputRef={composerInputRef}
                 addFilesRef={addFilesRef}
                 mentionSource={mentionSource}

@@ -88,9 +88,12 @@ function withKeptEdits(
 export function ScheduledMessagesPanel({
   workspaceSlug,
   channelId,
+  isWaiting = false,
 }: {
   workspaceSlug: string;
   channelId: string;
+  /** The channel is not confirmed since a reconnect (UL-1120): nothing is sent there now. */
+  isWaiting?: boolean;
 }) {
   const t = useTranslations('chat.schedule');
   const list = useChannelScheduledMessages(channelId);
@@ -152,6 +155,7 @@ export function ScheduledMessagesPanel({
                 item={item}
                 place={place}
                 nameOf={directory.nameOf}
+                isWaiting={isWaiting}
               />
             ))}
           </ul>
@@ -166,11 +170,13 @@ function ScheduledMessageItem({
   item,
   place,
   nameOf,
+  isWaiting,
 }: {
   channelId: string;
   item: ScheduledMessageResponse;
   place: RowPlace;
   nameOf: MentionDirectory['nameOf'];
+  isWaiting: boolean;
 }) {
   const t = useTranslations('chat.schedule');
   const format = useFormatter();
@@ -209,6 +215,7 @@ function ScheduledMessageItem({
   else if (edit !== null && place === 'left') note = t('goneKept');
   else if (isUnknown) note = t('unknownKept');
   else if (isLeftOver) note = t('isOut');
+  else if (isWaiting) note = tComposer('sendWaitsForPage');
   const busy =
     (isListed && item.status === 'sending') ||
     update.isPending ||
@@ -351,7 +358,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="secondary"
-            disabled={busy || isOut}
+            disabled={busy || isOut || isWaiting}
             onClick={() => {
               sendNow.mutate(id, { onError: report });
             }}
@@ -362,7 +369,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="subtle"
-            disabled={busy || isOut}
+            disabled={busy || isOut || isWaiting}
             onClick={() => {
               setMoving(true);
             }}
@@ -422,6 +429,7 @@ function ScheduledMessageItem({
         initial={new Date(item.sendAt)}
         pending={update.isPending}
         confirmDisabled={isOut}
+        isWaiting={isWaiting}
         error={update.isError ? errorText(update.error) : undefined}
         onConfirm={(sendAt) => {
           update.mutate(

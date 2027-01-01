@@ -48,6 +48,7 @@ import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/
 import { cn } from '@/shared/lib';
 import {
   Button,
+  Conceal,
   MentionsProvider,
   Separator,
   Spinner,
@@ -64,6 +65,7 @@ import {
   buildFeedRows,
   type FeedRow,
   keyOf,
+  messagesQueryKey,
   removeOutgoingMessage,
   returnToLatestMessages,
   type SendAnnouncement,
@@ -89,6 +91,7 @@ import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { LinkedMessageNotice } from './linked-message-notice';
+import { UnconfirmedNotice } from './unconfirmed-notice';
 import { showStartOfTallRow } from './tall-row';
 import { createFeedFollow, isAtBottom, scrollToEnd, showsEndOf } from '../model/feed-follow';
 import { type JumpRequest, useFeedTarget } from '../model/feed-target';
@@ -96,6 +99,7 @@ import { useLinkedMessage } from '../model/linked-message';
 import { useRepeatedLink } from '../model/repeated-link';
 import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
+import { useUnconfirmed } from '../model/unconfirmed';
 import { useReaderScroll } from '../model/reader-scroll';
 import { unreadWindowKey, useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
@@ -127,6 +131,8 @@ interface ChannelMessagesProps {
    * whether it could (the composer may be disabled or not mounted); otherwise the feed takes focus.
    */
   onFocusComposer?: () => boolean;
+  /** Whether the channel has a composer that the person can send with. */
+  hasComposer?: boolean;
   /** An archived channel is read-only: its messages offer no Edit or Delete. */
   isArchived?: boolean;
   /**
@@ -201,6 +207,7 @@ export function ChannelMessages({
   channelProjectKey = null,
   channelType = 'PUBLIC',
   sendCount = 0,
+  hasComposer = false,
   onFocusComposer,
   isArchived = false,
   canManageChannel = false,
@@ -557,7 +564,7 @@ export function ChannelMessages({
   // would skip the unread messages the window is for. The same while a link is being looked up: the
   // reader asked for another place, not for the messages on screen until then (UL-861). That holds
   // through the attempts after a failure and the wait for a connection too.
-  const activeReadScroller =
+  const readScroller =
     unreadTarget.pending || link.resolving || link.retrying || link.offline
       ? null
       : inUnreadWindow
@@ -565,9 +572,15 @@ export function ChannelMessages({
           ? windowScroller
           : null
         : scrollerElement;
+  // Nobody reads rows that are off the screen until the server confirms them (UL-1120).
+  const unconfirmed = useUnconfirmed(workspaceSlug, channelId, messagesQueryKey(channelId));
+  const isHidden =
+    unconfirmed.isHidden && !accessDenied && (messages.data !== undefined || showWindow);
+  // Nothing is typed in the reaction picker: it closes for good, like an open menu.
+  if (isHidden && reactingTo !== null) setReactingTo(null);
   const readThrough = useMarkRead(
     channelId,
-    activeReadScroller,
+    isHidden ? null : readScroller,
     unreadTarget.unread?.lastReadSeq,
     loadedOwnSeqs,
   );
@@ -1581,11 +1594,13 @@ export function ChannelMessages({
     unseenStore,
   ]);
 
+  // What the person wrote stays in view in a hidden feed: an open editor and unsent messages.
+  const ownTextClass = isHidden ? 'visible' : undefined;
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
       return editingId === message.id && !editing.isLeft ? (
-        <div className="px-3 py-2">
+        <div className={cn('px-3 py-2', ownTextClass)}>
           <MessageEditor editing={editing} />
         </div>
       ) : (
@@ -1622,6 +1637,7 @@ export function ChannelMessages({
       return (
         <MessageRow
           message={message}
+          className={ownTextClass}
           workspaceSlug={workspaceSlug}
           projectKey={channelProjectKey}
           authorName={ownName}
@@ -1642,6 +1658,7 @@ export function ChannelMessages({
     return (
       <MessageRow
         message={message}
+        className={ownTextClass}
         workspaceSlug={workspaceSlug}
         projectKey={channelProjectKey}
         authorName={ownName}
@@ -1658,6 +1675,7 @@ export function ChannelMessages({
               type="button"
               variant="secondary"
               size="s"
+              disabled={isHidden}
               aria-describedby={captionId}
               onClick={() => {
                 // Flips the row to pending synchronously: a double click starts one request.
@@ -1744,6 +1762,8 @@ export function ChannelMessages({
           : t('loadFailed');
   } else if (!messages.data && !readsWindow) {
     feedStatusText = t('loading');
+  } else if (isHidden) {
+    feedStatusText = t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading');
   } else if (windowMissing) {
     feedStatusText = t(windowFailed && !unreadWindow.isFetching ? 'loadFailed' : 'loading');
   } else if (link.resolving || link.retrying) {
@@ -1860,17 +1880,19 @@ export function ChannelMessages({
     <MentionsProvider value={mentionDirectory}>
       {statusRegion}
       {feedStatusRegion}
-      <ChannelUnreadAbove
-        key={`unread-above:${channelId}`}
-        channelId={channelId}
-        scroller={activeReadScroller}
-        unread={unreadTarget.unread}
-        messages={loadedUnreadRows}
-        currentUserId={currentUserId}
-        liveReachesEnd={messages.data !== undefined && !viewingHistory}
-        readThrough={readThrough}
-        onGo={goToFirstUnread}
-      />
+      <Conceal isConcealed={isHidden}>
+        <ChannelUnreadAbove
+          key={`unread-above:${channelId}`}
+          channelId={channelId}
+          scroller={readScroller}
+          unread={unreadTarget.unread}
+          messages={loadedUnreadRows}
+          currentUserId={currentUserId}
+          liveReachesEnd={messages.data !== undefined && !viewingHistory}
+          readThrough={readThrough}
+          onGo={goToFirstUnread}
+        />
+      </Conceal>
       <LinkedMessageNotice
         notice={accessDenied ? null : link.notice}
         offline={link.offline}
@@ -1892,7 +1914,25 @@ export function ChannelMessages({
           list.scrollTop += delta;
         }}
       />
-      <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
+      <Conceal
+        isConcealed={isHidden}
+        className={cn('flex flex-1 flex-col justify-end', hasLeftEdit ? 'min-h-12' : 'min-h-0')}
+      >
+        {feed}
+        {isHidden ? (
+          // The feed status region announces it.
+          <UnconfirmedNotice
+            unconfirmed={unconfirmed}
+            loading={t('loading')}
+            failed={t('loadFailed')}
+            holdsSending={hasComposer}
+            className="bg-app"
+            onFocusLost={() => {
+              (windowScroller ?? scrollerElement)?.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
+      </Conceal>
       {hasLeftEdit ? (
         // Left here before going to another channel. Under the feed from the first render on, in
         // whatever state the feed is: its row may be far from the place the channel opens at.
@@ -1901,7 +1941,10 @@ export function ChannelMessages({
           <MessageEditor editing={editing} />
         </div>
       ) : null}
-      {dialogs}
+      {/* They stay, with what was typed there; what they quote goes with the feed. */}
+      <Conceal isConcealed={isHidden} className="contents">
+        {dialogs}
+      </Conceal>
     </MentionsProvider>
   );
 
@@ -2075,7 +2118,7 @@ export function ChannelMessages({
       !editing.isLeft &&
       !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
-        <div className="border-t border-line px-3 py-2">
+        <div className={cn('border-t border-line px-3 py-2', ownTextClass)}>
           <MessageEditor editing={editing} />
         </div>
       ) : null}

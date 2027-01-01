@@ -12,6 +12,7 @@ import {
 import { isInlineFileType, type MessageAttachment } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { fileSizeParts } from '@/shared/i18n';
+import { useIsConcealed } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
   type DownloadEnvironment,
@@ -52,6 +53,8 @@ export function MessageAttachments({ attachments, downloadEnvironment }: Message
 
   // The image shown large (UL-269); the lightbox lives with the attachments of one message.
   const [opened, setOpened] = useState<MessageAttachment | null>(null);
+  // Over the page, it would outlive the feed that is taken off the screen (UL-1120).
+  if (useIsConcealed() && opened) setOpened(null);
   // The preview that opened the lightbox. The kit's Modal has no Dialog.Trigger, so Radix has
   // nothing to give the focus back to on close: it is returned here, once the window is closed
   // and its focus trap released.

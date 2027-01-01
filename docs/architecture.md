@@ -89,9 +89,17 @@ tasks, decisions, standup and task history, rosters, pins, the sidebar's channel
 notifications) are in doubt until a full read asked later succeeds (`shared/api/unconfirmed-data.ts`,
 UL-1115). On screen they stay for two seconds at most; then, or when the read fails, the data leaves
 the browser's memory and the list is loading or says that it could not be loaded. Its place keeps the
-height it had where links follow or the page scrolls (`shared/ui/keep-height`). Pages with an open
-form (a channel, a thread, a task card, a standup day) still keep theirs after such a failure and
-lose it on `403` and `404` only.
+height it had where links follow or the page scrolls (`shared/ui/keep-height`).
+
+A page where somebody types cannot lose its data with the list: the text would go too. For the
+channel, its feed and its threads the data stays in the cache and is hidden in its place
+(`keepsData`, `useUnconfirmedState`, `shared/ui/conceal`, UL-1120): at once when the reread fails,
+otherwise after ten seconds (the feed's full read has ten of its own after a good catch-up). The
+composer, its draft and an open editor stay, and nothing is sent until a full read succeeds. Live
+events go on changing what is hidden and bring nothing back. A page of history keeps its rows when
+the feed is read, so it comes back only once each of them has been read by number. The task card,
+the standup day and the project's settings still keep old data after such a failure and lose it on
+`403` and `404` only.
 
 ## Where access is checked
 

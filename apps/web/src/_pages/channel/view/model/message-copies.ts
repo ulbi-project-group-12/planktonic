@@ -160,7 +160,7 @@ export interface ReactionChange {
 }
 
 const reactionNotes = channelNotes<ReactionChange & { at: number }>();
-let reactionsHeard = 0;
+let lastMoment = 0;
 
 /** Tells whoever is reading a page of the channel that the reactions of a message have changed. */
 export function noteReactionChange(
@@ -168,16 +168,18 @@ export function noteReactionChange(
   channelId: string,
   change: ReactionChange,
 ): void {
-  reactionsHeard += 1;
-  reactionNotes.note(queryClient, channelId, { ...change, at: reactionsHeard });
+  lastMoment += 1;
+  reactionNotes.note(queryClient, channelId, { ...change, at: lastMoment });
 }
 
 /**
  * The moment a request is sent, for `withHeard`. A reaction heard before it was stored before
- * it, so the answer has it; one heard after it may be missing there.
+ * it, so the answer has it; one heard after it may be missing there. Each call is a later moment,
+ * so they also tell which of two requests was sent last.
  */
 export function reactionMoment(): number {
-  return reactionsHeard;
+  lastMoment += 1;
+  return lastMoment;
 }
 
 /** What was heard about the reactions of one message. */
@@ -336,9 +338,18 @@ export interface QueryRead {
   pages: WeakMap<object, number>;
   /**
    * The result with the reactions and tasks heard meanwhile (`FollowedChanges.withHeard`). Without a
-   * page of this read it is a write into the cache by hand, and stays as it is.
+   * page of this read it is a write into the cache by hand, and stays as it is. A row that was
+   * reread after its page was asked for is taken from `current`, where it has been written.
    */
-  withHeard: <Data extends { pages: { messages: MessageResponse[] }[] }>(result: Data) => Data;
+  withHeard: <Data extends { pages: { messages: MessageResponse[] }[] }>(
+    result: Data,
+    current?: Data,
+  ) => Data;
+  /**
+   * Another request, sent at `since`, has brought these rows into the cache. What does not raise
+   * `version` (reactions, the thread summary) is newer there than in the pages asked for before.
+   */
+  noteReread: (rows: readonly MessageCopy[], since: number) => void;
 }
 
 /** One request of a read. */
@@ -394,7 +405,13 @@ export function followRead(
   const pages: QueryRead['pages'] = new WeakMap();
   if (!query) {
     return forRequest(
-      { changes: () => [], tasks: () => [], pages, withHeard: (result) => result },
+      {
+        changes: () => [],
+        tasks: () => [],
+        pages,
+        withHeard: (result) => result,
+        noteReread: () => undefined,
+      },
       () => false,
     );
   }
@@ -418,16 +435,29 @@ export function followRead(
       });
     }
   });
-  const withHeard: QueryRead['withHeard'] = (result) => {
+  const reread = new Map<string, number>();
+  const noteReread: QueryRead['noteReread'] = (rows, askedAt) => {
+    for (const { id } of rows) reread.set(id, Math.max(askedAt, reread.get(id) ?? 0));
+  };
+  const withHeard: QueryRead['withHeard'] = (result, current) => {
     if (!result.pages.some((page) => pages.has(page))) return result;
+    const cached = new Map(
+      current?.pages.flatMap((page) => page.messages.map((row) => [row.id, row] as const)),
+    );
     const next = result.pages.map((page) => {
-      const messages = followed.withHeard(page.messages, pages.get(page) ?? since);
+      const askedAt = pages.get(page) ?? since;
+      const heard = followed.withHeard(page.messages, askedAt);
+      const rows = heard.map((row) => {
+        const copy = (reread.get(row.id) ?? 0) > askedAt ? cached.get(row.id) : undefined;
+        return copy && !isStaleCopy(row, copy) ? copy : row;
+      });
+      const messages = rows.some((row, index) => row !== heard[index]) ? rows : heard;
       return messages === page.messages ? page : { ...page, messages };
     });
     return { ...result, pages: next };
   };
   const { changes, tasks, isCut } = followed;
-  const read = { changes, tasks, isCut, pages, withHeard, signal, end };
+  const read = { changes, tasks, isCut, pages, withHeard, noteReread, signal, end };
   reads.set(query, read);
   return forRequest(read, isCut);
 }

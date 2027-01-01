@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { CornerUpRight, MoreHorizontal } from 'lucide-react';
 import Link from 'next/link';
@@ -23,6 +23,7 @@ import {
   Markdown,
   type TaskMentions,
   Typography,
+  useIsConcealed,
 } from '@/shared/ui';
 
 type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
@@ -126,6 +127,10 @@ const MessageRow = memo(function MessageRow({
   const tPullRequest = useTranslations('chat.pullRequest');
   const format = useFormatter();
   const isDeleted = message.deletedAt != null;
+  // The menu is over the page: it closes when the feed around the row is concealed (UL-1120).
+  const isConcealed = useIsConcealed();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  if (isConcealed && isMenuOpen) setIsMenuOpen(false);
   const taskMentions = useMemo<TaskMentions | undefined>(
     () =>
       workspaceSlug !== undefined && projectKey !== null
@@ -277,7 +282,7 @@ const MessageRow = memo(function MessageRow({
       </div>
       {visibleActions.length > 0 ? (
         <div className="pointer-events-none absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 max-desktop-s:pointer-events-auto max-desktop-s:opacity-100">
-          <Dropdown>
+          <Dropdown open={isMenuOpen} onOpenChange={setIsMenuOpen}>
             <DropdownTrigger>
               <Button
                 type="button"
