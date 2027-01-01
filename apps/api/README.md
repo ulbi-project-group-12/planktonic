@@ -1624,11 +1624,13 @@ How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
   with the code of the limit (`ai.daily_requests_exhausted`, `ai.token_budget_exhausted` and the two of
   the workspace), and nothing is sent.
 - **The worker** runs at most 2 of its 4 `ai.generate` jobs, and 1 of its 2 standup summaries, for own
-  providers at a time, one per workspace: a slow one does not hold up the others. A free place goes to
-  the workspace that has waited longest. A job that finds its workspace with an own provider only after it
-  has started needs a place as well; without one it waits, and nothing is sent or spent. A call that ran into its time limit pauses the gate of its
-  workspace for 30 s, and twice as long after each further one, up to 4 min, until a call gets through or
-  the settings are saved anew. A run that does not end 5 s after its time or a cancel is left behind.
+  providers at a time, one per workspace: a slow one does not hold up the others. A free place goes to the
+  workspace that has waited longest. A job that finds its workspace with an own provider only after it has
+  started needs a place as well; without one it waits: nothing goes to a chat model, and no attempt is
+  spent. A question let in as a shared one may have sent its text to the shared embeddings before that. A
+  call that ran into its time limit pauses the gate of its workspace for 30 s, and twice as long after
+  each further one, up to 4 min, until a call gets through or the settings are saved anew. A run that does
+  not end 5 s after its time or a cancel is left behind.
 - **Codes:** `ai.provider_unauthorized` (401, 403, an unreadable key; also stored as `lastCheckError`
   until a later call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
   moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,

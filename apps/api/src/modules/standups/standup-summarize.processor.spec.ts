@@ -67,10 +67,15 @@ function setup() {
   const provider = vi.fn<(request: AiChainRequest<unknown>) => Promise<unknown>>(() =>
     Promise.resolve(good),
   );
+  /** The chain's first step: it picks who answers and counts the request there. */
+  const choose = vi.fn<(request: AiChainRequest<unknown>) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
   /** What the chain does between `beforeSend` and the call: its own last look. */
   const lastLook = vi.fn(() => Promise.resolve());
   const chain = {
     chat: vi.fn(async (request: AiChainRequest<unknown>) => {
+      await choose(request);
       await request.beforeSend();
       await lastLook();
       const { messages } = request;
@@ -123,7 +128,7 @@ function setup() {
   const events = () =>
     publishToPeople.mock.calls.map((call: unknown[]) => (call[2] as { status: string }).status);
   return {
-    ...{ row, repository, access, provider, sent, gate, settings, publishToPeople },
+    ...{ row, repository, access, choose, provider, sent, gate, settings, publishToPeople },
     ...{
       promote,
       logged,
@@ -698,10 +703,7 @@ describe('StandupSummarizeProcessor with an own provider of the workspace (UL-95
   it('counts the start for who answers it, and ends it when that day is full', async () => {
     const t = setup();
     Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
-    t.provider.mockImplementation(async ({ countIn }) => {
-      await countIn({ dailyTokenBudget: 9 });
-      return good;
-    });
+    t.choose.mockImplementation(({ countIn }) => countIn({ dailyTokenBudget: 9 }));
     await expect(t.run()).resolves.toBe('READY');
     expect(t.budget.moved).toEqual([
       expect.objectContaining({
@@ -720,33 +722,31 @@ describe('StandupSummarizeProcessor with an own provider of the workspace (UL-95
 
   it('counts nothing for a start that is not its own any more', async () => {
     const t = setup();
-    t.provider.mockImplementation(async ({ countIn }) => {
+    t.choose.mockImplementation(({ countIn }) => {
       t.repository.isRunning.mockResolvedValue(false);
-      await countIn(null);
-      return good;
+      return countIn(null);
     });
 
     await expect(t.run()).resolves.toBe('SKIPPED');
 
     expect(t.budget.moved).toEqual([]);
     expect(t.budget.calls).toEqual(['settle sum:token 0']);
+    expect(t.sent).toEqual([]);
   });
 
   it('sleeps when it finds no free slot for a provider chosen after it was let in', async () => {
     const t = setup();
-    const chooses = async ({ countIn }: AiChainRequest<unknown>) => {
-      await countIn({ dailyTokenBudget: null });
-      return good;
-    };
     own(t, 'elsewhere');
     t.provider.mockImplementationOnce(() => new Promise(() => undefined));
     const other = t.run(1);
     await vi.advanceTimersByTimeAsync(0);
     t.repository.find.mockImplementation(() => Promise.resolve(t.row));
-    t.provider.mockImplementation(chooses);
+    t.choose.mockImplementation(({ countIn }) => countIn({ dailyTokenBudget: null }));
+    expect(t.sent).toHaveLength(1);
 
     await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
 
+    expect(t.sent).toHaveLength(1);
     const wakesAt = t.moveToDelayed.mock.lastCall![0] - Date.now();
     expect(wakesAt).toBeGreaterThanOrEqual(OWN_SLOT_WAIT_MS);
     expect(wakesAt).toBeLessThan(OWN_SLOT_WAIT_MS + 1_000);
