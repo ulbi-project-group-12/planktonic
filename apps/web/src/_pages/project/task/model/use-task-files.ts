@@ -27,6 +27,8 @@ type TaskAddress = readonly [workspaceSlug: string, projectKey: string, taskKey:
 
 interface FileChange {
   task: TaskAddress;
+  /** For `isTaskBeingChanged`. Not in the mutation key, which follows the last render. */
+  card: string;
   fileId: string;
   session: string;
 }
@@ -130,6 +132,7 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
 
   const change = (fileId: string): FileChange => ({
     task: [workspaceSlug, projectKey, taskKey],
+    card: taskKeys.detail(workspaceSlug, projectKey, taskKey)[0],
     fileId,
     session: getSessionStamp(),
   });

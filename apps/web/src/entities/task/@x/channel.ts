@@ -5,3 +5,5 @@ export { taskMentionKeys } from '../api/task-mentions';
 export { dropTaskPullRequests } from '../api/task-pull-requests';
 // A card names the message its task came from and those linked to it (UL-884).
 export { dropTaskSources } from '../api/task-sources';
+// A card is not read again over an own change that is on its way (UL-1123).
+export { isTaskBeingChanged } from '../api/refresh-task-query';

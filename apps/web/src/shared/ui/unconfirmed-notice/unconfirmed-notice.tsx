@@ -3,15 +3,18 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
-import { Button, Spinner, Typography } from '@/shared/ui';
-import type { Unconfirmed } from '../model/unconfirmed';
+import { Button } from '../button';
+import { Spinner } from '../spinner';
+import { Typography } from '../typography';
 
 interface UnconfirmedNoticeProps {
-  unconfirmed: Unconfirmed;
+  /** `useUnconfirmed` of `shared/api`. */
+  unconfirmed: { isFailed: boolean; isReading: boolean; retry: () => void };
   loading: string;
   failed: string;
-  /** Whether a composer below waits for the content too. */
-  holdsSending: boolean;
+  /** What waits for the content too. Not read out: the page's live region or the field says it. */
+  waits?: string;
+  waitsClassName?: string;
   /** The background of the place it is in: it can cover something there. */
   className: string;
   /** Takes the focus that Retry had when the content is back and the notice goes. */
@@ -19,19 +22,20 @@ interface UnconfirmedNoticeProps {
 }
 
 /**
- * Says why the list above it is not in view (UL-1120). Below the list, whose rows then keep their
- * place, and not over it: an open editor and the person's unsent messages are still shown there.
+ * Says why content is not in view (UL-1120), next to a `Conceal`. In the channel below the list, whose
+ * rows then keep their place, and not over it: an open editor and the person's unsent messages are
+ * still shown there.
  */
 export function UnconfirmedNotice({
   unconfirmed: { isFailed, isReading, retry },
   loading,
   failed,
-  holdsSending,
+  waits,
+  waitsClassName,
   className,
   onFocusLost,
 }: UnconfirmedNoticeProps) {
   const tCommon = useTranslations('common.actions');
-  const tComposer = useTranslations('chat.composer');
   const isBusy = isFailed && isReading;
   const isLoading = !isFailed || isReading;
   const ref = useRef<HTMLDivElement>(null);
@@ -60,16 +64,15 @@ export function UnconfirmedNotice({
             {isFailed ? failed : loading}
           </Typography>
         </div>
-        {holdsSending ? (
-          // A wide composer says it itself, and to a screen reader at any width.
+        {waits ? (
           <Typography
             as="span"
             size="caption"
             color="text-secondary"
             aria-hidden
-            className="w-full text-center desktop-s:hidden"
+            className={cn('w-full text-center', waitsClassName)}
           >
-            {tComposer('sendWaitsForPage')}
+            {waits}
           </Typography>
         ) : null}
         {/* Also during a read, which it gives up and asks anew. Not `loading`: that disables it, and

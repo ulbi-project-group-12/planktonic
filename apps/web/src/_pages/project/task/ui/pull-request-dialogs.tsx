@@ -5,7 +5,8 @@ import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { LinkTaskPullRequestRequestSchema } from '@app/contracts';
 import type { TaskPullRequest } from '@/entities/task';
 import { useApiErrorText } from '@/shared/api';
-import { Button, Field, Input, Modal } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Button, Field, Input, Modal, WaitingNote } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import type { ManualPullRequestLink } from '../model/use-manual-pull-request-link';
 
@@ -13,6 +14,8 @@ interface DialogProps {
   taskKey: string;
   isShown: boolean;
   byHand: ManualPullRequestLink;
+  /** The pull requests are not confirmed since a reconnect (UL-1123): nothing is sent. */
+  isWaiting: boolean;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }
@@ -69,6 +72,7 @@ export function LinkPullRequestDialog({
   taskKey,
   isShown,
   byHand,
+  isWaiting,
   onClose,
   onCloseAutoFocus,
 }: DialogProps) {
@@ -87,7 +91,7 @@ export function LinkPullRequestDialog({
   };
 
   const submit = async () => {
-    if (byHand.isSending) return;
+    if (byHand.isSending || isWaiting) return;
     const { isCurrent, fail } = ask();
     const parsed = LinkTaskPullRequestRequestSchema.safeParse({ url });
     if (!parsed.success) {
@@ -139,11 +143,12 @@ export function LinkPullRequestDialog({
           />
         </Field>
         <ErrorSlot id={errorId} error={error} />
+        <WaitingNote isShown={isWaiting}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
         <div className="flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={byHand.isSending}>
+          <Button type="submit" disabled={isWaiting} loading={byHand.isSending}>
             {t('link')}
           </Button>
         </div>
@@ -165,6 +170,7 @@ export function UnlinkPullRequestDialog({
   pullRequest,
   isShown,
   byHand,
+  isWaiting,
   onClose,
   onUnlinked,
   onCloseAutoFocus,
@@ -203,10 +209,11 @@ export function UnlinkPullRequestDialog({
     >
       {pullRequest ? (
         <div className="flex flex-col gap-2">
-          <p className="wrap-anywhere">
+          <p className={cn('wrap-anywhere', isWaiting && 'invisible')}>
             {t('unlinkText', { number: pullRequest.number, title: pullRequest.title, taskKey })}
           </p>
           <ErrorSlot error={error} />
+          <WaitingNote isShown={isWaiting}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
           <div className="flex justify-end gap-3">
             <Button type="button" variant="secondary" onClick={close}>
               {tCommon('actions.cancel')}
@@ -215,6 +222,7 @@ export function UnlinkPullRequestDialog({
               ref={confirmRef}
               type="button"
               palette="danger"
+              disabled={isWaiting}
               loading={byHand.isSending}
               onClick={() => {
                 void confirm(pullRequest);

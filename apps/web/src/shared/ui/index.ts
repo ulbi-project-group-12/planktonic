@@ -118,3 +118,4 @@ export {
   type TypographySize,
   type TypographyWeight,
 } from './typography';
+export { UnconfirmedNotice } from './unconfirmed-notice';
