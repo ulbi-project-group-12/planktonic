@@ -12,8 +12,7 @@ import {
   noteSessionStamp,
   withinTime,
 } from '@/shared/api';
-import { isDecisionLinksRead } from './linked-tasks';
-import { linkedTasksOf } from './linked-tasks-of';
+import { isDecisionLinksRead, linkedTasksOf } from './linked-tasks';
 
 export interface TaskLinkChange {
   change: 'link' | 'unlink';

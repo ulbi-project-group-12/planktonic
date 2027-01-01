@@ -6,9 +6,8 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
-import type { ListDecisionsResponse } from '@app/contracts';
+import type { ListDecisionsResponse, TaskMention } from '@app/contracts';
 import { getDecisionListQueryKey } from '@/shared/api';
-import { linkedTasksOf } from './linked-tasks-of';
 
 /**
  * What ties decisions to tasks is cached in two places (UL-380): the decision log of a project
@@ -21,6 +20,14 @@ const OF_TASK_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\/tasks\/[^/]
 
 /** How long the titles on screen may wait for the read that follows a connect (as UL-1113). */
 export const CONFIRM_LINKS_LIMIT_MS = 2_000;
+
+/**
+ * The linked tasks of a decision. An api of before UL-380 sends none, and the new web may meet it
+ * while a deploy is going on.
+ */
+export function linkedTasksOf(decision: object): TaskMention[] {
+  return (decision as { tasks?: TaskMention[] }).tasks ?? [];
+}
 
 interface Project {
   workspaceSlug: string;

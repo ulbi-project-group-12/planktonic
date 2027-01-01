@@ -146,7 +146,7 @@ export function DecisionTasks({
             <Input
               label={t('add')}
               aria-label={t('addFor', { title: decision.title })}
-              hint={t('hint', { key: projectKey })}
+              aria-describedby={`${listId}-hint`}
               list={listId}
               autoComplete="off"
               value={text}
@@ -167,16 +167,24 @@ export function DecisionTasks({
                 ))}
             </datalist>
           </div>
-          {/* In line with the field, above its hint. */}
           <Button
             type="submit"
             variant="secondary"
-            className="mb-[calc(1lh+0.375rem)] h-auto min-h-10"
+            className="h-auto min-h-10"
             aria-label={t('submitFor', { title: decision.title })}
             disabled={!typed.success || change.isPending}
           >
             {t('submit')}
           </Button>
+          {/* Under the row, not in the field: the button stays level with the input. */}
+          <Typography
+            id={`${listId}-hint`}
+            size="caption"
+            color="text-muted"
+            className="basis-full"
+          >
+            {t('hint', { key: projectKey })}
+          </Typography>
         </form>
       ) : null}
       {tasks.length === 0 ? (
