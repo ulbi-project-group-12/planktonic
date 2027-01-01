@@ -73,9 +73,9 @@ export interface StoppedRun {
  * Creates drafts through the ordinary task API (UL-410), one after another: the task, then its
  * assignee. It does not use the request key and the assignee that `POST` takes since UL-1022, so a
  * request without an answer is never repeated here. The run stops at the first one, since the
- * connection is gone, when the window closes, and when the thread is hidden; the task under way is finished, the rest stay in
- * the draft. When access to the thread is lost, only the request under way is waited for: nothing is
- * sent after it, not even the assignee.
+ * connection is gone, when the window closes, and when the thread is hidden; the task under way is
+ * finished, the rest stay in the draft. When access to the thread is lost, only the request under
+ * way is waited for: nothing is sent after it, not even the assignee.
  */
 export function useCreateDraftTasks({
   key,
