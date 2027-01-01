@@ -183,9 +183,13 @@ describe('a workspace with an own provider', () => {
   ] as const)(
     'fails, and the shared one gets nothing, when %s',
     async (_what, env, change, code) => {
-      const { failure, gate } = setup([settingsOf(change)], env);
+      const { failure, gate, noteCheck } = setup([settingsOf(change)], env);
 
       expect(await failure()).toMatchObject({ code, retryable: false });
+      // The owner is told of a key that has to be entered again, and of nothing that is ours.
+      expect(noteCheck.mock.calls.map(([, , , noted]) => noted)).toEqual(
+        code === 'ai.provider_unauthorized' ? [code] : [],
+      );
       expect(gate.acquire).not.toHaveBeenCalled();
       expect([...own.asked, ...shared.asked]).toEqual([]);
     },

@@ -125,7 +125,8 @@ export class WorkspaceAiSettingsService {
 
   /**
    * Asks the stored provider one small question (UL-1125), also while it is switched off, and answers
-   * whether it works. A save during the check has the new settings checked in the time that is left.
+   * whether it works. A save during the check ends it, and the new settings are checked in the time that is
+   * left; somebody who asks after that save has almost the whole time.
    */
   async test(slug: string, caller: ReauthCaller): Promise<WorkspaceAiSettingsTestResponse> {
     const write = await this.writable(slug, caller.userId);

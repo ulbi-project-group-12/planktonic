@@ -22,7 +22,7 @@ export interface AiProviderCheckJob {
   waitUntil: number;
 }
 
-/** `unsent`: no call was made, as the settings have changed or the time was up. */
+/** `unsent`: nothing was found out, as the settings have changed or the time was up. */
 export type AiProviderCheckOutcome = 'ok' | 'unsent' | AiProviderCheckErrorCode;
 
 /**

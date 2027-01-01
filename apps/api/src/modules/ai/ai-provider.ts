@@ -262,12 +262,13 @@ export class AiProvider {
     const choice = firstChoice(completion);
     const cutOff = field(choice, 'finish_reason') === 'length';
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
+    const content = textOf(field(field(choice, 'message'), 'content'));
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
-      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues);
+      const isProse = problem === 'truncated' && !/^\s*(?:\{|```|$)/.test(content);
+      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues, isProse);
     };
 
-    const content = textOf(field(field(choice, 'message'), 'content'));
     if (content.trim() === '') {
       throw reject(cutOff ? 'truncated' : 'empty');
     }

@@ -181,13 +181,46 @@ describe('the call of a check', () => {
     expect(seen).not.toContain('Incorrect');
   });
 
-  it('counts an answer cut off by our small limit as working', async () => {
-    const cut = says('');
+  it.each<[string, string, AiProviderCheckOutcome]>([
+    ['nothing was written yet', '', 'ok'],
+    ['its JSON had begun', ' {"ok": tr', 'ok'],
+    ['its fenced JSON had begun', '```json\n{"ok"', 'ok'],
+    // The server ignores the schema, as it will for a real request.
+    ['it was prose', `Sure! Here is ${KEY}`, 'ai.provider_refused'],
+  ])('judges an answer cut off by our small limit: %s', async (_what, content, outcome) => {
+    const cut = says(content);
     const [choice] = (cut.body as { choices: { finish_reason: string }[] }).choices;
     choice!.finish_reason = 'length';
     provider.script(MODEL, cut);
 
-    expect(await setup().check()).toBe('ok');
+    expect(await setup().check()).toBe(outcome);
+    expect(inspect(logged, { depth: 10 })).not.toContain(KEY);
+  });
+
+  it('is given up when its settings are removed while the provider hangs', async () => {
+    provider.script(MODEL, { ...OK, ends: 'stalls' });
+    const { check, db, noteCheck } = setup();
+    const outcome = check();
+    await vi.waitFor(() => {
+      expect(provider.asked).toHaveLength(1);
+    });
+    const from = performance.now();
+    db.row = null;
+
+    expect(await outcome).toBe('unsent');
+    expect(performance.now() - from).toBeLessThan(3_000);
+    expect(noteCheck).not.toHaveBeenCalled();
+  });
+
+  it('goes on when the settings cannot be read while it runs', async () => {
+    provider.script(MODEL, () => new Promise((resolve) => setTimeout(resolve, 1_300, OK)) as never);
+    const { check, find } = setup();
+    const row = settingsOf();
+    find.mockResolvedValueOnce(row).mockResolvedValueOnce(row);
+    find.mockRejectedValueOnce(new Error('no database'));
+
+    expect(await check()).toBe('ok');
+    expect(find).toHaveBeenCalledTimes(3);
   });
 
   it('gives up in time for the owner who waits, and pauses nothing', async () => {
@@ -348,8 +381,10 @@ describe('what the owner sees last', () => {
       const [answer, code, told] = answers[random(answers.length)]!;
       call.end(answer);
       const outcome = await call.done;
-      if (call.isCheck) expect(outcome).toBe(code);
-      if (call.version !== db.row?.version || !(call.isCheck || told)) return;
+      // A check of settings that were changed meanwhile may have been given up.
+      const gone = call.version !== db.row?.version;
+      if (call.isCheck && !(gone && outcome === 'unsent')) expect(outcome).toBe(code);
+      if (gone || !(call.isCheck || told)) return;
       if (!best || best.at <= call.at) best = { at: call.at, code };
     };
 
@@ -489,6 +524,26 @@ describe('the wait for a check', () => {
     expect(await first).toBe('ai.provider_unauthorized');
     expect(of.db.row).toMatchObject({ version: 'v2', lastCheckError: null });
   });
+
+  it('does not keep a save waiting for a provider that hangs at the old address', async () => {
+    const of = setup();
+    const queue = new FakeQueue();
+    queue.worker = of.work;
+    provider.script(MODEL, { ...OK, ends: 'stalls' });
+    const api = apiOf(queue);
+    const versionNow = () => Promise.resolve(of.db.row!.version);
+    const first = api.run(WORKSPACE, versionNow);
+    await vi.waitFor(() => {
+      expect(provider.asked).toHaveLength(1);
+    });
+    of.db.row = settingsOf({ version: 'v2' });
+    const from = performance.now();
+
+    expect(await Promise.all([first, api.run(WORKSPACE, versionNow)])).toEqual([null, null]);
+
+    expect(performance.now() - from).toBeLessThan(5_000);
+    expect(of.db.row).toMatchObject({ version: 'v2', lastCheckError: null });
+  }, 20_000);
 
   it('checks the new settings when they were saved before the call left', async () => {
     const of = setup();

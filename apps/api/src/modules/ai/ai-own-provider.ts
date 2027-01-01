@@ -60,6 +60,8 @@ const NOTE_WAIT_MS = 1_000;
 const CHECK_CALL_MS = 12_000;
 /** With less time than this a good provider might look like a dead one: nothing is sent. */
 const CHECK_MIN_CALL_MS = 5_000;
+/** How often a running check looks whether its settings are still the stored ones. */
+const CHECK_WATCH_MS = 1_000;
 /** Kept of the wait, to store the outcome and hand it over. */
 const CHECK_RESERVE_MS = 1_500;
 /** Enough for the answer, and little to pay for when a reasoning model spends it all. */
@@ -146,7 +148,8 @@ export class AiOwnProviders {
    *
    * `unsent` when the settings are not those of the job any more, when own providers or AI as a whole are
    * not known to be on, or when too little is left of the owner's wait. All of it is looked at again
-   * right before the call leaves. Any failure that is not the provider's is thrown.
+   * right before the call leaves. A call whose settings are replaced or removed while it runs is given up,
+   * `unsent` as well, so that the check of the new ones need not wait for it. Any failure that is not the provider's is thrown.
    */
   async check({
     workspaceId,
@@ -162,6 +165,16 @@ export class AiOwnProviders {
     const leftMs = waitUntil - at.getTime() - CHECK_RESERVE_MS;
     if (leftMs < CHECK_MIN_CALL_MS) return 'unsent';
     let outcome: AiProviderCheckOutcome = 'ok';
+    const changed = new AbortController();
+    const watch = setInterval(() => {
+      this.repository.find(workspaceId).then(
+        (now) => {
+          if (now?.version !== version) changed.abort();
+        },
+        // Not known: the call goes on, within its limit.
+        () => undefined,
+      );
+    }, CHECK_WATCH_MS);
     try {
       await this.open(workspaceId, stored, NO_GATE).chat({
         messages: CHECK_MESSAGES,
@@ -170,6 +183,7 @@ export class AiOwnProviders {
         priority: AI_PRIORITY.INTERACTIVE,
         maxOutputTokens: CHECK_MAX_OUTPUT_TOKENS,
         timeoutMs: Math.min(CHECK_CALL_MS, leftMs),
+        signal: changed.signal,
         beforeSend: async () => {
           const last = await this.repository.find(workspaceId);
           if (last?.version !== version || !isOn(aiSwitchNow(this.settings))) {
@@ -178,7 +192,9 @@ export class AiOwnProviders {
         },
       });
     } catch (error) {
-      outcome = checkOutcomeOf(error);
+      outcome = changed.signal.aborted ? 'unsent' : checkOutcomeOf(error);
+    } finally {
+      clearInterval(watch);
     }
     if (outcome !== 'unsent') {
       await this.note(workspaceId, version, at, outcome === 'ok' ? null : outcome);
@@ -311,8 +327,11 @@ function checkOutcomeOf(error: unknown): AiProviderCheckOutcome {
   if (cause instanceof AiProviderChangedError || cause instanceof AiUnsentTimeoutError) {
     return 'unsent';
   }
-  // Cut off by our small cap, which a reasoning model may spend before it writes: it does work.
-  if (cause instanceof AiResponseInvalidError && cause.problem === 'truncated') return 'ok';
+  // Cut off by our small cap, which a reasoning model may spend before it writes: it does work. Not so
+  // when it wrote prose: then the server ignores the schema, and a real request would fail.
+  if (cause instanceof AiResponseInvalidError && cause.problem === 'truncated' && !cause.isProse) {
+    return 'ok';
+  }
   // No JSON as asked for, or a 429: reached, and the request not served.
   if (cause instanceof AiResponseInvalidError || cause instanceof ProviderGateBusyError) {
     return 'ai.provider_refused';
