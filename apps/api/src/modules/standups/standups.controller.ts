@@ -1,6 +1,10 @@
-import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
+  AiDailyRequestsExhaustedResponse,
+  AiQuotaExhaustedResponse,
+  AiTokenBudgetExhaustedResponse,
   HttpErrorResponse,
   type ListStandupRunsQuery,
   ListStandupRunsQuerySchema,
@@ -8,12 +12,15 @@ import {
   ListStandupRunsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  RateLimitedResponse,
   type StandupRunParams,
   StandupRunParamsSchema,
   type StandupAnswer,
   StandupAnswerSchema,
   type StandupRunDetail,
   StandupRunDetailSchema,
+  type StandupSummary,
+  StandupSummarySchema,
   type SubmitStandupAnswerRequest,
   SubmitStandupAnswerRequestSchema,
   type StandupSettingsResponse,
@@ -27,6 +34,7 @@ import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { StandupAnswersService } from './standup-answers.service.js';
+import { StandupSummaryService } from './standup-summary.service.js';
 import { StandupsService } from './standups.service.js';
 
 const unauthorized = HttpErrorResponse.pick({ statusCode: true, code: true, message: true });
@@ -38,6 +46,7 @@ export class StandupsController {
   constructor(
     private readonly standupsService: StandupsService,
     private readonly answersService: StandupAnswersService,
+    private readonly summaryService: StandupSummaryService,
   ) {}
 
   @Get('projects/:key/standup')
@@ -147,5 +156,69 @@ export class StandupsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StandupAnswer> {
     return this.answersService.submit(slug, key, localDate, body, user.id);
+  }
+
+  @Get('projects/:key/standup/runs/:localDate/summary')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Get the AI summary of a standup day',
+    operationId: 'Standup_getSummary',
+  })
+  @ApiZodResponse(
+    200,
+    'The summary; `NONE` when there is none, and always for a caller who cannot read the standup channel',
+    StandupSummarySchema,
+  )
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or date', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
+  getSummary(
+    @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StandupSummary> {
+    return this.summaryService.getSummary(slug, key, localDate, user.id);
+  }
+
+  @Post('projects/:key/standup/runs/:localDate/summary')
+  @HttpCode(202)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Summarize a standup day with AI, or join the summary that is being made',
+    operationId: 'Standup_generateSummary',
+  })
+  @ApiZodResponse(202, 'The summary as it is now, usually `PENDING`', StandupSummarySchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or date', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(403, 'Only project members may ask for a summary', HttpErrorResponse)
+  @ApiZodResponse(
+    404,
+    'Project or standup day not found, or the caller cannot read the standup channel',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(
+    409,
+    'The day has no answers (`standup.summary_no_answers`), or its channel is archived (`standup.summary_unavailable`)',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(
+    429,
+    'One of the limits of `POST /ai/requests`, with the same codes',
+    z.union([
+      RateLimitedResponse,
+      AiQuotaExhaustedResponse,
+      AiTokenBudgetExhaustedResponse,
+      AiDailyRequestsExhaustedResponse,
+    ]),
+  )
+  @ApiZodResponse(
+    503,
+    'The platform admin has switched the assistant off (`ai.disabled`), or its queue is unavailable (`service.unavailable`)',
+    HttpErrorResponse,
+  )
+  generateSummary(
+    @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StandupSummary> {
+    return this.summaryService.generate(slug, key, localDate, user.id);
   }
 }

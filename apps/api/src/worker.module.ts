@@ -39,6 +39,8 @@ import { RetentionRepository } from './modules/retention/retention.repository.js
 import { RetentionSweepProcessor } from './modules/retention/retention-sweep.processor.js';
 import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
+import { StandupSummarizeProcessor } from './modules/standups/standup-summarize.processor.js';
+import { StandupSummaryRepository } from './modules/standups/standup-summary.repository.js';
 import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
 import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
 import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
@@ -133,6 +135,9 @@ import { VoiceWorkerModule } from './modules/voice/voice.worker-module.js';
     StandupScheduleRepository,
     StandupSchedulerService,
     StandupSchedulerReconciler,
+    // The AI summary of a standup day (UL-407).
+    StandupSummaryRepository,
+    StandupSummarizeProcessor,
   ],
 })
 export class WorkerModule {}

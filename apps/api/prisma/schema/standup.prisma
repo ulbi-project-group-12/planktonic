@@ -49,6 +49,7 @@ model StandupRun {
   threadRoot Message?      @relation("StandupRunThread", fields: [threadRootId], references: [id], onDelete: Restrict)
 
   answers StandupAnswer[]
+  summary StandupSummary?
 
   @@unique([configId, localDate])
   @@map("standup_runs")
@@ -77,4 +78,53 @@ model StandupAnswer {
   @@unique([runId, userId])
   @@index([userId])
   @@map("standup_answers")
+}
+
+/// No NONE here: a day without a summary has no row.
+enum StandupSummaryStatus {
+  PENDING
+  READY
+  ERROR
+
+  @@map("standup_summary_status")
+}
+
+/// The AI summary of a standup day (UL-407), shared by everybody who reads the day's thread. It is a
+/// copy of what members wrote, so the transaction that edits or deletes an answer takes it out
+/// (`removeFromStandupSummaries`). `runToken` names one start: a job with another one writes nothing.
+///
+/// Raw SQL only: CHECK standup_summaries_source_message_ids_check, as Prisma leaves a list column
+/// nullable.
+model StandupSummary {
+  runId            String               @id @map("run_id") @db.Uuid
+  status           StandupSummaryStatus
+  runToken         String               @map("run_token") @db.Uuid
+  /// Whose rights the job checks before the answers go to a model.
+  requestedById    String?              @map("requested_by_id") @db.Uuid
+  requestedAt      DateTime             @map("requested_at") @db.Timestamptz(3)
+  /// Set while a job is at work: one that finds it set knows that an earlier run died.
+  startedAt        DateTime?            @map("started_at") @db.Timestamptz(3)
+  /// `StandupSummarySections`; null until the first summary is ready. A new start keeps the old one.
+  sections         Json?
+  /// The answers `sections` were made for: `[{ messageId, messageVersion, n }]`, `n` null for one that
+  /// did not fit into the prompt.
+  sources          Json                 @default("[]")
+  /// The ids of `sources` with a number, for the delete above. No foreign keys: PostgreSQL has none
+  /// for arrays.
+  sourceMessageIds String[]             @default([]) @map("source_message_ids") @db.Uuid
+  /// When `sections` were stored.
+  generatedAt      DateTime?            @map("generated_at") @db.Timestamptz(3)
+  /// One of AI_REQUEST_ERROR_CODES once ERROR; never the provider's own text.
+  errorCode        String?              @map("error_code")
+  /// What the last start cost.
+  model            String?
+  tokensIn         Int                  @default(0) @map("tokens_in")
+  tokensOut        Int                  @default(0) @map("tokens_out")
+
+  run         StandupRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  requestedBy User?      @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([requestedById])
+  @@index([sourceMessageIds], type: Gin)
+  @@map("standup_summaries")
 }

@@ -10,6 +10,7 @@ import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import { ThreadsRepository } from '../threads/threads.repository.js';
+import { removeFromStandupSummaries } from './standup-summary-removal.repository.js';
 
 const answerSelect = {
   runId: true,
@@ -155,13 +156,16 @@ export class StandupAnswersRepository {
         // The old text leaves the AI search index now, as with any edit (UL-389), and the job builds
         // the chunk of the new one (UL-392).
         await removeMessageFromIndex(tx, reply.id);
+        await removeFromStandupSummaries(tx, reply.id);
         await this.outbox.add(tx, 'ai.index.standup_answer', { messageId: reply.id });
         return { status: 'edited', answer: toStandupAnswer(saved), reply };
       }
 
       // No answer yet: a new reply. A row left by a deleted message gives way to it.
-      if (row !== null)
+      if (row !== null) {
         await tx.standupAnswer.delete({ where: { runId_userId: { runId, userId } } });
+        await removeFromStandupSummaries(tx, row.messageId);
+      }
       const inserted = await this.threads.insertReplyIn(tx, {
         channelId,
         rootId,

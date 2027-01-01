@@ -13,6 +13,7 @@ import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
+import { removeFromStandupSummaries } from '../standups/standup-summary-removal.repository.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 import {
   PULL_REQUEST_SUMMARY,
@@ -642,6 +643,8 @@ export class MessagesRepository {
         await this.queueReindex(tx, facts, row);
         // A standup answer is a reply that mentions nobody (UL-373), however it is edited.
         const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
+        // And out of the day's summary (UL-407), whatever changed: that one compares versions.
+        if (isStandupAnswer) await removeFromStandupSummaries(tx, messageId);
         // Edited in the thread: its chunk, taken out above, is built from the new text (UL-392).
         if (isStandupAnswer && before?.body_text !== bodyText) {
           await this.outbox.add(tx, 'ai.index.standup_answer', { messageId: row.id });
@@ -730,6 +733,10 @@ export class MessagesRepository {
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);
+        }
+        // And out of the summary of its standup day (UL-407).
+        if (row.kind === 'STANDUP' && row.parentId !== null) {
+          await removeFromStandupSummaries(tx, messageId);
         }
         await this.queueReindex(tx, facts, row);
         return row;

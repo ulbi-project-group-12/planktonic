@@ -26,6 +26,7 @@ function setup(existing: typeof stored | null) {
     },
     message: { update: write, findUniqueOrThrow: vi.fn(() => ({})) },
     $executeRaw: vi.fn(),
+    standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
   };
   const add = vi.fn();
   const repository = new StandupAnswersRepository(
