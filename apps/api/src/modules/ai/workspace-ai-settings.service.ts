@@ -129,7 +129,7 @@ export class WorkspaceAiSettingsService {
       });
     } catch (error) {
       const why = error instanceof Error ? error.name : 'unknown';
-      this.logger.warn(`What waits for the AI provider of ${workspaceId} were not read (${why})`);
+      this.logger.warn(`What waits for the AI provider of ${workspaceId} was not read (${why})`);
     }
   }
 

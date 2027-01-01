@@ -148,11 +148,12 @@ describe('countInDay', () => {
     'ai.token_budgets': { perUserPerDay: 30_000, perWorkspacePerDay: 1 },
     'ai.user_limits': { perUserPerDay: 5, perWorkspacePerDay: 2 },
   });
+  const isRunning = () => Promise.resolve(true);
 
   it('asks for a place with the limits of that day, and says what was spent before', async () => {
     const budget = new AiTokenBudgetStub();
-    await countInDay(budget, settings, request, own, 40);
-    await countInDay(budget, settings, request, null, 0);
+    await countInDay(budget, settings, request, own, 40, isRunning);
+    await countInDay(budget, settings, request, null, 0, isRunning);
 
     const tokens = reserveTokensOf('QA');
     const rest = { id: 'r', userId: 'u', workspaceId: 'ws-1', tokens, perUserPerDay: 30_000 };
@@ -175,7 +176,7 @@ describe('countInDay', () => {
     const budget = new AiTokenBudgetStub();
     budget.moveDecision = { allowed: false, spent, limit, retryAfterMs: 1, resetAt: 1 };
 
-    const full = countInDay(budget, settings, request, null, 0);
+    const full = countInDay(budget, settings, request, null, 0, isRunning);
 
     await expect(full).rejects.toBeInstanceOf(AiDayFullError);
     await expect(full).rejects.toMatchObject({ code });

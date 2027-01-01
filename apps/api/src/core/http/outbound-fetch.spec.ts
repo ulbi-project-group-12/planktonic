@@ -297,9 +297,8 @@ describe('outboundFetch: the access key', () => {
 
     const { headers } = requests[0]!;
     expect(headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(Object.keys(headers).sort()).toEqual(
-      expect.not.arrayContaining(['user-agent', 'x-stainless-os']),
-    );
+    expect(headers).not.toHaveProperty('user-agent');
+    expect(Object.keys(headers).filter((name) => name.startsWith('x-stainless-'))).toEqual([]);
     expect(inspect(client, { depth: 10, showHidden: true })).not.toContain(KEY);
   });
 });

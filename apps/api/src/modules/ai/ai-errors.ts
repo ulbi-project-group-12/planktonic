@@ -39,6 +39,14 @@ export class AiDayFullError extends Error {
   }
 }
 
+/** The own provider of a workspace is to answer, and the worker has no free place for one. Nothing was sent. */
+export class AiOwnSlotBusyError extends Error {
+  constructor() {
+    super('No free place for a call to the AI provider of a workspace');
+    this.name = 'AiOwnSlotBusyError';
+  }
+}
+
 /** The run did not end after it was stopped, so it was left behind. Nobody knows what it spent. */
 export class AiRunStuckError extends APIUserAbortError {}
 

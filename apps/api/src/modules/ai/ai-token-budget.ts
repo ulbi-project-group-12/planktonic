@@ -104,7 +104,8 @@ const GIVE_BACK = `
  * here).
  *
  * With the last one the reservation is moved (UL-950): in the same step the old one is given back. One
- * that is where it should be stays, in its own day, and one that has ended is not made again.
+ * that is where it should be stays, in its own day. One that is gone has expired, so the request is
+ * counted anew: the caller knows that it is not over.
  */
 const RESERVE_SCRIPT = `
   ${GIVE_BACK}
@@ -112,7 +113,7 @@ const RESERVE_SCRIPT = `
   local moves = ARGV[10] ~= ''
   local place = ARGV[1] .. ':u:' .. ARGV[2] .. ':'
   if held and not moves then return { 'ok', 0, 0, '' } end
-  if moves and (not held or string.sub(held, 1, #place) == place) then return { 'ok', 0, 0, '' } end
+  if moves and held and string.sub(held, 1, #place) == place then return { 'ok', 0, 0, '' } end
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
   local day = math.floor(now / ${String(DAY_MS)})
@@ -188,9 +189,11 @@ export class AiTokenBudget implements OnApplicationShutdown {
   /**
    * Counts a request where `reservation` says (UL-950): in the day of the shared provider or in that of
    * the workspace's own one. When it is counted in the other, it is taken out of there in the same step,
-   * with the tokens its runs have `spent` so far left behind. Refused, it stays where it is. Any number
-   * of moves counts it once. Throws {@link AiTokenBudgetUnavailableError}: it may have moved then, and
-   * may be moved again.
+   * with the tokens its runs have `spent` so far left behind. When its reservation has expired, it is
+   * counted there as a new one. Refused, it stays where it is. Any number of moves counts it once.
+   *
+   * Only for a request that is not over (`countInDay`): Redis cannot tell a settled one from an expired
+   * one. Throws {@link AiTokenBudgetUnavailableError}: it may have moved then, and may be moved again.
    */
   move(
     reservation: AiBudgetReservation,

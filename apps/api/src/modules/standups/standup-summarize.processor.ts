@@ -16,9 +16,10 @@ import {
   type ChatGate,
   chatGateOf,
   OWN_SLOT_WAIT_MS,
+  type OwnProviderPlace,
   OwnProviderSlots,
 } from '../ai/ai-chat-gate.js';
-import { AiAccessLostError, AiRunLostError } from '../ai/ai-errors.js';
+import { AiAccessLostError, AiOwnSlotBusyError, AiRunLostError } from '../ai/ai-errors.js';
 import {
   type AiFailure,
   AiTokensSpentError,
@@ -85,6 +86,8 @@ interface Work {
   owned: boolean;
   /** Where it waits: at the gate of its workspace's own provider (UL-950) or at the shared one. */
   chat: ChatGate;
+  /** Its place among the jobs that ask own providers; taken once it needs one. */
+  slot: OwnProviderPlace;
   /** The releases of the gate before it was asked: one after that wakes the job. */
   epoch: string | null;
 }
@@ -179,6 +182,7 @@ export class StandupSummarizeProcessor
     const chat = chatGateOf(project.workspaceId, project.workspace.aiSettings);
     const work: Work = {
       chat,
+      slot: this.ownSlots.placeOf(project.workspaceId),
       epoch: await this.gate.epoch(chat.key),
       row,
       requestedById: row.requestedById,
@@ -193,7 +197,9 @@ export class StandupSummarizeProcessor
       if (error instanceof DelayedError || !isLastAttempt(job)) throw error;
       const why = error instanceof Error ? error.name : 'unknown';
       this.logger.warn(`Standup summary of ${runId}: its last attempt failed (${why})`);
-      return this.fail(work, channelId, 'ai.generation_failed');
+      return await this.fail(work, channelId, 'ai.generation_failed');
+    } finally {
+      work.slot.leave();
     }
   }
 
@@ -212,15 +218,10 @@ export class StandupSummarizeProcessor
       return this.fail(work, place.channelId, 'ai.queue_timeout');
     }
     if (aiSwitch === 'unknown') return this.sleep(job, token, work, SETTINGS_WAIT_MS);
-    if (!work.chat.own) return this.start(job, token, work);
-    if (!this.ownSlots.take(place.workspaceId)) {
+    if (work.chat.own && !work.slot.take()) {
       return this.sleep(job, token, work, OWN_SLOT_WAIT_MS);
     }
-    try {
-      return await this.start(job, token, work);
-    } finally {
-      this.ownSlots.free(place.workspaceId);
-    }
+    return this.start(job, token, work);
   }
 
   private async start(
@@ -318,8 +319,10 @@ export class StandupSummarizeProcessor
         deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
         maxOutputTokens: AI_KIND_OUTPUT_TOKENS.STANDUP,
         signal,
-        countIn: (own) =>
-          countInDay(
+        countIn: async (own) => {
+          // The workspace may have got its provider after this job was let in for the shared one.
+          if (own) work.slot.require();
+          await countInDay(
             this.budget,
             this.settings,
             {
@@ -330,7 +333,9 @@ export class StandupSummarizeProcessor
             },
             own,
             before.tokensIn + before.tokensOut,
-          ),
+            () => untilAborted(signal, this.repository.isRunning(row, startedAt)),
+          );
+        },
         beforeSend: () => untilAborted(signal, prepare()),
       });
       const { data, ...usage } = await endedByAbort(signal, run);
@@ -417,7 +422,11 @@ export class StandupSummarizeProcessor
     const paid = how.error instanceof AiTokensSpentError ? how.error : null;
     const busy = cause instanceof ProviderGateBusyError ? cause : null;
     const unknown = stopped === 'unknown';
-    const waitMs = busy && !paid ? busy.retryInMs : unknown && !how.sent ? SETTINGS_WAIT_MS : null;
+    const noSlot = cause instanceof AiOwnSlotBusyError;
+    let waitMs: number | null = null;
+    if (busy && !paid) waitMs = busy.retryInMs;
+    else if (noSlot && !paid) waitMs = OWN_SLOT_WAIT_MS;
+    else if (unknown && !how.sent) waitMs = SETTINGS_WAIT_MS;
     const failure: AiFailure = how.answered
       ? { code: 'ai.generation_failed', retryable: false }
       : busy || unknown

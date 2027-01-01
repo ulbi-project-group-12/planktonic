@@ -8,13 +8,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
+import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { chatGateOf } from '../../src/modules/ai/ai-chat-gate.js';
+import { AiRunLostError } from '../../src/modules/ai/ai-errors.js';
 import { AiGateWaiters } from '../../src/modules/ai/ai-gate-waiters.js';
 import {
   AI_GENERATE_JOB,
   AI_PRIORITY,
   aiGenerateJobOptions,
 } from '../../src/modules/ai/ai-priority.js';
+import { countInDay } from '../../src/modules/ai/ai-request-limits.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
@@ -216,9 +219,59 @@ describe('the day a request is counted in when its workspace changes the provide
     }
     await budget.settle(of.id, 75);
     expect(await now()).toEqual({ shared: [45, 45, 1, 1], own: [30, 30, 0, 0] });
-    // It is over: there is nothing to move any more.
-    await budget.move({ ...of, own: true }, NO_LIMITS, MANY, 75);
-    expect(await now()).toEqual({ shared: [45, 45, 1, 1], own: [30, 30, 0, 0] });
+  });
+
+  it.each([
+    ['the same provider', false],
+    ['another one', true],
+  ])('is made again for %s when it is gone, if that day has room', async (_who, own) => {
+    const budget = open();
+    const of = { id: randomUUID(), userId: randomUUID(), workspaceId: randomUUID(), tokens: 100 };
+    const now = async () => (await counters(of.userId, of.workspaceId))[own ? 'own' : 'shared'];
+    await budget.reserve(of, NO_LIMITS, MANY);
+    await stand.redis.del(`ai:budget:r:${of.id}`);
+    const before = await now();
+    const full = { perUserPerDay: null, perWorkspacePerDay: before[1]! + 99 };
+
+    expect(await budget.move({ ...of, own }, full, MANY, 30)).toMatchObject({
+      ...{ allowed: false, spent: 'WORKSPACE', limit: 'TOKENS' },
+    });
+    expect(await now()).toEqual(before);
+
+    const more = ([user, workspace, ...asked]: number[], tokens: number) => [
+      ...[user! + tokens, workspace! + tokens],
+      ...asked.map((number) => number + 1),
+    ];
+    for (let again = 0; again < 2; again += 1) {
+      expect(await budget.move({ ...of, own }, NO_LIMITS, MANY, 30)).toEqual({ allowed: true });
+      expect(await now()).toEqual(more(before, 100));
+    }
+    // 30 were spent before it was made again.
+    await budget.settle(of.id, 75);
+    expect(await now()).toEqual(more(before, 45));
+  });
+
+  it('is not made again for a request that is over', async () => {
+    const budget = open();
+    const repository = new AiRequestsRepository(prisma());
+    const workspaceId = await workspace(null);
+    const id = await request(workspaceId, 0);
+    const startedAt = new Date();
+    await repository.claim(id, startedAt);
+    const settings = settingsStub({ 'ai.token_budgets': NO_LIMITS });
+    const count = () =>
+      countInDay(
+        ...[budget, settings],
+        { id, userId: DEFAULT_AUTHOR_ID, workspaceId, kind: 'CATCHUP' },
+        ...[{ dailyTokenBudget: null }, 0],
+        () => repository.isRunning(id, startedAt),
+      );
+    await count();
+    await stand.prisma.aiRequest.update({ where: { id }, data: { status: 'CANCELLED' } });
+    await budget.settleRequest(repository, id);
+
+    await expect(count()).rejects.toBeInstanceOf(AiRunLostError);
+    expect((await counters(DEFAULT_AUTHOR_ID, workspaceId)).own).toEqual([0, 0, 1, 1]);
   });
 
   it('charges a whole reservation where a call did not say what it cost', async () => {
@@ -277,25 +330,27 @@ describe('the day a request is counted in when its workspace changes the provide
       total: number;
       before: number;
       keep: boolean;
+      gone: boolean;
     }
     const held: Held[] = [];
     const charged = { shared: 0, own: 0 };
     const asked = { shared: 0, own: 0 };
     const side = (own: boolean) => (own ? 'own' : 'shared');
     const close = (one: Held) => {
+      if (one.gone) return;
       const here = one.total - one.before;
       charged[side(one.own)] += one.keep ? Math.max(here, TOKENS) : here;
     };
     for (let step = 0; step < 400; step += 1) {
       const one = held[random(Math.max(1, held.length))];
       const requests = { perUserPerDay: 1_000, perWorkspacePerDay: null };
-      const action = random(6);
+      const action = random(7);
       if (action === 0 || !one) {
         const own = random(2) === 0;
         const id = randomUUID();
         await budget.reserve({ id, userId, workspaceId, tokens: TOKENS, own }, NO_LIMITS, requests);
         asked[side(own)] += 1;
-        held.push({ id, own, total: 0, before: 0, keep: false });
+        held.push({ id, own, total: 0, before: 0, keep: false, gone: false });
       } else if (action === 1) {
         // A run has answered; another one follows.
         one.total += random(150);
@@ -306,9 +361,15 @@ describe('the day a request is counted in when its workspace changes the provide
         held.splice(held.indexOf(one), 1);
         await budget.settle(one.id, one.total);
         close(one);
+      } else if (action === 4) {
+        // It expires: what it reserved stays charged.
+        await stand.redis.del(`ai:budget:r:${one.id}`);
+        if (!one.gone) charged[side(one.own)] += TOKENS;
+        one.gone = true;
       } else {
         const own = random(2) === 0;
-        const full = own !== one.own && random(LIMIT) === 0;
+        const stays = own === one.own && !one.gone;
+        const full = !stays && random(LIMIT) === 0;
         const limits = { ...requests, ...(full && { perUserPerDay: asked[side(own)] }) };
         const { allowed } = await budget.move(
           { id: one.id, userId, workspaceId, tokens: TOKENS, own },
@@ -317,11 +378,11 @@ describe('the day a request is counted in when its workspace changes the provide
           one.total,
         );
         expect(allowed).toBe(!full);
-        if (full || own === one.own) continue;
+        if (full || stays) continue;
         close(one);
-        asked[side(one.own)] -= 1;
+        if (!one.gone) asked[side(one.own)] -= 1;
         asked[side(own)] += 1;
-        Object.assign(one, { own, before: one.total, keep: false });
+        Object.assign(one, { own, before: one.total, keep: false, gone: false });
       }
     }
     for (const one of held) {

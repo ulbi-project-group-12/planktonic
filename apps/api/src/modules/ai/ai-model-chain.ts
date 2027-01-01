@@ -60,7 +60,8 @@ export type AiChainRequest<T> = Omit<
   beforeSend: () => Promise<void>;
   /**
    * Counts the request in the day of the provider that is to answer, before it is asked; throws when
-   * that day is full (`countInDay`). A handler passes the one of its context.
+   * that day is full (`countInDay`) or the worker has no free place for an own provider. A handler
+   * passes the one of its context.
    */
   countIn: (own: OwnDay) => Promise<void>;
   /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */

@@ -210,7 +210,7 @@ variable and the rule, never the value, and the process exits 1.
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
 | `AI_KEYS_ENCRYPTION_KEYS`                                                     | key ring of the access keys workspaces store (UL-537): the format of `TWO_FACTOR_ENCRYPTION_KEYS`, no key in common with it                                                                                                         | unset: no own provider, `503` on a save                   |
-| `AI_BYOK_ALLOWED_HOSTS`                                                       | comma-separated `host[:port]` of own AI providers that may be internal or without https                                                                                                                                             | unset: public https only                                  |
+| `AI_BYOK_ALLOWED_HOSTS`                                                       | comma-separated `host[:port]` of own AI providers that may be internal or without https; with http the key and the texts travel unencrypted                                                                                         | unset: public https only                                  |
 | `EMBED_BASE_URL`, `EMBED_API_KEY`, `AI_EMBED_MODEL`, `EMBED_DIM`              | worker only (UL-387): an OpenAI-compatible embedding endpoint, its key, the model (`bge-m3`) and its vector size, which must be 1024; all four or none                                                                              | off (nothing is indexed)                                  |
 | `AI_EMBED_BATCH_SIZE`, `AI_SHARED_EMBED_TPD`, `AI_SHARED_EMBED_RPM`           | worker only (UL-387): texts per request (1–100), tokens per UTC day (at least 100000 and 2500 per text of a batch) and requests per minute                                                                                          | `10`, `9000000`, `300`                                    |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
@@ -1587,7 +1587,8 @@ task drafts and standup summaries.
   one: nothing seals the stored keys again by itself.
 - **The address** (`core/http/outbound-address.ts`): https, a public name or IP address, port 443 or from
   1024 up, no credentials, query or fragment. Hosts of `AI_BYOK_ALLOWED_HOSTS` may be internal and use
-  http. A name is not resolved at the save: the worker checks the address when it connects.
+  http; **with http the access key and the texts travel unencrypted**, so list such a host only inside a
+  network you trust. Only the operator can, not a workspace. A name is not resolved at the save: the worker checks the address when it connects.
 - **Lost updates:** `base` is the `version` the form was loaded with; another stored version is
   `409 request.conflict`.
 
@@ -1616,16 +1617,20 @@ How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
 - **Its own day:** `dailyTokenBudget` (none when empty) is the workspace's budget. The limits of a person
   stay, counted apart from the shared ones; `ai.user_limits.perWorkspacePerDay` does not apply. Before a
   call the request is counted in the day of the provider that is to answer: one asked for under other
-  settings is moved there, its spent tokens stay where they were spent. When that day is full, it ends
+  settings is moved there, its spent tokens stay where they were spent. A request that waited so long that
+  its reservation has expired (an hour after its day) is counted anew in the current day, with the shared
+  provider too. Its row says whether it is still to be answered: one that is over is not counted again.
+  When that day is full, it ends
   with the code of the limit (`ai.daily_requests_exhausted`, `ai.token_budget_exhausted` and the two of
   the workspace), and nothing is sent.
 - **The worker** runs at most 2 of its 4 `ai.generate` jobs, and 1 of its 2 standup summaries, for own
   providers at a time, one per workspace: a slow one does not hold up the others. A free place goes to
-  the workspace that has waited longest. A call that ran into its time limit pauses the gate of its
+  the workspace that has waited longest. A job that finds its workspace with an own provider only after it
+  has started needs a place as well; without one it waits, and nothing is sent or spent. A call that ran into its time limit pauses the gate of its
   workspace for 30 s, and twice as long after each further one, up to 4 min, until a call gets through or
   the settings are saved anew. A run that does not end 5 s after its time or a cancel is left behind.
 - **Codes:** `ai.provider_unauthorized` (401, 403, an unreadable key; also stored as `lastCheckError`
-  until a call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
+  until a later call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
   moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,
   `ai.provider_timeout`.
 

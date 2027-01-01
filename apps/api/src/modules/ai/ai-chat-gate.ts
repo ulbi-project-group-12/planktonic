@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { AiOwnSlotBusyError } from './ai-errors.js';
 import { AI_CHAT_GATE_KEY, type AiSharedLimits } from './provider-gate.js';
 
 /** What the queue and the limits have to know of the own AI provider of a workspace (UL-950). */
@@ -86,5 +87,36 @@ export class OwnProviderSlots {
 
   free(workspaceId: string): void {
     this.taken.delete(workspaceId);
+  }
+
+  /** The place of one job, which may learn only during its run that it needs one. */
+  placeOf(workspaceId: string): OwnProviderPlace {
+    return new OwnProviderPlace(this, workspaceId);
+  }
+}
+
+/** Taken once however often the job asks, and never again after {@link leave}. */
+export class OwnProviderPlace {
+  private state: 'none' | 'taken' | 'left' = 'none';
+
+  constructor(
+    private readonly slots: OwnProviderSlots,
+    private readonly workspaceId: string,
+  ) {}
+
+  take(): boolean {
+    if (this.state === 'none' && this.slots.take(this.workspaceId)) this.state = 'taken';
+    return this.state === 'taken';
+  }
+
+  /** Before an own provider is asked. Throws {@link AiOwnSlotBusyError}: the job has to wait. */
+  require(): void {
+    if (!this.take()) throw new AiOwnSlotBusyError();
+  }
+
+  /** At the end of the job. What it has left behind may still run, and gets no place any more. */
+  leave(): void {
+    if (this.state === 'taken') this.slots.free(this.workspaceId);
+    this.state = 'left';
   }
 }

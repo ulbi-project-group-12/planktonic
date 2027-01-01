@@ -3,6 +3,7 @@
 import { DelayedError, type Job } from 'bullmq';
 import { APIConnectionTimeoutError, InternalServerError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OWN_SLOT_WAIT_MS } from '../ai/ai-chat-gate.js';
 import { AI_GENERATION_TIMEOUT_MS } from '../ai/ai-priority.js';
 import type { AiChainRequest } from '../ai/ai-model-chain.js';
 import { AiTokensSpentError } from '../ai/ai-failure.js';
@@ -717,6 +718,48 @@ describe('StandupSummarizeProcessor with an own provider of the workspace (UL-95
     expect(t.budget.calls).toEqual(['settle sum:token 7']);
   });
 
+  it('counts nothing for a start that is not its own any more', async () => {
+    const t = setup();
+    t.provider.mockImplementation(async ({ countIn }) => {
+      t.repository.isRunning.mockResolvedValue(false);
+      await countIn(null);
+      return good;
+    });
+
+    await expect(t.run()).resolves.toBe('SKIPPED');
+
+    expect(t.budget.moved).toEqual([]);
+    expect(t.budget.calls).toEqual(['settle sum:token 0']);
+  });
+
+  it('sleeps when it finds no free slot for a provider chosen after it was let in', async () => {
+    const t = setup();
+    const chooses = async ({ countIn }: AiChainRequest<unknown>) => {
+      await countIn({ dailyTokenBudget: null });
+      return good;
+    };
+    own(t, 'elsewhere');
+    t.provider.mockImplementationOnce(() => new Promise(() => undefined));
+    const other = t.run(1);
+    await vi.advanceTimersByTimeAsync(0);
+    t.repository.find.mockImplementation(() => Promise.resolve(t.row));
+    t.provider.mockImplementation(chooses);
+
+    await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
+
+    const wakesAt = t.moveToDelayed.mock.lastCall![0] - Date.now();
+    expect(wakesAt).toBeGreaterThanOrEqual(OWN_SLOT_WAIT_MS);
+    expect(wakesAt).toBeLessThan(OWN_SLOT_WAIT_MS + 1_000);
+    expect(t.repository.putBack).toHaveBeenCalledTimes(1);
+    expect(t.repository.fail).not.toHaveBeenCalled();
+    expect(t.budget.moved).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS + AI_ABORT_GRACE_MS);
+    await other;
+    vi.setSystemTime(NOW);
+    for (let run = 0; run < 2; run += 1) await expect(t.run(1)).resolves.toBe('READY');
+  });
+
   it('wakes its job when the workspace has another provider once it sleeps', async () => {
     const t = setup();
     t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
@@ -746,8 +789,8 @@ describe('StandupSummarizeProcessor with an own provider of the workspace (UL-95
     await expect(t.run()).resolves.toBe('READY');
   });
 
-  const own = (t: ReturnType<typeof setup>) => {
-    const project = { workspaceId: 'workspace', workspace: { aiSettings } };
+  const own = (t: ReturnType<typeof setup>, workspaceId = 'workspace') => {
+    const project = { workspaceId, workspace: { aiSettings } };
     const run = { ...t.row.run, config: { ...t.row.run.config, project } };
     t.repository.find.mockImplementation(() => Promise.resolve({ ...t.row, run }));
   };

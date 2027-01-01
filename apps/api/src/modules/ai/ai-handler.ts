@@ -19,7 +19,10 @@ export interface AiHandlerContext {
    * request has ended or AI was switched off. Let its error through.
    */
   confirmAccess: () => Promise<void>;
-  /** Counts the request in the day of the provider that answers it: pass it to `AiModelChain.chat`. */
+  /**
+   * Lets the request in at the provider that is to answer it, and counts it in the day of that one:
+   * pass it to `AiModelChain.chat`, and let its error through.
+   */
   countIn: (own: OwnDay) => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */
   emitDelta(text: string): void;

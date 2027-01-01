@@ -39,6 +39,9 @@ export interface OwnProvider {
   chat<T>(request: AiChatRequest<T>): Promise<AiChatResult<T>>;
 }
 
+/** How long the outcome of a call may wait until what the owner sees of it is stored. */
+const NOTE_WAIT_MS = 1_000;
+
 /** Statuses about our request or the account that no retry cures; 401, 403 and 404 say more. */
 const REFUSED: ReadonlySet<number | undefined> = new Set([400, 402, 413, 422]);
 
@@ -128,14 +131,15 @@ export class AiOwnProviders {
 
   private async ask<T>(
     workspaceId: string,
-    { version, lastCheckError }: StoredAiSettings,
+    { version }: StoredAiSettings,
     provider: AiProvider,
     request: AiChatRequest<T>,
   ): Promise<AiChatResult<T>> {
     const at = new Date();
     try {
       const answer = await provider.chat(request);
-      if (lastCheckError !== null) await this.note(workspaceId, version, at, null);
+      // Always: a refusal may have been stored since the settings were read.
+      await this.note(workspaceId, version, at, null);
       return answer;
     } catch (caught) {
       const cause = rootOf(caught);
@@ -144,33 +148,50 @@ export class AiOwnProviders {
         await this.gate.hung(provider.gateKey);
       }
       const code = refusalOf(caught);
-      if (code === null) throw caught;
       if (code === 'ai.provider_unauthorized') await this.note(workspaceId, version, at, code);
       // Not the provider's own error: its text may repeat the key or the prompt.
-      const refusal = new AiOwnProviderError(code);
-      if (!(caught instanceof AiTokensSpentError)) throw refusal;
+      const error = code === null ? withoutText(cause) : new AiOwnProviderError(code);
+      if (error === cause) throw caught;
+      if (!(caught instanceof AiTokensSpentError)) throw error;
       const { model, tokensIn, tokensOut, final, unmetered } = caught;
-      throw new AiTokensSpentError(model, tokensIn, tokensOut, {
-        cause: refusal,
-        final,
-        unmetered,
-      });
+      throw new AiTokensSpentError(model, tokensIn, tokensOut, { cause: error, final, unmetered });
     }
   }
 
-  /** For the owner, who sees it in the settings. Never throws: the outcome of the call counts. */
+  /**
+   * For the owner, who sees it in the settings. Never throws and takes {@link NOTE_WAIT_MS} at most: the
+   * outcome of the call counts. Stored for these settings only, and never over a call asked later.
+   */
   private async note(
     workspaceId: string,
     version: string,
     at: Date,
     code: AiRequestErrorCode | null,
   ): Promise<void> {
-    try {
-      await this.repository.noteCheck(workspaceId, version, at, code);
-    } catch {
-      this.logger.warn(`The AI provider state of workspace ${workspaceId} was not stored`);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(resolve, NOTE_WAIT_MS, false);
+    });
+    const stored = this.repository.noteCheck(workspaceId, version, at, code).then(
+      () => true,
+      () => false,
+    );
+    const inTime = await Promise.race([stored, late]);
+    clearTimeout(timer);
+    if (!inTime) {
+      this.logger.warn(`The AI provider state of workspace ${workspaceId} was not stored in time`);
     }
   }
+}
+
+/** The same failure for a retry and the author, by its status alone; any other error as it is. */
+function withoutText(error: unknown): unknown {
+  if (!(error instanceof APIError)) return error;
+  const status = error.status as number | undefined;
+  // Without one it is a lost connection or a time limit: no text of the provider.
+  return status === undefined
+    ? error
+    : APIError.generate(status, undefined, undefined, new Headers());
 }
 
 /** The code of a refusal no retry cures and the owner can do something about; null for the rest. */

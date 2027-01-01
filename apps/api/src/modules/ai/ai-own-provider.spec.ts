@@ -160,7 +160,7 @@ describe('a workspace with an own provider', () => {
       AI_PRIORITY.INTERACTIVE,
       expect.objectContaining({ limits: expect.objectContaining({ rpm: 7 }) as unknown }),
     );
-    expect(noteCheck).not.toHaveBeenCalled();
+    expect(noteCheck).toHaveBeenCalledExactlyOnceWith(WORKSPACE, 'v1', expect.any(Date), null);
   });
 
   it.each([
@@ -197,7 +197,7 @@ describe('a workspace with an own provider', () => {
     ['400, as without JSON schemas', fails(400, 'response_format'), 'ai.provider_refused'],
     ['422', fails(422), 'ai.provider_refused'],
     ['a moderation', moderated(PROMPT), 'ai.provider_refused'],
-    ['404', fails(404), 'ai.provider_model_not_found'],
+    ['404', fails(404, `no model for ${KEY}: ${PROMPT}`), 'ai.provider_model_not_found'],
   ])('a refusal with %s ends with a code and asks nobody else', async (_what, answer, code) => {
     own.script('own-model', answer);
     const { failure, noteCheck } = setup([settingsOf()], { models: ['one', 'two'] });
@@ -210,7 +210,25 @@ describe('a workspace with an own provider', () => {
     expect(noteCheck.mock.calls.map(([, version, , stored]) => [version, stored])).toEqual(
       code === 'ai.provider_unauthorized' ? [['v1', code]] : [],
     );
-    expect(inspect(error, { depth: 10 })).not.toContain(KEY);
+    const seen = inspect([error, logged], { depth: 10, showHidden: true });
+    expect(seen).not.toContain(KEY);
+    expect(seen).not.toContain(PROMPT);
+  });
+
+  it.each([
+    [500, 'ai.generation_failed', true],
+    [408, 'ai.provider_timeout', true],
+    [409, 'ai.generation_failed', false],
+  ])('a failure with %i keeps its meaning and not its text', async (status, code, retryable) => {
+    own.script('own-model', fails(status, `${KEY}: ${PROMPT}`));
+    const { failure } = setup([settingsOf()]);
+
+    const { error, ...outcome } = await failure();
+
+    expect(outcome).toEqual({ code, retryable });
+    const seen = inspect([error, logged], { depth: 10, showHidden: true });
+    expect(seen).not.toContain(KEY);
+    expect(seen).not.toContain(PROMPT);
   });
 
   it.each<[string, FakeAnswer]>([
@@ -258,12 +276,40 @@ describe('a workspace with an own provider', () => {
     expect(gate.throttled.mock.calls.map(([key]) => key)).toEqual([`chat:ws:${WORKSPACE}:v1`]);
   });
 
-  it('clears a stored failure once it answers', async () => {
-    const { ask, noteCheck } = setup([settingsOf({ lastCheckError: 'ai.provider_unauthorized' })]);
+  it('clears a failure once it answers, also one stored since it was asked', async () => {
+    const { ask, noteCheck } = setup([settingsOf({ lastCheckError: null })]);
+    const from = Date.now();
 
     await ask();
 
     expect(noteCheck).toHaveBeenCalledExactlyOnceWith(WORKSPACE, 'v1', expect.any(Date), null);
+    // The time it was asked at: a call asked later knows better.
+    expect(noteCheck.mock.calls[0]![2].getTime()).toBeGreaterThanOrEqual(from);
+  });
+
+  it.each<[string, FakeAnswer | null, string]>([
+    ['its answer', null, 'answered'],
+    ['a refusal', fails(401), 'ai.provider_unauthorized'],
+  ])(
+    'gives %s while the state for the owner is still being stored',
+    async (_what, answer, end) => {
+      if (answer) own.script('own-model', answer);
+      const { failure, noteCheck } = setup([settingsOf()]);
+      noteCheck.mockReturnValue(new Promise(() => undefined));
+
+      const { error, code } = await failure();
+
+      expect(error === 'answered' ? error : code).toBe(end);
+      expect(noteCheck).toHaveBeenCalledOnce();
+    },
+    3_000,
+  );
+
+  it('gives its answer when that state cannot be stored', async () => {
+    const { ask, noteCheck } = setup([settingsOf()]);
+    noteCheck.mockRejectedValue(new Error('no database'));
+
+    expect(await ask()).toMatchObject({ data: { text: 'own' } });
   });
 
   it('shows its key in no log, error or printed object', async () => {

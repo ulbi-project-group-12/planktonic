@@ -8,9 +8,15 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
-import { type ChatGate, chatGateOf, OWN_SLOT_WAIT_MS, OwnProviderSlots } from './ai-chat-gate.js';
+import {
+  type ChatGate,
+  chatGateOf,
+  OWN_SLOT_WAIT_MS,
+  type OwnProviderPlace,
+  OwnProviderSlots,
+} from './ai-chat-gate.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
-import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
+import { AiAccessLostError, AiOwnSlotBusyError, AiRunLostError } from './ai-errors.js';
 import {
   type AiFailure,
   AiTokensSpentError,
@@ -48,7 +54,7 @@ import {
   ProviderGateBusyError,
   type ProviderGateReason,
 } from './provider-gate.js';
-import { endedByAbort } from './until-aborted.js';
+import { endedByAbort, untilAborted } from './until-aborted.js';
 
 /** How a job ended; its return value, for logs and tests. */
 export type AiGenerateResult = 'DONE' | 'ERROR' | 'CANCELLED' | 'SKIPPED';
@@ -120,7 +126,8 @@ const TIMED_OUT = 'timed_out';
  *
  * - A workspace with an own AI provider (UL-950) waits at the gate of that one and in a line of its
  *   own. A job that slept for another gate than the one its workspace has now asks at once. At most
- *   {@link OWN_PROVIDER_JOBS} such jobs run at a time, one for each workspace; the others wait in turn.
+ *   {@link OWN_PROVIDER_JOBS} such jobs run at a time, one for each workspace; the others wait in turn,
+ *   also when the provider was chosen only after the job had started. Waiting spends no attempt.
  *   Each run has the request counted in the day of the provider that answers it.
  * - A run that does not end after its time or a cancel is left behind, and its slot is free again.
  *
@@ -181,20 +188,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const key = asleepFor ? asleepFor.key : AI_CHAT_GATE_KEY;
       return this.sleep(job, token, request, notBefore, asleepFor, askedOf(key, epochs));
     }
-    if (!chat.own) return this.start(job, token, request, { chat, aiSwitch, epochs });
-    const { workspaceId } = request;
-    if (!this.ownSlots.take(workspaceId)) {
+    const place = this.ownSlots.placeOf(request.workspaceId);
+    if (chat.own && !place.take()) {
       if (isPastQueueLimit(request)) {
         await this.fail(request, 'QUEUED', 'ai.queue_timeout');
         return 'ERROR';
       }
-      const waitMs = OWN_SLOT_WAIT_MS + Math.floor(Math.random() * DELAY_JITTER_MS);
-      return this.sleep(job, token, request, Date.now() + waitMs);
+      return this.sleep(job, token, request, Date.now() + ownSlotWaitMs());
     }
     try {
-      return await this.start(job, token, request, { chat, aiSwitch, epochs });
+      return await this.start(job, token, request, { chat, aiSwitch, epochs, place });
     } finally {
-      this.ownSlots.free(workspaceId);
+      place.leave();
     }
   }
 
@@ -203,7 +208,17 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     job: Job<AiGenerateJob>,
     token: string | undefined,
     request: AiRequestRow,
-    { chat, aiSwitch, epochs }: { chat: ChatGate; aiSwitch: 'on' | 'unknown'; epochs: Epochs },
+    {
+      chat,
+      aiSwitch,
+      epochs,
+      place,
+    }: {
+      chat: ChatGate;
+      aiSwitch: 'on' | 'unknown';
+      epochs: Epochs;
+      place: OwnProviderPlace;
+    },
   ): Promise<AiGenerateResult> {
     const handler = this.handlers.get(request.kind);
     const refusal = await this.refusal(request, handler);
@@ -245,7 +260,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     const claimedAt = new Date();
     if (!(await this.repository.claim(request.id, claimedAt))) return 'SKIPPED';
     publishAiStatus(this.publisher, request.userId, request.id, 'RUNNING');
-    return this.generate(job, token, request, handler, claimedAt, epochs);
+    return this.generate(job, token, request, handler, claimedAt, epochs, place);
   }
 
   /**
@@ -430,6 +445,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     handler: AiHandler,
     claimedAt: Date,
     epochs: Epochs,
+    place: OwnProviderPlace,
   ): Promise<AiGenerateResult> {
     // Observed once: a run the gate refuses has not started, and comes back here.
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
@@ -471,14 +487,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           stopped = now;
           throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
         },
-        countIn: (own) =>
-          countInDay(
+        countIn: async (own) => {
+          // The workspace may have got its provider after this job was let in for the shared one.
+          if (own) place.require();
+          await countInDay(
             this.budget,
             this.settings,
             request,
             own,
             request.tokensIn + request.tokensOut,
-          ),
+            () => untilAborted(controller.signal, this.repository.isRunning(request.id, claimedAt)),
+          );
+        },
         emitDelta: (text) => {
           if (!controller.signal.aborted) deltas.push(text);
         },
@@ -514,12 +534,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       }
       const paid = error instanceof AiTokensSpentError;
       if (cause instanceof AiSwitchUnknownError) stopped = 'unknown';
-      if (stopped === 'unknown' && !paid && !controller.signal.aborted) {
+      const waitMs =
+        cause instanceof AiOwnSlotBusyError
+          ? ownSlotWaitMs()
+          : stopped === 'unknown'
+            ? SETTINGS_WAIT_MS
+            : null;
+      if (waitMs !== null && !paid && !controller.signal.aborted) {
         refused = true;
         const back = this.repository.putBack(request.id, request.startedAt, tokens);
         if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
         await this.tellPlace(request);
-        return await this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
+        return await this.sleep(job, token, request, Date.now() + waitMs);
       }
       // The last look of the model chain may find it too.
       if (cause instanceof AiDisabledError) stopped = 'off';
@@ -612,6 +638,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     if (moved && from === 'QUEUED') await this.settle(request);
     return moved;
   }
+}
+
+function ownSlotWaitMs(): number {
+  return OWN_SLOT_WAIT_MS + Math.floor(Math.random() * DELAY_JITTER_MS);
 }
 
 function isPastQueueLimit({ priority, createdAt }: AiRequestRow): boolean {

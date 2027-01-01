@@ -17,7 +17,7 @@ import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { ChatGate } from './ai-chat-gate.js';
-import { AiDayFullError } from './ai-errors.js';
+import { AiDayFullError, AiRunLostError } from './ai-errors.js';
 import type { AiPriority } from './ai-priority.js';
 import { type AiBudgetDecision, type AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
 import type { ProviderGate } from './provider-gate.js';
@@ -78,8 +78,13 @@ function dayOf(
 
 /**
  * Before a run asks a provider: has the request counted in the day of that one (UL-950). It may have
- * been asked while its workspace had another. Throws {@link AiDayFullError} when that day has no room;
- * then nothing may be sent. `spent`: the tokens of its earlier runs.
+ * been asked while its workspace had another, or so long ago that its reservation is gone. Throws
+ * {@link AiDayFullError} when that day has no room; then nothing may be sent. `spent`: the tokens of its
+ * earlier runs.
+ *
+ * `isRunning` asks the stored row whether the request is still this run's. One that is over is not
+ * counted again: {@link AiRunLostError}. A row that ends after the answer is settled by its run, which
+ * comes after this.
  */
 export async function countInDay(
   budget: Pick<AiTokenBudget, 'move'>,
@@ -87,7 +92,9 @@ export async function countInDay(
   request: CountedRequest,
   own: OwnDay,
   spent: number,
+  isRunning: () => Promise<boolean>,
 ): Promise<void> {
+  if (!(await isRunning())) throw new AiRunLostError();
   const decision = await budget.move(...dayOf(settings, request, own), spent);
   if (!decision.allowed) {
     throw new AiDayFullError(DAILY_LIMIT_CODES[decision.limit][decision.spent]);
