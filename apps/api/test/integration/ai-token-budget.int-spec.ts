@@ -27,6 +27,7 @@ import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiTokenBudget, reserveTokensOf } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -716,6 +717,7 @@ function worker(run: AiHandler['run']) {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
 }
 

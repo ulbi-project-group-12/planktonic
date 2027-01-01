@@ -27,7 +27,11 @@ export class AiModelChainRepository {
    */
   async list(): Promise<ChainModel[]> {
     const baseUrl = this.config.get('OPENAI_BASE_URL', { infer: true });
-    if (!baseUrl || !isOpenRouter(baseUrl)) return [];
+    return baseUrl && isOpenRouter(baseUrl) ? this.switchedOn() : [];
+  }
+
+  /** The same whatever the endpoint is, for the api: its environment does not name one. */
+  switchedOn(): Promise<ChainModel[]> {
     return this.prisma.aiModel.findMany({
       where: {
         provider: CATALOG_PROVIDER,

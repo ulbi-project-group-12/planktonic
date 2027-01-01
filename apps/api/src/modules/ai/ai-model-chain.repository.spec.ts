@@ -19,5 +19,7 @@ describe('AiModelChainRepository', () => {
 
     expect(await repository.list()).toHaveLength(count);
     expect(findMany).toHaveBeenCalledTimes(count);
+    // The api does not know the endpoint.
+    expect(await repository.switchedOn()).toHaveLength(1);
   });
 });

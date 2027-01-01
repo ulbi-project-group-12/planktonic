@@ -18,6 +18,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
 import type { AiBudgetDecision, AiBudgetReservation, AiRequestLimits } from './ai-token-budget.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import { noModelRests } from './ai-model-rest.testing.js';
 import type { ProviderGate } from './provider-gate.js';
 
 const LIMITS: AiRequestLimits = { perUserPerDay: 5, perWorkspacePerDay: 8 };
@@ -160,6 +161,7 @@ function stand(random: (below: number) => number) {
       {} as AiCitationAccess,
       budget,
       { lineShortened: () => undefined } as unknown as AiGateWaiters,
+      noModelRests,
     );
   };
   return { budget, rows, unknown, replica };

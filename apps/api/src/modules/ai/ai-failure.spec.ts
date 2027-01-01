@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AiAccessLostError,
   AiAfterAnswerError,
+  AiAnswerLostError,
   AiEmbedFailedError,
   AiEmbedNotConfiguredError,
   AiEmbedResponseInvalidError,
@@ -13,8 +14,10 @@ import {
   AiUnsentTimeoutError,
 } from './ai-errors.js';
 import {
+  AiModelRefusedError,
   AiModelUnavailableError,
   AiTokensSpentError,
+  asModelRefusal,
   asProviderThrottle,
   classifyAiFailure,
   classifyModelFailure,
@@ -52,6 +55,9 @@ describe('classifyAiFailure', () => {
     [new Error('bug'), 'ai.generation_failed', false],
     [new AiPromptTooLongError(8_000), 'ai.generation_failed', false],
     [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
+    [new AiModelRefusedError('m', 'gone', 400), 'ai.provider_model_not_found', false],
+    [new AiModelRefusedError('m', 'moderated', 403), 'ai.generation_failed', false],
+    [new AiAnswerLostError(), 'ai.provider_unreachable', true],
     // An earlier model's bad answer was paid for: a second attempt would buy it again.
     [
       new AiTokensSpentError('m', 1, 1, { cause: httpError(503), final: true }),
@@ -131,9 +137,60 @@ describe('isUpstreamThrottle (UL-548)', () => {
   });
 });
 
+describe('asModelRefusal (UL-869)', () => {
+  const ID = 'vendor/one:free';
+  const unknownId = `${ID} is not a valid model ID`;
+  const provider_name = 'Upstream';
+
+  it.each([
+    ['an id the provider does not know', 400, { message: unknownId, code: 400 }, 'gone'],
+    [
+      'a flagged text',
+      403,
+      { metadata: { reasons: ['violence'], flagged_input: 'x', provider_name, model_slug: ID } },
+      'moderated',
+    ],
+    [
+      'a content policy',
+      403,
+      { metadata: { error_type: 'content_policy_violation', provider_name } },
+      'moderated',
+    ],
+    ['a refusal', 403, { metadata: { error_type: 'refusal', provider_name } }, 'moderated'],
+  ])('is %s', (_name, status, body, why) => {
+    expect(asModelRefusal(httpError(status, body), ID)).toMatchObject({ model: ID, why, status });
+  });
+
+  // Each of these would fail on every other model too.
+  it.each([
+    ['another 400', 400, { message: 'max_tokens is too large', code: 400 }],
+    ['a 400 about another id', 400, { message: 'vendor/two is not a valid model ID' }],
+    ['a 400 that only quotes the sentence', 400, { message: `Bad input: ${unknownId}` }],
+    ['the sentence with another status', 422, { message: unknownId }],
+    ['a 403 of our key', 403, { message: 'Forbidden', code: 403 }],
+    ['a guardrail', 403, { metadata: { patterns: ['ignore all'] } }],
+    ['a guardrail with a type', 403, { metadata: { error_type: 'content_policy_violation' } }],
+    ['a spent budget', 403, { metadata: { limit_source: 'key', limit_usd: 1 } }],
+    ['a provider without moderation', 403, { metadata: { provider_name, reasons: [] } }],
+    ['a provider name that is no text', 403, { metadata: { provider_name: {}, reasons: ['a'] } }],
+    ['a text instead of metadata', 403, { metadata: 'provider_name reasons' }],
+    ['moderation fields of a 400', 400, { metadata: { provider_name, reasons: ['a'] } }],
+  ])('is not %s', (_name, status, body) => {
+    expect(asModelRefusal(httpError(status, body), ID)).toBeNull();
+  });
+
+  it('is no error without a body, or of another class', () => {
+    expect(asModelRefusal(APIError.generate(403, undefined, 'x', new Headers()), ID)).toBeNull();
+    expect(asModelRefusal(new Error(unknownId), ID)).toBeNull();
+  });
+});
+
 describe('classifyModelFailure (UL-548)', () => {
   it.each([
     [new AiModelUnavailableError('m'), 'upstream_throttled'],
+    [new AiModelRefusedError('m', 'gone', 400), 'gone'],
+    [new AiModelRefusedError('m', 'moderated', 403), 'moderated'],
+    [new AiAnswerLostError(), 'unavailable'],
     [httpError(408), 'unavailable'],
     [httpError(500), 'unavailable'],
     [httpError(502), 'unavailable'],
@@ -200,6 +257,8 @@ describe('spentTokens of a call that did not say what it cost (UL-386)', () => {
     ['an earlier answer with usage, then a refusal', wrapped(httpError(503)), false],
     ['a refusal', httpError(500), false],
     ['a lost connection', new APIConnectionError({ message: 'socket hang up' }), false],
+    ['an answer lost on the way', new AiAnswerLostError(), true],
+    ['a refusal of the model', new AiModelRefusedError('m', 'moderated', 403), false],
     ['a closed gate', new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }), false],
     ['a prompt we did not send', new AiPromptTooLongError(8_000), false],
     ['a bug', new Error('bug'), false],

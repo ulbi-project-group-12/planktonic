@@ -32,6 +32,7 @@ import {
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { sleepAtGate } from '../../src/modules/ai/gate-sleep.js';
 import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
 import {
@@ -137,6 +138,7 @@ function startWorker(gate: ProviderGate): void {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
   work(QUEUES.aiGenerate, (job, token) => processor.process(job as Job<AiGenerateJob>, token));
 }

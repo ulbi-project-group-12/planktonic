@@ -21,16 +21,22 @@ export interface AiQueuePlace {
   etaMs?: number;
 }
 
-/** The place of a QUEUED row, or null once it is no longer queued. */
+/**
+ * The place of a QUEUED row, or null once it is no longer queued. `atLeastMs` is a wait the gate does
+ * not know of, for overloaded models; it is asked only when the gate has an estimate, and one that
+ * cannot be read leaves that as it is.
+ */
 export async function queuePlace(
   repository: AiRequestsRepository,
   gate: ProviderGate,
   row: AiRequestRow,
+  atLeastMs: () => Promise<number>,
 ): Promise<AiQueuePlace | null> {
   const position = await repository.queuePosition(row);
   if (position === null) return null;
   const etaMs = await gate.estimateWaitMs(AI_CHAT_GATE_KEY, row.priority as AiPriority, position);
-  return { position, ...(etaMs === undefined ? {} : { etaMs }) };
+  if (etaMs === undefined) return { position };
+  return { position, etaMs: Math.max(etaMs, await atLeastMs().catch(() => 0)) };
 }
 
 function requestError(code: string | null): AiRequest['error'] {
