@@ -211,11 +211,14 @@ describe('POST /api/workspaces/:slug/ai-settings/test', () => {
     },
   );
 
-  it('answers 409 when nothing is stored', async () => {
+  it('answers 409 when nothing is stored, and the journal has no check', async () => {
     const id = await workspace();
     await stand.prisma.workspaceAiSettings.delete({ where: { workspaceId: id } });
 
     expect(await test()).toMatchObject({ status: 409, body: { code: 'request.conflict' } });
     expect(await queue().getJobCountByTypes('waiting', 'active', 'completed')).toBe(0);
+    expect(
+      await stand.prisma.auditLog.count({ where: { action: 'workspace.ai_settings.test' } }),
+    ).toBe(0);
   });
 });
