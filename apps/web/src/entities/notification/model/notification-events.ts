@@ -23,6 +23,7 @@ import {
   runCatchUp,
   sessionStore,
 } from '@/shared/api';
+import { keepUnconfirmedRowsOut } from './unconfirmed-rows';
 
 function isUnreadCountQuery(query: { queryKey: readonly unknown[] }): boolean {
   return query.queryKey[0] === getNotificationGetUnreadCountQueryKey()[0];
@@ -415,11 +416,18 @@ function refetchNotifications(queryClient: QueryClient): Promise<void> {
     .then(() => undefined);
 }
 
-/** One listener per app for the notification events, with their reconnect catch-up (UL-342). */
+/**
+ * One listener per app for the notification events, with their reconnect catch-up (UL-342). Until
+ * that catch-up has read the list, the rows from before it are in doubt (UL-1113).
+ */
 export function subscribeToNotifications(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
+  const rows = keepUnconfirmedRowsOut(queryClient, {
+    matches: isNotificationListQuery,
+    reread: () => refetchNotificationList(queryClient),
+  });
   const list = holdDuringListRead(queryClient);
   const connections = followConnections(queryClient);
   let countTimer: ReturnType<typeof setTimeout> | undefined;
@@ -436,7 +444,10 @@ export function subscribeToNotifications(
   const onRead = (payload: unknown) => {
     applyNotificationRead(queryClient, payload);
   };
-  const catchUp = () => refetchNotifications(queryClient);
+  const catchUp = () => {
+    rows.doubt();
+    return refetchNotifications(queryClient);
+  };
   const unregisterCatchUp = registerCatchUp(catchUp);
   socket.on(NOTIFICATION_NEW_EVENT, onNew);
   socket.on(NOTIFICATION_READ_EVENT, onRead);
@@ -444,6 +455,7 @@ export function subscribeToNotifications(
   if (socket.connected) void runCatchUp(catchUp);
   return () => {
     unregisterCatchUp();
+    rows.stop();
     list.stop();
     connections.stop();
     clearTimeout(countTimer);
