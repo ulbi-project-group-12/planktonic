@@ -5,6 +5,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { AiProviderCheckErrorCode } from '@app/contracts';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
@@ -133,7 +134,7 @@ describe('what a call says about the settings', () => {
     const stored = () =>
       stand.prisma.workspaceAiSettings.findUniqueOrThrow({ where: { workspaceId: id } });
     const { version } = await stored();
-    const note = (of: string, at: number, code: string | null) =>
+    const note = (of: string, at: number, code: AiProviderCheckErrorCode | null) =>
       settings.noteCheck(id, of, new Date(at), code);
 
     await note(randomUUID(), AT, 'ai.provider_unauthorized');

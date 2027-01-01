@@ -1,7 +1,8 @@
 import type { BlockList } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError, APIError } from 'openai';
-import type { AiRequestErrorCode } from '@app/contracts';
+import { z } from 'zod';
+import type { AiProviderCheckErrorCode } from '@app/contracts';
 import { aiKeyRingFromEnv, type Env, type TwoFactorKeyRing } from '../../core/config/env.js';
 import {
   type AllowedHosts,
@@ -12,7 +13,12 @@ import {
 import { outboundFetch, type OutboundFetchOptions } from '../../core/http/outbound-fetch.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import { chatGateOf } from './ai-chat-gate.js';
-import { AiOwnProviderError, AiProviderChangedError, AiUnsentTimeoutError } from './ai-errors.js';
+import {
+  AiOwnProviderError,
+  AiProviderChangedError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import {
   AiModelRefusedError,
   AiTokensSpentError,
@@ -20,9 +26,17 @@ import {
   rootOf,
 } from './ai-failure.js';
 import { openProviderKey } from './ai-key-secrets.js';
-import { type AiChatRequest, type AiChatResult, AiProvider } from './ai-provider.js';
-import { AiDisabledError, aiSwitchNow, AiSwitchUnknownError } from './ai-switch.js';
-import type { ProviderGate } from './provider-gate.js';
+import { AI_PRIORITY } from './ai-priority.js';
+import {
+  type AiCallGate,
+  type AiChatMessage,
+  type AiChatRequest,
+  type AiChatResult,
+  AiProvider,
+} from './ai-provider.js';
+import type { AiProviderCheckJob, AiProviderCheckOutcome } from './ai-provider-check.js';
+import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
+import { type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 import type {
   StoredAiSettings,
   WorkspaceAiSettingsRepository,
@@ -41,6 +55,30 @@ export interface OwnProvider {
 
 /** How long the outcome of a call may wait until what the owner sees of it is stored. */
 const NOTE_WAIT_MS = 1_000;
+
+/** The longest call of a check; it ends with the wait of its owner if that comes first. */
+const CHECK_CALL_MS = 12_000;
+/** With less time than this a good provider might look like a dead one: nothing is sent. */
+const CHECK_MIN_CALL_MS = 5_000;
+/** Kept of the wait, to store the outcome and hand it over. */
+const CHECK_RESERVE_MS = 1_500;
+/** Enough for the answer, and little to pay for when a reasoning model spends it all. */
+const CHECK_MAX_OUTPUT_TOKENS = 128;
+
+/** The same kind of request as a real one, with nothing of the workspace in it. */
+const CHECK_SCHEMA = z.object({ ok: z.boolean() });
+const CHECK_MESSAGES: readonly AiChatMessage[] = [
+  { role: 'system', content: 'This is a connection test. Answer with JSON only.' },
+  { role: 'user', content: 'Answer {"ok": true}.' },
+];
+
+/** A check neither waits at the gate of its workspace nor changes it. */
+const NO_GATE: AiCallGate = {
+  acquire: () => Promise.resolve({ allowed: true }),
+  settle: () => Promise.resolve(),
+  throttled: (_key, retryAfterMs) => Promise.resolve(retryAfterMs ?? 0),
+  succeeded: () => Promise.resolve(),
+};
 
 /** Statuses about our request or the account that no retry cures; 401, 403 and 404 say more. */
 const REFUSED: ReadonlySet<number | undefined> = new Set([400, 402, 413, 422]);
@@ -85,18 +123,80 @@ export class AiOwnProviders {
     if (!stored?.enabled) return null;
     const { version } = stored;
     if (!this.settings.get('ai.byok_enabled')) throw new AiOwnProviderError('ai.disabled');
+    let provider: AiProvider;
+    try {
+      provider = this.open(workspaceId, stored, this.gate);
+    } catch (error) {
+      if (error instanceof AiOwnProviderError && error.code === 'ai.provider_unauthorized') {
+        await this.note(workspaceId, version, new Date(), error.code);
+      }
+      throw error;
+    }
+    return {
+      version,
+      dailyTokenBudget: stored.dailyTokenBudget,
+      chat: (request) => this.ask(workspaceId, stored, provider, request),
+    };
+  }
+
+  /**
+   * One small call to the provider that is stored, switched on or not, for an owner who waits for the
+   * outcome (UL-1125). It goes the way of a real request, but past the gate, the places and the budget of
+   * the workspace, and leaves them as they are.
+   *
+   * `unsent` when the settings are not those of the job any more, when own providers or AI as a whole are
+   * not known to be on, or when too little is left of the owner's wait. All of it is looked at again
+   * right before the call leaves. Any failure that is not the provider's is thrown.
+   */
+  async check({
+    workspaceId,
+    version,
+    waitUntil,
+  }: AiProviderCheckJob): Promise<AiProviderCheckOutcome> {
+    const isOn = (now: 'on' | 'off' | 'unknown') =>
+      now === 'on' && this.settings.get('ai.byok_enabled');
+    if (!isOn(await aiSwitchState(this.settings))) return 'unsent';
+    const stored = await this.repository.find(workspaceId);
+    if (stored?.version !== version) return 'unsent';
+    const at = new Date();
+    const leftMs = waitUntil - at.getTime() - CHECK_RESERVE_MS;
+    if (leftMs < CHECK_MIN_CALL_MS) return 'unsent';
+    let outcome: AiProviderCheckOutcome = 'ok';
+    try {
+      await this.open(workspaceId, stored, NO_GATE).chat({
+        messages: CHECK_MESSAGES,
+        schema: CHECK_SCHEMA,
+        schemaName: 'connection_test',
+        priority: AI_PRIORITY.INTERACTIVE,
+        maxOutputTokens: CHECK_MAX_OUTPUT_TOKENS,
+        timeoutMs: Math.min(CHECK_CALL_MS, leftMs),
+        beforeSend: async () => {
+          const last = await this.repository.find(workspaceId);
+          if (last?.version !== version || !isOn(aiSwitchNow(this.settings))) {
+            throw new AiProviderChangedError();
+          }
+        },
+      });
+    } catch (error) {
+      outcome = checkOutcomeOf(error);
+    }
+    if (outcome !== 'unsent') {
+      await this.note(workspaceId, version, at, outcome === 'ok' ? null : outcome);
+    }
+    return outcome;
+  }
+
+  /** The client of one call, with the access key in it. Throws {@link AiOwnProviderError}. */
+  private open(workspaceId: string, stored: StoredAiSettings, gate: AiCallGate): AiProvider {
     const baseURL = outboundBaseUrl(stored.baseUrl, this.allowed);
     // The list of allowed hosts may have changed since the save.
     if (baseURL === null) throw new AiOwnProviderError('ai.provider_unreachable');
     const owner = { workspaceId, baseUrl: stored.baseUrl };
     const apiKey = openProviderKey(stored.apiKeyCiphertext, owner, this.ring);
-    if (apiKey === null) {
-      await this.note(workspaceId, version, new Date(), 'ai.provider_unauthorized');
-      throw new AiOwnProviderError('ai.provider_unauthorized');
-    }
+    if (apiKey === null) throw new AiOwnProviderError('ai.provider_unauthorized');
     const { allowed, closed, connection } = this;
     const { key, limits } = chatGateOf(workspaceId, stored);
-    const provider = new AiProvider(
+    return new AiProvider(
       {
         baseURL,
         // The real one is known to `fetch` alone.
@@ -105,14 +205,9 @@ export class AiOwnProviders {
         limits,
         fetch: outboundFetch({ ...connection, apiKey, allowed, closed }),
       },
-      this.gate,
+      gate,
       key,
     );
-    return {
-      version,
-      dailyTokenBudget: stored.dailyTokenBudget,
-      chat: (request) => this.ask(workspaceId, stored, provider, request),
-    };
   }
 
   /**
@@ -166,7 +261,7 @@ export class AiOwnProviders {
     workspaceId: string,
     version: string,
     at: Date,
-    code: AiRequestErrorCode | null,
+    code: AiProviderCheckErrorCode | null,
   ): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<false>((resolve) => {
@@ -195,7 +290,7 @@ function withoutText(error: unknown): unknown {
 }
 
 /** The code of a refusal no retry cures and the owner can do something about; null for the rest. */
-function refusalOf(error: unknown): AiRequestErrorCode | null {
+function refusalOf(error: unknown): 'ai.provider_refused' | 'ai.provider_unauthorized' | null {
   const cause = rootOf(error);
   if (cause instanceof AiModelRefusedError) {
     return cause.why === 'moderated' ? 'ai.provider_refused' : null;
@@ -205,4 +300,35 @@ function refusalOf(error: unknown): AiRequestErrorCode | null {
   if (cause.code === 'insufficient_quota' || REFUSED.has(status)) return 'ai.provider_refused';
   const { code } = classifyAiFailure(cause);
   return code === 'ai.provider_unauthorized' ? code : null;
+}
+
+/**
+ * What the failed call of a check says to the owner: whether a real request would fail as well, and
+ * why. Throws what is no answer of the provider, such as a failure of our database.
+ */
+function checkOutcomeOf(error: unknown): AiProviderCheckOutcome {
+  const cause = rootOf(error);
+  if (cause instanceof AiProviderChangedError || cause instanceof AiUnsentTimeoutError) {
+    return 'unsent';
+  }
+  // Cut off by our small cap, which a reasoning model may spend before it writes: it does work.
+  if (cause instanceof AiResponseInvalidError && cause.problem === 'truncated') return 'ok';
+  // No JSON as asked for, or a 429: reached, and the request not served.
+  if (cause instanceof AiResponseInvalidError || cause instanceof ProviderGateBusyError) {
+    return 'ai.provider_refused';
+  }
+  const code = refusalOf(error) ?? classifyAiFailure(error).code;
+  switch (code) {
+    case 'ai.provider_unauthorized':
+    case 'ai.provider_unreachable':
+    case 'ai.provider_model_not_found':
+    case 'ai.provider_timeout':
+    case 'ai.provider_refused':
+      return code;
+    default:
+      if (!(cause instanceof APIError)) throw error;
+      return ((cause.status as number | undefined) ?? 0) >= 500
+        ? 'ai.provider_unreachable'
+        : 'ai.provider_refused';
+  }
 }

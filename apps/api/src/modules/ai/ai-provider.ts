@@ -34,6 +34,9 @@ import {
   ProviderGateBusyError,
 } from './provider-gate.js';
 
+/** What a call needs of its gate. */
+export type AiCallGate = Pick<ProviderGate, 'acquire' | 'settle' | 'throttled' | 'succeeded'>;
+
 /**
  * Output cap of one answer when the call names none. Free OpenRouter models spend `max_tokens`
  * on reasoning first (lead's test, 2026-12-09): about 3000 leaves room for the JSON itself.
@@ -131,7 +134,7 @@ export class AiProvider {
 
   constructor(
     config: AiProviderConfig | null,
-    private readonly gate: ProviderGate,
+    private readonly gate: AiCallGate,
     readonly gateKey: string = AI_CHAT_GATE_KEY,
   ) {
     this.defaultModel = config?.defaultModel ?? null;

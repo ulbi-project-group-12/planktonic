@@ -69,6 +69,7 @@ function settingsOf(change: Partial<StoredAiSettings> = {}): StoredAiSettings {
     dailyTokenBudget: null,
     rpmLimit: 7,
     version: 'v1',
+    lastCheckedAt: null,
     lastCheckError: null,
     ...change,
   };
@@ -115,7 +116,7 @@ function setup(
   const chain = new AiModelChain(
     new AiProvider(
       { baseURL: shared.baseURL, apiKey: 'shared-key', defaultModel: 'shared-model' },
-      gate as unknown as ProviderGate,
+      gate,
     ),
     {
       list: () => Promise.resolve(models.map((modelId) => ({ provider: 'openrouter', modelId }))),

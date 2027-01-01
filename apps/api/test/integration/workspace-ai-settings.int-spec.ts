@@ -1,6 +1,7 @@
 // The own AI provider of a workspace (UL-537): who may read and change it, a key that never comes
 // back, the address rules, lost updates, the journal, and a server without or with another key ring.
 import { AiGateWaiters } from '../../src/modules/ai/ai-gate-waiters.js';
+import { AiProviderChecks } from '../../src/modules/ai/ai-provider-check.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
@@ -84,9 +85,14 @@ interface Answer {
   body: WorkspaceAiSettingsResponse & { code?: string; issues?: { path: string; code: string }[] };
 }
 
-async function call(header: string | null, method: string, body?: object): Promise<Answer> {
+async function call(
+  header: string | null,
+  method: string,
+  body?: object,
+  path = '',
+): Promise<Answer> {
   const response = await fetch(
-    `${await stand.apps[0]!.getUrl()}/api/workspaces/${SLUG}/ai-settings`,
+    `${await stand.apps[0]!.getUrl()}/api/workspaces/${SLUG}/ai-settings${path}`,
     {
       method,
       headers: {
@@ -123,6 +129,7 @@ function serverWith(env: Partial<Env>, byok = true) {
     settingsStub({ 'ai.byok_enabled': byok }),
     stand.apps[0]!.get(AiRequestsRepository),
     stand.apps[0]!.get(AiGateWaiters),
+    stand.apps[0]!.get(AiProviderChecks),
     { get: (name: keyof Env) => env[name] } as unknown as ConfigService<Env, true>,
   );
 }
@@ -133,7 +140,12 @@ const caller = { userId: owner, sessionId: randomUUID(), request: {} } as Parame
 >[1];
 
 describe('access to /api/workspaces/:slug/ai-settings', () => {
-  const routes: [string, object?][] = [['GET'], ['PUT', form], ['DELETE']];
+  const routes: [string, object?, string?][] = [
+    ['GET'],
+    ['PUT', form],
+    ['DELETE'],
+    ['POST', undefined, '/test'],
+  ];
 
   it('lets the owner and an admin in', async () => {
     const { admin } = await setup();
@@ -152,13 +164,13 @@ describe('access to /api/workspaces/:slug/ai-settings', () => {
     await stand.prisma.workspaceMember.delete({
       where: { workspaceId_userId: { workspaceId, userId: admin } },
     });
-    for (const [method, body] of routes) {
-      expect(await call(await as(member), method, body)).toMatchObject({
+    for (const [method, body, path] of routes) {
+      expect(await call(await as(member), method, body, path)).toMatchObject({
         status: 403,
         body: { code: 'workspace.update_forbidden' },
       });
       for (const userId of [outsider, admin]) {
-        expect(await call(await as(userId), method, body)).toMatchObject({
+        expect(await call(await as(userId), method, body, path)).toMatchObject({
           status: 404,
           body: { code: 'workspace.not_found' },
         });
@@ -173,8 +185,8 @@ describe('access to /api/workspaces/:slug/ai-settings', () => {
     const header = await as(admin);
     expect((await call(header, 'PUT', form)).status).toBe(200);
     await setRole(workspaceId, admin, WsRole.MEMBER);
-    for (const [method, body] of routes) {
-      expect((await call(header, method, body)).status).toBe(403);
+    for (const [method, body, path] of routes) {
+      expect((await call(header, method, body, path)).status).toBe(403);
     }
     expect(await row(workspaceId)).not.toBeNull();
   });
@@ -184,10 +196,10 @@ describe('access to /api/workspaces/:slug/ai-settings', () => {
     const blocked = await as(admin);
     await stand.prisma.user.update({ where: { id: admin }, data: { deactivatedAt: new Date() } });
     const support = await impersonate(stand, owner);
-    for (const [method, body] of routes) {
-      expect((await call(null, method, body)).status).toBe(401);
-      expect((await call(blocked, method, body)).status).toBe(401);
-      expect(await call(support, method, body)).toMatchObject({
+    for (const [method, body, path] of routes) {
+      expect((await call(null, method, body, path)).status).toBe(401);
+      expect((await call(blocked, method, body, path)).status).toBe(401);
+      expect(await call(support, method, body, path)).toMatchObject({
         status: 403,
         body: { code: method === 'GET' ? 'impersonation.forbidden' : 'impersonation.read_only' },
       });
@@ -217,6 +229,8 @@ describe('the access key', () => {
         dailyTokenBudget: 200_000,
         rpmLimit: null,
         version: stored.version,
+        lastCheckedAt: null,
+        lastCheckError: null,
       },
     });
     expect(stored).toMatchObject({ updatedById: owner });
@@ -369,6 +383,10 @@ describe('a save', () => {
       where: { workspaceId },
       data: { lastCheckedAt: new Date(), lastCheckError: 'ai.provider_timeout' },
     });
+    expect((await call(header, 'GET')).body.own).toMatchObject({
+      lastCheckedAt: expect.any(String) as string,
+      lastCheckError: 'ai.provider_timeout',
+    });
     // A check is no change of the settings: the open form still saves.
     expect((await call(header, 'PUT', { ...formWithoutKey, base: version })).status).toBe(200);
     expect(await row(workspaceId)).toMatchObject({ lastCheckedAt: null, lastCheckError: null });
@@ -510,6 +528,7 @@ describe('a right lost after the first check', () => {
     const attempts = (userId: string) => [
       () => repository.save({ workspaceId, userId, canUpdate }, () => settings, record),
       () => repository.remove({ workspaceId, userId, canUpdate }, record),
+      () => repository.beforeCheck({ workspaceId, userId, canUpdate }, record),
     ];
     const expectRefused = async (userId: string, status: number) => {
       for (const attempt of attempts(userId)) {

@@ -221,6 +221,7 @@ describe('pnpm openapi:export', () => {
       'post /api/scheduled-messages/{scheduledMessageId}/send ScheduledMessages_sendNow',
       'post /api/users/me/telegram/link Telegram_startLink',
       'post /api/workspaces Workspace_create',
+      'post /api/workspaces/{slug}/ai-settings/test WorkspaceAiSettings_test',
       'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
