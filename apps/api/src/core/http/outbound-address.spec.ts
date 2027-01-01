@@ -31,6 +31,8 @@ describe('outboundBaseUrl', () => {
     'https://metadata.google.internal',
     'https://metadata.google.internal.',
     'https://printer.local',
+    'https://kubernetes.default.svc',
+    'https://api.default.svc.cluster',
     'https://router.home.arpa',
     'https://api.example.com.',
     // IPv4, in every spelling.

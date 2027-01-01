@@ -65,6 +65,8 @@ const INTERNAL_ZONES = new Set([
   'lan',
   'home',
   'corp',
+  'svc',
+  'cluster',
   'arpa',
 ]);
 
