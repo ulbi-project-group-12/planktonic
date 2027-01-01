@@ -379,6 +379,7 @@ describe('RegisterForm', () => {
 
     expect(screen.getByText(/Контент, созданный совместно/)).toBeVisible();
     expect(screen.getByText(/направив запрос через репозиторий проекта/)).toBeVisible();
+    expect(screen.getByText(/Обращения в репозитории видны всем/)).toBeVisible();
   });
 
   it('closes without accepting when clicking "Закрыть"', async () => {
@@ -561,5 +562,6 @@ describe('in English', () => {
     expect(
       screen.getByText(/through the project repository linked at the beginning of these terms/),
     ).toBeVisible();
+    expect(screen.getByText(/Requests in the repository are visible to everyone/)).toBeVisible();
   });
 });

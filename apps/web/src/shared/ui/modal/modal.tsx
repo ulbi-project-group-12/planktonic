@@ -205,7 +205,7 @@ function Modal({
           {primaryAction || secondaryAction ? (
             <div
               data-slot="modal-footer"
-              className="flex justify-end gap-2 border-t border-line px-4 py-3 desktop-s:px-6"
+              className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3 desktop-s:px-6"
             >
               {secondaryAction ? (
                 <Button

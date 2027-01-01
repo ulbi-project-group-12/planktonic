@@ -18,6 +18,9 @@ interface TermsDialogProps {
  * The primary action accepts the terms: the caller is expected to check the checkbox and close
  * the dialog. Closing without it — by the secondary action, Esc, overlay click or the cross icon —
  * keeps the checkbox state unchanged.
+ *
+ * Any change to the text of the terms needs a new version and date in `termsDialog.revision`, in
+ * both languages.
  */
 export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
   const t = useTranslations('auth');
