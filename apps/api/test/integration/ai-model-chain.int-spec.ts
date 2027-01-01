@@ -608,7 +608,8 @@ describe('the time told while every model rests (UL-869)', () => {
       for (const id of [asleep, inLine]) {
         const etaMs = await etaOf(id);
         expect(etaMs).toBeGreaterThan(1_100_000);
-        expect(etaMs).toBeLessThanOrEqual(1_200_000);
+        // The sleeping one adds a random part of up to 250 ms.
+        expect(etaMs).toBeLessThanOrEqual(1_200_250);
       }
 
       // A question waits no longer than its limit of ten minutes, and is told no more.
