@@ -153,10 +153,10 @@ jobs:
       # A failed part must not hide what the other ones find.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
-    # The whole suite took about 14 min of tests in one job on 2026-12-24. If a part nears this
-    # limit, add a number to the matrix.
+    # With three parts the longest took 7 to 10 min on 2027-01-01. If a part nears this limit, add
+    # a number to the matrix.
     timeout-minutes: 12
     services:
       postgres:
