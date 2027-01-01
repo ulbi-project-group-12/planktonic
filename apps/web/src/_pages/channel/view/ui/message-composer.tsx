@@ -106,6 +106,11 @@ interface MessageComposerProps {
   channelId: string;
   channelName: string;
   isArchived: boolean;
+  /**
+   * The place it sends to is not confirmed since a reconnect (UL-1120): the person goes on typing
+   * and attaching, and nothing is sent or scheduled until it is.
+   */
+  isWaiting?: boolean;
   /** Called when a message is submitted and the optimistic row is created. */
   onSend?: () => void;
   /** Receives the message textarea, so the feed can return focus to it. */
@@ -133,6 +138,7 @@ export function MessageComposer({
   channelId,
   channelName,
   isArchived,
+  isWaiting = false,
   onSend,
   inputRef,
   addFilesRef,
@@ -240,6 +246,7 @@ export function MessageComposer({
   const trimmed = draft.trim();
   const sendDisabled =
     isArchived ||
+    isWaiting ||
     (trimmed === '' && readyFileIds.length === 0) ||
     overLimit ||
     uploading ||
@@ -252,7 +259,9 @@ export function MessageComposer({
         ? t('sendWaitsForUploads')
         : scheduleBusy
           ? t(scheduleBusy === 'asking' ? 'sendWaitsForCheck' : 'sendWaitsForSchedule')
-          : null;
+          : isWaiting
+            ? t('sendWaitsForPage')
+            : null;
   const inputDisabled = isArchived;
   // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
   // not, keep it off until they are sent or removed.
@@ -932,7 +941,7 @@ export function MessageComposer({
           ) : null}
         </div>
       </Modal>
-      {filesAllowed ? (
+      {filesAllowed || isWaiting ? (
         <p id={sendWaitId} role="status" className="sr-only">
           {sendWaitText}
         </p>

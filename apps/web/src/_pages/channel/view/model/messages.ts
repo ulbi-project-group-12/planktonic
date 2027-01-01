@@ -34,6 +34,7 @@ import {
   TaskUpdatedEvent,
 } from '@app/contracts';
 import {
+  beginPartialRead,
   registerCatchUp,
   runCatchUp,
   syncWith,
@@ -452,16 +453,17 @@ function preserveHistoryWindow(queryClient: QueryClient, channelId: string): boo
   return true;
 }
 
+/** Resolves to whether the server was asked: with nothing to count from it is not. */
 async function catchUpHistoryCount(
   queryClient: QueryClient,
   channelId: string,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
   const store = getNewMessagesStore(queryClient, channelId);
   // From the end of what the live view holds without a gap: a message the catch-up found below a
   // newer live one (cache 1..20, live 22, missed 21) is still counted.
   const { seenThrough, historyCursor } = store.getState();
-  if (seenThrough === undefined) return;
+  if (seenThrough === undefined) return false;
 
   const stamp = getSessionStamp();
   const queryKey = messagesQueryKey(channelId);
@@ -480,12 +482,12 @@ async function catchUpHistoryCount(
       store.getState().seenThrough !== seenThrough ||
       !isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))
     ) {
-      return;
+      return true;
     }
 
     store.getState().addHistoryMessages(page.messages);
     const nextSeq = maxSeq(page.messages);
-    if (nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return;
+    if (nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return true;
     afterSeq = nextSeq;
     // Recoveries can overlap (an interval tick while a focus recovery waits): a late answer to
     // the earlier one must not move the cursor back over messages the other one already read.
@@ -497,7 +499,7 @@ async function catchUpHistoryCount(
       }
       return { historyCursor: { seenThrough, afterSeq: readThrough } };
     });
-    if (!page.hasMore) return;
+    if (!page.hasMore) return true;
   }
 }
 
@@ -563,11 +565,33 @@ async function refreshHistoryWindow(
  * into the cached pages through `mergeIntoPages`: a copy that arrived meanwhile, on any page, is
  * the same row, not a duplicate. After a large gap, a reader at the end reloads the latest page.
  * A reader who scrolled up keeps the open rows and sees the missed messages counted in the pill.
+ *
+ * After a connect the cached feed is in doubt (UL-1120). The read of its query that ends this
+ * confirms it. Where there is none (the requests before it failed, or a page of history is open),
+ * the whole feed is read when a doubt is left: should that fail too, the page hides the feed.
  */
 export async function catchUpChannelMessages(
   queryClient: QueryClient,
   channelId: string,
   firstLoad: FirstLoadPolicy = 'restart',
+): Promise<void> {
+  const read = beginPartialRead(queryClient, messagesQueryKey(channelId));
+  try {
+    await catchUpFeed(queryClient, channelId, firstLoad, async () => {
+      const isAsked = await catchUpHistoryCount(queryClient, channelId);
+      if (read.isInDoubt() && !(isAsked && read.confirm())) await read.readWhole();
+    });
+  } catch (error) {
+    if (!read.isInDoubt()) throw error;
+    await read.readWhole();
+  }
+}
+
+async function catchUpFeed(
+  queryClient: QueryClient,
+  channelId: string,
+  firstLoad: FirstLoadPolicy,
+  catchUpHistory: () => Promise<void>,
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
   const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
@@ -583,7 +607,7 @@ export async function catchUpChannelMessages(
     return;
   }
   if (isViewingHistory(data)) {
-    await catchUpHistoryCount(queryClient, channelId);
+    await catchUpHistory();
     return;
   }
   const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
@@ -604,7 +628,7 @@ export async function catchUpChannelMessages(
   if (stamp !== getSessionStamp()) return;
   // The reader may have scrolled into history while the request ran.
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
-    await catchUpHistoryCount(queryClient, channelId);
+    await catchUpHistory();
     return;
   }
   if (followed.isCut()) {
@@ -615,7 +639,7 @@ export async function catchUpChannelMessages(
 
   if (result.kind === 'reset') {
     if (preserveHistoryWindow(queryClient, channelId)) {
-      await catchUpHistoryCount(queryClient, channelId);
+      await catchUpHistory();
       return;
     }
 
@@ -635,7 +659,7 @@ export async function catchUpChannelMessages(
         BigInt(firstMerged.seq) > BigInt(firstKnown.seq) &&
         preserveHistoryWindow(queryClient, channelId)
       ) {
-        await catchUpHistoryCount(queryClient, channelId);
+        await catchUpHistory();
         return;
       }
       queryClient.setQueryData<ChannelMessagesData>(queryKey, merged);
@@ -882,9 +906,11 @@ export function subscribeToChannelMessages(
   const onTaskUpdated = (payload: unknown) => {
     applyTaskUpdatedEvent(queryClient, channelId, payload);
   };
-  const unregisterCatchUp = registerCatchUp(() =>
-    catchUpChannelMessages(queryClient, channelId, 'restart'),
-  );
+  const unregisterCatchUp = registerCatchUp(async () => {
+    // Once all catch-ups of this connect have begun: one of them puts the cached feed in doubt.
+    await Promise.resolve();
+    await catchUpChannelMessages(queryClient, channelId, 'restart');
+  });
 
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
@@ -1071,6 +1097,9 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     if (!viewingHistory) return;
     const controller = new AbortController();
     const recover = () => {
+      // Hidden after a reconnect (UL-1120): only a full read brings the page back.
+      const read = beginPartialRead(queryClient, messagesQueryKey(channelId));
+      if (read.isInDoubt()) void read.readWhole();
       catchUpHistoryCount(queryClient, channelId, controller.signal).catch(() => undefined);
       // Edits and deletes of the open rows whose live events were lost (UL-489).
       refreshHistoryWindow(queryClient, channelId, controller.signal).catch(() => undefined);

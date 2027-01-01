@@ -20,6 +20,7 @@ import {
   resetConnectionStore,
   resetSocket,
   type MessagesList200,
+  useUnconfirmedState,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
@@ -110,6 +111,12 @@ function fakeSocket() {
 
 function feedData(messages: MessageResponse[]): InfiniteData<MessagesList200, null> {
   return { pages: [{ messages, hasMore: false }], pageParams: [null] };
+}
+
+function StateProbe() {
+  useChannelMessages(CHANNEL, AUTHOR);
+  const state = useUnconfirmedState(messagesQueryKey(CHANNEL));
+  return createElement('output', { 'data-testid': 'state' }, state ?? 'shown');
 }
 
 function MessagesProbe() {
@@ -315,4 +322,77 @@ describe('reconnect catch-up integration (UL-186)', () => {
     unsubscribe();
     unsubscribeAccess();
   });
+
+  it.each([
+    ['the newest page', null],
+    ['a page of history', { beforeSeq: '3', endOffset: 0 }],
+  ])(
+    'hides %s when its catch-up fails, and shows the same rows after a good one (UL-1120)',
+    async (_name, pageParam) => {
+      let isDown = false;
+      const stored = [msg(1), msg(2), msg(3), msg(4)];
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+          if (isDown) return HttpResponse.json(null, { status: 503 });
+          const { searchParams } = new URL(request.url);
+          const before = BigInt(searchParams.get('beforeSeq') ?? 5);
+          const after = BigInt(searchParams.get('afterSeq') ?? 0);
+          const messages = stored.filter(({ seq }) => BigInt(seq) < before && BigInt(seq) > after);
+          return HttpResponse.json({ messages, hasMore: false });
+        }),
+      );
+      const transport = fakeSocket();
+      vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+      const socket = getSocket();
+      const queryClient = createQueryClient({ retry: false });
+      const rows = pageParam === null ? stored : stored.slice(0, 2);
+      const opened = {
+        pages: [{ messages: rows, hasMore: false, offset: 0 }],
+        pageParams: [pageParam],
+      };
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), opened);
+      const state = () => screen.getByTestId('state').textContent;
+      renderWithApi(createElement(StateProbe), { queryClient });
+      const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+      const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+      const shownSeqs = () =>
+        queryClient
+          .getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
+          ?.pages.flatMap((page) => page.messages.map(({ seq }) => seq));
+      const reconnect = async () => {
+        act(() => {
+          transport.drop();
+          transport.accept();
+        });
+        await waitFor(() => {
+          expect(getConnectionState()).toBe('connected');
+        });
+        await waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+        });
+      };
+      await reconnect();
+      // Scrolled there now: a channel that is opened starts at its newest page.
+      act(() => {
+        queryClient.setQueryData(messagesQueryKey(CHANNEL), opened);
+      });
+      // Nothing has been counted here, so its first catch-up has nothing to ask for but the rows.
+      await reconnect();
+      expect(state()).toBe('shown');
+      isDown = true;
+      await reconnect();
+      await waitFor(() => {
+        expect(state()).toBe('failed');
+      });
+      expect(shownSeqs()).toEqual(rows.map(({ seq }) => seq));
+      isDown = false;
+      await reconnect();
+      await waitFor(() => {
+        expect(state()).toBe('shown');
+      });
+      expect(shownSeqs()).toEqual(rows.map(({ seq }) => seq));
+      unsubscribe();
+      unsubscribeAccess();
+    },
+  );
 });

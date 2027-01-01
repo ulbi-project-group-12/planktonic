@@ -15,6 +15,7 @@ import { cn } from '@/shared/lib';
 import {
   Alert,
   Button,
+  Conceal,
   Modal,
   Spinner,
   Textarea,
@@ -31,6 +32,7 @@ import { buildFeedRows, type FeedRow } from '../model/outgoing-messages';
 import {
   closeThread,
   threadDraftKey,
+  threadQueryKey,
   useDeleteReply,
   useSendReply,
   useThread,
@@ -52,9 +54,11 @@ import { decodeMentions, keepPresentPicks } from '../model/mention-input';
 import { useCloseDeletedReplyEdit, useSaveReplyEdit } from '../model/reply-editing';
 import { useReadSince } from '../model/thread-read';
 import { useRepeatedLink } from '../model/repeated-link';
+import { useUnconfirmed } from '../model/unconfirmed';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { leftEditClass, leftEditFieldsClass } from './message-editor';
+import { UnconfirmedNotice } from './unconfirmed-notice';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
 
@@ -151,6 +155,8 @@ export function ThreadPanel({
     missing: targetMissing,
     dismissMissing,
   } = useReplyTarget({ channelId, rootId, thread, targetId: targetReplyId, panelRef });
+  const unconfirmed = useUnconfirmed(workspaceSlug, channelId, threadQueryKey(channelId, rootId));
+  const isHidden = unconfirmed.isHidden && !unavailable && thread.data !== undefined;
   const isNoticeGone = !targetMissing;
   useEffect(() => {
     if (!unavailable && !isNoticeGone) return undefined;
@@ -276,6 +282,7 @@ export function ThreadPanel({
         <MessageRow
           key={row.key}
           message={message}
+          className="visible"
           authorName={ownName}
           isOwnMessage
           timeAccessories={
@@ -290,6 +297,7 @@ export function ThreadPanel({
       <MessageRow
         key={row.key}
         message={message}
+        className="visible"
         authorName={ownName}
         isOwnMessage
         timeAccessories={
@@ -304,6 +312,7 @@ export function ThreadPanel({
               type="button"
               variant="secondary"
               size="s"
+              disabled={isHidden}
               onClick={() => {
                 // Flips the row to pending synchronously: a double click starts one request.
                 if (!retryPendingChannelSend(draftKey, row.clientMsgId)) return;
@@ -404,7 +413,7 @@ export function ThreadPanel({
               projectKey={projectKey}
               root={root}
               shownTo={shownTo}
-              isOffered={isActionOffered}
+              isOffered={isActionOffered && !isHidden}
               isPlaceKept={isActionPlaceKept}
               isRefused={unavailable}
               onClosed={focusPanel}
@@ -418,7 +427,7 @@ export function ThreadPanel({
               projectKey={suggestTasksIn}
               shownTo={shownTo}
               isRefused={unavailable}
-              isOffered={isActionOffered}
+              isOffered={isActionOffered && !isHidden}
               isPlaceKept={isActionPlaceKept}
               onCreated={(task) => {
                 void appendTaskToMessage(queryClient, channelId, rootId, task);
@@ -428,7 +437,10 @@ export function ThreadPanel({
           ) : null}
         </div>
       </header>
-      <div className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>
+      <Conceal
+        isConcealed={isHidden}
+        className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}
+      >
         <div
           ref={follow.scrollerRef}
           // At its end a wheel must not go on to the page and take the panel out of view.
@@ -530,7 +542,20 @@ export function ThreadPanel({
             </Button>
           </div>
         ) : null}
-      </div>
+      </Conceal>
+      <p role="status" className="sr-only">
+        {isHidden
+          ? t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading')
+          : null}
+      </p>
+      {isHidden ? (
+        <UnconfirmedNotice
+          unconfirmed={unconfirmed}
+          loading={t('loading')}
+          failed={t('loadFailed')}
+          onFocusLost={focusPanel}
+        />
+      ) : null}
       {hasLeftEdit ? (
         // Also while the thread is loading or could not be loaded: the text needs nothing of it.
         <div className="flex min-h-0 flex-col border-t border-line pt-2">
@@ -545,6 +570,7 @@ export function ThreadPanel({
           inputRef={composerRef}
           draftKey={draftKey}
           placeholder={t('placeholder')}
+          isWaiting={isHidden}
           mentionSource={mentionSource}
           onSubmitMessage={(clientMsgId, body) => {
             send.mutate({ channelId, rootId, clientMsgId, body });
@@ -751,7 +777,8 @@ function ReplyEditor({ rootId, edit, isInList = false }: ReplyEditorProps) {
   return (
     <div
       data-message-id={isInList ? reply.id : undefined}
-      className={cn('flex flex-col gap-2 px-3 py-2', !isInList && leftEditClass)}
+      // `visible`: the text stays in view while the thread around it is hidden (UL-1120).
+      className={cn('visible flex flex-col gap-2 px-3 py-2', !isInList && leftEditClass)}
     >
       <div className={cn('flex flex-col gap-2', !isInList && leftEditFieldsClass)}>
         <Textarea

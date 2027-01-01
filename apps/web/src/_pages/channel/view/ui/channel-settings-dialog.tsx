@@ -18,6 +18,11 @@ interface ChannelSettingsDialogProps {
   workspaceSlug: string;
   channelId: string;
   initialValues: ChannelFormValues;
+  /**
+   * The values are not confirmed since a reconnect (UL-1120): an open form keeps what was typed,
+   * shows nothing else and is not saved.
+   */
+  isWaiting?: boolean;
   /** The header's `⋯` menu opens the dialog (UL-1081). */
   openRef: RefObject<DialogOpener | null>;
 }
@@ -30,10 +35,12 @@ export function ChannelSettingsDialog({
   workspaceSlug,
   channelId,
   initialValues,
+  isWaiting = false,
   openRef,
 }: ChannelSettingsDialogProps) {
   const t = useTranslations('channel.settings');
   const tCommon = useTranslations('common');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const fieldError = useChannelFieldError();
   const [isOpen, setIsOpen] = useState(false);
@@ -49,11 +56,14 @@ export function ChannelSettingsDialog({
     setError,
     getValues,
     reset,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<ChannelFormValues>({
     resolver: zodResolver(channelFormSchema),
     defaultValues: initialValues,
   });
+
+  const untypedClass = (field: keyof ChannelFormValues) =>
+    isWaiting && !dirtyFields[field] ? 'invisible' : undefined;
 
   const close = () => {
     setIsOpen(false);
@@ -80,7 +90,7 @@ export function ChannelSettingsDialog({
 
   const onSubmit = handleSubmit(
     async (values) => {
-      if (update.isPending) return;
+      if (update.isPending || isWaiting) return;
       const requestSession = dialogSessionRef.current;
       setErrorShownOnField(false);
       try {
@@ -138,12 +148,14 @@ export function ChannelSettingsDialog({
             ? {
                 label: t('archive.confirm'),
                 palette: 'danger',
+                disabled: isWaiting,
                 onClick: () => {
                   void handleArchive();
                 },
               }
             : {
                 label: tCommon('actions.save'),
+                disabled: isWaiting,
                 onClick: () => {
                   void onSubmit();
                 },
@@ -166,6 +178,11 @@ export function ChannelSettingsDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {isWaiting ? (
+            <Typography role="status" color="text-secondary">
+              {tComposer('sendWaitsForPage')}
+            </Typography>
+          ) : null}
           {forbidden ? (
             <Alert
               palette="danger"
@@ -193,10 +210,14 @@ export function ChannelSettingsDialog({
               className="flex flex-col gap-5"
             >
               <Field label={t('nameLabel')} error={fieldError(errors.name)}>
-                <Input {...register('name')} />
+                <Input {...register('name')} className={untypedClass('name')} />
               </Field>
               <Field label={t('descriptionLabel')} error={fieldError(errors.description)}>
-                <Textarea rows={3} {...register('description')} />
+                <Textarea
+                  rows={3}
+                  {...register('description')}
+                  className={untypedClass('description')}
+                />
               </Field>
               <Button
                 type="button"

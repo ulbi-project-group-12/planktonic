@@ -32,6 +32,8 @@ interface CallSummaryProps {
   channelId: string;
   /** Archived channels take no messages. */
   disabled?: boolean;
+  /** The channel is not confirmed since a reconnect (UL-1120): the text stays and is not sent. */
+  isWaiting?: boolean;
   /** Called after a summary is handed to the send queue, so the feed follows it. */
   onSend?: () => void;
   /** Tests pass their own voice store; the app uses the tab's one. */
@@ -44,9 +46,16 @@ interface CallSummaryProps {
  * same mutation, so a retry from the failed row never duplicates it. "Create task from message"
  * then works on it like on any message.
  */
-export function CallSummary({ channelId, disabled = false, onSend, voiceStore }: CallSummaryProps) {
+export function CallSummary({
+  channelId,
+  disabled = false,
+  isWaiting = false,
+  onSend,
+  voiceStore,
+}: CallSummaryProps) {
   const t = useTranslations('channel.voice.summary');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const inCall = useIsInVoiceCall(channelId, voiceStore);
   const joining = useIsJoiningVoiceCall(channelId, voiceStore);
   const send = useSendMessage();
@@ -95,7 +104,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
 
   const onSubmit = handleSubmit(({ text }) => {
     // A second click during the close animation must not validate the already emptied form.
-    if (!open || disabled) return;
+    if (!open || disabled || isWaiting) return;
     const clientMsgId = uuidv7();
     const body = callSummaryBody(marker, text);
     // As in the composer: the optimistic row appears in the same commit that closes the form.
@@ -151,7 +160,11 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}
       <Modal isShown={open} onClose={hide} title={t('title')} size="m">
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-          <Field label={t('label')} hint={disabled ? t('archived') : t('hint')} error={error}>
+          <Field
+            label={t('label')}
+            hint={disabled ? t('archived') : isWaiting ? tComposer('sendWaitsForPage') : t('hint')}
+            error={error}
+          >
             <Textarea
               placeholder={t('placeholder')}
               rows={6}
@@ -167,7 +180,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
             <Button type="button" variant="secondary" onClick={discard}>
               {tCommon('cancel')}
             </Button>
-            <Button type="submit" disabled={disabled}>
+            <Button type="submit" disabled={disabled || isWaiting}>
               {t('submit')}
             </Button>
           </div>

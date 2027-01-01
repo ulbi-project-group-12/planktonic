@@ -87,6 +87,34 @@ describe('ChannelSettingsDialog', () => {
     expect(await screen.findByText('Enter a channel name')).toBeInTheDocument();
   });
 
+  it('keeps what was typed and hides the rest while the channel is not confirmed (UL-1120)', async () => {
+    const user = userEvent.setup();
+    const settings = (isWaiting: boolean) => (
+      <SettingsFromMenu
+        workspaceSlug={SLUG}
+        channelId="0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f"
+        initialValues={{ name: 'general', description: 'Old description' }}
+        isWaiting={isWaiting}
+      />
+    );
+    const { rerender } = renderWithApi(settings(false));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const name = await screen.findByRole('textbox', { name: /Name/i });
+    const description = screen.getByRole('textbox', { name: /Description/i });
+    await user.type(name, ' talk');
+
+    rerender(settings(true));
+    expect(name).toHaveValue('general talk');
+    expect(name.closest('.invisible')).toBeNull();
+    expect(description.closest('.invisible')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    rerender(settings(false));
+    expect(description.closest('.invisible')).toBeNull();
+    expect(name).toHaveValue('general talk');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('submits a PATCH and closes the dialog on success', async () => {
     const channel = await postChannel({ name: 'patch-me' });
     const user = userEvent.setup();
