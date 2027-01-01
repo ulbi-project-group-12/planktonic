@@ -14,6 +14,8 @@ export {
   DecisionResponseSchema,
   type DecisionSourceMessage,
   DecisionSourceMessageSchema,
+  type DecisionSourceThread,
+  DecisionSourceThreadSchema,
   type DecisionStatus,
   DecisionStatusSchema,
   DecisionSupersedeReasonSchema,

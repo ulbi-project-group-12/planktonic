@@ -20,11 +20,18 @@ const row = (n: number, sourced = true): DecisionRow => ({
   status: 'ACCEPTED',
   createdAt: new Date('2026-12-10T10:00:00.000Z'),
   sourceMessageId: sourced ? uuid(100 + n) : null,
+  sourceThreadRootId: null,
   project: { key: 'WEB' },
   author: { id: USER, name: 'Ann' },
   supersedes: null,
   supersedeReason: null,
   supersededBy: null,
+});
+
+/** The same, saved from the thread of that message (UL-378). */
+const threadRow = (n: number): DecisionRow => ({
+  ...row(n, false),
+  sourceThreadRootId: uuid(100 + n),
 });
 
 const source = (n: number, channelId: string, deletedAt: Date | null = null) => ({
@@ -102,6 +109,94 @@ describe('the source of a decision (UL-873)', () => {
   });
 });
 
+describe('the source thread of a decision (UL-378)', () => {
+  const hidden = { rootId: null, channelId: null, deleted: false, channelReadable: false };
+  const deletedAt = new Date('2026-12-11T10:00:00.000Z');
+
+  it('shows the thread to those who read its channel, and that its root was deleted', async () => {
+    const { service, repository } = setup(
+      [threadRow(21), threadRow(22), row(23)],
+      [source(21, OPEN), source(22, OPEN, deletedAt), source(23, OPEN)],
+    );
+    const list = await service.listDecisions('team', 'WEB', USER);
+
+    const open = { channelId: OPEN, deleted: false, channelReadable: true };
+    expect(list.map(({ sourceMessage, sourceThread }) => [sourceMessage, sourceThread])).toEqual([
+      [null, { ...open, rootId: uuid(121) }],
+      [null, { ...open, rootId: uuid(122), deleted: true }],
+      [{ ...open, messageId: uuid(123) }, null],
+    ]);
+    expect(repository.findSourceMessages.mock.calls).toEqual([[[uuid(121), uuid(122), uuid(123)]]]);
+  });
+
+  it('gives the others the same bytes whether the root was deleted or not', async () => {
+    const answers = await Promise.all(
+      [null, deletedAt].map(async (at) => {
+        const { service } = setup([threadRow(21)], [source(21, SECRET, at)]);
+        const list = await service.listDecisions('team', 'WEB', USER);
+        const one = await service.getDecision('team', 'WEB', uuid(21), USER);
+        expect(one.sourceThread).toEqual(hidden);
+        return JSON.stringify([list, one]);
+      }),
+    );
+    expect(answers[0]).toBe(answers[1]);
+    for (const id of [SECRET, uuid(121)]) expect(answers[0]).not.toContain(id);
+  });
+});
+
+describe('saving a thread (UL-378)', () => {
+  function setupSave(root: object | null, canReadChannel = true) {
+    const base = setup([], []);
+    const createDecision = vi.fn().mockResolvedValue(threadRow(21));
+    Object.assign(base.repository, {
+      createDecision,
+      findMessageForSource: vi.fn().mockResolvedValue(
+        root && {
+          ...source(21, OPEN),
+          parentId: null,
+          channel: { workspaceId: WORKSPACE, projectId: PROJECT },
+          ...root,
+        },
+      ),
+    });
+    base.access.can.mockImplementation((_user, permission) =>
+      Promise.resolve(permission !== 'channel.read' || canReadChannel),
+    );
+    const input = { title: 'Decision 21', body: 'why', sourceThreadRootId: uuid(121) };
+    const save = () => base.service.createDecision('team', 'WEB', input, USER);
+    return { save, createDecision };
+  }
+
+  it('answers with the thread', async () => {
+    const { save } = setupSave({});
+    await expect(save()).resolves.toMatchObject({
+      sourceMessage: null,
+      sourceThread: {
+        rootId: uuid(121),
+        channelId: OPEN,
+        deleted: false,
+        channelReadable: true,
+      },
+    });
+  });
+
+  it.each([
+    ['an unknown id', null, true],
+    ['a reply', { parentId: uuid(120) }, true],
+    ['a deleted root', { deletedAt: new Date() }, true],
+    ['a DM', { channel: { workspaceId: WORKSPACE, projectId: null } }, true],
+    ['another project', { channel: { workspaceId: WORKSPACE, projectId: uuid(4) } }, true],
+    ['a closed channel', {}, false],
+  ])('refuses %s in the same words', async (_name, root, canReadChannel) => {
+    const { save, createDecision } = setupSave(root, canReadChannel);
+    await expect(save()).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'decision.source_message_forbidden' },
+    });
+    expect(createDecision).not.toHaveBeenCalled();
+  });
+});
+
 describe('a repeated save (UL-1037)', () => {
   const KEY = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
   const stored = row(21);
@@ -142,6 +237,16 @@ describe('a repeated save (UL-1037)', () => {
     expect(createDecision).not.toHaveBeenCalled();
   });
 
+  it('returns a stored decision of a thread', async () => {
+    const { save, createDecision } = setupSave([threadRow(21)], () => Promise.reject(violation));
+    const answer = await save({
+      sourceMessageId: undefined,
+      sourceThreadRootId: uuid(121).toUpperCase(),
+    });
+    expect(answer).toMatchObject({ id: stored.id, sourceThread: { rootId: uuid(121) } });
+    expect(createDecision).not.toHaveBeenCalled();
+  });
+
   it('returns the decision of a copy that won the insert', async () => {
     const { save } = setupSave([null, stored], () => Promise.reject(violation));
     await expect(save()).resolves.toMatchObject({ id: stored.id });
@@ -161,6 +266,13 @@ describe('a repeated save (UL-1037)', () => {
     ['title', { title: 'Another' }, stored],
     ['description', { body: 'another reason' }, stored],
     ['source', { sourceMessageId: uuid(122) }, stored],
+    [
+      'kind of source, the thread of the message',
+      { sourceMessageId: null, sourceThreadRootId: uuid(121) },
+      stored,
+    ],
+    ['kind of source, the message of the thread', {}, threadRow(21)],
+    ['thread', { sourceMessageId: null, sourceThreadRootId: uuid(122) }, threadRow(21)],
     ['project', {}, { ...stored, projectId: uuid(4) }],
   ])('refuses the key with another %s', async (_name, change, earlier) => {
     const { save, createDecision } = setupSave([earlier], () => Promise.resolve(row(22)));

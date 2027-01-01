@@ -77,6 +77,8 @@ model Message {
   threadTasks     Task[]         @relation("TaskThreadRoot")
   /// Decisions saved from this message (UL-377).
   sourceDecisions Decision[]     @relation("DecisionSourceMessage")
+  /// Decisions saved from the thread of this message (UL-378).
+  threadDecisions Decision[]     @relation("DecisionSourceThread")
   /// Files sent with the message (UL-263).
   attachments     Attachment[]
   /// The people this message mentions (UL-234).

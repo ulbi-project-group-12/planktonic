@@ -25344,7 +25344,7 @@ export const getDecisionCreateUrl = (slug: string, key: string) => {
 };
 
 /**
- * @summary Save a message as a decision of the project
+ * @summary Save a message or a thread as a decision of the project
  */
 export const decisionCreate = async (
   slug: string,
@@ -25434,7 +25434,7 @@ export type DecisionCreateMutationVariables = {
   data: DecisionCreateBody;
 };
 
-/** @summary Save a message as a decision of the project */
+/** @summary Save a message or a thread as a decision of the project */
 export const useDecisionCreate = <
   TError = ErrorType<
     | DecisionCreate400

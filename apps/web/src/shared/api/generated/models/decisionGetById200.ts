@@ -6,6 +6,7 @@
  */
 import type { DecisionGetById200Author } from './decisionGetById200Author';
 import type { DecisionGetById200SourceMessage } from './decisionGetById200SourceMessage';
+import type { DecisionGetById200SourceThread } from './decisionGetById200SourceThread';
 import type { DecisionGetById200Status } from './decisionGetById200Status';
 import type { DecisionGetById200SupersededBy } from './decisionGetById200SupersededBy';
 import type { DecisionGetById200Supersedes } from './decisionGetById200Supersedes';
@@ -22,6 +23,8 @@ export type DecisionGetById200 = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionGetById200SourceMessage;
+  /** @nullable */
+  sourceThread: DecisionGetById200SourceThread;
   /** @nullable */
   supersedes: DecisionGetById200Supersedes;
   /** @nullable */

@@ -6,6 +6,7 @@
  */
 import type { DecisionList200ItemAuthor } from './decisionList200ItemAuthor';
 import type { DecisionList200ItemSourceMessage } from './decisionList200ItemSourceMessage';
+import type { DecisionList200ItemSourceThread } from './decisionList200ItemSourceThread';
 import type { DecisionList200ItemStatus } from './decisionList200ItemStatus';
 import type { DecisionList200ItemSupersededBy } from './decisionList200ItemSupersededBy';
 import type { DecisionList200ItemSupersedes } from './decisionList200ItemSupersedes';
@@ -22,6 +23,8 @@ export type DecisionList200Item = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionList200ItemSourceMessage;
+  /** @nullable */
+  sourceThread: DecisionList200ItemSourceThread;
   /** @nullable */
   supersedes: DecisionList200ItemSupersedes;
   /** @nullable */

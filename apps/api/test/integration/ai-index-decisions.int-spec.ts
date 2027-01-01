@@ -168,6 +168,23 @@ describe('a decision in the index (UL-392)', () => {
     ]);
   });
 
+  it('has nothing of the thread it was saved from (UL-378)', async () => {
+    const root = await send(f.publicChannelId, 'Let us talk about stores');
+    const response = await api('POST', '/decisions', {
+      title: 'Postgres',
+      body: 'We know it.',
+      sourceThreadRootId: root.id,
+    });
+    expect(response.status).toBe(201);
+
+    expect(await rebuild('ai.index.decision')).toEqual([
+      'Decision · Postgres · ACCEPTED\nWe know it.',
+    ]);
+    expect(await chunks('DECISION')).toEqual([
+      expect.objectContaining({ channelId: null, messageIds: [] }),
+    ]);
+  });
+
   it('says SUPERSEDED once it is replaced, next to the new one', async () => {
     const old = await createDecision('Postgres');
     await rebuild('ai.index.decision');

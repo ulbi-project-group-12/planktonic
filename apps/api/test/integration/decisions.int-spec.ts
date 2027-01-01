@@ -14,6 +14,7 @@ import {
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
+import { DecisionsRepository } from '../../src/modules/decisions/decisions.repository.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -97,6 +98,31 @@ async function addMessage(channelId: string, body: string) {
     },
   });
 }
+
+/** A reply of a thread (UL-242): numbered in its thread, outside the channel feed. */
+async function addReply(root: { id: string; channelId: string }, body: string) {
+  const { replyCount } = await stand.prisma.message.update({
+    where: { id: root.id },
+    data: { replyCount: { increment: 1 }, lastReplyAt: new Date() },
+  });
+  return stand.prisma.message.create({
+    data: {
+      channelId: root.channelId,
+      authorId: DEFAULT_AUTHOR_ID,
+      clientMsgId: randomUUID(),
+      body,
+      bodyText: body,
+      parentId: root.id,
+      threadSeq: replyCount,
+    },
+  });
+}
+
+const softDelete = (id: string) =>
+  stand.prisma.message.update({
+    where: { id },
+    data: { deletedAt: new Date(), body: '', bodyText: '' },
+  });
 
 async function addMember(workspaceId: string, projectId: string | null, userId: string) {
   await stand.prisma.workspaceMember.create({ data: { workspaceId, userId, role: 'MEMBER' } });
@@ -409,6 +435,215 @@ describe('decisions (UL-377)', () => {
       expect(DecisionResponseSchema.parse(JSON.parse(raw)).sourceMessage).toEqual(hidden);
       expect(raw).not.toContain(message.id);
       expect(raw).not.toContain(channel.id);
+    });
+  });
+
+  describe('a decision from a thread (UL-378)', () => {
+    const hidden = { rootId: null, channelId: null, deleted: false, channelReadable: false };
+    const text = { title: 'Decided', body: 'Context survives' };
+
+    /** A decision saved from a thread of a channel that `member`, who is in the project, is not in. */
+    async function threadFixture(type: 'PUBLIC' | 'PRIVATE') {
+      const { workspace, web, ops } = await fixture();
+      const members = type === 'PRIVATE' ? [DEFAULT_AUTHOR_ID] : [];
+      const channel = await addChannel(workspace.id, web.id, type, 'talks', members);
+      const root = await addMessage(channel.id, 'which database, root text');
+      const reply = await addReply(root, 'the one we know, reply text');
+      const input = { ...text, sourceThreadRootId: root.id, clientRequestId: randomUUID() };
+      const save = async (change: object = {}) => {
+        const response = await saveDecision(workspace.slug, { ...input, ...change });
+        return { status: response.status, body: await response.json() };
+      };
+      const first = await save();
+      expect(first.status).toBe(201);
+      const decision = DecisionResponseSchema.parse(first.body);
+      const member = await createUser('Member');
+      await addMember(workspace.id, web.id, member.id);
+      const open = {
+        rootId: root.id,
+        channelId: channel.id,
+        deleted: false,
+        channelReadable: true,
+      };
+      /** The full bodies of both routes, and the source they agree on. */
+      const read = async (userId = DEFAULT_AUTHOR_ID) => {
+        const list = await (await listDecisions(workspace.slug, userId)).text();
+        const one = await (await getDecision(workspace.slug, decision.id, userId)).text();
+        const parsed = DecisionResponseSchema.parse(JSON.parse(one));
+        expect(ListDecisionsResponseSchema.parse(JSON.parse(list))).toEqual([parsed]);
+        expect(parsed).toMatchObject({ ...text, sourceMessage: null });
+        return { source: parsed.sourceThread, raw: list + one };
+      };
+      /** Nothing of the discussion is in `raw`. */
+      const expectNothingOf = (raw: string) => {
+        for (const secret of [channel.id, root.id, reply.id, 'talks', 'root text', 'reply text']) {
+          expect(raw).not.toContain(secret);
+        }
+      };
+      return {
+        workspace,
+        web,
+        ops,
+        channel,
+        root,
+        reply,
+        save,
+        decision,
+        member,
+        open,
+        read,
+        expectNothingOf,
+      };
+    }
+
+    it('saves a thread as a decision that refers to the whole of it', async () => {
+      const { decision, open, read, member } = await threadFixture('PUBLIC');
+      expect(decision).toMatchObject({ ...text, sourceMessage: null, sourceThread: open });
+      expect((await read()).source).toEqual(open);
+      expect((await read(member.id)).source).toEqual(open);
+    });
+
+    it('keeps the decision when the root is deleted, and a deleted reply changes nothing', async () => {
+      const { root, reply, open, read } = await threadFixture('PUBLIC');
+      const before = await read();
+      await softDelete(reply.id);
+      expect(await read()).toEqual(before);
+      await softDelete(root.id);
+      expect((await read()).source).toEqual({ ...open, deleted: true });
+    });
+
+    it('gives a project member outside the channel nothing of the thread, not even its deletion', async () => {
+      const { root, reply, member, read, expectNothingOf } = await threadFixture('PRIVATE');
+      const before = await read(member.id);
+      expect(before.source).toEqual(hidden);
+      expectNothingOf(before.raw);
+
+      await softDelete(reply.id);
+      expect((await read(member.id)).raw).toBe(before.raw);
+      await softDelete(root.id);
+      expect((await read(member.id)).raw).toBe(before.raw);
+      expect((await read()).source).toMatchObject({ rootId: root.id, deleted: true });
+    });
+
+    it('decides at every read: who leaves the channel loses the thread', async () => {
+      const { channel, member, open, read, expectNothingOf } = await threadFixture('PRIVATE');
+      const key = { channelId: channel.id, userId: member.id };
+      await stand.prisma.channelMember.create({ data: { ...key, role: 'MEMBER' } });
+      expect((await read(member.id)).source).toEqual(open);
+      await stand.prisma.channelMember.deleteMany({ where: key });
+      const after = await read(member.id);
+      expect(after.source).toEqual(hidden);
+      expectNothingOf(after.raw);
+    });
+
+    it('hides the thread once its channel becomes private, also in the answer to a repeat', async () => {
+      const { channel, decision, member, open, read, save, expectNothingOf } =
+        await threadFixture('PUBLIC');
+      expect((await read(member.id)).source).toEqual(open);
+      // Nobody has joined it: the author cannot read it either.
+      await stand.prisma.channel.update({ where: { id: channel.id }, data: { type: 'PRIVATE' } });
+      for (const userId of [member.id, DEFAULT_AUTHOR_ID]) {
+        const after = await read(userId);
+        expect(after.source).toEqual(hidden);
+        expectNothingOf(after.raw);
+      }
+      expect(await save()).toEqual({ status: 201, body: { ...decision, sourceThread: hidden } });
+    });
+
+    it('refuses a reply, a deleted root and a thread the author may not use, all the same', async () => {
+      const { workspace, web, ops, reply, save } = await threadFixture('PUBLIC');
+      const peer = await createUser('Peer');
+      await addMember(workspace.id, web.id, peer.id);
+      const rootIn = async (
+        projectId: string | null,
+        type: 'PUBLIC' | 'PRIVATE' | 'DM',
+        memberIds: string[] = [],
+      ) => {
+        const name = type === 'DM' ? null : `other-${randomUUID()}`;
+        const channel = await addChannel(workspace.id, projectId, type, name, memberIds);
+        const root = await addMessage(channel.id, 'a thread');
+        await addReply(root, 'an answer');
+        return root.id;
+      };
+      const deleted = await rootIn(web.id, 'PUBLIC');
+      await softDelete(deleted);
+      const roots = [
+        '019b0000-0000-7000-8000-000000000000',
+        reply.id,
+        deleted,
+        await rootIn(null, 'DM', [DEFAULT_AUTHOR_ID, peer.id]),
+        await rootIn(ops.id, 'PUBLIC'),
+        await rootIn(web.id, 'PRIVATE', [peer.id]),
+      ];
+      const refusals = [];
+      for (const sourceThreadRootId of roots) {
+        refusals.push(await save({ sourceThreadRootId, clientRequestId: randomUUID() }));
+      }
+      expect(HttpErrorResponse.parse(refusals[0]?.body).code).toBe(
+        'decision.source_message_forbidden',
+      );
+      for (const refusal of refusals) expect(refusal).toEqual({ ...refusals[0], status: 403 });
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('stores nothing when the root is deleted after the check, before the insert', async () => {
+      const { workspace, web, root } = await threadFixture('PUBLIC');
+      await softDelete(root.id);
+      const saved = await stand.apps[0]!.get(DecisionsRepository).createDecision(
+        workspace.id,
+        web.id,
+        { ...text, sourceThreadRootId: root.id },
+        DEFAULT_AUTHOR_ID,
+        () => true,
+      );
+      expect(saved).toBe('source_gone');
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('keeps the root from a hard delete', async () => {
+      const { root, reply } = await threadFixture('PUBLIC');
+      await stand.prisma.message.delete({ where: { id: reply.id } });
+      await expect(stand.prisma.message.delete({ where: { id: root.id } })).rejects.toThrow(
+        'decisions_source_thread_root_id_fkey',
+      );
+    });
+
+    it('takes exactly one source, and so does the database', async () => {
+      const { web, root, save } = await threadFixture('PUBLIC');
+      expect((await save({ sourceMessageId: root.id })).status).toBe(400);
+      expect((await save({ sourceThreadRootId: null })).status).toBe(400);
+      const both = { sourceMessageId: root.id, sourceThreadRootId: root.id };
+      await expect(
+        stand.prisma.decision.create({
+          data: { ...text, ...both, projectId: web.id, authorId: DEFAULT_AUTHOR_ID },
+        }),
+      ).rejects.toThrow('decisions_one_source_check');
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('makes one decision of a repeat, and not the same of the message and of its thread', async () => {
+      const { channel, root, decision, save } = await threadFixture('PUBLIC');
+      const again = await save({
+        sourceThreadRootId: root.id.toUpperCase(),
+        sourceMessageId: null,
+      });
+      expect(again).toEqual({ status: 201, body: decision });
+      const other = await addMessage(channel.id, 'another thread');
+      for (const source of [
+        { sourceThreadRootId: null, sourceMessageId: root.id },
+        { sourceThreadRootId: other.id },
+      ]) {
+        const { status, body } = await save(source);
+        expect(status).toBe(409);
+        expect(HttpErrorResponse.parse(body).code).toBe('decision.client_request_id_reused');
+      }
+      expect(await stand.prisma.decision.count()).toBe(1);
+
+      await softDelete(root.id);
+      expect(await save()).toEqual({
+        status: 201,
+        body: { ...decision, sourceThread: { ...decision.sourceThread, deleted: true } },
+      });
     });
   });
 
