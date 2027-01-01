@@ -99,6 +99,7 @@ describe('the tasks of a decision (UL-380)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('shows each linked task with its status and a link to it', async () => {
@@ -360,6 +361,61 @@ describe('the tasks of a decision (UL-380)', () => {
     // Both blocks say so: the current one, and the replaced one that had tasks.
     await waitFor(() => {
       expect(screen.getAllByText('Couldn’t check the linked tasks.')).toHaveLength(2);
+    });
+  });
+
+  it('leaves the focus on the heading when Retry goes', async () => {
+    serve([FIRST]);
+    const { user, queryClient } = open();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
+    await act(async () => {
+      doubtDecisionLinks(queryClient);
+      await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+    const block = screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' });
+    const retry = await within(block).findByRole('button', { name: 'Retry' });
+
+    retry.focus();
+    await user.keyboard('{Enter}');
+
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    expect(within(block).getByRole('heading', { name: 'Tasks' })).toHaveFocus();
+  });
+
+  it('measures the list again when its size changes without a render', async () => {
+    const watched: { resize: () => void; list: Element }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        resize: () => void;
+        constructor(resize: () => void) {
+          this.resize = resize;
+        }
+        observe(list: Element) {
+          watched.push({ resize: this.resize, list });
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    serve([FIRST]);
+    const { queryClient } = open();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    const { list, resize } = watched.findLast(({ list }) => list.querySelector('ul'))!;
+    // A narrower window wraps the rows.
+    Object.defineProperty(list, 'offsetHeight', { configurable: true, value: 120 });
+    act(resize);
+    Object.defineProperty(list, 'offsetHeight', { configurable: true, value: 0 });
+    server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
+
+    await act(async () => {
+      doubtDecisionLinks(queryClient);
+      await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+
+    await waitFor(() => {
+      expect(list).toHaveStyle({ minHeight: '120px' });
     });
   });
 

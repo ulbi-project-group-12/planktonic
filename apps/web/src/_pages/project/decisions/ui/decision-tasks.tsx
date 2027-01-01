@@ -72,7 +72,18 @@ export function DecisionTasks({
     const list = listRef.current;
     if (!list) return;
     list.style.minHeight = state === 'shown' ? '' : `${String(heightRef.current)}px`;
-    if (state === 'shown') heightRef.current = list.offsetHeight;
+    if (state !== 'shown') return;
+    const measure = () => {
+      heightRef.current = list.offsetHeight;
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return; // jsdom
+    // A narrower window or a late font changes it without a render.
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => {
+      observer.disconnect();
+    };
   });
   const change = useDecisionTaskChange(workspaceSlug, projectKey, {
     onDone: ({ change: kind, taskKey }) => {
@@ -224,6 +235,8 @@ export function DecisionTasks({
                 size="s"
                 className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere"
                 onClick={() => {
+                  // The button leaves while the read is on its way.
+                  headingRef.current?.focus();
                   void queryClient.refetchQueries({
                     queryKey: decisionKeys.list(workspaceSlug, projectKey),
                   });
