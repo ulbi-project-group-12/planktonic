@@ -14,7 +14,10 @@ import {
   telegramJobId,
   telegramJobOptions,
 } from './delivery.js';
-import { NotificationDeliveryRepository } from './notification-delivery.repository.js';
+import {
+  NotificationDeliveryRepository,
+  type OverdueDelivery,
+} from './notification-delivery.repository.js';
 
 /**
  * When the `telegram.send` jobs run (UL-358). A message held by quiet time is a delayed job, and the
@@ -56,7 +59,7 @@ export class DeliveryScheduleService {
         now,
       )) {
         if (held) await this.move(notificationId, sendAfter);
-        else await this.wakeSleeper(notificationId);
+        else await this.wakeSleeper({ notificationId, sendAfter });
       }
       // Of two of these at once the one with older settings may have been the last to move a job.
       const latest = await this.deliveries.findQuietSettings(userId);
@@ -102,13 +105,14 @@ export class DeliveryScheduleService {
 
   /**
    * For a row whose time has come: wakes its job if that still sleeps until an older end of quiet time.
-   * One between two tries is left alone. True when it was woken.
+   * One between two tries is left alone, and so is one that waits for its place in the chat (UL-357):
+   * its last run began when the row was due already, and quiet time always names a later moment than
+   * the run it ends. True when it was woken.
    */
-  async wakeSleeper(notificationId: string): Promise<boolean> {
+  async wakeSleeper({ notificationId, sendAfter }: OverdueDelivery): Promise<boolean> {
     const job = await this.sends.getJob(telegramJobId(notificationId));
-    if (job === undefined || job.delay <= LONGEST_BACKOFF_MS || !(await job.isDelayed())) {
-      return false;
-    }
+    if (job === undefined || job.delay <= LONGEST_BACKOFF_MS) return false;
+    if ((job.processedOn ?? 0) > sendAfter.getTime() || !(await job.isDelayed())) return false;
     await this.move(notificationId, new Date());
     return true;
   }

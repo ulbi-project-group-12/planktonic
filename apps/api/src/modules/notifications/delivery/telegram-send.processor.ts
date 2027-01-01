@@ -1,10 +1,12 @@
 import { Processor } from '@nestjs/bullmq';
-import { DelayedError, type Job } from 'bullmq';
+import { DelayedError, type Job, RateLimitError } from 'bullmq';
 import { QUEUES } from '../../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../../core/queue/queue-processor.js';
+import { TelegramLinkService } from '../../telegram/telegram-link.service.js';
 import { TelegramSender } from '../../telegram/telegram-sender.js';
 import {
   DELIVERY_MAX_AGE_MS,
+  HELD_SPACING_MS,
   planSend,
   type QuietSettings,
   type SkipReason,
@@ -14,11 +16,13 @@ import {
 import { DeliveryScheduleService } from './delivery-schedule.service.js';
 import { NotificationDeliveryRepository } from './notification-delivery.repository.js';
 import { TelegramMessageService } from './telegram-message.service.js';
+import { TELEGRAM_LIMITER, TelegramPace } from './telegram-pace.js';
 
 /** How often one run starts over because something changed right before the claim. */
 const MAX_PASSES = 5;
 
-export type TelegramSendResult = 'sent' | 'skipped' | 'done' | 'unknown_outcome' | 'gave_up';
+export type TelegramSendResult =
+  'sent' | 'skipped' | 'done' | 'unknown_outcome' | 'gave_up' | 'rejected';
 
 /**
  * The `telegram.send` queue (UL-356): one Telegram message for one notification, at most.
@@ -31,16 +35,22 @@ export type TelegramSendResult = 'sent' | 'skipped' | 'done' | 'unknown_outcome'
  * In quiet time the job goes back to sleep without spending a try (UL-358). That is decided on settings
  * the claim compares again, so a "do not disturb" switched on in between keeps the message in.
  *
- * Only a call that surely delivered nothing is tried again. A provider of `WorkerModule` only.
+ * Every call needs a turn of `TelegramPace`, which all workers share (UL-357). Without one the job goes
+ * back to the queue, unclaimed and without spending a try, and the next run decides everything again. So
+ * a message that waited is not sent in quiet time, nor after its day.
+ *
+ * Only a call that surely delivered nothing is tried again, and none to a chat that is closed to the bot:
+ * that link is removed. A provider of `WorkerModule` only.
  */
-// One at a time: the pace Telegram allows is the matter of UL-357.
-@Processor(QUEUES.telegramSend, { concurrency: 1 })
+@Processor(QUEUES.telegramSend, { concurrency: 5, limiter: TELEGRAM_LIMITER })
 export class TelegramSendProcessor extends QueueProcessor {
   constructor(
     private readonly deliveries: NotificationDeliveryRepository,
     private readonly messages: TelegramMessageService,
     private readonly sender: TelegramSender,
     private readonly schedules: DeliveryScheduleService,
+    private readonly pace: TelegramPace,
+    private readonly links: TelegramLinkService,
   ) {
     super();
   }
@@ -58,7 +68,8 @@ export class TelegramSendProcessor extends QueueProcessor {
       return this.skip(notificationId, 'too_old');
     }
 
-    const { userId } = delivery;
+    const { userId, sendAfter } = delivery;
+    let turnIn: bigint | undefined;
     for (let pass = 0; pass < MAX_PASSES; pass += 1) {
       const quiet = await this.deliveries.findQuietSettings(userId);
       if (quiet === null) return 'done'; // The row went with the person.
@@ -68,11 +79,19 @@ export class TelegramSendProcessor extends QueueProcessor {
 
       const message = await this.messages.compose(notificationId);
       if ('skip' in message) return this.skip(notificationId, message.skip);
-      // The working day may have ended while the text was composed.
+      if (turnIn !== message.chatId) {
+        const turn = await this.pace.take(message.chatId);
+        // BullMQ puts the job back among the waiting ones and counts no try.
+        if (turn.kind === 'paused') throw new RateLimitError();
+        if (turn.kind === 'busy') return this.queueUp(job, token, userId, sendAfter, turn.ms);
+        turnIn = message.chatId;
+      }
+      // The working day may have ended meanwhile.
       if (planSend(quiet, new Date()).external === 'deferred') continue;
+      const startedAt = new Date();
       // Nothing between the claim and the call: what fails before the claim is safe to repeat.
       if (await this.deliveries.claim(notificationId, message.chatId, quiet)) {
-        return this.call(job, message);
+        return this.call(job, message, startedAt);
       }
       // Another worker's row, or something changed since: then the next pass finds out what.
       if ((await this.deliveries.find(notificationId))?.state !== 'PENDING') return 'done';
@@ -85,6 +104,7 @@ export class TelegramSendProcessor extends QueueProcessor {
   private async call(
     job: Job<TelegramSendJob, TelegramSendResult>,
     { chatId, text }: { chatId: bigint; text: string },
+    startedAt: Date,
   ): Promise<TelegramSendResult> {
     const { notificationId } = job.data;
     const outcome = await this.sender.send(chatId, text);
@@ -95,6 +115,29 @@ export class TelegramSendProcessor extends QueueProcessor {
         return 'sent';
       case 'unknown':
         return this.unknown(notificationId, outcome.reason);
+      case 'paused':
+        this.logger.warn(
+          `Telegram delivery ${notificationId}: the bot has to pause for ${String(outcome.ms)} ms`,
+        );
+        // The row first: a worker that dies in between leaves a message that is simply sent later.
+        try {
+          await this.deliveries.putBack(notificationId);
+        } finally {
+          await this.pace.pause(outcome.ms);
+        }
+        throw new RateLimitError();
+      case 'gone': {
+        // Not a link made since: the person may have come back while the call was open.
+        const unlinked = await this.links.unlinkChat(chatId, startedAt);
+        await this.deliveries.blocked(notificationId);
+        const link = unlinked ? 'unlinked' : 'the link had changed already';
+        this.logger.log(`Telegram delivery ${notificationId}, ${link}: ${outcome.reason}`);
+        return 'skipped';
+      }
+      case 'rejected':
+        await this.deliveries.rejected(notificationId);
+        this.logger.error(`Telegram delivery ${notificationId} rejected: ${outcome.reason}`);
+        return 'rejected';
       case 'refused':
         if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
           await this.deliveries.fail(notificationId, 'gave_up');
@@ -105,6 +148,24 @@ export class TelegramSendProcessor extends QueueProcessor {
         // BullMQ tries again. The message is ours: it is logged and kept in Redis.
         throw new Error(`Telegram did not take the message: ${outcome.reason}`);
     }
+  }
+
+  /**
+   * A message has just gone to this chat: sleeps for a place of its own behind the older ones that are
+   * due, so many of them do not all come back to find one free turn. The row keeps its time: this wait
+   * is lateness, and the age cap counts it.
+   */
+  private async queueUp(
+    job: Job<TelegramSendJob, TelegramSendResult>,
+    token: string | undefined,
+    userId: string,
+    sendAfter: Date,
+    busyMs: number,
+  ): Promise<never> {
+    const now = new Date();
+    const ahead = await this.deliveries.countAhead(job.data.notificationId, userId, sendAfter, now);
+    await job.moveToDelayed(now.getTime() + busyMs + ahead * HELD_SPACING_MS, token);
+    throw new DelayedError();
   }
 
   /** Sleeps until quiet time is over. The row first: the sweep and the age cap go by it. */

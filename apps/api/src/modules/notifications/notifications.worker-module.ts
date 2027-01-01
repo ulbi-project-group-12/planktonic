@@ -7,6 +7,7 @@ import { DeliveryScheduleService } from './delivery/delivery-schedule.service.js
 import { NotificationDeliveryProcessor } from './delivery/notification-delivery.processor.js';
 import { NotificationDeliveryRepository } from './delivery/notification-delivery.repository.js';
 import { TelegramMessageService } from './delivery/telegram-message.service.js';
+import { TelegramPace } from './delivery/telegram-pace.js';
 import { TelegramSendProcessor } from './delivery/telegram-send.processor.js';
 import { MentionNotificationProcessor } from './mention-notification.processor.js';
 import { NotificationCenterService } from './notification-center.service.js';
@@ -42,6 +43,7 @@ import { ThreadDigestRepository } from './thread-digest.repository.js';
     NotificationDeliveryRepository,
     TelegramMessageService,
     DeliveryScheduleService,
+    TelegramPace,
     NotificationDeliveryProcessor,
     TelegramSendProcessor,
   ],

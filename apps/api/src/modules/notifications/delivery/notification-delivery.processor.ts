@@ -117,10 +117,11 @@ export class NotificationDeliveryProcessor
     const interrupted = await this.deliveries.failInterrupted(DELIVERY_SWEEP_GRACE_MS);
     const old = await this.deliveries.giveUpOld(DELIVERY_MAX_AGE_MS);
     let queued = 0;
-    for await (const { notificationId } of this.overdue()) {
+    for await (const row of this.overdue()) {
+      const { notificationId } = row;
       // The job is the proof, never the age: one between two tries or in a long queue is alive.
       const state = await this.sends.getJobState(telegramJobId(notificationId));
-      if (state === 'delayed' && (await this.schedules.wakeSleeper(notificationId))) queued += 1;
+      if (state === 'delayed' && (await this.schedules.wakeSleeper(row))) queued += 1;
       if (!LOST_STATES.has(state)) continue;
       // A finished job keeps its id, and `add` would do nothing. Should another worker have queued it
       // again meanwhile, this takes that job and adds its own: one job either way.

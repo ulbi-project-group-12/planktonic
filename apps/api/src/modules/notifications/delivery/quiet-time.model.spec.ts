@@ -6,10 +6,14 @@
 //   - one notification gives at most one message, and a call that may have delivered is never repeated;
 //   - nothing is lost: a message ends SENT unless a reason of UL-356 says otherwise;
 //   - without a death nothing sleeps longer than the settings of now ask.
+// And of the pace and the answers of Telegram (UL-357):
+//   - no call while the bot is paused, two calls to one chat are a step apart, none is made a day late;
+//   - a 429 spends no try, a chat that is closed to the bot is not asked again, a newer link stays.
 // The SQL itself is checked in test/integration/telegram-quiet-time.int-spec.ts.
 import { Logger } from '@nestjs/common';
-import { DelayedError, type Job, type Queue } from 'bullmq';
+import { DelayedError, type Job, type Queue, RateLimitError } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TelegramLinkService } from '../../telegram/telegram-link.service.js';
 import type { TelegramSendOutcome, TelegramSender } from '../../telegram/telegram-sender.js';
 import type { DeliveryPlan } from '../quiet-time.js';
 import { DeliveryScheduleService } from './delivery-schedule.service.js';
@@ -29,6 +33,7 @@ import {
 } from './notification-delivery.processor.js';
 import type { NotificationDeliveryRepository } from './notification-delivery.repository.js';
 import type { TelegramMessageService } from './telegram-message.service.js';
+import { CHAT_STEP_MS, type TelegramPace, type TelegramTurn } from './telegram-pace.js';
 import { TelegramSendProcessor, type TelegramSendResult } from './telegram-send.processor.js';
 
 const MINUTE = 60_000;
@@ -63,6 +68,8 @@ interface ModelJob {
   /** As BullMQ keeps it: how long the job was put to sleep for, not until when. */
   delay: number;
   attemptsMade: number;
+  /** When its last run began. */
+  processedOn?: number;
 }
 /** One running processor. `dead`: its worker is gone and none of its steps happens any more. */
 interface Actor {
@@ -98,6 +105,21 @@ class World {
   blipChance = 0.3;
   /** What Telegram answers in the last part of a story: it takes everything. */
   calm = false;
+  /** The person's chat, and whether they blocked the bot. */
+  linkedAt: number | null = START - HOUR;
+  blocked = false;
+  blocks = 0;
+  /** Until when Telegram refuses everything, and what Redis knows of it. */
+  floodUntil = 0;
+  pausedUntil = 0;
+  queueLimitedUntil = 0;
+  chatFreeAt = 0;
+  lastClaim = -Infinity;
+  /** When Redis lost its jobs, with the turns it had given. */
+  forgotAt = 0;
+  floods = 0;
+  longFlood = false;
+  waitedInChat = 0;
 
   constructor(seed: number) {
     this.random = random(seed);
@@ -174,7 +196,11 @@ class World {
           type: 'mention',
           readAt: this.rows.get(id)?.read ? new Date() : null,
           createdAt: new Date(this.created.find((event) => event.id === id)!.at),
-          user: { telegramChatId: 1n, deactivatedAt: null, ...this.settings },
+          user: {
+            telegramChatId: this.linkedAt === null ? null : 1n,
+            deactivatedAt: null,
+            ...this.settings,
+          },
         })),
       open: async (id: string, _user: string, { external, sendAt }: DeliveryPlan) => {
         const created = await at(() => {
@@ -230,12 +256,33 @@ class World {
         at(() => {
           const row = waiting(id);
           if (row === undefined || row.read || !sameSettings(quiet, this.settings)) return false;
+          if (this.linkedAt === null) return false;
+          const now = Date.now();
+          const knows = now > this.forgotAt;
+          if (now < this.pausedUntil) this.problems.push(`${id.slice(-2)} left during a pause`);
+          if (knows && now - this.lastClaim < CHAT_STEP_MS)
+            this.problems.push(`${id.slice(-2)} too close`);
+          if (past(row, DELIVERY_MAX_AGE_MS)) this.problems.push(`${id.slice(-2)} left a day late`);
+          this.lastClaim = now;
           return end(id, () => true, 'SENDING', null);
         }),
       skip: (id: string, reason: string) =>
         at(() => end(id, (row) => row.state === 'PENDING', 'SKIPPED', reason)),
       sent: (id: string) => at(() => end(id, open, 'SENT', null)),
       putBack: (id: string) => at(() => end(id, open, 'PENDING', null)),
+      blocked: (id: string) => at(() => end(id, open, 'SKIPPED', 'blocked')),
+      rejected: (id: string) => at(() => end(id, open, 'FAILED', 'rejected')),
+      countAhead: (id: string, _user: string, sendAfter: Date, now: Date) =>
+        at(() => {
+          this.waitedInChat += 1;
+          const mine = sendAfter.getTime();
+          return [...this.rows.values()].filter(
+            (row) =>
+              row.state === 'PENDING' &&
+              row.sendAfter <= now.getTime() &&
+              (row.sendAfter < mine || (row.sendAfter === mine && row.id < id)),
+          ).length;
+        }),
       fail: (id: string, reason: string) =>
         at(() => end(id, (row) => row.state === 'SENDING', 'FAILED', reason)),
       failInterrupted: (ms: number) =>
@@ -293,6 +340,7 @@ class World {
           this.jobs.has(id)
             ? {
                 delay: this.jobs.get(id)!.delay,
+                processedOn: this.jobs.get(id)!.processedOn,
                 changeDelay: (delay: number) =>
                   at(() => {
                     const job = this.jobs.get(id);
@@ -313,25 +361,81 @@ class World {
     return { add: () => add('changed') } as unknown as Queue;
   }
 
+  /** What Telegram does with a call that is made now. */
+  answer(): TelegramSendOutcome['kind'] {
+    if (Date.now() < this.floodUntil) return 'paused';
+    if (this.blocked) return 'gone';
+    if (this.calm) return 'sent';
+    const kind = this.pick(['sent', 'sent', 'refused', 'refused', 'unknown', 'paused'] as const);
+    if (kind === 'paused') {
+      const seconds = this.pick([1, 3, 37, 90, 1_200, 7_200, 26 * 3_600]);
+      this.floods += 1;
+      this.longFlood ||= seconds * 1_000 > DELIVERY_MAX_AGE_MS;
+      this.floodUntil = Date.now() + seconds * 1_000;
+    }
+    return kind;
+  }
+
   /** Telegram: the message leaves when the call is made, whatever the worker hears of it. */
   sender(actor: Actor): TelegramSender {
-    const send = async (): Promise<TelegramSendOutcome> => {
+    const send = () => {
       const id = actor.jobId!.slice(3);
-      const kind = this.calm
-        ? ('sent' as const)
-        : this.pick(['sent', 'sent', 'refused', 'refused', 'unknown'] as const);
-      await this.step(actor, () => {
+      return this.step(actor, () => {
+        const kind = this.answer();
         this.say(`${actor.name}: call ${id.slice(-2)} → ${kind}`);
         const calls = this.calls.get(id) ?? [];
-        if (calls.some((earlier) => earlier !== 'refused')) {
+        if (calls.some((earlier) => earlier !== 'refused' && earlier !== 'paused')) {
           this.problems.push(`${id.slice(-2)} was sent twice`);
         }
         this.calls.set(id, [...calls, kind]);
         this.callTimes.push(Date.now());
+        return { kind, reason: 'model', ms: this.floodUntil - Date.now() };
       });
-      return { kind, reason: 'model' };
     };
     return { enabled: true, send } as unknown as TelegramSender;
+  }
+
+  /** `TelegramPace` and the limit it sets on the queue. */
+  pace(actor: Actor): TelegramPace {
+    const pace = {
+      take: () =>
+        this.step(actor, (): TelegramTurn => {
+          const now = Date.now();
+          if (now < this.pausedUntil) {
+            this.queueLimitedUntil = this.pausedUntil;
+            return { kind: 'paused' };
+          }
+          if (now < this.chatFreeAt) return { kind: 'busy', ms: this.chatFreeAt - now };
+          this.chatFreeAt = now + CHAT_STEP_MS;
+          return { kind: 'free' };
+        }),
+      pause: (ms: number) =>
+        this.step(actor, () => {
+          this.pausedUntil = Math.max(this.pausedUntil, Date.now() + ms);
+          this.queueLimitedUntil = this.pausedUntil;
+        }),
+    };
+    return pace as unknown as TelegramPace;
+  }
+
+  links(actor: Actor): TelegramLinkService {
+    const unlinkChat = (_chat: bigint, before: Date) =>
+      this.step(actor, () => {
+        if (this.linkedAt === null || this.linkedAt > before.getTime()) return false;
+        this.say(`${actor.name}: unlinked`);
+        this.linkedAt = null;
+        return true;
+      });
+    return { unlinkChat } as unknown as TelegramLinkService;
+  }
+
+  /** The person blocks the bot, or comes back; without a link they make one. */
+  block(): void {
+    this.blocked = !this.blocked;
+    if (this.blocked) this.blocks += 1;
+    // Nobody links a chat within the millisecond a send began in.
+    else this.linkedAt ??= Date.now() + 1;
+    this.say(this.blocked ? 'the bot is blocked' : 'the person is back');
   }
 
   start(name: string, run: (actor: Actor) => Promise<void>, jobId?: string): void {
@@ -372,6 +476,7 @@ class World {
   send(jobId: string): void {
     const job = this.jobs.get(jobId)!;
     job.state = 'active';
+    job.processedOn = Date.now();
     this.start(
       `send ${jobId.slice(-2)}`,
       async (actor) => {
@@ -385,13 +490,17 @@ class World {
           this.step(actor, () =>
             this.rows.get(jobId.slice(3))?.read
               ? { skip: 'read' as const }
-              : { chatId: 1n, text: 'x' },
+              : this.linkedAt === null
+                ? { skip: 'not_linked' as const }
+                : { chatId: 1n, text: 'x' },
           );
         const processor = new TelegramSendProcessor(
           deliveries,
           { compose } as unknown as TelegramMessageService,
           this.sender(actor),
           schedules,
+          this.pace(actor),
+          this.links(actor),
         );
         const attempts = 5;
         try {
@@ -410,6 +519,10 @@ class World {
           if (error instanceof DelayedError) return;
           await this.step(actor, () => {
             if (this.jobs.get(jobId) !== job) return;
+            if (error instanceof RateLimitError) {
+              job.state = 'waiting';
+              return;
+            }
             job.attemptsMade += 1;
             const backoff = 5_000 * 2 ** (job.attemptsMade - 1);
             if (job.attemptsMade >= attempts) this.jobs.delete(jobId);
@@ -456,12 +569,15 @@ class World {
   /** Delayed jobs whose time has come wait for a worker, as BullMQ does before it hands out a job. */
   promote(): void {
     for (const job of this.jobs.values()) {
-      if (job.state === 'delayed' && job.runAt <= Date.now()) job.state = 'waiting';
+      if (job.state === 'delayed' && job.runAt <= Date.now()) {
+        Object.assign(job, { state: 'waiting', delay: 0 });
+      }
     }
   }
 
   waiting(): string[] {
     this.promote();
+    if (Date.now() < this.queueLimitedUntil) return [];
     return [...this.jobs].filter(([, job]) => job.state === 'waiting').map(([id]) => id);
   }
 
@@ -542,7 +658,8 @@ class World {
     this.deliver('sweep');
     await this.drain();
     for (;;) {
-      const next = Math.min(...[...this.jobs.values()].map(({ runAt }) => runAt));
+      const due = Math.min(...[...this.jobs.values()].map(({ runAt }) => runAt));
+      const next = Math.max(due, this.queueLimitedUntil);
       if (next > end) break;
       await this.tick(Math.max(0, next - Date.now()));
       await this.drain();
@@ -569,7 +686,10 @@ async function story(seed: number, faults: boolean): Promise<World> {
     else if (dice < 0.305 && faults) {
       world.say('Redis lost its jobs');
       for (const [id, job] of world.jobs) if (job.state !== 'active') world.jobs.delete(id);
-    } else if (dice < 0.36 && !world.busy()) {
+      Object.assign(world, { pausedUntil: 0, queueLimitedUntil: 0, chatFreeAt: 0 });
+      world.forgotAt = Date.now();
+    } else if (dice < 0.31) world.block();
+    else if (dice < 0.36 && !world.busy()) {
       // Time passes between runs; within one it is milliseconds, and the clock is read once more.
       const passes = world.pick([5_000, MINUTE, HOUR, 9 * HOUR]);
       // Hours pass for workers that work: what an outage of a day does is a rule of UL-356.
@@ -578,6 +698,7 @@ async function story(seed: number, faults: boolean): Promise<World> {
     } else await world.advance();
     await world.settle();
   }
+  if (world.blocked && world.random() < 0.5) world.block();
   while (world.created.length < notifications) world.notify();
   world.calm = true;
   await world.drain();
@@ -607,7 +728,13 @@ function check(world: World, seed: number): void {
       (row?.state === 'SENT' && calls.at(-1) === 'sent') ||
       (row?.state === 'SKIPPED' && row.reason === 'read' && row.read) ||
       // Five refusals, or a call without an answer: rules of UL-356.
-      (row?.state === 'FAILED' && row.reason === 'gave_up' && calls.length >= 5) ||
+      (row?.state === 'FAILED' &&
+        row.reason === 'gave_up' &&
+        calls.filter((kind) => kind === 'refused').length >= 5) ||
+      // A pause of the bot that took longer than a day (UL-357).
+      (world.longFlood && ['gave_up', 'too_old'].includes(row?.reason ?? '')) ||
+      (row?.state === 'SKIPPED' && row.reason === 'blocked' && calls.at(-1) === 'gone') ||
+      ((row === undefined || row.reason === 'not_linked') && world.blocks > 0) ||
       (row?.state === 'FAILED' &&
         row.reason === 'unknown_outcome' &&
         (calls.includes('unknown') || world.deaths > 0));
@@ -631,6 +758,9 @@ describe('quiet time in a random order (UL-358)', () => {
   it('without deaths: nothing in quiet time, nothing twice, nothing lost, nothing late', async () => {
     let held = 0;
     let blips = 0;
+    let floods = 0;
+    let blocks = 0;
+    let waited = 0;
     for (let seed = 1; seed <= 1_500; seed += 1) {
       const world = await story(seed, false);
       const now = new Date();
@@ -639,19 +769,26 @@ describe('quiet time in a random order (UL-358)', () => {
         if (row.state !== 'PENDING') continue;
         const job = world.jobs.get(telegramJobId(row.id));
         const late = `seed ${String(seed)}, ${row.id.slice(-2)}\n${world.story.join('\n')}`;
+        // It waits for the end of the pause, and checks everything then.
+        if (now.getTime() < world.pausedUntil) continue;
         expect(job?.state, late).toBe('delayed');
         // Between two tries, or asleep until the end of quiet time and its place in the queue.
-        const latest = allowed + LONGEST_BACKOFF_MS + world.created.length * HELD_SPACING_MS;
+        const steps = world.created.length * HELD_SPACING_MS + CHAT_STEP_MS;
+        const latest = allowed + LONGEST_BACKOFF_MS + steps;
         expect(job!.runAt, late).toBeLessThanOrEqual(latest);
         if (allowed > now.getTime()) held += 1;
       }
       blips += world.blips;
+      floods += world.floods;
+      blocks += world.blocks;
+      waited += world.waitedInChat;
       await wait(world);
       check(world, seed);
     }
     // The stories do reach the states they are about.
     expect(held).toBeGreaterThan(200);
     expect(blips).toBeGreaterThan(200);
+    expect(Math.min(floods, blocks, waited)).toBeGreaterThan(100);
   }, 120_000);
 
   it('with dying workers and a Redis that forgets: late at most, never lost or twice', async () => {
@@ -809,9 +946,61 @@ describe('quiet time in a random order (UL-358)', () => {
     world.deliver('sweep');
     await world.drain();
     expect(world.calls.size).toBe(0);
-    await world.tick(MINUTE + 20 * HELD_SPACING_MS);
-    await world.drain();
+    await world.pass(MINUTE + 20 * HELD_SPACING_MS);
     expect([...world.rows.values()].every(({ state }) => state === 'SENT')).toBe(true);
     expect([...world.calls.keys()]).toEqual(world.created.map(({ id }) => id));
+  });
+});
+
+describe('the pace of the bot (UL-357)', () => {
+  /** `count` messages whose time came while nobody worked: all their jobs wait. */
+  async function backlog(seed: number, count: number): Promise<World> {
+    vi.setSystemTime(START);
+    const world = new World(seed);
+    world.calm = true;
+    world.settings = { ...world.settings, dndUntil: new Date(START + HOUR) };
+    for (let n = 0; n < count; n += 1) {
+      world.notify();
+      await world.drain();
+    }
+    await world.tick(HOUR + count * HELD_SPACING_MS);
+    return world;
+  }
+
+  /** The runs of `telegram.send` so far. */
+  const runs = (world: World) => world.actors.filter(({ name }) => name.startsWith('send'));
+
+  it('a long backlog leaves one by one, the oldest first, and without idle runs', async () => {
+    const world = await backlog(1, 300);
+    const start = Date.now();
+    // `pass` begins with a sweep: it does not wake what waits for its place.
+    for (let minute = 0; minute < 15; minute += 1) await world.pass(MINUTE);
+    expect([...world.rows.values()].every(({ state }) => state === 'SENT')).toBe(true);
+    expect([...world.calls.keys()]).toEqual(world.created.map(({ id }) => id));
+    const steps = world.callTimes.slice(1).map((time, n) => time - world.callTimes[n]!);
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(CHAT_STEP_MS);
+    expect(world.callTimes.at(-1)! - start).toBeLessThanOrEqual(300 * HELD_SPACING_MS);
+    expect(runs(world).length).toBeLessThanOrEqual(2 * 300);
+  });
+
+  it('a pause in the middle of it stops everything, and no burst follows', async () => {
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const world = await backlog(seed, 20);
+      await world.pass(Math.floor(world.random() * 20_000));
+      const pauseMs = world.pick([3_000, 37_000, 10 * MINUTE]);
+      world.floodUntil = Date.now() + pauseMs;
+      const from = world.callTimes.length;
+      await world.pass(pauseMs + 20 * HELD_SPACING_MS + CHAT_STEP_MS);
+      const context = `seed ${String(seed)}\n${world.story.join('\n')}`;
+      check(world, seed);
+      expect(
+        [...world.rows.values()].every(({ state }) => state === 'SENT'),
+        context,
+      ).toBe(true);
+      // One call learns of the pause. The next comes when it is over.
+      const during = world.callTimes.slice(from).filter((time) => time < world.floodUntil);
+      expect(during.length, context).toBeLessThanOrEqual(1);
+      expect([...world.jobs.values()]).toEqual([]);
+    }
   });
 });

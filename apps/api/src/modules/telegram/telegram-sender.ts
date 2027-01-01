@@ -7,7 +7,13 @@ import { describeTelegramError, TELEGRAM_API_TIMEOUT_SECONDS } from './telegram-
 /** What is known after one call. `reason` is safe to log: no text, no chat, no token. */
 export type TelegramSendOutcome =
   | { kind: 'sent' }
-  /** Telegram refused it (4xx), or was never reached: nothing was delivered. */
+  /** Too many messages (429): the bot may send nothing to anybody for `ms`. Nothing was delivered. */
+  | { kind: 'paused'; ms: number; reason: string }
+  /** The person blocked the bot, or the chat is gone: nothing sent there will ever arrive. */
+  | { kind: 'gone'; reason: string }
+  /** Telegram does not take this message (400), and would not the next time. */
+  | { kind: 'rejected'; reason: string }
+  /** Refused for another reason (4xx), or never reached: nothing was delivered. */
   | { kind: 'refused'; reason: string }
   /** No answer that tells: the message may have been delivered. */
   | { kind: 'unknown'; reason: string };
@@ -20,6 +26,9 @@ const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
   'ENETUNREACH',
   'EHOSTUNREACH',
 ]);
+
+/** Telegram names the seconds with every 429; this is for one that does not. */
+const DEFAULT_PAUSE_SECONDS = 5;
 
 /**
  * Sends the worker's messages (UL-356). Only `sendMessage`: the webhook, the commands and linking stay
@@ -53,17 +62,27 @@ export class TelegramSender {
       return { kind: 'sent' };
     } catch (error) {
       const reason = JSON.stringify(describeTelegramError(error));
-      return { kind: wasNotDelivered(error) ? 'refused' : 'unknown', reason };
+      if (error instanceof GrammyError) return { ...answerOf(error), reason };
+      return { kind: wasNeverConnected(error) ? 'refused' : 'unknown', reason };
     }
   }
 }
 
-/**
- * A timeout, a cut connection and an answer that is not JSON are not among them, nor is a 5xx: the Bot
- * API server also gives one to a message it was already sending when it restarted.
- */
-function wasNotDelivered(error: unknown): boolean {
-  if (error instanceof GrammyError) return error.error_code < 500;
+/** Goes by the code. Only 400 needs the text, as Telegram has no code of its own for a missing chat. */
+function answerOf({ error_code, description, parameters }: GrammyError) {
+  // The Bot API server also gives a 5xx to a message it was already sending when it restarted.
+  if (error_code >= 500) return { kind: 'unknown' as const };
+  if (error_code === 429) {
+    const seconds = parameters.retry_after ?? 0;
+    return { kind: 'paused' as const, ms: (seconds > 0 ? seconds : DEFAULT_PAUSE_SECONDS) * 1000 };
+  }
+  if (error_code === 403) return { kind: 'gone' as const };
+  if (error_code !== 400) return { kind: 'refused' as const };
+  return { kind: /chat not found/i.test(description) ? ('gone' as const) : ('rejected' as const) };
+}
+
+/** Not so a timeout, a cut connection or an answer that is not JSON. */
+function wasNeverConnected(error: unknown): boolean {
   if (!(error instanceof HttpError)) return false;
   const cause = error.error;
   return cause instanceof Error && 'code' in cause && NEVER_CONNECTED.has(cause.code);

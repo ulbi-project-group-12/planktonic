@@ -296,9 +296,9 @@ re-checked by A5 when it runs. The row is visible in the center at once.
   writes none), and the worker moves what is held within a few seconds.
 - What one person's quiet time held is planned one by one, at times 1.5 seconds apart: Telegram takes
   about one message a second in a chat. Every held message has a time of its own, however many there
-  are: 1000 of them take 25 minutes. That is the plan, not a limit on the calls: after an outage several
-  that are due may leave one right after another. The pace of the calls is the matter of UL-357. As a
-  rule the oldest goes first; two that were made at the same moment may change places. There is no
+  are: 1000 of them take 25 minutes. That is the plan. The calls have a pace of their own, which also
+  holds when several are due at once after an outage ([telegram.md](telegram.md#pace)). As a rule the
+  oldest goes first; two that were made at the same moment may change places. There is no
   summary message instead. What was read in the center meanwhile is not sent.
 - Waiting for quiet time to end is not lateness: nothing is dropped for its age, also after a weekend.
 - A `standup_reminder` waits like the rest, and is skipped when its day is over by then (A5). The
@@ -336,27 +336,30 @@ Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `
 2. `telegram.send` reads everything again (rule A5), builds the text (rule A7), then takes the row
    (`PENDING` → `SENDING`) in one conditional `UPDATE` and calls Telegram at once. The `UPDATE` also
    requires that the notification is still unread, the chat still linked, and Do not disturb, the hours
-   and the zone still the ones quiet time was checked with. If not, the run starts over.
+   and the zone still the ones quiet time was checked with. If not, the run starts over. Before the
+   `UPDATE` it asks for a turn (UL-357, [telegram.md](telegram.md#pace)). Without one, as the bot is
+   paused or a message has just gone to this chat, the job waits: the row stays `PENDING` with its
+   `send_after`, so that wait counts as lateness, and costs no try.
 3. A change of quiet time (`quiet_time.changed`) gives every held row of that person its new time, and
    moves its job. Whoever puts a job to sleep reads the settings once more after it, and the send step
    also its row, so a change made in that moment is not missed. If that read fails, a `reschedule` job is
    left to repeat it. In that rare case, or when a worker dies in it, a job with less than 40 seconds to
    sleep sleeps them out.
 
-| State     | Meaning                                                                                                                                                                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PENDING` | Waits for its job, for the end of quiet time, or for the next of its 5 tries                                                                                                                                                                     |
-| `SENDING` | The call was started                                                                                                                                                                                                                             |
-| `SENT`    | Telegram took the message                                                                                                                                                                                                                        |
-| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`                                                                                |
-| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day past `send_after`. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a 5xx answer, a worker that died): not made again |
+| State     | Meaning                                                                                                                                                                                                                                                                                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING` | Waits for its job, for the end of quiet time, for its turn, or for the next of its 5 tries                                                                                                                                                                                                                              |
+| `SENDING` | The call was started                                                                                                                                                                                                                                                                                                    |
+| `SENT`    | Telegram took the message                                                                                                                                                                                                                                                                                               |
+| `SKIPPED` | Nothing to send any more; `skip_reason` says why: `read`, `not_linked`, `deactivated`, `source_gone`, `no_access`, `outdated`, `too_old`, `no_template`, `no_bot`, `blocked` (the bot is blocked or the chat is gone; the link is removed)                                                                              |
+| `FAILED`  | `gave_up`: Telegram refused every try, or the row waited for more than a day past `send_after`. `unknown_outcome`: the call was started and its end is not known (a timeout, a cut connection, a 5xx answer, a worker that died): not made again. `rejected`: Telegram does not take this message (400): not made again |
 
 **At most one message.** The Bot API has no idempotency key, so a call without an answer may have
 delivered. It is not repeated: the row in the center is still there, and a message that comes twice is
-the worse mistake. Only a call that surely delivered nothing is tried again: Telegram refused it (4xx),
-or no connection was made. A 5xx answer tells nothing: the Bot API server also gives it to a message it
-was already sending. When the answer comes after the row ended `unknown_outcome`, the row follows it: `SENT`,
-or `PENDING` for the next try.
+the worse mistake. Only a call that surely delivered nothing is tried again: Telegram refused it (4xx,
+but see [its answers](telegram.md#answers-of-telegram-ul-357)), or no connection was made. A 5xx answer
+tells nothing: the Bot API server also gives it to a message it was already sending. When the answer
+comes after the row ended `unknown_outcome`, the row follows it: `SENT`, or `PENDING` for the next try.
 
 | The worker stops…                                | What the person gets                           |
 | ------------------------------------------------ | ---------------------------------------------- |
@@ -371,8 +374,9 @@ the standup is over.
 
 **The sweep** runs every minute. A `PENDING` row two minutes past `send_after` whose job is gone gets
 a new one; a waiting job, or one between two tries, is left alone. A job that still sleeps for longer
-than any pause between tries is woken: a worker died after it moved the row and before the job. `SENDING`
-for two minutes ends `unknown_outcome`, and `PENDING` for more than a day past `send_after` `gave_up`.
+than any pause between tries is woken: a worker died after it moved the row and before the job. Not so
+one that waits for its place in the chat: its last run began after `send_after`. `SENDING` for two
+minutes ends `unknown_outcome`, and `PENDING` for more than a day past `send_after` `gave_up`.
 
 **Only new notifications.** Nothing is sent for one that has no event, so for none made before this was
 deployed, and an event more than a day old is dropped. A worker of an older version writes no event,

@@ -25,7 +25,7 @@ export const DELIVERY_MAX_AGE_MS = 24 * 60 * 60_000;
 /**
  * How far apart the held messages of one person are sent when quiet time ends (UL-358). Telegram allows
  * about one message a second in a chat: a whole night at once would be refused, and a refusal costs a
- * try. The real limiter is the matter of UL-357.
+ * try. The same step parts messages that wait for their place in the chat (`TelegramPace`, UL-357).
  */
 export const HELD_SPACING_MS = 1_500;
 
@@ -86,10 +86,13 @@ export type SkipReason =
   | 'outdated'
   | 'too_old'
   | 'no_template'
-  | 'no_bot';
+  | 'no_bot'
+  /** Telegram refused the chat for good: the bot is blocked, or the chat is gone (UL-357). */
+  | 'blocked';
 
 /**
  * Why a delivery failed. `unknown_outcome`: a call was started and nobody knows how it ended, so it is
  * never made again. `gave_up`: refused until the last try, or waiting for longer than a day.
+ * `rejected`: Telegram will not take this message, however often it is asked (UL-357).
  */
-export type FailReason = 'unknown_outcome' | 'gave_up';
+export type FailReason = 'unknown_outcome' | 'gave_up' | 'rejected';

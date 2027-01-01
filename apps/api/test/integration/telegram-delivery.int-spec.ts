@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { type Job, Queue } from 'bullmq';
+import { type Job, Queue, RateLimitError } from 'bullmq';
 import { HttpError } from 'grammy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
@@ -28,6 +28,7 @@ import {
 import { NotificationDeliveryProcessor } from '../../src/modules/notifications/delivery/notification-delivery.processor.js';
 import { NotificationDeliveryRepository } from '../../src/modules/notifications/delivery/notification-delivery.repository.js';
 import { TelegramMessageService } from '../../src/modules/notifications/delivery/telegram-message.service.js';
+import type { TelegramPace } from '../../src/modules/notifications/delivery/telegram-pace.js';
 import {
   TelegramSendProcessor,
   type TelegramSendResult,
@@ -38,6 +39,8 @@ import {
   type NotifyInput,
 } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
+import { TelegramLinkRepository } from '../../src/modules/telegram/telegram-link.repository.js';
+import { TelegramLinkService } from '../../src/modules/telegram/telegram-link.service.js';
 import { TelegramSender } from '../../src/modules/telegram/telegram-sender.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { postMessage } from './support/http.js';
@@ -61,8 +64,7 @@ const ALWAYS: QuietSettings = { dndUntil: null, tz: 'UTC', workHours: null };
 const MINUTE_MS = 60_000;
 
 const accepted = () => Promise.resolve({ ok: true, result: {} });
-const refused = () =>
-  Promise.resolve({ ok: false, error_code: 429, description: 'Too Many Requests' });
+const refused = () => Promise.resolve({ ok: false, error_code: 401, description: 'Unauthorized' });
 const failing = (code?: string) => () =>
   Promise.reject(
     new HttpError('Network request failed!', Object.assign(new Error('socket'), { code })),
@@ -115,7 +117,13 @@ function worker() {
     {} as Queue,
     sends,
   );
-  const send = new TelegramSendProcessor(deliveries, messages, sender, schedules);
+  // The pace is the matter of telegram-pace.int-spec.ts: here every call has its turn.
+  const pace = {
+    take: () => Promise.resolve({ kind: 'free' }),
+    pause: () => Promise.resolve(),
+  } as unknown as TelegramPace;
+  const links = new TelegramLinkService(new TelegramLinkRepository(prisma));
+  const send = new TelegramSendProcessor(deliveries, messages, sender, schedules, pace, links);
   return {
     messages,
     deliveries,
@@ -812,6 +820,137 @@ describe('who gets no message (UL-356)', () => {
     expect(await delivery(id)).toBeNull();
     await expect(send(id)).resolves.toBe('done');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('what Telegram answers (UL-357)', () => {
+  const answers = (error_code: number, description: string, retry_after?: number) => () =>
+    Promise.resolve({
+      ok: false,
+      error_code,
+      description,
+      ...(retry_after !== undefined && { parameters: { retry_after } }),
+    });
+  const blocked = answers(403, 'Forbidden: bot was blocked by the user');
+  const link = (id: string) =>
+    stand.prisma.user.findUniqueOrThrow({
+      where: { id },
+      select: { telegramChatId: true, telegramLinkedAt: true },
+    });
+
+  it('a blocked bot removes the link, and what waits for the person is skipped', async () => {
+    const { bob, mentioned } = await team();
+    const [one, two] = [await mentioned('PUBLIC'), await mentioned('DM')];
+    const { deliver, send } = worker();
+    for (const { id } of [one, two]) await deliver(id);
+    answer = blocked;
+    await expect(send(one.id)).resolves.toBe('skipped');
+    expect(await delivery(one.id)).toEqual({ state: 'SKIPPED', skipReason: 'blocked' });
+    expect(await link(bob)).toEqual({ telegramChatId: null, telegramLinkedAt: null });
+
+    await expect(send(one.id, 1)).resolves.toBe('done');
+    await expect(send(two.id)).resolves.toBe('skipped');
+    expect(await delivery(two.id)).toEqual({ state: 'SKIPPED', skipReason: 'not_linked' });
+    expect(calls).toHaveLength(1);
+    // A new notification gets no delivery at all.
+    const { id: later } = await mentioned('PRIVATE');
+    await deliver(later);
+    expect(await delivery(later)).toBeNull();
+  });
+
+  it('a blocked bot does not undo a link made while the call was open', async () => {
+    const { bob, mentioned } = await team();
+    const { id } = await mentioned('PUBLIC');
+    const { deliver, send } = worker();
+    await deliver(id);
+    const telegramLinkedAt = new Date(Date.now() + MINUTE_MS);
+    answer = async () => {
+      await stand.prisma.user.update({ where: { id: bob }, data: { telegramLinkedAt } });
+      return blocked();
+    };
+    await expect(send(id)).resolves.toBe('skipped');
+    expect(await delivery(id)).toEqual({ state: 'SKIPPED', skipReason: 'blocked' });
+    expect(await link(bob)).toEqual({ telegramChatId: CHAT, telegramLinkedAt });
+  });
+
+  it('a message Telegram does not take is not repeated and keeps the link', async () => {
+    const { bob, mentioned } = await team();
+    const { id } = await mentioned('PUBLIC');
+    const { deliver, send } = worker();
+    await deliver(id);
+    answer = answers(400, 'Bad Request: message is too long');
+    await expect(send(id)).resolves.toBe('rejected');
+    expect(await delivery(id)).toEqual({ state: 'FAILED', skipReason: 'rejected' });
+    await expect(send(id, 1)).resolves.toBe('done');
+    expect(calls).toHaveLength(1);
+    expect((await link(bob)).telegramChatId).toBe(CHAT);
+  });
+
+  it('a 429 puts the row back with its time, also at the last try, and it is sent once', async () => {
+    const { id } = await (await team()).mentioned('PUBLIC');
+    const { deliver, send, deliveries } = worker();
+    await deliver(id);
+    const before = await deliveries.find(id);
+    answer = answers(429, 'Too Many Requests: retry after 7', 7);
+    await expect(send(id, 4)).rejects.toBeInstanceOf(RateLimitError);
+    // The age cap counts from the same moment as before.
+    expect(await deliveries.find(id)).toEqual(before);
+    answer = accepted;
+    await expect(send(id, 4)).resolves.toBe('sent');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('an answer that comes after the row was given up as unknown still counts', async () => {
+    const { mentioned } = await team();
+    const { deliver, deliveries } = worker();
+    for (const [mark, type, state, skipReason] of [
+      ['blocked', 'PUBLIC', 'SKIPPED', 'blocked'],
+      ['rejected', 'DM', 'FAILED', 'rejected'],
+    ] as const) {
+      const { id } = await mentioned(type);
+      await deliver(id);
+      // Not of a row nobody has claimed.
+      await deliveries[mark](id);
+      expect(await delivery(id)).toEqual({ state: 'PENDING', skipReason: null });
+      await deliveries.claim(id, CHAT, ALWAYS);
+      await deliveries.fail(id, 'unknown_outcome');
+      await deliveries[mark](id);
+      expect(await delivery(id)).toEqual({ state, skipReason });
+    }
+  });
+
+  it('the place in the chat counts the older due messages of the person', async () => {
+    const { bob, mentioned } = await team();
+    const { deliver, deliveries } = worker();
+    const ids: string[] = [];
+    for (const type of ['PUBLIC', 'PRIVATE', 'DM', 'GROUP', 'DM'] as const) {
+      const { id } = await mentioned(type);
+      await deliver(id);
+      ids.push(id);
+    }
+    const now = new Date();
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    const set = (id: string, sendAfter: Date, userId = bob) =>
+      stand.prisma.notificationDelivery.update({
+        where: { notificationId_channel: { notificationId: id, channel: 'TELEGRAM' } },
+        data: { sendAfter, userId },
+      });
+    const [a, b, c, d, e] = ids as [string, string, string, string, string];
+    await set(a, at(-2_000));
+    // The same moment: the id decides.
+    await set(b, at(-1_000));
+    await set(c, at(-1_000));
+    await set(d, at(1_000));
+    await set(e, at(-3_000), ANN);
+    const place = (id: string, sendAfter: Date) => deliveries.countAhead(id, bob, sendAfter, now);
+    await expect(place(a, at(-2_000))).resolves.toBe(0);
+    const [first, second] = [b, c].sort() as [string, string];
+    await expect(place(first, at(-1_000))).resolves.toBe(1);
+    await expect(place(second, at(-1_000))).resolves.toBe(2);
+    // One that is held is not in the way, and one that is over neither.
+    await expect(place(e, at(5_000))).resolves.toBe(3);
+    await deliveries.skip(a, 'read');
+    await expect(place(second, at(-1_000))).resolves.toBe(1);
   });
 });
 

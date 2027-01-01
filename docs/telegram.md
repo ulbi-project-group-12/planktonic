@@ -79,8 +79,37 @@ happens after a failure is in [notifications.md](notifications.md#delivery-outsi
 - Specs never reach Telegram: `apps/api/test/no-telegram.setup.ts` refuses the call in every test run.
 - In Do not disturb and outside working hours a message waits for the next allowed moment (UL-358,
   [rule A6](notifications.md#rules-for-every-type)).
-- Not here yet: the limits of the Bot API and a person who blocked the bot while the webhook was away
-  (UL-357).
+
+### Answers of Telegram (UL-357)
+
+| Telegram says                                            | What the worker does                                                                                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200                                                      | Sent                                                                                                                                                  |
+| 429                                                      | No worker calls Telegram for `retry_after` seconds (5 when it names none), however long that is. Then the message is sent. It costs none of its tries |
+| 403 (blocked, deactivated), 400 `chat not found`         | The link is removed, unless it was made after the send began. Never repeated; what else waits for the person is skipped                               |
+| any other 400                                            | Our message is wrong: an error in the log, never repeated, the link stays                                                                             |
+| any other 4xx (401: a wrong token), no connection made   | Tried 5 times, with pauses of 5, 10, 20 and 40 seconds                                                                                                |
+| 5xx, a timeout, a cut connection, an answer without JSON | It may have been sent, so it is not repeated ([at most one message](notifications.md#delivery-outside-the-app))                                       |
+
+BullMQ alone repeats a message. grammY's `auto-retry` is not used: it would wait inside the job, and
+repeat calls that may have been delivered.
+
+A bot replaced by another one (a new token of a **different** bot) finds none of the chats, so each link
+is removed with its first message. People have to start the new bot anyway.
+
+### Pace
+
+Telegram allows about 30 messages a second for a bot and one a second in a chat. Both limits and the
+pause are kept in Redis, one for all workers:
+
+- a `telegram.send` job starts every 40 ms at most (BullMQ's `limiter`), so 25 a second and no burst
+  after a pause;
+- two messages to one chat are at least 1.1 seconds apart (`TelegramPace`). The next ones sleep for a
+  place of their own, the oldest first, and the queue goes on with other people;
+- a pause stops the queue. A message that waited is checked again from the start before it is sent: quiet
+  time, access, read or not, and its age.
+
+The replies of the bot in the api (`/start`, `/stop`, the confirmation of Unlink) do not go through this.
 
 ## Variables
 
