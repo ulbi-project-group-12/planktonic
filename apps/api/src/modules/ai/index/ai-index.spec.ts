@@ -816,6 +816,8 @@ describe('ai.index reindex-channel', () => {
 
     expect(moveToDelayed).toHaveBeenCalledOnce();
     expect(promote).toHaveBeenCalledTimes(promoted);
+    // Before the gate is asked, and once the job sleeps.
+    expect(gate.epoch.mock.calls).toEqual([['embed:shared'], ['embed:shared']]);
   });
 
   it('waits for the gate without losing what it has written', async () => {

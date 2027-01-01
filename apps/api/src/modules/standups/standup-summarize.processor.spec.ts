@@ -70,7 +70,7 @@ function setup() {
   };
   const gate = {
     peek: vi.fn(() => Promise.resolve<object>({ allowed: true })),
-    epoch: vi.fn(() => Promise.resolve('0')),
+    epoch: vi.fn<(key: string) => Promise<string>>().mockResolvedValue('0'),
   };
   const promote = vi.fn(() => Promise.resolve());
   const settings = { enabled: true, fresh: true };
@@ -227,6 +227,8 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
     expect(t.promote).toHaveBeenCalledTimes(1);
     expect(t.moveToDelayed).toHaveBeenCalledTimes(2);
+    // In each run before the gate is asked, and once the job sleeps.
+    expect(t.gate.epoch.mock.calls).toEqual(Array.from({ length: 4 }, () => ['chat:shared']));
   });
 
   it('wakes no later than its start may begin, and then ends', async () => {

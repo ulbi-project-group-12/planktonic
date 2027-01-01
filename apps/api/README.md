@@ -1037,7 +1037,8 @@ user actions, background jobs and index jobs sleep on, in steps of at most 10 mi
   lowering wakes nobody. It does not end a pause of the provider. Limits that come from the
   environment (`SETTING_AI__SHARED_LIMITS`, `AI_SHARED_EMBED_*`) need a restart; a job asleep for
   a day then asks at its next step, within 10 minutes. Only a request that waits for the embeddings
-  (a question) sleeps until the day or the pause ends, unless the key is released.
+  (a question) sleeps until the day or the pause ends or its own 10-minute limit is over, when it ends
+  with `ai.queue_timeout`, unless the key is released.
 - **Cancels.** A cancelled request leaves its place to those behind it: 10 seconds later, once for all
   cancels of that time in one api process, the waiting requests wake and get new places. Not during a
   pause or on a spent day, when places decide nothing.
