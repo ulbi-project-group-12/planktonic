@@ -235,6 +235,11 @@ describe('the call of a check', () => {
       expect(await of.check()).toBe('unsent');
       expect(of.noteCheck).not.toHaveBeenCalled();
     }
+    // Nor does a key that cannot be opened say anything about them.
+    const keyless = setup({ keys: null });
+    change(keyless);
+    expect(await keyless.check()).toBe('unsent');
+    expect(keyless.noteCheck).not.toHaveBeenCalled();
     expect(provider.asked).toEqual([]);
   });
 
