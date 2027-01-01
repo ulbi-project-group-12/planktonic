@@ -3,7 +3,7 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { TaskDueDate } from '@/entities/task';
+import { TaskDueDate, type TaskFieldBase } from '@/entities/task';
 import { getSessionStamp } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { Button, Input, Typography, useIsConcealed } from '@/shared/ui';
@@ -15,7 +15,15 @@ const LONGEST_DATE = new Date('2000-09-28T22:58:00.000Z');
 interface TaskDueFieldProps {
   task: Pick<TaskResponse, 'id' | 'dueAt' | 'status'>;
   disabled?: boolean;
-  onChange: (dueAt: string | null) => void;
+  /** The base of an edit that starts now. */
+  baseOf: () => TaskFieldBase<string | null>;
+  onChange: (dueAt: string | null, base: TaskFieldBase<string | null>) => void;
+}
+
+interface Draft {
+  taskId: string;
+  value: string;
+  base: TaskFieldBase<string | null>;
 }
 
 /**
@@ -23,25 +31,27 @@ interface TaskDueFieldProps {
  * date-and-time picker that saves when it loses focus or on Enter, and «Remove» to clear it. On a
  * concealed card (UL-1123) a date typed there stays in view, and is saved once the card is back.
  */
-export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
+export function TaskDueField({ task, disabled, baseOf, onChange }: TaskDueFieldProps) {
   const t = useTranslations('task');
   const format = useFormatter();
   const inputId = useId();
   const stored = dueAtToLocalInput(task.dueAt);
-  // The draft follows the stored value until the reader starts typing; a server answer that
-  // changes the deadline (a 409, another tab) resets it.
-  const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
+  // The field follows the stored value until the reader starts typing. What is typed stays when
+  // somebody else changes the deadline meanwhile: it is saved over the base it was started from, so
+  // that change comes up as a conflict, and neither date goes without a word.
+  const [typed, setTyped] = useState<Draft | null>(null);
+  const draft = typed?.taskId === task.id ? typed : null;
   const [invalid, setInvalid] = useState(false);
   const isWaiting = useIsConcealed();
   const inputRef = useRef<HTMLInputElement>(null);
-  /** The session and task in which the field was left, or Enter pressed, on a concealed card. */
-  const owedRef = useRef<{ session: string; taskId: string } | null>(null);
-  const value = draft !== null && draft.base === stored ? draft.value : stored;
+  /** The session in which the field was left, or Enter pressed, on a concealed card. */
+  const owedRef = useRef<string | null>(null);
+  const value = draft?.value ?? stored;
   const errorId = `${inputId}-error`;
 
   const commit = (input: HTMLInputElement) => {
     if (isWaiting) {
-      owedRef.current = { session: getSessionStamp(), taskId: task.id };
+      owedRef.current = getSessionStamp();
       return;
     }
     // A half-typed date reads as '' with `badInput`: that is not a cleared field, so the
@@ -50,16 +60,16 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
       setInvalid(true);
       return;
     }
-    if (value === stored) {
-      setDraft(null);
+    if (draft === null || value === stored || value === dueAtToLocalInput(draft.base.value)) {
+      setTyped(null);
       setInvalid(false);
       return;
     }
     // An emptied field removes the deadline, like Remove.
     if (value === '') {
-      setDraft(null);
+      setTyped(null);
       setInvalid(false);
-      if (task.dueAt !== null) onChange(null);
+      onChange(null, draft.base);
       return;
     }
     const dueAt = localInputToDueAt(value);
@@ -68,17 +78,20 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
       setInvalid(true);
       return;
     }
-    setDraft(null);
+    setTyped(null);
     setInvalid(false);
-    if (dueAt !== task.dueAt) onChange(dueAt);
+    onChange(dueAt, draft.base);
   };
 
-  useEffect(() => {
+  const settle = () => {
     const owed = owedRef.current;
     if (isWaiting || owed === null) return;
     owedRef.current = null;
-    const isSame = owed.session === getSessionStamp() && owed.taskId === task.id;
-    if (inputRef.current && isSame) commit(inputRef.current);
+    if (owed !== getSessionStamp()) setTyped(null);
+    else if (inputRef.current) commit(inputRef.current);
+  };
+  useEffect(() => {
+    settle();
   });
 
   const onBlur = (event: FocusEvent<HTMLInputElement>) => {
@@ -138,10 +151,17 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}
             onChange={(event) => {
-              setDraft({ base: stored, value: event.target.value });
+              // Not done yet, also after Enter.
+              owedRef.current = null;
+              setTyped({
+                taskId: task.id,
+                value: event.target.value,
+                base: draft?.base ?? baseOf(),
+              });
             }}
             onFocus={() => {
-              owedRef.current = null;
+              // The focus that `Conceal` gives back with the card is not the person's.
+              if (isWaiting) owedRef.current = null;
             }}
             onBlur={onBlur}
             onKeyDown={onKeyDown}
@@ -158,9 +178,9 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
           className={cn(task.dueAt === null && 'invisible hidden @max-[19rem]:inline-flex')}
           data-due-clear=""
           onClick={() => {
-            setDraft(null);
+            setTyped(null);
             setInvalid(false);
-            onChange(null);
+            onChange(null, baseOf());
           }}
         >
           {t('due.clear')}

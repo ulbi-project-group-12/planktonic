@@ -44,6 +44,8 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
   const checklist = useTaskChecklist({ workspaceSlug, projectKey, taskKey: task.key });
   const isWaiting = useIsConcealed();
   const [draft, setDraft] = useState('');
+  /** Also when it is cleared: the field must not go from under the cursor. */
+  const [isTyped, setIsTyped] = useState(false);
   const text = draft.trim();
   // Counted in UTF-16 units, exactly like the api's zod `.max()`, so the form never lets through
   // text the api refuses.
@@ -54,6 +56,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
     if (text === '' || tooLong || isWaiting) return;
     checklist.add(text);
     setDraft('');
+    setIsTyped(false);
   };
 
   return (
@@ -115,7 +118,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
 
       <form
         onSubmit={submit}
-        className={cn('flex flex-wrap items-start gap-2', draft !== '' && 'visible')}
+        className={cn('flex flex-wrap items-start gap-2', isTyped && 'visible')}
       >
         {/* Too narrow for both (large text, UL-1104): the button goes under the field. */}
         <div className="min-w-[min(8rem,100%)] flex-1">
@@ -125,6 +128,7 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
             value={draft}
             onChange={(event) => {
               setDraft(event.target.value);
+              setIsTyped(true);
             }}
             status={tooLong ? 'error' : 'default'}
             message={tooLong ? t('tooLong', { max: CHECKLIST_ITEM_TEXT_MAX_LENGTH }) : undefined}

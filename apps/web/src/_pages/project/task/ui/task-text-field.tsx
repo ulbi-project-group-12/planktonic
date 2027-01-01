@@ -43,7 +43,10 @@ interface TaskTextFieldProps {
 interface Draft {
   text: string;
   base: TaskFieldBase<string>;
-  /** Also once it is back to what it was: the text must not go from under the cursor. */
+  /**
+   * The text is the person's: typed here, or kept from a save that failed. Also once it is back to
+   * what it was: it must not go from under the cursor.
+   */
   isTyped?: boolean;
 }
 
@@ -85,7 +88,11 @@ export function TaskTextField({
     // kept text back instead of losing them.
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : undefined;
     setTouched(false);
-    setDraft({ text: kept ?? current, base: mutation.baseOf(task) });
+    setDraft({
+      text: kept ?? current,
+      base: mutation.baseOf(task),
+      isTyped: kept !== undefined,
+    });
   };
 
   const close = () => {

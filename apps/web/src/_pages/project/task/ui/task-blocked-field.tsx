@@ -27,6 +27,7 @@ interface TaskBlockedFieldProps {
 interface Draft {
   text: string;
   base: TaskFieldBase<string | null>;
+  /** The text is the person's: typed here, or kept from a save that failed. */
   isTyped?: boolean;
 }
 
@@ -75,7 +76,11 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : null;
     setTouched(false);
     setEditing(Boolean(blockedReason));
-    setDraft({ text: kept ?? blockedReason ?? '', base: mutation.baseOf(task) });
+    setDraft({
+      text: kept ?? blockedReason ?? '',
+      base: mutation.baseOf(task),
+      isTyped: kept !== null,
+    });
   };
 
   const close = () => {

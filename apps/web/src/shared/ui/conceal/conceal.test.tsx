@@ -29,6 +29,21 @@ it('keeps its content mounted, with the typed text, and tells it', () => {
   expect(input.parentElement).not.toHaveClass('invisible');
 });
 
+it.each([
+  [true, false],
+  [false, true],
+  [false, false],
+])('tells what is inside both: around %s, inner %s', (around, inner) => {
+  render(
+    <Conceal isConcealed={around}>
+      <Conceal isConcealed={inner}>
+        <Told />
+      </Conceal>
+    </Conceal>,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent(around || inner ? 'concealed' : 'shown');
+});
+
 it('gives the focus back, unless it is somewhere else by then', () => {
   const { rerender } = render(ui(false));
   const [inside, outside] = [screen.getByLabelText('inside'), screen.getByLabelText('outside')];

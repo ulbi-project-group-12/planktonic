@@ -14,6 +14,12 @@ export function useIsConcealed(): boolean {
   return use(ConcealedContext);
 }
 
+/** Inside concealed content all is concealed, whatever a part of it says of itself. */
+function Told({ isConcealed, children }: { isConcealed: boolean; children: ReactNode }) {
+  const isAroundConcealed = use(ConcealedContext);
+  return <ConcealedContext value={isConcealed || isAroundConcealed}>{children}</ConcealedContext>;
+}
+
 /** Why a window over concealed content waits. Its place is always kept: no button moves (UL-836). */
 export function WaitingNote({ isShown, children }: { isShown: boolean; children: string }) {
   return (
@@ -69,11 +75,11 @@ export class Conceal extends Component<ConcealProps> {
   override render() {
     const { isConcealed, className, children } = this.props;
     return (
-      <ConcealedContext value={isConcealed}>
+      <Told isConcealed={isConcealed}>
         <div ref={this.ref} className={cn(isConcealed && 'invisible', className)}>
           {children}
         </div>
-      </ConcealedContext>
+      </Told>
     );
   }
 }

@@ -10,6 +10,7 @@ import { getSocket, PAGE_CONFIRM_LIMIT_MS, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { Conceal } from '@/shared/ui';
 import { renderWithApi, resetReconnectsAround, startTestSession } from '@/shared/lib/testing';
+import { dueAtToLocalInput } from '../model/due-input';
 import { TaskDueField } from './task-due-field';
 import { TaskView } from './task-view';
 
@@ -134,6 +135,9 @@ let task: typeof firstTask;
 let replies: ReturnType<typeof replyOf>[];
 /** What the api was asked to change, and what holds its answers. */
 let sent: Sent[];
+/** The deadlines the api has taken from the person. */
+let stored: string[];
+let rootImages: object[];
 let holdSaves: Promise<unknown> | undefined;
 let failSaves: boolean;
 let transport: ReturnType<typeof fakeTransport>;
@@ -182,6 +186,8 @@ beforeEach(() => {
   task = structuredClone(firstTask);
   replies = [replyOf(1, 'Old reply')];
   sent = [];
+  stored = [];
+  rootImages = [];
   holdSaves = undefined;
   failSaves = false;
 
@@ -217,6 +223,20 @@ beforeEach(() => {
       sent.push({ name, body });
       await holdSaves;
       if (failSaves) return HttpResponse.json(null, { status: 503 });
+      if (name === 'task' && body.version !== task.version) {
+        // It brings the task, which the card takes over.
+        served = task.description;
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task,
+          },
+          { status: 409 },
+        );
+      }
       const answered = apply(body);
       return answered === null
         ? new HttpResponse(null, { status: 204 })
@@ -230,7 +250,7 @@ beforeEach(() => {
     http.get(
       `*${REPLIES}`,
       read('thread', () => ({
-        root: message('Root text'),
+        root: message('Root text', { attachments: rootImages }),
         replies,
         hasMore: false,
       })),
@@ -282,6 +302,7 @@ beforeEach(() => {
       `*${TASK}`,
       save('task', (change) => {
         task = { ...task, ...change, version: task.version + 1 };
+        if (typeof change.dueAt === 'string') stored.push(change.dueAt);
         return task;
       }),
     ),
@@ -624,6 +645,61 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
     expect(screen.getByRole('textbox', { name: 'Task description' })).toBeVisible();
   }, 15_000);
 
+  it.each([
+    ['the title', 'Edit title', 'Task title', '{Enter}'],
+    ['the reason', 'Edit reason', /waiting for/, ''],
+  ])(
+    'the text of a failed save of %s stays in view in its editor, opened again',
+    async (_what, edit, name, enter) => {
+      const page = await open();
+      failSaves = true;
+      await page.user.click(screen.getByRole('button', { name: edit }));
+      await page.user.clear(screen.getByRole('textbox', { name }));
+      await page.user.type(screen.getByRole('textbox', { name }), `Words of mine${enter}`);
+      if (enter === '') await page.user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/Your version: “Words of mine/);
+      await page.settled();
+      await page.user.click(screen.getByRole('button', { name: edit }));
+      const field = screen.getByRole('textbox', { name });
+      await hideAll(page);
+      expect(isInView(field)).toBe(true);
+      expect(field).toHaveValue('Words of mine');
+    },
+    15_000,
+  );
+
+  it('the field of a new checklist item stays when its text is cleared to type another', async () => {
+    const page = await open();
+    const item = screen.getByRole('textbox', { name: 'New checklist item' });
+    await page.user.type(item, 'My item');
+    await hideAll(page);
+    await page.user.clear(item);
+    expect(isInView(item)).toBe(true);
+    await page.user.type(item, 'Another');
+    expect(item).toHaveValue('Another');
+    await bringBack(page);
+    await page.user.type(item, '{Enter}');
+    await page.settled();
+    expect(sent).toHaveLength(1);
+    // Sent, so there is nothing of the person's in it.
+    await hideAll(page);
+    expect(isInView(item)).toBe(false);
+  }, 15_000);
+
+  it('an open image of the discussion closes when only the card is not confirmed', async () => {
+    rootImages = [{ ...image, fileId: image.id, name: 'root.png' }];
+    const page = await open();
+    await page.user.click(await screen.findByRole('button', { name: /root\.png/ }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    modes.task = 'broken';
+    page.reconnect();
+    await page.settled();
+    expect(confirmed.thread).toBe(true);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  }, 15_000);
+
   it('a new checklist item and a reply wait', async () => {
     const page = await open();
     const item = screen.getByRole('textbox', { name: 'New checklist item' });
@@ -656,6 +732,58 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
     expect(sees('My reply')).toBe(true);
   }, 15_000);
 
+  it('a reply waits also when only the card is not confirmed, with one notice for both', async () => {
+    const page = await open();
+    const reply = screen.getByRole('textbox', { name: 'Reply to the discussion' });
+    const discussion = within(screen.getByRole('region', { name: 'Discussion' }));
+    await page.user.type(reply, 'My reply');
+    modes.task = 'broken';
+    page.reconnect();
+    await page.settled();
+    expect(confirmed.thread).toBe(true);
+    await page.user.click(reply);
+    await page.user.keyboard('{Enter}');
+    await wait(100);
+    expect(sent).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    modes.thread = 'broken';
+    page.reconnect();
+    await page.settled();
+    expect(discussion.queryByTestId('unconfirmed-notice')).not.toBeInTheDocument();
+  }, 15_000);
+
+  it('what is not confirmed offers no link and no button of its own', async () => {
+    const page = await open();
+    const discussion = within(screen.getByRole('region', { name: 'Discussion' }));
+    const link = screen.getByRole('button', { name: 'Link a pull request' });
+    const linked = within(screen.getByRole('region', { name: 'Linked messages' }));
+    expect(discussion.getByRole('link', { name: 'Open in the channel' })).toBeInTheDocument();
+    expect(isInView(link)).toBe(true);
+    modes = { ...all('broken'), task: 'good' };
+    page.reconnect();
+    await page.settled();
+    expect(discussion.queryByRole('link', { name: 'Open in the channel' })).not.toBeInTheDocument();
+    expect(isInView(link)).toBe(false);
+    // The list keeps its place: the block of a failed first read does not take it.
+    expect(linked.getByText('Old linked')).toBeInTheDocument();
+    expect(linked.getAllByRole('button', { name: 'Retry', hidden: true })).toHaveLength(1);
+  }, 15_000);
+
+  it('a file that is being prepared is not asked about on a hidden card', async () => {
+    task = { ...task, files: [{ ...image, status: 'PENDING' }] };
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    const page = await open();
+    const before = reads.task;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await page.settled();
+    expect(reads.task).toBeGreaterThan(before);
+    await hideAll(page);
+    const hidden = reads.task;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await page.settled();
+    expect(reads.task).toBe(hidden);
+  }, 15_000);
+
   it('a reply waits also when only the thread is not confirmed, and the card says nothing', async () => {
     const page = await open();
     await page.user.type(
@@ -677,21 +805,160 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
     expect(sent).toEqual([]);
   }, 15_000);
 
-  it('a date that was left meanwhile is saved once, after the good read', async () => {
+  const MINE = '2027-01-15T10:00';
+  const mine = new Date(2027, 0, 15, 10).toISOString();
+  const theirs = '2027-03-03T10:00:00.000Z';
+  const dueField = () => screen.getByLabelText<HTMLInputElement>('Due');
+  /** With the real focus, which `Conceal` gives back with the card. */
+  const typeDate = (value: string) => {
+    act(() => {
+      dueField().focus();
+    });
+    fireEvent.change(dueField(), { target: { value } });
+  };
+  const leave = () => {
+    act(() => {
+      dueField().blur();
+    });
+  };
+  const returns = {
+    'on Retry': bringBack,
+    'on a reconnect': async (page: Opened) => {
+      modes = all('good');
+      page.reconnect();
+      await page.settled();
+    },
+  };
+
+  it.each(Object.entries(returns))(
+    'a date that was left meanwhile is saved once, after the good read, %s',
+    async (_how, comeBack) => {
+      const page = await open();
+      typeDate(MINE);
+      await hideAll(page);
+      expect(isInView(dueField())).toBe(true);
+      expect(dueField()).toHaveFocus();
+      leave();
+      await wait(100);
+      expect(sent).toEqual([]);
+      expect(dueField()).toHaveValue(MINE);
+      await comeBack(page);
+      await page.settled();
+      expect(sent).toEqual([{ name: 'task', body: { version: 1, dueAt: mine } }]);
+      expect(task.dueAt).toBe(mine);
+    },
+    15_000,
+  );
+
+  it.each(Object.entries(returns))(
+    'a date that was left is kept as a conflict when a colleague has set another, %s',
+    async (_how, comeBack) => {
+      const page = await open();
+      typeDate(MINE);
+      await hideAll(page);
+      leave();
+      task = { ...task, version: 2, dueAt: theirs };
+      await comeBack(page);
+      await page.settled();
+      expect(task.dueAt).toBe(theirs);
+      expect(await screen.findByText(/Your version: “.*15/)).toBeInTheDocument();
+      expect(sent).toHaveLength(1);
+    },
+    15_000,
+  );
+
+  it('a date that was left is saved over a colleague’s change of something else', async () => {
     const page = await open();
-    const due = screen.getByLabelText('Due');
-    fireEvent.focus(due);
-    fireEvent.change(due, { target: { value: '2027-01-15T10:00' } });
+    typeDate(MINE);
     await hideAll(page);
-    expect(isInView(due)).toBe(true);
-    fireEvent.blur(due);
+    leave();
+    task = { ...task, version: 2, title: 'Their title' };
+    await bringBack(page);
+    await waitFor(() => {
+      expect(task).toMatchObject({ title: 'Their title', dueAt: mine });
+    });
+    await page.settled();
+    expect(dueField()).toHaveValue(MINE);
+    expect(screen.queryByText(/Your version/)).not.toBeInTheDocument();
+  }, 15_000);
+
+  it('a date whose field was never left stays over a colleague’s, and then is a conflict', async () => {
+    const page = await open();
+    typeDate(MINE);
+    await hideAll(page);
+    task = { ...task, version: 2, dueAt: theirs };
+    modes = all('good');
+    page.reconnect();
+    await page.settled();
+    expect(dueField()).toHaveFocus();
+    expect(dueField()).toHaveValue(MINE);
+    expect(sent).toEqual([]);
+    // Going on does not make the colleague's date the one it was started from.
+    fireEvent.change(dueField(), { target: { value: '2027-01-16T10:00' } });
+    leave();
+    expect(await screen.findByText(/Your version: “.*16/)).toBeInTheDocument();
+    expect(task.dueAt).toBe(theirs);
+  }, 15_000);
+
+  it('a date typed back to what it was is no change of a colleague’s', async () => {
+    const page = await open();
+    typeDate(MINE);
+    fireEvent.change(dueField(), { target: { value: '' } });
+    await hideAll(page);
+    task = { ...task, version: 2, dueAt: theirs };
+    modes = all('good');
+    page.reconnect();
+    await page.settled();
+    leave();
     await wait(100);
     expect(sent).toEqual([]);
-    expect(due).toHaveValue('2027-01-15T10:00');
-    await bringBack(page);
-    expect(sent).toEqual([
-      { name: 'task', body: { version: 1, dueAt: expect.stringMatching(/^2027-01-15/) as string } },
-    ]);
+    expect(dueField()).not.toHaveValue('');
+  }, 15_000);
+
+  it.each(['types on', 'comes back to the field'])(
+    'a date is not saved at the return when the person %s after Enter',
+    async (what) => {
+      const page = await open();
+      typeDate(MINE);
+      await hideAll(page);
+      fireEvent.keyDown(dueField(), { key: 'Enter' });
+      const half = what === 'types on' ? '2002-01-15T10:00' : MINE;
+      if (what === 'types on') fireEvent.change(dueField(), { target: { value: half } });
+      else {
+        leave();
+        act(() => {
+          dueField().focus();
+        });
+      }
+      modes = all('good');
+      page.reconnect();
+      await page.settled();
+      await wait(100);
+      expect(sent).toEqual([]);
+      expect(dueField()).toHaveValue(half);
+    },
+    15_000,
+  );
+
+  it('the answer of an own save does not put a colleague’s date over the typed one', async () => {
+    const page = await open();
+    let go!: () => void;
+    holdSaves = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    await page.user.click(screen.getByRole('button', { name: 'Edit title' }));
+    await page.user.type(screen.getByRole('textbox', { name: 'Task title' }), ' of mine{Enter}');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    typeDate(MINE);
+    await hideAll(page);
+    task = { ...task, version: 5, dueAt: theirs };
+    holdSaves = undefined;
+    go();
+    await page.settled();
+    expect(task.title).toBe('Old title of mine');
+    expect(dueField()).toHaveValue(MINE);
   }, 15_000);
 
   it('a date that was left is not saved for the next person', async () => {
@@ -719,6 +986,7 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
         <TaskDueField
           task={{ ...task, id: shownId } as unknown as TaskResponse}
           disabled={false}
+          baseOf={() => ({ version: 1, value: null })}
           onChange={onChange}
         />
       </Conceal>
@@ -737,6 +1005,22 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
     rerender(view(false, taskId));
     await wait(5);
     expect(onChange).toHaveBeenCalledTimes(times);
+    // Nor is it left in the field of the other one.
+    expect(due).toHaveValue('');
+  });
+
+  it('a typed date does not go over to another task', () => {
+    const view = (shownId: string) => (
+      <TaskDueField
+        task={{ ...task, id: shownId } as unknown as TaskResponse}
+        baseOf={() => ({ version: 1, value: null })}
+        onChange={vi.fn()}
+      />
+    );
+    const { rerender } = renderWithApi(view(id(7)));
+    fireEvent.change(dueField(), { target: { value: MINE } });
+    rerender(view(id(99)));
+    expect(dueField()).toHaveValue('');
   });
 
   it('the window of the reason keeps what was typed and hides what was not', async () => {
@@ -1002,8 +1286,10 @@ function random(seed: number) {
   };
 }
 
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
 describe('the task card in any order of reconnects, failures, events and presses (UL-1123)', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+  it.each(SEEDS)(
     'shows only what a read has confirmed, and keeps the typed text (seed %i)',
     async (seed) => {
       const page = await open();
@@ -1011,6 +1297,14 @@ describe('the task card in any order of reconnects, failures, events and presses
       const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]!;
       const field = screen.getByRole('textbox', { name: 'New checklist item' });
       let typed = 'x';
+      let typedDate: string | undefined;
+      /** In its field, stored by the api, or named as the person's own version. */
+      const isDateKept = (date: string) =>
+        screen.getByLabelText<HTMLInputElement>('Due').value === date ||
+        stored.includes(new Date(date).toISOString()) ||
+        new RegExp(`Your version: “[^”]*${date.slice(11).replace(/^0/, '')}`).test(
+          document.body.textContent,
+        );
       await page.user.type(field, typed);
       const steps: Record<string, () => void | Promise<void>> = {
         break: () => {
@@ -1043,6 +1337,27 @@ describe('the task card in any order of reconnects, failures, events and presses
           typed += 'y';
           await page.user.type(field, 'y');
         },
+        typeDate: () => {
+          const due = screen.getByLabelText<HTMLInputElement>('Due');
+          if (due.disabled || !isInView(due)) return;
+          // The minutes tell which one it is.
+          typedDate = `2027-01-15T07:${String(20 + log.length)}`;
+          act(() => {
+            due.focus();
+          });
+          fireEvent.change(due, { target: { value: typedDate } });
+        },
+        leaveDate: () => {
+          act(() => {
+            screen.getByLabelText('Due').blur();
+          });
+        },
+        theirDate: () => {
+          const version = task.version + 1;
+          const dueAt = `2027-03-03T10:${String(20 + log.length)}:00.000Z`;
+          task = { ...task, version, dueAt };
+          page.hear(TASK_UPDATED_EVENT, taskUpdated());
+        },
         mark: () => {
           const box = document.querySelector('[role="checkbox"]');
           if (confirmed.task && box) fireEvent.click(box);
@@ -1056,6 +1371,11 @@ describe('the task card in any order of reconnects, failures, events and presses
         // Some steps come while the reads of the one before are on their way.
         if (next() < 0.3) continue;
         await page.settled();
+        // A save that is answered later reads the card again.
+        await waitFor(() => {
+          expect(page.queryClient.isMutating()).toBe(0);
+        });
+        await page.settled();
         const where = `seed ${String(seed)}: ${log.join(', ')}`;
         const mayShow: Record<Part, boolean> = {
           ...confirmed,
@@ -1065,6 +1385,7 @@ describe('the task card in any order of reconnects, failures, events and presses
           expect(sees(SHOWN[part]), `${part}, ${where}`).toBe(mayShow[part]);
         expect(isInView(field), where).toBe(true);
         expect(field, where).toHaveValue(typed);
+        if (typedDate) expect(isDateKept(typedDate), `${typedDate}, ${where}`).toBe(true);
         if (confirmed.task) expect(sees(served), where).toBe(true);
         if (mayShow.thread) expect(sees(replies.at(-1)!.body), where).toBe(true);
         for (const part of PARTS) expect(running[part], `${part}, ${where}`).toBe(0);
@@ -1073,6 +1394,13 @@ describe('the task card in any order of reconnects, failures, events and presses
       page.reconnect();
       await page.settled();
       for (const part of PARTS) expect(sees(SHOWN[part]), part).toBe(true);
+      await steps.leaveDate!();
+      await wait(100);
+      await page.settled();
+      const due = screen.getByLabelText<HTMLInputElement>('Due');
+      // Nothing is left in the field that is not saved and does not say so.
+      expect(due).toHaveValue(task.dueAt === null ? '' : dueAtToLocalInput(task.dueAt));
+      if (typedDate) expect(isDateKept(typedDate), log.join(', ')).toBe(true);
     },
     30_000,
   );
