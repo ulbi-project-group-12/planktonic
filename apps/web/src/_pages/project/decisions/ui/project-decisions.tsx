@@ -129,18 +129,18 @@ const anchorClass = 'w-fit text-body-s wrap-anywhere text-brand-text hover:under
 
 /**
  * A link from a task card names a decision in the address (UL-380). The browser looks for it before
- * the list is read, so the page scrolls to it once, when the list is there.
+ * the list is read, so the page scrolls to it once, when it is there. A cached log may not have it
+ * yet: the read on its way is waited for, and none after it, so the page never jumps later.
  */
-function useScrollToAnchor(isLoaded: boolean): void {
+function useScrollToAnchor(log: unknown, isFetching: boolean): void {
   const isDoneRef = useRef(false);
   useEffect(() => {
-    if (!isLoaded || isDoneRef.current) return;
-    isDoneRef.current = true;
+    if (log === undefined || isDoneRef.current) return;
     const { hash } = window.location;
-    if (hash.startsWith('#decision-')) {
-      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
-    }
-  }, [isLoaded]);
+    const named = hash.startsWith('#decision-') ? document.getElementById(hash.slice(1)) : null;
+    named?.scrollIntoView({ block: 'start' });
+    isDoneRef.current = named !== null || !isFetching;
+  }, [log, isFetching]);
 }
 
 /** «Replaced» in words, right under the title, so it does not depend on colour. */
@@ -317,7 +317,7 @@ function DecisionList({
   const errorText = useApiErrorText();
   const decisions = useDecisions(workspaceSlug, projectKey);
   useLiveDecisionSources(workspaceSlug, projectKey);
-  useScrollToAnchor(decisions.data !== undefined);
+  useScrollToAnchor(decisions.data, decisions.isFetching);
 
   if (decisions.isPending) {
     return (

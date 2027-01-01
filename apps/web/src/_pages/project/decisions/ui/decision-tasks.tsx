@@ -291,9 +291,10 @@ export function DecisionTasks({
                   disabled={gone !== undefined || change.isPending}
                   onClick={(event) => {
                     const height = event.currentTarget.closest('li')?.offsetHeight ?? 0;
+                    // Removed before: the place stays, what the row shows is of now.
                     setRemoved((now) =>
                       now.some((gone) => gone.key === key)
-                        ? now
+                        ? now.map((gone) => (gone.key === key ? { ...gone, height, task } : gone))
                         : [...now, { key, at, height, task }],
                     );
                     // The button is disabled from here on.

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { useRef } from 'react';
 import { useTaskDecisions } from '@/entities/decision';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -22,6 +23,7 @@ export function TaskDecisions({ workspaceSlug, projectKey, taskKey }: TaskDecisi
   const t = useTranslations('task.decisions');
   const tCommon = useTranslations('common');
   const decisions = useTaskDecisions(workspaceSlug, projectKey, taskKey);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   if (
     decisions.isError &&
@@ -32,7 +34,13 @@ export function TaskDecisions({ workspaceSlug, projectKey, taskKey }: TaskDecisi
 
   return (
     <section aria-label={t('title')}>
-      <Typography as="h2" size="h5" className="pb-2">
+      <Typography
+        as="h2"
+        size="h5"
+        ref={headingRef}
+        tabIndex={-1}
+        className="mb-2 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+      >
         {t('title')}
       </Typography>
       {decisions.data !== undefined ? (
@@ -59,10 +67,16 @@ export function TaskDecisions({ workspaceSlug, projectKey, taskKey }: TaskDecisi
             ))}
           </ul>
         )
-      ) : decisions.isError ? (
-        <div className="flex flex-col items-start gap-2">
-          <Typography as="p" color="text-secondary">
-            {t('loadFailed')}
+      ) : decisions.isError ? null : (
+        <div role="status" aria-label={t('loading')}>
+          <Skeleton className="h-5 w-48 max-w-full" />
+        </div>
+      )}
+      {/* Under the list, on the last block of the page: its coming moves nothing. */}
+      {decisions.isError ? (
+        <div className="mt-2 flex flex-col items-start gap-2">
+          <Typography as="p" color="text-secondary" role="status">
+            {t(decisions.data === undefined ? 'loadFailed' : 'refreshFailed')}
           </Typography>
           <Button
             type="button"
@@ -70,17 +84,15 @@ export function TaskDecisions({ workspaceSlug, projectKey, taskKey }: TaskDecisi
             size="s"
             loading={decisions.isFetching}
             onClick={() => {
+              // The button leaves with a read that succeeds.
+              headingRef.current?.focus();
               void decisions.refetch();
             }}
           >
             {tCommon('actions.retry')}
           </Button>
         </div>
-      ) : (
-        <div role="status" aria-label={t('loading')}>
-          <Skeleton className="h-5 w-48 max-w-full" />
-        </div>
-      )}
+      ) : null}
     </section>
   );
 }

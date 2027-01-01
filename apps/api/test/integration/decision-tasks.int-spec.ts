@@ -277,6 +277,19 @@ describe('the tasks of a decision (UL-380)', () => {
     expect(await linkCount()).toBe(DECISION_TASKS_MAX);
   });
 
+  it('puts a later link last, also after one stamped by a later clock', async () => {
+    const { workspace, decision } = await fixture();
+    await answer(await link(workspace.slug, decision.id, 'WEB-2'));
+    // As of a transaction that began before the one in the table did, and inserts after it.
+    await stand.prisma.decisionTask.updateMany({
+      data: { createdAt: new Date(Date.now() + 60 * 60 * 1000) },
+    });
+
+    const linked = await answer(await link(workspace.slug, decision.id, 'WEB-1'));
+
+    expect(linked.tasks.map((task) => task.key)).toEqual(['WEB-2', 'WEB-1']);
+  });
+
   describe('two writers at once', () => {
     /** Runs `change` in a transaction of its own and commits only once `send` waits for it. */
     async function whileHeld(

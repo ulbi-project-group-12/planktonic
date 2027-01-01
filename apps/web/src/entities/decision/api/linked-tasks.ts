@@ -69,6 +69,16 @@ type Doubt = number | 'dropped';
 
 let connects = 0;
 
+/**
+ * Takes the titles of a query out and tells its subscribers, also when the cache held none: a
+ * block may still show the title of a row removed from it.
+ */
+function drop(map: WeakMap<Query, Doubt>, query: Query): void {
+  map.set(query, 'dropped');
+  strip(query);
+  query.setState({});
+}
+
 const doubts = new WeakMap<QueryClient, WeakMap<Query, Doubt>>();
 
 /**
@@ -114,8 +124,7 @@ export function doubtDecisionLinks(queryClient: QueryClient): void {
     for (const query of queries) {
       // One confirmed since and doubted again has the later connect's number, and its limit.
       if (map.get(query) !== connect) continue;
-      map.set(query, 'dropped');
-      strip(query);
+      drop(map, query);
     }
   }, CONFIRM_LINKS_LIMIT_MS);
 }
@@ -126,8 +135,7 @@ export function dropDecisionLinksOfProject(queryClient: QueryClient, project: Pr
   for (const query of queryClient
     .getQueryCache()
     .findAll({ predicate: (q) => isDecisionLinksRead(q, project) })) {
-    map.set(query, 'dropped');
-    strip(query);
+    drop(map, query);
   }
 }
 

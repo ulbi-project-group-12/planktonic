@@ -1,4 +1,4 @@
-import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
+import { hashKey, type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ListDecisionsResponse, TaskMention } from '@app/contracts';
 import {
   assertNotedSession,
@@ -35,6 +35,19 @@ interface Sent {
   session: string;
   added?: boolean;
   removed?: { task: TaskMention; at: number } | undefined;
+  /** Follows the log from the change on the screen to its answer. */
+  reads?: ReturnType<typeof watchReads>;
+}
+
+/** Whether an answer of the server replaced the log since the call; a write of the page is none. */
+function watchReads(queryClient: QueryClient, queryKey: readonly unknown[]) {
+  const queryHash = hashKey(queryKey);
+  let seen = false;
+  const stop = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.query.queryHash !== queryHash) return;
+    if (event.action.type === 'success' && !event.action.manual) seen = true;
+  });
+  return { stop, wasRead: () => seen };
 }
 
 /** The log with the tasks of one decision rewritten; nothing when there is no log. */
@@ -107,13 +120,17 @@ export function useDecisionTaskChange(
       if (change === 'link') {
         if (at >= 0 || !task) return { session };
         writeTasks(queryClient, slug, key, decisionId, (now) => [...now, task]);
-        return { session, added: true };
+        return { session, added: true, reads: watchReads(queryClient, listKey) };
       }
       const removed = tasks[at];
       writeTasks(queryClient, slug, key, decisionId, (now) =>
         now.filter((linked) => linked.key !== taskKey),
       );
-      return { session, removed: removed && { task: removed, at } };
+      return {
+        session,
+        removed: removed && { task: removed, at },
+        reads: watchReads(queryClient, listKey),
+      };
     },
     onSuccess: async (decision, variables, sent) => {
       if (sent.session !== getSessionStamp()) return;
@@ -129,7 +146,10 @@ export function useDecisionTaskChange(
         forgetDecisionLinks(queryClient, slug, key);
       } else {
         const { decisionId, taskKey } = variables;
-        const { added, removed } = sent;
+        // A read since the change says what is stored: the old list would only undo it.
+        const isOld = sent.reads?.wasRead() === true;
+        const added = !isOld && sent.added;
+        const removed = isOld ? undefined : sent.removed;
         if (added) {
           writeTasks(queryClient, slug, key, decisionId, (now) =>
             now.filter((linked) => linked.key !== taskKey),
@@ -146,6 +166,7 @@ export function useDecisionTaskChange(
       onFailed(error, variables);
     },
     onSettled: (_decision, _error, { taskKey }, sent) => {
+      sent?.reads?.stop();
       if (sent?.session !== getSessionStamp()) return;
       void queryClient.invalidateQueries({ queryKey: getDecisionListQueryKey(slug, key) });
       void queryClient.invalidateQueries({

@@ -419,6 +419,124 @@ describe('the tasks of a decision (UL-380)', () => {
     });
   });
 
+  it('shows on a second removal what the row showed then', async () => {
+    const state = serve([FIRST]);
+    const { user } = open();
+    const name = 'Remove WEB-1 from “Use PostgreSQL”';
+    await user.click(await screen.findByRole('button', { name }));
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    server.use(
+      http.put(linkUrl, () => {
+        state.tasks = [{ ...FIRST, title: 'Move it all' }];
+        return HttpResponse.json(decision({ tasks: state.tasks }));
+      }),
+    );
+    await user.type(await field(), 'WEB-1{Enter}');
+    await screen.findByRole('link', { name: 'WEB-1 Move it all' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    });
+
+    await user.click(screen.getByRole('button', { name }));
+
+    await waitFor(() => {
+      expect(state.reads).toBe(4);
+    });
+    expect(row('WEB-1 Move it all')).toHaveClass('line-through');
+    expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+  });
+
+  it.each(['link', 'unlink'] as const)(
+    'leaves what a read showed since, when no answer to a %s comes',
+    async (change) => {
+      const state = serve(change === 'link' ? [] : [FIRST]);
+      const held = holdAnswer(() => HttpResponse.error());
+      server.use(
+        change === 'link' ? http.put(linkUrl, held.handler) : http.delete(linkUrl, held.handler),
+      );
+      const { user, queryClient } = open();
+      if (change === 'link') {
+        await user.click(await field());
+        await waitFor(() => {
+          expect(document.querySelectorAll('datalist option')).toHaveLength(2);
+        });
+        await user.type(await field(), 'WEB-1{Enter}');
+      } else {
+        await user.click(
+          await screen.findByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }),
+        );
+      }
+      await held.asked;
+      // The change is stored, and a read says so while its answer is still missing.
+      state.tasks = change === 'link' ? [FIRST] : [];
+      await act(() => queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) }));
+      server.use(http.get(url, () => HttpResponse.error()));
+
+      held.answer();
+      await waitFor(() => {
+        expect(toasts).toHaveLength(1);
+      });
+
+      const log = queryClient.getQueryData<{ tasks: unknown[] }[]>(
+        getDecisionListQueryKey(SLUG, KEY),
+      );
+      expect(log?.[0]?.tasks).toEqual(state.tasks);
+    },
+  );
+
+  it('still rolls back after another card has written to the log', async () => {
+    serve([FIRST]);
+    const held = holdAnswer(() => failure(500, 'server.internal'));
+    server.use(http.delete(linkUrl, held.handler));
+    const { user, queryClient } = open();
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }),
+    );
+    await held.asked;
+    // What an optimistic change of another decision does.
+    act(() => {
+      queryClient.setQueryData<object[]>(getDecisionListQueryKey(SLUG, KEY), (log) =>
+        log?.map((entry) => ({ ...entry })),
+      );
+    });
+    server.use(http.get(url, () => HttpResponse.error()));
+
+    held.answer();
+
+    await waitFor(() => {
+      expect(row('WEB-1 Move the data')).not.toHaveClass('line-through');
+    });
+  });
+
+  it('drops the title of a removed row at the limit, also with nothing left in the cache', async () => {
+    const state = serve([FIRST]);
+    const { user, queryClient } = open();
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }),
+    );
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    const never = holdAnswer(() => HttpResponse.json([decision()]));
+    server.use(http.get(url, never.handler));
+    const block = screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' });
+
+    act(() => {
+      doubtDecisionLinks(queryClient);
+      void queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+
+    await waitFor(
+      () => {
+        expect(block).not.toHaveTextContent('Move the data');
+      },
+      { timeout: 3_000 },
+    );
+    never.answer();
+  });
+
   it('keeps no title of a removed row once the titles may not be shown', async () => {
     const state = serve([FIRST]);
     const { user, queryClient } = open();
@@ -484,6 +602,46 @@ describe('the tasks of a decision (UL-380)', () => {
     expect(
       screen.getByRole('combobox', { name: 'Link a task to “Use SQLite”' }),
     ).toBeInTheDocument();
+  });
+
+  it('scrolls to a decision that only the read after a cached log brings, and once', async () => {
+    serve([]);
+    const scrolled: string[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+    });
+    window.location.hash = `#decision-${ID}`;
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getDecisionListQueryKey(SLUG, KEY), [], { updatedAt: 0 });
+    renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, {
+      locale: 'en',
+      queryClient,
+    });
+
+    await waitFor(() => {
+      expect(scrolled).toEqual([`decision-${ID}`]);
+    });
+    await act(() => queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) }));
+    expect(scrolled).toHaveLength(1);
+    window.location.hash = '';
+  });
+
+  it('does not scroll later to a decision the first read did not bring', async () => {
+    const state = serve([]);
+    server.use(http.get(url, () => HttpResponse.json([]), { once: true }));
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    window.location.hash = `#decision-${ID}`;
+    const { queryClient } = open();
+    await waitFor(() => {
+      expect(queryClient.getQueryData(getDecisionListQueryKey(SLUG, KEY))).toEqual([]);
+    });
+
+    await act(() => queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) }));
+    await screen.findByText('Use PostgreSQL');
+
+    expect(state.reads).toBe(1);
+    expect(scroll).not.toHaveBeenCalled();
+    window.location.hash = '';
   });
 
   it('scrolls to the decision named in the address once the log is read', async () => {

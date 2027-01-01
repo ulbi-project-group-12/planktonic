@@ -366,10 +366,14 @@ export class DecisionsRepository {
         const count = await tx.decisionTask.count({ where: { decisionId } });
         if (count >= DECISION_TASKS_MAX) return 'too_many_tasks';
         // A task deleted meanwhile would fail the foreign key; tasks have no delete today.
-        await tx.decisionTask.createMany({
-          data: [{ ...pair, createdById: userId }],
-          skipDuplicates: true,
-        });
+        // Stamped here, under the decision's lock, and after every link it has: the start of this
+        // transaction may be older than a link stored meanwhile, and that one stays first.
+        await tx.$executeRaw`
+          INSERT INTO decision_tasks (decision_id, task_id, created_by_id, created_at)
+          SELECT ${decisionId}::uuid, ${task.id}::uuid, ${userId}::uuid,
+                 GREATEST(clock_timestamp(), max(created_at) + interval '1 millisecond')
+          FROM decision_tasks WHERE decision_id = ${decisionId}::uuid
+          ON CONFLICT (decision_id, task_id) DO NOTHING`;
       }
       return tx.decision.findUniqueOrThrow({
         where: { id: decisionId },
