@@ -91,4 +91,26 @@ describe('what a person was doing next to the list that left (UL-1115)', () => {
       expect(recipient()).toHaveAccessibleName(/Boris/);
     });
   });
+
+  it('forgets the chosen person once the window is closed', async () => {
+    const user = userEvent.setup();
+    await openReconnectingList({
+      ...list,
+      body: {
+        ...list.body,
+        canInvite: true,
+        inviteCandidates: [{ userId: id('a2'), name: 'Boris' }],
+      },
+    });
+    const recipient = () => screen.getByRole('button', { name: /Invite someone/ });
+    await user.click(recipient());
+    await user.click(await screen.findByRole('option', { name: 'Boris' }));
+    expect(recipient()).toHaveAccessibleName(/Boris/);
+
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    await waitFor(() => {
+      expect(recipient()).not.toHaveAccessibleName(/Boris/);
+    });
+  });
 });

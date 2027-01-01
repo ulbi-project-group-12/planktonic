@@ -88,7 +88,8 @@ any. So after every reconnect the lists read before it (my work, saved messages,
 tasks, decisions, standup and task history, rosters, pins, the sidebar's channels and conversations,
 notifications) are in doubt until a full read asked later succeeds (`shared/api/unconfirmed-data.ts`,
 UL-1115). On screen they stay for two seconds at most; then, or when the read fails, the data leaves
-the browser's memory and the list is loading or says that it could not be loaded. Pages with an open
+the browser's memory and the list is loading or says that it could not be loaded. Its place keeps the
+height it had where links follow or the page scrolls (`shared/ui/keep-height`). Pages with an open
 form (a channel, a thread, a task card, a standup day) still keep theirs after such a failure and
 lose it on `403` and `404` only.
 

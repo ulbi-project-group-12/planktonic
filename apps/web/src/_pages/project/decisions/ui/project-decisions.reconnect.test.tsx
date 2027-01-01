@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useChannelAccessEvents } from '@/entities/channel';
 import { useTaskRealtimeEvents } from '@/entities/task';
 import { openReconnectingList, reconnectTests, resetReconnectsAround } from '@/shared/lib/testing';
@@ -113,5 +113,49 @@ describe('what a person was doing next to the list that left (UL-1115)', () => {
       expect(shown.isShown()).toBe(true);
     });
     expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  it('does not take the focus later, when the person has gone elsewhere and left that too', async () => {
+    const user = userEvent.setup();
+    const shown = await openReconnectingList({
+      ...list,
+      ui: (
+        <>
+          {list.ui}
+          <input aria-label="Elsewhere" />
+        </>
+      ),
+    });
+    await user.type(screen.getByRole('combobox', { name: /Link a task to/ }), 'WEB-1');
+    await shown.reconnect();
+    await shown.answer('broken');
+    const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+    await user.click(elsewhere);
+    elsewhere.blur();
+    await shown.reconnect();
+    await shown.answer('good');
+    await waitFor(() => {
+      expect(shown.isShown()).toBe(true);
+    });
+    expect(document.body).toHaveFocus();
+  });
+
+  it('does not take the focus to a field that is scrolled out of view', async () => {
+    const user = userEvent.setup();
+    const shown = await openReconnectingList(list);
+    await user.type(screen.getByRole('combobox', { name: /Link a task to/ }), 'WEB-1');
+    await shown.reconnect();
+    await shown.answer('broken');
+    const rect = vi
+      .spyOn(HTMLInputElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: window.innerHeight + 1, bottom: window.innerHeight + 41 } as DOMRect);
+    onTestFinished(() => {
+      rect.mockRestore();
+    });
+    await shown.reconnect();
+    await shown.answer('good');
+    const field = await screen.findByRole('combobox', { name: /Link a task to/ });
+    expect(field).toHaveValue('WEB-1');
+    expect(field).not.toHaveFocus();
   });
 });

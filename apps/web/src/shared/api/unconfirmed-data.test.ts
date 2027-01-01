@@ -135,6 +135,34 @@ describe('keepUnconfirmedDataOut (UL-1115)', () => {
     expect(first.data()).toBe('old');
   });
 
+  it('reads a list again at the limit when somebody has cancelled its reread', async () => {
+    const { queryClient, first, second, connect } = await two();
+    await connect();
+    await queryClient.cancelQueries({ queryKey: ['list', 1] });
+    await settle(CONFIRM_LIMIT_MS);
+    // The other one is still being read: nothing is asked twice.
+    expect([first.reads.length, second.reads.length]).toEqual([3, 2]);
+    expect(first.data()).toBeUndefined();
+    first.reads[2]!.answer('new');
+    await settle();
+    expect(first.data()).toBe('new');
+  });
+
+  it('asks for no second read at the limit while the first one is on its way', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const reread = vi.fn();
+    const keeper = keepUnconfirmedDataOut(queryClient, { covers, reread });
+    const list = watch(queryClient, ['list', 1]);
+    list.open();
+    list.reads[0]!.answer('old');
+    await settle();
+    keeper.doubt();
+    void queryClient.invalidateQueries({ predicate: covers });
+    await settle(CONFIRM_LIMIT_MS);
+    expect(list.data()).toBeUndefined();
+    expect(reread).not.toHaveBeenCalled();
+  });
+
   it('forgets a list that has left the cache, and everything once it is stopped', async () => {
     const { queryClient, keeper, first, second, connect } = await two();
     await connect();

@@ -74,6 +74,12 @@ export function DecisionTasks({
   useEffect(() => {
     // The log is back: on with the typing, unless the person has gone somewhere else meanwhile.
     if (!fieldRef.current || typedKeys.getState().focused !== decision.id) return;
+    // Once only: a field that takes the focus says so again.
+    typedKeys.setState({ focused: null });
+    // Nor when it is scrolled out of view: Chromium scrolls to a focused field as soon as its
+    // choices are filled in.
+    const { top, bottom } = fieldRef.current.getBoundingClientRect();
+    if (bottom < 0 || top > window.innerHeight) return;
     if (document.activeElement === document.body) fieldRef.current.focus({ preventScroll: true });
   }, [typedKeys, decision.id]);
   const [isAsked, setIsAsked] = useState(false);

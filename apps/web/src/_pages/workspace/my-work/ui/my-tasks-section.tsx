@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { MyTask } from '@app/contracts';
 import { TaskDueDate, TaskPriorityChip, TaskStatusChip, useMyTasks } from '@/entities/task';
-import { hasApiStatus } from '@/shared/api';
+import { hasApiStatus, isAccessRefusal } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
+import { Alert, Button, KeepHeight, Skeleton, Table, Typography } from '@/shared/ui';
 
 interface MyTasksSectionProps {
   workspaceSlug: string;
@@ -34,6 +34,16 @@ function groupByProject(tasks: MyTask[]): { project: MyTask['project']; tasks: M
  * key links into the task card.
  */
 export function MyTasksSection({ workspaceSlug }: MyTasksSectionProps) {
+  const list = useMyTasks(workspaceSlug);
+  return (
+    // Not for the next workspace: it has not been on the screen yet.
+    <KeepHeight key={workspaceSlug} isOut={list.data === undefined && !isAccessRefusal(list.error)}>
+      <MyTasksSectionBody workspaceSlug={workspaceSlug} />
+    </KeepHeight>
+  );
+}
+
+function MyTasksSectionBody({ workspaceSlug }: MyTasksSectionProps) {
   const t = useTranslations('task');
   const tCommon = useTranslations('common');
   const myTasks = useMyTasks(workspaceSlug);

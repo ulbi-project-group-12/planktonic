@@ -2245,6 +2245,50 @@ describe('subscribeToChannelAccess', () => {
     stop();
   });
 
+  it('keeps a list whose read fails after a remount on a live connection (UL-1115)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = getBoardGetQueryKey('team', 'WEB');
+    const queryFn = vi
+      .fn<() => Promise<unknown>>(() => Promise.reject(new ApiError(503, undefined)))
+      .mockResolvedValueOnce('board');
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toBe('board');
+    });
+    const unsubscribe = subscribeToChannelAccess(queryClient, {
+      ...fakeSocket().socket,
+      connected: true,
+    });
+    await vi.waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    await observer.refetch();
+    expect(observer.getCurrentResult().status).toBe('error');
+    expect(queryClient.getQueryData(queryKey)).toBe('board');
+    unsubscribe();
+    stop();
+  });
+
+  it('takes nothing away once it is unsubscribed (UL-1115)', async () => {
+    const { socket } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = getBoardGetQueryKey('team', 'WEB');
+    subscribeToChannelAccess(queryClient, socket)();
+    queryClient.setQueryData(queryKey, 'board');
+
+    await queryClient
+      .query({
+        queryKey,
+        staleTime: 0,
+        queryFn: () => Promise.reject(new ApiError(503, undefined)),
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(queryKey)?.status).toBe('error');
+    expect(queryClient.getQueryData(queryKey)).toBe('board');
+  });
+
   it('runs the catch-up quietly when it subscribes on a live connection', async () => {
     const { socket } = fakeSocket();
     (socket as { connected: boolean }).connected = true;

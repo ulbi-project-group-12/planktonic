@@ -134,7 +134,11 @@ export function keepUnconfirmedDataOut(
           if (doubt !== undefined || query.state.data !== undefined) holdBack(query);
         } else if (!doubt) {
           // Connects one after another share the limit of the first.
-          const limit = setTimeout(holdBack, CONFIRM_LIMIT_MS, query);
+          const limit = setTimeout(() => {
+            holdBack(query);
+            // Somebody has cancelled the reread: without a new one the list would load for ever.
+            if (isOnScreen(query) && query.state.fetchStatus === 'idle') void reread(query);
+          }, CONFIRM_LIMIT_MS);
           doubts.set(query, { limit, isReading: false });
         }
       }
