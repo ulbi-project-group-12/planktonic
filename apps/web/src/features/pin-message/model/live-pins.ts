@@ -11,7 +11,7 @@ import {
   PinAddedEvent,
   PinRemovedEvent,
 } from '@app/contracts';
-import { type AppSocket, getPinsListQueryKey, getSocket, registerCatchUp } from '@/shared/api';
+import { type AppSocket, getPinsListQueryKey, getSocket } from '@/shared/api';
 import { withoutPin, withPin } from './pins';
 
 /**
@@ -20,9 +20,9 @@ import { withoutPin, withPin } from './pins';
  * - `pin:added` / `pin:removed` from the other readers' pins and unpins;
  * - `message:updated` refreshes the copy of a pinned message, `message:deleted` drops its pin
  *   (the server removes it in the delete transaction and sends no `pin:removed`);
- * - subscribing and every `connect` refetch the list: the Redis adapter keeps no missed events,
- *   so a pin made while the channel was closed or the socket was down is only seen by asking
- *   again (the cached list may still count as fresh);
+ * - subscribing refetches the list: the Redis adapter keeps no missed events, so a pin made while
+ *   the channel was closed is only seen by asking again (the cached list may still count as fresh).
+ *   After a reconnect the channel access catch-up does it (`subscribeToChannelAccess`, UL-1115);
  * - a pin event also refetches after its patch: a `GET` that read the database before the commit
  *   would otherwise overwrite the patch, and events of quick successive changes may arrive out
  *   of commit order. The patch makes the change instant, the refetch makes it right.
@@ -80,13 +80,6 @@ export function subscribeToChannelPins(
     patch((list) => withoutPin(list, id));
     refetch();
   };
-  // The refetch is not awaited: a slow pins list must not hold the "syncing" state up after the
-  // messages have caught up.
-  const unregisterCatchUp = registerCatchUp(() => {
-    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-    return Promise.resolve();
-  });
-
   socket.on(PIN_ADDED_EVENT, onPinAdded);
   socket.on(PIN_REMOVED_EVENT, onPinRemoved);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
@@ -96,7 +89,6 @@ export function subscribeToChannelPins(
   void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
 
   return () => {
-    unregisterCatchUp();
     socket.off(PIN_ADDED_EVENT, onPinAdded);
     socket.off(PIN_REMOVED_EVENT, onPinRemoved);
     socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);

@@ -338,6 +338,8 @@ export function useUnreadWindowTarget(
     jumpTo: string | null;
     aroundSeq: string | null;
     decided: boolean;
+    /** The unread state was known once. A list that leaves the cache later (UL-1115) changes nothing. */
+    unreadKnown: boolean;
     revision: number;
     /** The refresh of the feed that opening the channel starts. */
     refresh: 'due' | 'running' | 'done';
@@ -351,6 +353,7 @@ export function useUnreadWindowTarget(
     jumpTo,
     aroundSeq: jumpTo,
     decided: jumpTo !== null,
+    unreadKnown: false,
     revision: 0,
     refresh: 'due',
     failed: false,
@@ -362,6 +365,7 @@ export function useUnreadWindowTarget(
     // Never the revision of an earlier window: one opened at the same seq again is another one.
     current = { ...opened(), revision: current.revision + 1 };
   }
+  if (unreadReady && !current.unreadKnown) current = { ...current, unreadKnown: true };
   if (!current.decided) {
     if (liveFeed.failed && !current.failed) current = { ...current, failed: true };
     if (liveFeed.refreshing && current.refresh === 'due') {
@@ -413,7 +417,7 @@ export function useUnreadWindowTarget(
   if (current !== target) setTarget(current);
   return {
     aroundSeq: current.aroundSeq,
-    pending: !unreadReady || (!current.decided && !readable),
+    pending: !current.unreadKnown || (!current.decided && !readable),
     revision: current.revision,
     unread,
     leave: () => {

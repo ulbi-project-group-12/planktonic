@@ -19,11 +19,11 @@ import {
   getNotificationGetUnreadCountQueryKey,
   getNotificationListQueryKey,
   getSocket,
+  keepUnconfirmedDataOut,
   registerCatchUp,
   runCatchUp,
   sessionStore,
 } from '@/shared/api';
-import { keepUnconfirmedRowsOut } from './unconfirmed-rows';
 
 function isUnreadCountQuery(query: { queryKey: readonly unknown[] }): boolean {
   return query.queryKey[0] === getNotificationGetUnreadCountQueryKey()[0];
@@ -424,8 +424,10 @@ export function subscribeToNotifications(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
-  const rows = keepUnconfirmedRowsOut(queryClient, {
-    matches: isNotificationListQuery,
+  const rows = keepUnconfirmedDataOut(queryClient, {
+    covers: isNotificationListQuery,
+    // A closed center keeps its observer.
+    isOnScreen: (query) => query.observers.some(({ options }) => options.meta?.isOnScreen === true),
     reread: () => refetchNotificationList(queryClient),
   });
   const list = holdDuringListRead(queryClient);

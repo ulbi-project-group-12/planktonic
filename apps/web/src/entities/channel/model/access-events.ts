@@ -36,6 +36,7 @@ import {
   getStandupGetSettingsQueryKey,
   hasApiStatus,
   keepRefusedDataOut,
+  keepUnconfirmedDataOut,
   type RefusalRule,
   registerCatchUp,
   runCatchUp,
@@ -60,6 +61,9 @@ const CHANNEL_ROWS_KEY =
   /^\/api\/workspaces\/([^/]+)\/(?:my-mentions|saved-messages|search\/messages)$/;
 const STANDUP_HISTORY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs$/;
 const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs\/[^/]+$/;
+const PINS_KEY = /^\/api\/channels\/[^/]+\/pins$/;
+const TASK_LIST_KEY =
+  /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/(?:tasks|board|decisions|tasks\/[^/]+\/events)$/;
 const THREAD_KEY = /^\/api\/channels\/([^/]+)\/messages\/[^/]+\/replies$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
@@ -100,6 +104,25 @@ function isMyTasks(query: Query, workspaceSlug?: string): boolean {
 function isListOfChannelRows(query: Query, workspaceSlug?: string): boolean {
   const match = CHANNEL_ROWS_KEY.exec(firstKey(query));
   return match !== null && (workspaceSlug === undefined || match[1] === workspaceSlug);
+}
+
+/**
+ * The lists that show nothing of before a connect once their reread has failed or is late (UL-1115):
+ * each may hold what the person has lost since. Only lists, whose screens can do without the data:
+ * a page with an open form (a task card, a channel, a standup day) would lose the typed text with it.
+ */
+function isUnconfirmedList(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    isMyTasks(query) ||
+    isListOfChannelRows(query) ||
+    TASK_LIST_KEY.test(key) ||
+    STANDUP_HISTORY_KEY.test(key) ||
+    CONVERSATION_LIST_KEY.test(key) ||
+    PROJECT_CHANNEL_LIST_KEY.test(key) ||
+    CHANNEL_MEMBERS_KEY.test(key) ||
+    PINS_KEY.test(key)
+  );
 }
 
 /**
@@ -821,7 +844,8 @@ export function invalidateChannelDetail(
 /**
  * Refetches the conversation lists after a connect. When events may have been missed (a
  * disconnect, or a subscription older than the first connect), project channel lists, project
- * lists and details, channel details and protected project-scoped queries join them. The promise settles
+ * lists and details, channel details, rosters and pins and protected project-scoped queries join
+ * them. The promise settles
  * when TanStack Query has finished the refetches the invalidation started, so the connection's
  * `syncing` state covers the whole catch-up.
  */
@@ -865,9 +889,16 @@ function invalidateChannelAccessQueries(
       (isListKey(key) ||
         CHANNEL_DETAIL_KEY.test(key) ||
         PROJECT_DETAIL_KEY.test(key) ||
+        CHANNEL_MEMBERS_KEY.test(key) ||
         isProtected(query))
     );
   };
+  // Not waited for: a slow list of pins must not hold the "syncing" state up after the messages.
+  void queryClient
+    .cancelQueries({ predicate: (query) => PINS_KEY.test(firstKey(query)) })
+    .then(() =>
+      queryClient.invalidateQueries({ predicate: (query) => PINS_KEY.test(firstKey(query)) }),
+    );
   doubtDecisionLinks(queryClient);
   return recheckAccess(queryClient, isStale, isProtected);
 }
@@ -888,7 +919,8 @@ function invalidateChannelAccessQueries(
  * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
- * While subscribed, a query the server refuses loses its data (`accessRefusals`).
+ * While subscribed, a query the server refuses loses its data (`accessRefusals`), and the lists read
+ * before a catch-up lose theirs when it cannot read them again (`isUnconfirmedList`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -922,6 +954,7 @@ export function subscribeToChannelAccess(
     (payload: unknown) => {
       void runCatchUp(() => counted(() => apply(queryClient, payload)));
     };
+  const lists = keepUnconfirmedDataOut(queryClient, { covers: isUnconfirmedList });
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
@@ -932,6 +965,7 @@ export function subscribeToChannelAccess(
   const onDisconnect = () => {
     missedEvents = true;
     firstConnect = false;
+    lists.unheard();
     // A `project:added` may be missed from now on.
     for (const added of lastAddedAt.get(queryClient)?.values() ?? []) added.isLast = false;
   };
@@ -941,6 +975,9 @@ export function subscribeToChannelAccess(
       const skipRefused = firstConnect;
       missedEvents = false;
       firstConnect = false;
+      // First: it also ends the reads in flight, whose answers confirm nothing.
+      if (refetchProjects) lists.doubt();
+      else lists.heard();
       return invalidateChannelAccessQueries(queryClient, refetchProjects, skipRefused);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
@@ -959,6 +996,7 @@ export function subscribeToChannelAccess(
   return () => {
     unregisterCatchUp();
     stopDropping();
+    lists.stop();
     // The next subscription may belong to another account.
     lastAddedAt.delete(queryClient);
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);

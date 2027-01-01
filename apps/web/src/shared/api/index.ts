@@ -10,6 +10,7 @@ export {
   type ConnectionState,
 } from './connection';
 export { keepRefusedDataOut, type RefusalRule } from './refused-data';
+export { CONFIRM_LIMIT_MS, isDataHeldBack, keepUnconfirmedDataOut } from './unconfirmed-data';
 export { ensureSocketSession, getSocket, resetSocket, type AppSocket } from './socket';
 export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export {

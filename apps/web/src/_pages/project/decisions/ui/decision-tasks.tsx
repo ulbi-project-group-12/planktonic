@@ -3,7 +3,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { type SubmitEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type SubmitEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 import { type DecisionResponse, TaskKeySchema } from '@app/contracts';
 import {
   decisionKeys,
@@ -17,6 +18,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Input, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
+import type { TypedKeys } from '../model/typed-keys';
 
 interface DecisionTasksProps {
   workspaceSlug: string;
@@ -24,6 +26,8 @@ interface DecisionTasksProps {
   decision: Pick<DecisionResponse, 'id' | 'title' | 'tasks'>;
   /** False for a replaced decision in the history: its links can be read and taken away. */
   canAdd?: boolean;
+  /** Keeps what is typed in the field while the whole log is off the screen (UL-1115). */
+  typedKeys: TypedKeys;
 }
 
 /**
@@ -50,6 +54,7 @@ export function DecisionTasks({
   projectKey,
   decision,
   canAdd = true,
+  typedKeys,
 }: DecisionTasksProps) {
   const t = useTranslations('project.decisions.tasks');
   const tCommon = useTranslations('common');
@@ -59,7 +64,18 @@ export function DecisionTasks({
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** A second submit may come before the pending state is on screen. */
   const sendingRef = useRef(false);
-  const [text, setText] = useState('');
+  const text = useStore(typedKeys, ({ texts }) => texts[decision.id] ?? '');
+  const setText = (change: (now: string) => string) => {
+    typedKeys.setState(({ texts }) => ({
+      texts: { ...texts, [decision.id]: change(texts[decision.id] ?? '') },
+    }));
+  };
+  const fieldRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // The log is back: on with the typing, unless the person has gone somewhere else meanwhile.
+    if (!fieldRef.current || typedKeys.getState().focused !== decision.id) return;
+    if (document.activeElement === document.body) fieldRef.current.focus({ preventScroll: true });
+  }, [typedKeys, decision.id]);
   const [isAsked, setIsAsked] = useState(false);
   const state = useLinkedTasksState(workspaceSlug, projectKey);
   const [removed, setRemoved] = useState<Removed[]>([]);
@@ -180,12 +196,20 @@ export function DecisionTasks({
               aria-describedby={`${listId}-hint`}
               list={listId}
               autoComplete="off"
+              ref={fieldRef}
               value={text}
               onFocus={() => {
                 setIsAsked(true);
+                typedKeys.setState({ focused: decision.id });
+              }}
+              // Not called for a field that leaves the page with the log. In another window or tab
+              // of the browser the field stays the active element.
+              onBlur={({ currentTarget }) => {
+                if (document.activeElement !== currentTarget) typedKeys.setState({ focused: null });
               }}
               onChange={(event) => {
-                setText(event.target.value);
+                const { value } = event.target;
+                setText(() => value);
               }}
             />
             {/* Filled only here: every card with every task of a project is too much to build. */}

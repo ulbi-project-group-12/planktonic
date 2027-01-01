@@ -8,12 +8,12 @@ import {
 } from '@app/contracts';
 import {
   type AppSocket,
+  CONFIRM_LIMIT_MS,
   createQueryClient,
   getNotificationGetUnreadCountQueryKey,
   getNotificationListQueryKey,
 } from '@/shared/api';
 import { dropNotificationsOfChannels, subscribeToNotifications } from './notification-events';
-import { CONFIRM_LIMIT_MS } from './unconfirmed-rows';
 
 const tasks = vi.hoisted(() => new Set<() => Promise<void>>());
 
