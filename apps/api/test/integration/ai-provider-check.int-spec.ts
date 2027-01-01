@@ -2,6 +2,8 @@
 // apis, against a fake provider. The rules of the call itself: ai-provider-check.spec.ts; who may ask:
 // workspace-ai-settings.int-spec.ts.
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { type Queue, Worker } from 'bullmq';
@@ -50,8 +52,8 @@ const queue = () =>
     getQueueToken(QUEUES.aiProviderCheck),
   );
 
-/** A workspace whose provider is the fake one, saved and not switched on. */
-async function workspace(): Promise<string> {
+/** A workspace whose provider is at `baseUrl`, the fake one by default: saved and not switched on. */
+async function workspace(baseUrl = provider.baseURL): Promise<string> {
   const { id } = await stand.prisma.workspace.create({
     data: {
       name: SLUG,
@@ -59,25 +61,43 @@ async function workspace(): Promise<string> {
       members: { create: { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER } },
     },
   });
-  const baseUrl = provider.baseURL;
-  const ring = aiKeyRingFromEnv({
-    AI_KEYS_ENCRYPTION_KEYS: config().getOrThrow('AI_KEYS_ENCRYPTION_KEYS'),
-  })!;
   await stand.prisma.workspaceAiSettings.create({
-    data: {
-      workspaceId: id,
-      baseUrl,
-      chatModel: MODEL,
-      apiKeyCiphertext: sealProviderKey('int-key-ul1125', { workspaceId: id, baseUrl }, ring),
-      enabled: false,
-      version: randomUUID(),
-    },
+    data: { workspaceId: id, chatModel: MODEL, enabled: false, ...savedAt(id, baseUrl) },
   });
   return id;
 }
 
-/** The processor behind a real BullMQ worker. */
-function startWorker(): void {
+/** What a save of this address writes: the key sealed for it, and a new version. */
+function savedAt(workspaceId: string, baseUrl: string) {
+  const ring = aiKeyRingFromEnv({
+    AI_KEYS_ENCRYPTION_KEYS: config().getOrThrow('AI_KEYS_ENCRYPTION_KEYS'),
+  })!;
+  return {
+    baseUrl,
+    apiKeyCiphertext: sealProviderKey('int-key-ul1125', { workspaceId, baseUrl }, ring),
+    version: randomUUID(),
+  };
+}
+
+/** A provider that takes requests and never answers. */
+async function silentProvider() {
+  const calls = { taken: 0, open: 0 };
+  const server = createServer((request) => {
+    calls.taken += 1;
+    calls.open += 1;
+    request.socket.once('close', () => (calls.open -= 1));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const { port } = server.address() as AddressInfo;
+  return { baseURL: `http://127.0.0.1:${String(port)}/v1`, calls };
+}
+
+/** The processor behind a real BullMQ worker, which may call these providers. */
+function startWorker(...others: string[]): void {
   const gate = new ProviderGate(redisUrl(), settingsStub());
   const providers = new AiOwnProviders(
     new WorkspaceAiSettingsRepository(stand.prisma as unknown as PrismaService),
@@ -85,7 +105,7 @@ function startWorker(): void {
     settingsStub({ 'ai.byok_enabled': true }),
     {
       AI_KEYS_ENCRYPTION_KEYS: config().getOrThrow('AI_KEYS_ENCRYPTION_KEYS'),
-      AI_BYOK_ALLOWED_HOSTS: new URL(provider.baseURL).host,
+      AI_BYOK_ALLOWED_HOSTS: [provider.baseURL, ...others].map((url) => new URL(url).host).join(),
     },
   );
   const processor = new AiProviderCheckProcessor(providers);
@@ -208,6 +228,47 @@ describe('POST /api/workspaces/:slug/ai-settings/test', () => {
       expect(await answer).toEqual({ status: 200, body: { error: null } });
       expect(provider.asked).toHaveLength(1);
       expect((await queue().getJob(left.id!))?.returnvalue).toBe('unsent');
+    },
+  );
+
+  it(
+    'gives up a call that hangs when another address is saved, and checks that one for all who wait',
+    { timeout: caseTimeout(2) },
+    async () => {
+      const silent = await silentProvider();
+      const id = await workspace(silent.baseURL);
+      startWorker(silent.baseURL);
+      const openAtCall: number[] = [];
+      const answer: FakeAnswer = () => {
+        openAtCall.push(silent.calls.open);
+        return says('{"ok":true}');
+      };
+      // One call for both, or one for each if the second comes after the first is over.
+      provider.script(MODEL, answer, answer);
+
+      const before = test();
+      await waitFor(() => {
+        expect(silent.calls).toEqual({ taken: 1, open: 1 });
+      });
+      // The row itself: the api of this suite takes no address on this machine.
+      const saved = savedAt(id, provider.baseURL);
+      await stand.prisma.workspaceAiSettings.update({ where: { workspaceId: id }, data: saved });
+      const after = test(stand.apps[1]);
+
+      const works = { status: 200, body: { error: null } };
+      expect(await Promise.all([before, after])).toEqual([works, works]);
+      expect(silent.calls).toEqual({ taken: 1, open: 0 });
+      // The old call was closed before a new one came, and no two jobs ran at the same time.
+      expect(openAtCall.length).toBeGreaterThan(0);
+      expect(openAtCall.every((open) => open === 0)).toBe(true);
+      const jobs = (await queue().getJobs(['completed'])).sort(
+        (a, b) => a.processedOn! - b.processedOn!,
+      );
+      expect(jobs[0]).toMatchObject({ returnvalue: 'unsent' });
+      for (const [i, job] of jobs.slice(1).entries()) {
+        expect(job.processedOn).toBeGreaterThanOrEqual(jobs[i]!.finishedOn!);
+      }
+      expect(await row(id)).toMatchObject({ version: saved.version, lastCheckError: null });
     },
   );
 
