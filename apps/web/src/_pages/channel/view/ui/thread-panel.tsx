@@ -56,7 +56,7 @@ import { decodeMentions, keepPresentPicks } from '../model/mention-input';
 import { useCloseDeletedReplyEdit, useSaveReplyEdit } from '../model/reply-editing';
 import { useReadSince } from '../model/thread-read';
 import { useRepeatedLink } from '../model/repeated-link';
-import { useUnconfirmed } from '../model/unconfirmed';
+import { useRecoverHidden, useUnconfirmed } from '../model/unconfirmed';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { leftEditClass, leftEditFieldsClass } from './message-editor';
@@ -159,6 +159,7 @@ export function ThreadPanel({
   } = useReplyTarget({ channelId, rootId, thread, targetId: targetReplyId, panelRef });
   const unconfirmed = useUnconfirmed(workspaceSlug, channelId, threadQueryKey(channelId, rootId));
   const isHidden = unconfirmed.isHidden && !unavailable && thread.data !== undefined;
+  useRecoverHidden(isHidden, unconfirmed.retry);
   const isNoticeGone = !targetMissing;
   useEffect(() => {
     if (!unavailable && !isNoticeGone) return undefined;
@@ -408,7 +409,11 @@ export function ThreadPanel({
         >
           {t('title')}
         </Typography>
-        <div className="float-right mb-2 flex max-w-full flex-wrap items-center justify-end gap-2">
+        {/* Tells the windows too: their text was taken from the thread. */}
+        <Conceal
+          isConcealed={isHidden}
+          className="float-right mb-2 flex max-w-full flex-wrap items-center justify-end gap-2"
+        >
           {projectKey !== null ? (
             <SaveThreadDecision
               workspaceSlug={workspaceSlug}
@@ -437,7 +442,7 @@ export function ThreadPanel({
               onClosed={focusPanel}
             />
           ) : null}
-        </div>
+        </Conceal>
       </header>
       <Conceal
         isConcealed={isHidden}

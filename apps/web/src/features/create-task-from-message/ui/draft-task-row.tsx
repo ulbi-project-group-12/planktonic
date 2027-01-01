@@ -12,9 +12,18 @@ import {
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { Button, Checkbox, Field, Input, Select, Textarea } from '@/shared/ui';
+import {
+  Button,
+  Checkbox,
+  Conceal,
+  Field,
+  Input,
+  Select,
+  Textarea,
+  useIsConcealed,
+} from '@/shared/ui';
 import { draftField, type TaskDraftsFormValues } from '../model/task-drafts-schema';
-import type { DraftTaskResult } from '../model/task-drafts-store';
+import type { DraftTaskResult, TypedFields } from '../model/task-drafts-store';
 
 /** The option value of «nobody»: the Select works with strings, and a uuid is never empty. */
 const NOBODY = '';
@@ -42,6 +51,8 @@ interface DraftTaskRowProps {
   projectKey: string;
   assignees: DraftAssignees;
   result: DraftTaskResult | null;
+  /** The fields the person has changed: the others go out of view with the thread (UL-1128). */
+  typed: TypedFields;
   /** Tasks are being created: nothing in the form changes under the requests. */
   locked: boolean;
   /** Nothing can be sent now; the window's status says why. */
@@ -60,12 +71,14 @@ export function DraftTaskRow({
   projectKey,
   assignees,
   result,
+  typed,
   locked,
   blocked,
   onSendAgain,
 }: DraftTaskRowProps) {
   const t = useTranslations('task');
   const number = index + 1;
+  const isConcealed = useIsConcealed();
   const { register, control, watch, formState } = form;
   const [isTicked, assigneeId] = watch([
     draftField(index, 'create'),
@@ -124,44 +137,58 @@ export function DraftTaskRow({
             />
           )}
         />
-        <Field label={t('form.title')} error={fieldError(errors?.title)}>
-          <Input
-            {...register(draftField(index, 'title'))}
-            readOnly={isReadOnly}
-            className={readOnlyClass}
-          />
-        </Field>
-        <Field label={t('form.description')} error={fieldError(errors?.description)}>
-          <Textarea
-            {...register(draftField(index, 'description'))}
-            rows={3}
-            readOnly={isReadOnly}
-            className={readOnlyClass}
-          />
-        </Field>
-        <Field label={t('view.assignee')}>
-          <Select
-            options={[
-              { value: NOBODY, label: t('assignee.none') },
-              ...(assignees.status === 'ready' ? assignees.people : []).map((person) => ({
-                value: person.id,
-                label: person.name,
-              })),
-            ]}
-            value={
-              assignees.status === 'loading' ? [] : [knownAssignee(assigneeId, assignees) ?? NOBODY]
-            }
-            placeholder={t('aiDrafts.assigneesLoading')}
-            onValueChange={([value]) => {
-              form.setValue(
-                draftField(index, 'assigneeId'),
-                value === NOBODY ? null : (value ?? null),
-              );
-            }}
-            searchable={assignees.status === 'ready' && assignees.people.length > 7}
-            disabled={isReadOnly || assignees.status !== 'ready'}
-          />
-        </Field>
+        <Conceal isConcealed={isConcealed && !typed.title}>
+          <Field
+            label={<span className="visible">{t('form.title')}</span>}
+            error={fieldError(errors?.title)}
+          >
+            <Input
+              {...register(draftField(index, 'title'))}
+              readOnly={isReadOnly}
+              className={readOnlyClass}
+            />
+          </Field>
+        </Conceal>
+        <Conceal isConcealed={isConcealed && !typed.description}>
+          <Field
+            label={<span className="visible">{t('form.description')}</span>}
+            error={fieldError(errors?.description)}
+          >
+            <Textarea
+              {...register(draftField(index, 'description'))}
+              rows={3}
+              readOnly={isReadOnly}
+              className={readOnlyClass}
+            />
+          </Field>
+        </Conceal>
+        <Conceal isConcealed={isConcealed && !typed.assigneeId}>
+          <Field label={<span className="visible">{t('view.assignee')}</span>}>
+            <Select
+              options={[
+                { value: NOBODY, label: t('assignee.none') },
+                ...(assignees.status === 'ready' ? assignees.people : []).map((person) => ({
+                  value: person.id,
+                  label: person.name,
+                })),
+              ]}
+              value={
+                assignees.status === 'loading'
+                  ? []
+                  : [knownAssignee(assigneeId, assignees) ?? NOBODY]
+              }
+              placeholder={t('aiDrafts.assigneesLoading')}
+              onValueChange={([value]) => {
+                form.setValue(
+                  draftField(index, 'assigneeId'),
+                  value === NOBODY ? null : (value ?? null),
+                );
+              }}
+              searchable={assignees.status === 'ready' && assignees.people.length > 7}
+              disabled={isReadOnly || assignees.status !== 'ready'}
+            />
+          </Field>
+        </Conceal>
         {/* Always there and one line high at least: the rows below stay where they are. */}
         <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 text-caption text-fg-secondary">
           <p role="status" className="min-w-0 flex-1 basis-48 wrap-anywhere">

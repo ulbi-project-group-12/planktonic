@@ -40,6 +40,8 @@ interface UseCreateDraftTasksOptions {
   key: string;
   /** Whether the window is open. A closed one stays mounted until its animation has ended. */
   isShown: boolean;
+  /** The thread is hidden until it is read again (UL-1128): no task is sent meanwhile. */
+  isWaiting: boolean;
   workspaceSlug: string;
   projectKey: string;
   /** The thread's root: a reply has no place in the feed, so the tasks point at the root. */
@@ -71,13 +73,14 @@ export interface StoppedRun {
  * Creates drafts through the ordinary task API (UL-410), one after another: the task, then its
  * assignee. It does not use the request key and the assignee that `POST` takes since UL-1022, so a
  * request without an answer is never repeated here. The run stops at the first one, since the
- * connection is gone, and when the window closes; the task under way is finished, the rest stay in
+ * connection is gone, when the window closes, and when the thread is hidden; the task under way is finished, the rest stay in
  * the draft. When access to the thread is lost, only the request under way is waited for: nothing is
  * sent after it, not even the assignee.
  */
 export function useCreateDraftTasks({
   key,
   isShown,
+  isWaiting,
   workspaceSlug,
   projectKey,
   rootId,
@@ -97,6 +100,10 @@ export function useCreateDraftTasks({
       opening.isOpen = false;
     };
   }, [key, isShown]);
+  const isWaitingRef = useRef(isWaiting);
+  useLayoutEffect(() => {
+    isWaitingRef.current = isWaiting;
+  }, [isWaiting]);
   // Not before the form has gone: it would be empty while the window fades out.
   const isMountedRef = useRef(false);
   useEffect(() => {
@@ -175,7 +182,7 @@ export function useCreateDraftTasks({
     const isKept = () => getThreadDrafts(key)?.edited?.requestId === requestId;
     const outcomes: DraftTaskResult[] = [];
     for (const [done, { index, task }] of rows.entries()) {
-      if (!opening.isOpen || !isKept()) break;
+      if (!opening.isOpen || isWaitingRef.current || !isKept()) break;
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
       const mayExist = getThreadDrafts(key)?.edited?.results[index]?.status === 'unknown';
       setTaskResult(key, index, { status: 'sending' });
