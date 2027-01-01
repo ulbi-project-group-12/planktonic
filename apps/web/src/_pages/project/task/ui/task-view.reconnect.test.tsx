@@ -1009,6 +1009,42 @@ describe('what the person has typed on a hidden task card (UL-1123)', () => {
     expect(due).toHaveValue('');
   });
 
+  it('a date that is cleared goes over the one the person saw, not a colleague’s', () => {
+    const mineFirst = '2027-02-02T10:00:00.000Z';
+    const onChange = vi.fn();
+    const view = (dueAt: string, version: number) => (
+      <TaskDueField
+        task={{ ...task, dueAt } as unknown as TaskResponse}
+        baseOf={() => ({ version, value: dueAt })}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = renderWithApi(view(mineFirst, 1));
+    typeDate('');
+    rerender(view(theirs, 2));
+    expect(dueField()).toHaveValue('');
+    leave();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(null, { version: 1, value: mineFirst });
+  });
+
+  it('a date that a colleague has set too is not sent, and the field follows the card', () => {
+    const onChange = vi.fn();
+    const view = (dueAt: string | null, version: number) => (
+      <TaskDueField
+        task={{ ...task, dueAt } as unknown as TaskResponse}
+        baseOf={() => ({ version, value: dueAt })}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = renderWithApi(view(null, 1));
+    typeDate(MINE);
+    rerender(view(mine, 2));
+    leave();
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(view(theirs, 3));
+    expect(dueField()).toHaveValue(dueAtToLocalInput(theirs));
+  });
+
   it('a typed date does not go over to another task', () => {
     const view = (shownId: string) => (
       <TaskDueField

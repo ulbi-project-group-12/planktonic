@@ -1,7 +1,10 @@
-import type { ReactElement, ReactNode } from 'react';
+'use client';
+
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { DropdownMenu as DropdownPrimitive } from 'radix-ui';
 import { Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/shared/lib';
+import { useIsConcealed } from '@/shared/ui/conceal';
 
 interface DropdownProps {
   open?: boolean;
@@ -9,10 +12,18 @@ interface DropdownProps {
   children: ReactNode;
 }
 
-/** Controlled dropdown root. */
+/** Dropdown root. Without `open` it keeps its own state, and closes when its place is concealed. */
 function Dropdown({ open, onOpenChange, children }: DropdownProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  if (useIsConcealed() && isOpen) setIsOpen(false);
   return (
-    <DropdownPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DropdownPrimitive.Root
+      open={open ?? isOpen}
+      onOpenChange={(next) => {
+        setIsOpen(next);
+        onOpenChange?.(next);
+      }}
+    >
       {children}
     </DropdownPrimitive.Root>
   );

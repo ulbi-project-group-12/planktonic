@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Conceal, useIsConcealed, WaitingNote } from './conceal';
 
 function Told() {
@@ -70,4 +70,35 @@ it('keeps the place of a note that is not shown, and does not read it out', () =
   expect(screen.getByRole('status')).toHaveTextContent('Wait');
   expect(screen.getByText('Wait')).not.toHaveClass('invisible');
   expect(screen.getByText('Wait')).not.toHaveAttribute('aria-hidden');
+});
+
+it.each([
+  ['the outer one first, back first', [true, false], [true, true], [false, true]],
+  ['the outer one first, back last', [true, false], [true, true], [true, false]],
+  ['the inner one first, back first', [false, true], [true, true], [true, false]],
+  ['the inner one first, back last', [false, true], [true, true], [false, true]],
+])('two nested ones that hide at different times give the focus back: %s', (_name, ...steps) => {
+  const nested = ([around, inner]: readonly boolean[]) => (
+    <Conceal isConcealed={around!}>
+      <Conceal isConcealed={inner!}>
+        <input aria-label="inside" />
+      </Conceal>
+    </Conceal>
+  );
+  const { rerender } = render(nested([false, false]));
+  const input = screen.getByLabelText('inside');
+  // As a browser does it, and jsdom does not: nothing hidden takes the focus.
+  const focus = vi.spyOn(input, 'focus').mockImplementation(() => {
+    if (!input.closest('.invisible')) HTMLElement.prototype.focus.call(input);
+  });
+  input.focus();
+  for (const step of steps) {
+    rerender(nested(step));
+    // One is still hidden.
+    input.blur();
+  }
+  expect(document.body).toHaveFocus();
+  rerender(nested([false, false]));
+  expect(input).toHaveFocus();
+  focus.mockRestore();
 });

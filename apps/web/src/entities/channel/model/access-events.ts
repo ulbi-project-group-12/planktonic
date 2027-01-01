@@ -62,6 +62,8 @@ const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/ch
 const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
 const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
+const PROJECT_PAGE_KEY =
+  /^\/api\/workspaces\/[^/]+\/projects\/[^/]+(?:\/(?:members|member-candidates|notification-level))?$/;
 const MY_TASKS_KEY = /^\/api\/workspaces\/([^/]+)\/my-tasks$/;
 const CHANNEL_ROWS_KEY =
   /^\/api\/workspaces\/([^/]+)\/(?:my-mentions|saved-messages|search\/messages)$/;
@@ -137,7 +139,8 @@ function isUnconfirmedList(query: Query): boolean {
 /**
  * The same for pages with a text field (UL-1120): their data stays in the cache, and the page hides
  * it. The channel, its feed, which answers for a window of older messages too, and its threads; the
- * task card with its discussion, linked messages and pull requests (UL-1123).
+ * task card with its discussion, linked messages and pull requests (UL-1123); the project with its
+ * members, the people to add and the person's own notification level (UL-1127).
  */
 function isUnconfirmedPage(query: Query): boolean {
   const key = firstKey(query);
@@ -145,6 +148,7 @@ function isUnconfirmedPage(query: Query): boolean {
     CHANNEL_DETAIL_KEY.test(key) ||
     FEED_KEY.test(key) ||
     TASK_CARD_KEY.test(key) ||
+    PROJECT_PAGE_KEY.test(key) ||
     // `threadQueryKey` of the channel page: `['thread', channelId, rootId]`.
     key === 'thread' ||
     // `taskThreadKey` of the task card: `['task-thread', channelId, rootId]`.

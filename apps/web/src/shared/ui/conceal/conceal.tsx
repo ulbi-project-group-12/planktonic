@@ -35,6 +35,9 @@ export function WaitingNote({ isShown, children }: { isShown: boolean; children:
   );
 }
 
+/** What could not get its focus back yet: another `Conceal` still hides it. */
+let waitingForFocus: HTMLElement | null = null;
+
 interface ConcealProps {
   isConcealed: boolean;
   className?: string;
@@ -47,7 +50,7 @@ interface ConcealProps {
  * typed there can stay in view: the class `visible` on a descendant shows it again.
  *
  * The browser takes the focus from what is concealed. It goes back there afterwards, unless the
- * person has put it somewhere else meanwhile.
+ * person has put it somewhere else meanwhile. Of two nested ones the last to show it gives it back.
  *
  * A class: only `getSnapshotBeforeUpdate` sees the focus before the update.
  */
@@ -65,11 +68,14 @@ export class Conceal extends Component<ConcealProps> {
 
   override componentDidUpdate(previous: ConcealProps): void {
     if (!previous.isConcealed || this.props.isConcealed) return;
-    const { focused } = this;
+    const focused =
+      this.focused ?? (this.ref.current?.contains(waitingForFocus) ? waitingForFocus : null);
     this.focused = null;
-    if (focused?.isConnected && document.activeElement === document.body) {
-      focused.focus({ preventScroll: true });
-    }
+    if (!focused) return;
+    waitingForFocus = null;
+    if (!focused.isConnected || document.activeElement !== document.body) return;
+    focused.focus({ preventScroll: true });
+    if (document.activeElement === document.body) waitingForFocus = focused;
   }
 
   override render() {

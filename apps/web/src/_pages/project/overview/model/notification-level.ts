@@ -17,7 +17,10 @@ export function useProjectNotificationLevel(slug: string, key: string) {
   return useProjectNotificationLevelGet(slug, key, { query: { refetchOnWindowFocus: 'always' } });
 }
 
-const changeKey = (slug: string, key: string) => ['project-notification-level', slug, key] as const;
+// With the url of the level: a catch-up does not read it again while a change is on its way
+// (`isTaskBeingChanged`), and the change ends with a read.
+const changeKey = (slug: string, key: string) =>
+  ['project-notification-level', ...getProjectNotificationLevelGetQueryKey(slug, key)] as const;
 
 /**
  * Whether a change of this project's level is on its way, whichever screen sent it. Another one

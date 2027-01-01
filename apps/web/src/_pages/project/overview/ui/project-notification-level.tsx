@@ -1,11 +1,16 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { NOTIFICATION_LEVELS, type NotificationLevel } from '@app/contracts';
 import { cn } from '@/shared/lib';
-import { hasApiStatus, useApiErrorText } from '@/shared/api';
+import {
+  getProjectNotificationLevelGetQueryKey,
+  hasApiStatus,
+  useApiErrorText,
+  useUnconfirmed,
+} from '@/shared/api';
 import {
   Button,
   Dropdown,
@@ -13,6 +18,7 @@ import {
   DropdownItem,
   DropdownTrigger,
   Typography,
+  useIsConcealed,
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
@@ -28,7 +34,8 @@ const itemClass = 'max-desktop-s:h-11 max-desktop-s:text-body-s';
 /**
  * Which notifications the project's channels send the current user when they have no level of
  * their own (UL-349). The page is centred, so the block keeps its height while the level loads,
- * fails or is refused: nothing above it moves (UL-836).
+ * fails or is refused: nothing above it moves (UL-836). A level that no read has confirmed since a
+ * reconnect is not shown (UL-1127).
  */
 export function ProjectNotificationLevel({
   workspaceSlug,
@@ -53,13 +60,24 @@ export function ProjectNotificationLevel({
     });
   });
 
+  const { isHidden, isFailed } = useUnconfirmed([
+    getProjectNotificationLevelGetQueryKey(workspaceSlug, projectKey),
+  ]);
   // `null`: nothing is set and the default applies.
-  const chosen = query.data && (query.data.source === 'PROJECT' ? query.data.level : null);
+  const chosen = isHidden
+    ? undefined
+    : query.data && (query.data.source === 'PROJECT' ? query.data.level : null);
+  const isKnown = chosen !== undefined;
+  /** What the open menu is for: the levels, or Retry. */
+  const [openFor, setOpenFor] = useState<'levels' | 'retry' | null>(null);
+  const menu = isKnown ? 'levels' : 'retry';
+  // It closes when that changes: a press meant for Retry must not land on a level.
+  if ((useIsConcealed() || openFor !== menu) && openFor !== null) setOpenFor(null);
   const label = (option: NotificationLevel | null) =>
     t(option === null ? 'default' : LEVEL_KEYS[option]);
   // What the control shows; empty while the level loads.
-  const failed = chosen === undefined && !query.isPending;
-  const shown = chosen === undefined ? failed && t('loadFailed') : label(chosen);
+  const failed = !isKnown && !query.isPending && (!isHidden || isFailed);
+  const shown = !isKnown ? failed && t('loadFailed') : label(chosen);
   // Not the user's to see (an impersonation session), or the project is gone.
   const refused = hasApiStatus(query.error, 403) || hasApiStatus(query.error, 404);
 
@@ -68,7 +86,12 @@ export function ProjectNotificationLevel({
       <Typography as="p" size="caption" className="font-medium">
         {t('title')}
       </Typography>
-      <Dropdown>
+      <Dropdown
+        open={openFor !== null}
+        onOpenChange={(isOpen) => {
+          setOpenFor(isOpen ? menu : null);
+        }}
+      >
         <DropdownTrigger>
           <Button
             type="button"
@@ -83,7 +106,7 @@ export function ProjectNotificationLevel({
           </Button>
         </DropdownTrigger>
         <DropdownContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
-          {chosen === undefined ? (
+          {!isKnown ? (
             <DropdownItem
               className={itemClass}
               onSelect={() => {

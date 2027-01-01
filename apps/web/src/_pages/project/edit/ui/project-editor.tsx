@@ -1,17 +1,38 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
+import { notifyManager } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useForm, type FieldError } from 'react-hook-form';
+import { useRef, useState } from 'react';
 import { PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from '@app/contracts';
-import { useProject, useUpdateProject } from '@/entities/project';
-import { hasApiStatus } from '@/shared/api';
+import {
+  projectKeys,
+  ProjectTextsConflictError,
+  type ProjectTexts,
+  useProject,
+  useUpdateProject,
+} from '@/entities/project';
+import { hasApiStatus, useUnconfirmed } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Field, Input, Spinner, Textarea, Typography } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import {
+  Alert,
+  Button,
+  Conceal,
+  Field,
+  Input,
+  Spinner,
+  Textarea,
+  Typography,
+  UnconfirmedNotice,
+  WaitingNote,
+} from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
-import { projectEditFormSchema, type ProjectEditFormValues } from '../model/form-schema';
+import { projectEditFormSchema } from '../model/form-schema';
+import { ProjectConflictDialog } from './project-conflict-dialog';
+
+const TEXTS = ['name', 'description'] as const satisfies readonly (keyof ProjectTexts)[];
 
 interface ProjectEditorProps {
   workspaceSlug: string;
@@ -51,7 +72,7 @@ export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps)
           <ProjectEditForm
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
-            initialValues={project.data}
+            stored={project.data}
           />
         )}
       </div>
@@ -59,40 +80,124 @@ export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps)
   );
 }
 
+/** What the person has typed in a field, and the stored text they began to change. */
+interface Draft {
+  text: string;
+  base: string;
+}
+
+type TextKey = keyof ProjectTexts;
+type Drafts = Partial<Record<TextKey, Draft>>;
+
+/** The texts that the person has changed, as they would be stored. */
+function changedTexts(drafts: Drafts): TextKey[] {
+  return TEXTS.filter((key) => {
+    const draft = drafts[key];
+    return draft !== undefined && draft.text.trim() !== draft.base;
+  });
+}
+
+/**
+ * A field follows the stored text until the person types in it (UL-1127). Since a reconnect that no
+ * read of the project has followed the form keeps its place, and only what is typed is in view;
+ * nothing is saved until then. A text that a colleague has changed too is replaced only on a yes.
+ */
 function ProjectEditForm({
   workspaceSlug,
   projectKey,
-  initialValues,
-}: ProjectEditorProps & { initialValues: ProjectEditFormValues }) {
+  stored,
+}: ProjectEditorProps & { stored: ProjectTexts }) {
   const router = useRouter();
   const t = useTranslations('project');
   const tCommon = useTranslations('common');
   const update = useUpdateProject(workspaceSlug, projectKey);
   const back = routes.project(workspaceSlug, projectKey);
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ProjectEditFormValues>({
-    resolver: zodResolver(projectEditFormSchema),
-    defaultValues: { name: initialValues.name, description: initialValues.description },
-  });
+  const unconfirmed = useUnconfirmed([projectKeys.detail(workspaceSlug, projectKey)]);
+  const { isHidden } = unconfirmed;
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [isChecked, setIsChecked] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
 
+  const textOf = (key: TextKey) => drafts[key]?.text ?? stored[key];
+  const values = { name: textOf('name'), description: textOf('description') };
+  const issues = projectEditFormSchema.safeParse(values).error?.issues ?? [];
   // Schema messages are `project.form.validation` keys (the create form does the same).
-  const fieldError = (error: FieldError | undefined) => {
-    if (!error?.message) return undefined;
-    const key = error.message as 'nameRequired' | 'nameTooLong' | 'descriptionTooLong';
-    if (key === 'nameTooLong')
+  const errorOf = (key: TextKey) => {
+    const message = isChecked && issues.find(({ path }) => path[0] === key)?.message;
+    if (!message) return undefined;
+    if (message === 'nameTooLong')
       return t('form.validation.nameTooLong', { max: PROJECT_NAME_MAX_LENGTH });
-    if (key === 'descriptionTooLong') {
+    if (message === 'descriptionTooLong') {
       return t('form.validation.descriptionTooLong', { max: PROJECT_DESCRIPTION_MAX_LENGTH });
     }
-    return t(`form.validation.${key}`);
+    return t(`form.validation.${message as 'nameRequired'}`);
   };
 
-  // A failed save's banner belongs to the values that were sent: editing a field clears it.
-  const clearSaveError = () => {
+  /** What both have changed, and not to the same text. */
+  const conflicts = changedTexts(drafts).flatMap((key) => {
+    const draft = drafts[key];
+    const mine = draft?.text.trim() ?? '';
+    return stored[key] === draft?.base || stored[key] === mine
+      ? []
+      : [{ key, mine, theirs: stored[key] }];
+  });
+  // The colleague has taken the change back: nothing is left to ask, now or later.
+  if (isAsking && conflicts.length === 0) setIsAsking(false);
+
+  const type = (key: TextKey, text: string) => {
+    setDrafts((now) => ({ ...now, [key]: { text, base: now[key]?.base ?? stored[key] } }));
+    // A failed save's message belongs to the values that were sent: editing a field clears it.
     if (update.isError) update.reset();
+  };
+
+  const save = (from: Drafts) => {
+    if (update.isPending || isHidden) return;
+    setIsChecked(true);
+    const [issue] = issues;
+    if (issue) {
+      (issue.path[0] === 'name' ? nameRef : descriptionRef).current?.focus();
+      return;
+    }
+    const changed = changedTexts(from);
+    if (changed.length === 0) {
+      router.replace(back);
+      return;
+    }
+    const pick = (read: (draft: Draft) => string) =>
+      Object.fromEntries(changed.flatMap((key) => (from[key] ? [[key, read(from[key])]] : [])));
+    update.mutate(
+      { changes: pick(({ text }) => text.trim()), base: pick(({ base }) => base) },
+      {
+        onSuccess: () => {
+          router.replace(back);
+        },
+        onError: (error) => {
+          if (!(error instanceof ProjectTextsConflictError)) return;
+          // In the queue by which the query client tells this form of their text: it is here by then.
+          notifyManager.schedule(() => {
+            setIsAsking(true);
+          });
+        },
+      },
+    );
+  };
+
+  const saveMine = () => {
+    const seen = { ...drafts };
+    for (const { key, mine, theirs } of conflicts) seen[key] = { text: mine, base: theirs };
+    setDrafts(seen);
+    setIsAsking(false);
+    save(seen);
+  };
+
+  const keepTheirs = () => {
+    const rest = { ...drafts };
+    for (const { key } of conflicts) rest[key] = undefined;
+    setDrafts(rest);
+    setIsAsking(false);
   };
 
   if (hasApiStatus(update.error, 403)) {
@@ -104,47 +209,121 @@ function ProjectEditForm({
     );
   }
 
+  const isSaveFailed =
+    update.isError && !(update.error instanceof ProjectTextsConflictError) && !isHidden;
+
   return (
     <>
-      <Typography as="h1" size="h3">
-        {t('edit.title')}
-      </Typography>
-      {update.isError && <Alert palette="danger" title={t('edit.saveFailed')} />}
-      <form
-        className="flex w-full flex-col gap-5"
-        noValidate
-        onSubmit={handleSubmit((data) => {
-          if (update.isPending) return;
-          update.mutate(
-            { slug: workspaceSlug, key: projectKey, data },
-            {
-              onSuccess: () => {
-                router.replace(back);
-              },
-            },
-          );
-        })}
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px]">
-          <Field label={t('form.name')} error={fieldError(errors.name)}>
-            <Input {...register('name', { onChange: clearSaveError })} />
-          </Field>
-          <Field label={t('form.key')}>
-            <Input value={projectKey} readOnly />
-          </Field>
+      {/* Always there: a live region that appears already filled is not reliably announced. */}
+      <p role="status" className="sr-only">
+        {isHidden
+          ? t(
+              unconfirmed.isFailed && !unconfirmed.isReading
+                ? 'edit.loadFailed'
+                : 'edit.checkingAccess',
+            )
+          : null}
+      </p>
+      <Conceal isConcealed={isHidden} className="flex flex-col gap-6">
+        <div className="relative">
+          <Typography as="h1" size="h3" ref={titleRef} tabIndex={-1} className="outline-none">
+            {t('edit.title')}
+          </Typography>
+          {isHidden ? (
+            // In place of the title, whose text says nothing of the project: any field below may
+            // hold typed text. It grows into the padding above, and moves nothing (UL-836).
+            <div className="absolute inset-x-0 -bottom-4 flex flex-col">
+              <UnconfirmedNotice
+                unconfirmed={unconfirmed}
+                loading={t('edit.checkingAccess')}
+                failed={t('edit.loadFailed')}
+                className="max-h-19 bg-surface"
+                onFocusLost={() => {
+                  titleRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            </div>
+          ) : null}
         </div>
-        <Field label={t('form.description')} error={fieldError(errors.description)}>
-          <Textarea rows={3} {...register('description', { onChange: clearSaveError })} />
-        </Field>
-        <div className="flex justify-end gap-3">
-          <Link href={back} className={buttonClassName({ variant: 'secondary' })}>
-            {tCommon('actions.cancel')}
-          </Link>
-          <Button type="submit" loading={update.isPending} disabled={update.isPending}>
-            {tCommon('actions.save')}
-          </Button>
-        </div>
-      </form>
+        <form
+          className="flex w-full flex-col gap-5"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save(drafts);
+          }}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px]">
+            <Field
+              label={t('form.name')}
+              error={errorOf('name')}
+              className={cn(drafts.name && 'visible')}
+            >
+              <Input
+                ref={nameRef}
+                name="name"
+                value={values.name}
+                onChange={(event) => {
+                  type('name', event.target.value);
+                }}
+              />
+            </Field>
+            <Field label={t('form.key')}>
+              <Input value={projectKey} readOnly />
+            </Field>
+          </div>
+          <Field
+            label={t('form.description')}
+            error={errorOf('description')}
+            className={cn(drafts.description && 'visible')}
+          >
+            <Textarea
+              ref={descriptionRef}
+              rows={3}
+              name="description"
+              value={values.description}
+              onChange={(event) => {
+                type('description', event.target.value);
+              }}
+            />
+          </Field>
+          <div className="visible flex flex-col gap-2">
+            <div className="flex justify-end gap-3">
+              <Link href={back} className={buttonClassName({ variant: 'secondary' })}>
+                {tCommon('actions.cancel')}
+              </Link>
+              <Button
+                type="submit"
+                loading={update.isPending}
+                disabled={update.isPending || isHidden}
+              >
+                {tCommon('actions.save')}
+              </Button>
+            </div>
+            {/* One place for both, kept when empty: neither moves a button (UL-836). */}
+            <div className="grid text-right *:[grid-area:1/1]">
+              <WaitingNote isShown={isHidden}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
+              <p role="alert" className="text-caption font-medium text-danger">
+                {isSaveFailed ? t('edit.saveFailed') : null}
+              </p>
+            </div>
+          </div>
+        </form>
+      </Conceal>
+      <ProjectConflictDialog
+        conflicts={conflicts}
+        isShown={isAsking && conflicts.length > 0}
+        isWaiting={isHidden}
+        onSaveMine={saveMine}
+        onKeepTheirs={keepTheirs}
+        onClose={() => {
+          setIsAsking(false);
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          titleRef.current?.focus({ preventScroll: true });
+        }}
+      />
     </>
   );
 }
