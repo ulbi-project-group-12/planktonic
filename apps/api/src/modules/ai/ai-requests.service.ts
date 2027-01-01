@@ -14,6 +14,7 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
+import { chatGateOf } from './ai-chat-gate.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiCitationAccess } from './ai-citation-access.js';
@@ -98,11 +99,13 @@ export class AiRequestsService {
       // The spent days first: a request they refuse must not count against the limit of ten minutes,
       // and their wait is the longer one. The shared day before the caller's own (UL-1074): it holds
       // for everybody and counts nothing.
+      const { workspaceId } = scope;
+      const chat = chatGateOf(workspaceId, await this.repository.findOwnProvider(workspaceId));
       const refusal =
         // Other priorities are stored and wait for the next day.
         (priority === AI_PRIORITY.INTERACTIVE
-          ? await spentDayRefusal(this.gate, priority, AI_QUEUE_MAX_WAIT_MS)
-          : null) ?? (await dailyRefusal(this.budget, this.settings, input));
+          ? await spentDayRefusal(this.gate, chat, priority, AI_QUEUE_MAX_WAIT_MS)
+          : null) ?? (await dailyRefusal(this.budget, this.settings, input, chat));
       if (refusal) {
         // The same request sent twice at once: the other one may have been stored meanwhile.
         earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);

@@ -14,6 +14,7 @@ const settingsSelect = {
   dailyTokenBudget: true,
   rpmLimit: true,
   version: true,
+  lastCheckError: true,
 } satisfies Prisma.WorkspaceAiSettingsSelect;
 
 /** With the sealed key: never an answer of the api as it is. */
@@ -21,7 +22,7 @@ export type StoredAiSettings = Prisma.WorkspaceAiSettingsGetPayload<{
   select: typeof settingsSelect;
 }>;
 
-export type NewAiSettings = Omit<StoredAiSettings, 'version'>;
+export type NewAiSettings = Omit<StoredAiSettings, 'version' | 'lastCheckError'>;
 
 /** Who writes, and the rule for their role, which is read again under the locks. */
 export interface AiSettingsWrite {
@@ -77,6 +78,26 @@ export class WorkspaceAiSettingsRepository {
       });
       await onSaved(tx, stored, settings);
       return saved;
+    });
+  }
+
+  /**
+   * What a call of `at` says about the settings `version` (UL-950): an error code, or null when it
+   * went well. Nothing for other settings than these, nor after a later call. `version` stays.
+   */
+  async noteCheck(
+    workspaceId: string,
+    version: string,
+    at: Date,
+    error: string | null,
+  ): Promise<void> {
+    await this.prisma.workspaceAiSettings.updateMany({
+      where: {
+        workspaceId,
+        version,
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: at } }],
+      },
+      data: { lastCheckedAt: at, lastCheckError: error },
     });
   }
 

@@ -1,0 +1,68 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import { AI_CHAT_GATE_KEY, type AiSharedLimits } from './provider-gate.js';
+
+/** What the queue and the limits have to know of the own AI provider of a workspace (UL-950). */
+export const ownProviderSelect = {
+  enabled: true,
+  version: true,
+  rpmLimit: true,
+  dailyTokenBudget: true,
+} satisfies Prisma.WorkspaceAiSettingsSelect;
+
+export type OwnProviderFacts = Prisma.WorkspaceAiSettingsGetPayload<{
+  select: typeof ownProviderSelect;
+}>;
+
+/** The gate the chat requests of a workspace wait at. */
+export interface ChatGate {
+  key: string;
+  /** Those of the own provider; without them the gate takes `ai.shared_limits`. */
+  limits?: AiSharedLimits;
+  /** The own provider, when the workspace has one that is switched on. */
+  own: OwnProviderFacts | null;
+}
+
+/** As good as none: the provider's own 429 is the limit then. */
+const NO_LIMIT = 1_000_000_000;
+
+/**
+ * The gate of a workspace: a closed gate of the shared provider holds nobody back who does not use it,
+ * and the 429 of an own provider holds only its workspace. The key names the version of the settings,
+ * so a pause never outlives the provider that asked for it.
+ *
+ * It says where to wait, not where a text goes: that is decided for each call (`AiOwnProviders`).
+ */
+export function chatGateOf(
+  workspaceId: string,
+  settings: OwnProviderFacts | null | undefined,
+): ChatGate {
+  if (!settings?.enabled) return { key: AI_CHAT_GATE_KEY, own: null };
+  return {
+    key: `chat:ws:${workspaceId}:${settings.version}`,
+    limits: { rpm: settings.rpmLimit ?? NO_LIMIT, rpd: NO_LIMIT, backgroundShare: 1 },
+    own: settings,
+  };
+}
+
+/** How long a job sleeps that finds no free slot for an own provider. */
+export const OWN_SLOT_WAIT_MS = 3_000;
+
+/**
+ * The jobs of one worker that may ask own providers at the same time: `max`, and one for each
+ * workspace. A server that never answers would else fill the worker, and hold up everybody.
+ */
+export class OwnProviderSlots {
+  private readonly taken = new Set<string>();
+
+  constructor(private readonly max: number) {}
+
+  take(workspaceId: string): boolean {
+    if (this.taken.has(workspaceId) || this.taken.size >= this.max) return false;
+    this.taken.add(workspaceId);
+    return true;
+  }
+
+  free(workspaceId: string): void {
+    this.taken.delete(workspaceId);
+  }
+}

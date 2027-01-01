@@ -3,6 +3,7 @@
 // `pnpm test:integration`.
 //
 // The fake records every request, so "the text did not leave the server" is checked on what it got.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
@@ -76,6 +77,7 @@ beforeEach(async () => {
     ),
     new AiModelChainRepository(prisma, config),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const requests = new AiRequestsRepository(prisma);
   const sources = new AiSourcesRepository(prisma);

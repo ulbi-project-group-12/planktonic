@@ -100,6 +100,7 @@ export class CatchupHandler implements AiHandler {
     let answer;
     try {
       answer = await this.chain.chat({
+        workspaceId: request.workspaceId,
         messages: () => prompt?.messages ?? [],
         schema: catchupAnswerSchema,
         schemaName: 'catchup',

@@ -4,6 +4,8 @@ import {
   AiAfterAnswerError,
   AiAnswerLostError,
   AiEmbedFailedError,
+  AiOwnProviderError,
+  AiProviderChangedError,
   AiResponseInvalidError,
   AiUnsentTimeoutError,
 } from './ai-errors.js';
@@ -94,8 +96,9 @@ export function classifyAiFailure(error: unknown): AiFailure {
     const failure = classifyAiFailure(error.cause);
     return error.final ? { ...failure, retryable: false } : failure;
   }
-  if (error instanceof AiModelUnavailableError)
+  if (error instanceof AiModelUnavailableError || error instanceof AiProviderChangedError)
     return { code: 'ai.generation_failed', retryable: true };
+  if (error instanceof AiOwnProviderError) return { code: error.code, retryable: false };
   if (error instanceof AiModelRefusedError) {
     const code = error.why === 'gone' ? 'ai.provider_model_not_found' : 'ai.generation_failed';
     return { code, retryable: false };

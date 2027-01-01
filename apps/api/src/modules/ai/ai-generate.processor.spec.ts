@@ -27,6 +27,7 @@ import {
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import { AiDisabledError, AiSwitchUnknownError } from './ai-switch.js';
 import type { AiModelRest } from './ai-model-rest.js';
 import {
   type ProviderGate,
@@ -1505,3 +1506,104 @@ function rejecting(error: Error): AiHandler['run'] {
 function httpError(status: number): APIError {
   return APIError.generate(status, { error: {} }, undefined, new Headers());
 }
+
+describe('AiGenerateProcessor with an own provider of the workspace (UL-950)', () => {
+  const aiSettings = { enabled: true, version: 'v1', rpmLimit: 7, dailyTokenBudget: null };
+  const ownRow = (workspaceId = 'ws-1', id = 'request-1') =>
+    row({ id, workspaceId, workspace: { aiSettings } });
+  const output = {
+    result: { text: 'x', sufficient: true, citations: [] },
+    ...{ model: 'm', tokensIn: 1, tokensOut: 1 },
+  };
+  const answers = () => Promise.resolve(output as never);
+  const until = NOW + AI_MAX_SLEEP_MS;
+
+  it('asks the gate of that one, and its metrics name no workspace', async () => {
+    const { processor, gate, job, metrics } = setup(ownRow(), answers);
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+
+    expect(gate.peek.mock.calls.map(([key]: unknown[]) => key)).toEqual(['chat:ws:ws-1:v1']);
+    const text = await metrics.metrics();
+    expect(text).not.toContain('ws-1');
+    expect(text).toContain('key="chat:own"');
+  });
+
+  it.each([
+    ['the shared gate', { key: 'chat:shared', mark: '0 true' }],
+    ['resting models', { key: null }],
+    ['its earlier settings', { key: 'chat:ws:ws-1:v0', mark: '0 true' }],
+    ['a job of an older worker', undefined],
+  ])('does not sleep on for %s', async (_what, asleepFor) => {
+    const { processor, job, updateData, moveToDelayed } = setup(ownRow(), answers);
+    await updateData({ requestId: 'request-1', notBefore: until, gate: asleepFor });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+    expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it('removed: a job that slept for it asks the shared gate at once', async () => {
+    const { processor, gate, job, updateData } = setup(row({ workspaceId: 'ws-1' }), answers);
+    const gone = { key: 'chat:ws:ws-1:v1', mark: '0 true' };
+    await updateData({ requestId: 'request-1', notBefore: until, gate: gone });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+    expect(gate.peek.mock.calls.map(([key]: unknown[]) => key)).toEqual(['chat:shared']);
+  });
+
+  it('runs one request of a workspace and two in all; the others wait and spend nothing', async () => {
+    const release: (() => void)[] = [];
+    const { processor, repository, job, moveToDelayed } = setup(
+      ownRow(),
+      () =>
+        new Promise((resolve) => {
+          release.push(() => {
+            resolve(output);
+          });
+        }),
+    );
+    const start = (workspaceId: string) => {
+      repository.find.mockResolvedValueOnce(ownRow(workspaceId, `request-${workspaceId}`));
+      return processor.process(job(), 't');
+    };
+    const first = start('ws-1');
+    await vi.waitFor(() => {
+      expect(release).toHaveLength(1);
+    });
+    await expect(start('ws-1')).rejects.toBeInstanceOf(DelayedError);
+    const second = start('ws-2');
+    await vi.waitFor(() => {
+      expect(release).toHaveLength(2);
+    });
+    await expect(start('ws-3')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(moveToDelayed).toHaveBeenCalledTimes(2);
+    expect(repository.claim).toHaveBeenCalledTimes(2);
+    for (const end of release) end();
+    await expect(Promise.all([first, second])).resolves.toEqual(['DONE', 'DONE']);
+    const third = start('ws-3');
+    await vi.waitFor(() => {
+      expect(release).toHaveLength(3);
+    });
+    release[2]!();
+    await expect(third).resolves.toBe('DONE');
+  });
+
+  it.each([
+    ['off', new AiDisabledError(), 'ai.disabled'],
+    ['unreadable', new AiSwitchUnknownError(), null],
+  ])('the last look finds the switch %s', async (_what, error, code) => {
+    const { processor, repository, job } = setup(ownRow(), () => Promise.reject(error));
+
+    const run = processor.process(job(1), 't');
+
+    if (code === null) {
+      await expect(run).rejects.toBeInstanceOf(DelayedError);
+      expect(repository.putBack).toHaveBeenCalledOnce();
+      expect(repository.fail).not.toHaveBeenCalled();
+    } else {
+      await expect(run).resolves.toBe('ERROR');
+      expect(repository.fail.mock.calls[0]).toContain(code);
+    }
+  });
+});

@@ -107,6 +107,7 @@ export class QaHandler implements AiHandler {
     let answer;
     try {
       answer = await this.chain.chat({
+        workspaceId,
         messages: () => prompt?.messages ?? [],
         schema: qaAnswerSchema,
         schemaName: 'qa_answer',

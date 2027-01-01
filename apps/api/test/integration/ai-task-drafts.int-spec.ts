@@ -5,6 +5,7 @@
 // writes nothing else to the database. A thread the author cannot read is refused at POST; access
 // lost while the request waited ends it before anything reaches the provider, which records every
 // request it gets. What the draft cites is checked again on every read.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -121,6 +122,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     provider,
     new AiModelChainRepository(prisma, app.get(ConfigService)),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const bus = new AiCancelBus(app.get(ConfigService));
   buses.push(bus);

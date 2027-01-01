@@ -1,6 +1,7 @@
 // UL-397: what goes to the model for a question, and what the server keeps of its answer. The chain
 // is the real one over a scripted model; the messages are rows a test can change between two steps.
 // The path from POST to the stored answer is test/integration/ai-qa.int-spec.ts.
+import { ownProvidersStub } from '../ai-own-provider.testing.js';
 import { Logger } from '@nestjs/common';
 import { APIError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -195,6 +196,7 @@ function setup({
     { gateKey: AI_CHAT_GATE_KEY, chat } as unknown as AiProvider,
     { list: () => Promise.resolve(models) } as never,
     breaker as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const confirmReadable = vi.fn<AiRetrievalService['confirmReadable']>((_user, _workspace, used) =>
     used.every(({ channelId, projectId }) =>

@@ -92,6 +92,22 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
     return woken;
   }
 
+  /**
+   * Wakes these requests, whatever they sleep for (UL-950): their workspace has saved or removed its AI
+   * provider, so they may wait for the wrong one. Never throws: each asks again within 10 minutes.
+   */
+  async wakeRequests(ids: readonly string[]): Promise<void> {
+    try {
+      for (const id of ids) {
+        const job = (await this.requests.getJob(id)) as Job | undefined;
+        if (job && job.attemptsStarted > job.attemptsMade) await wakeJob(job);
+      }
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`AI provider changed, but the waiting requests were not woken (${why})`);
+    }
+  }
+
   private async wakeLine(): Promise<void> {
     try {
       const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE);

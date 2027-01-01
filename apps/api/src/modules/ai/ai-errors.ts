@@ -1,6 +1,7 @@
 // Errors of the model clients (UL-382, UL-387). Their messages never carry the prompt, the text to
 // embed or the model's answer: a job's failure reason is stored in Redis and may reach a log.
 import { APIConnectionError, APIConnectionTimeoutError } from 'openai';
+import type { AiRequestErrorCode } from '@app/contracts';
 import type { AiTokens } from './ai-requests.repository.js';
 
 /** The worker has no OPENAI_* variables: AI features are off on this server. */
@@ -8,6 +9,22 @@ export class AiNotConfiguredError extends Error {
   constructor() {
     super('AI provider is not configured (OPENAI_BASE_URL, OPENAI_API_KEY, AI_CHAT_MODEL)');
     this.name = 'AiNotConfiguredError';
+  }
+}
+
+/** The own provider of the workspace (UL-950) cannot be used or refused the request. No provider text. */
+export class AiOwnProviderError extends Error {
+  constructor(readonly code: AiRequestErrorCode) {
+    super(`The AI provider of the workspace cannot answer (${code})`);
+    this.name = 'AiOwnProviderError';
+  }
+}
+
+/** The workspace got another AI provider while the call was prepared: nothing was sent. */
+export class AiProviderChangedError extends Error {
+  constructor() {
+    super('The AI provider of the workspace has changed');
+    this.name = 'AiProviderChangedError';
   }
 }
 

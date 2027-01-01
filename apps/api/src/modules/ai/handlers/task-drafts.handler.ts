@@ -62,6 +62,7 @@ export class TaskDraftsHandler implements AiHandler {
     );
 
     const { data, ...usage } = await this.chain.chat({
+      workspaceId,
       messages: prompt.messages,
       schema: taskDraftsAnswerSchema,
       schemaName: 'task_drafts',

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AiKind, AiScope } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { type AiRequestStatus, Prisma } from '../../generated/prisma/client.js';
+import { type OwnProviderFacts, ownProviderSelect } from './ai-chat-gate.js';
 
 export interface NewAiRequest {
   /** Named by a caller that needs it before the row exists; otherwise the database makes one. */
@@ -51,9 +52,14 @@ const requestSelect = {
   createdAt: true,
   startedAt: true,
   finishedAt: true,
+  workspace: { select: { aiSettings: { select: ownProviderSelect } } },
 } as const satisfies Prisma.AiRequestSelect;
 
-export type AiRequestRow = Prisma.AiRequestGetPayload<{ select: typeof requestSelect }>;
+type AiRequestRecord = Prisma.AiRequestGetPayload<{ select: typeof requestSelect }>;
+
+/** `workspace` is always read; it says only at which gate the request waits (`chatGateOf`). */
+export type AiRequestRow = Omit<AiRequestRecord, 'workspace'> &
+  Partial<Pick<AiRequestRecord, 'workspace'>>;
 
 const openSelect = {
   id: true,
@@ -121,6 +127,21 @@ export class AiRequestsRepository {
     return rows.map(({ id }) => id);
   }
 
+  /** The user-independent part of the own AI provider of a workspace (UL-950), or null. */
+  findOwnProvider(workspaceId: string): Promise<OwnProviderFacts | null> {
+    return this.prisma.workspaceAiSettings.findUnique({
+      where: { workspaceId },
+      select: ownProviderSelect,
+    });
+  }
+
+  /** The waiting requests of a workspace. */
+  async listQueuedIdsOf(workspaceId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM ai_requests WHERE status = 'QUEUED' AND workspace_id = ${workspaceId}::uuid`;
+    return rows.map(({ id }) => id);
+  }
+
   /** Where the request stands and the tokens of all its runs so far. */
   findSpent(
     id: string,
@@ -158,19 +179,27 @@ export class AiRequestsRepository {
 
   /**
    * The row's place among the QUEUED ones, in the order the queue runs them (priority, then age),
-   * from 1; null once it is not QUEUED.
+   * from 1; null once it is not QUEUED. A workspace with an own provider that is switched on has a line
+   * of its own (UL-950), and its requests are in nobody else's.
    *
    * Raw, with the status written out: Prisma casts it from a text parameter, and then Postgres cannot
    * tell that the partial index `ai_requests_queued_idx` holds the rows (UL-848).
    */
-  async queuePosition({ id, priority, createdAt }: AiRequestRow): Promise<number | null> {
+  async queuePosition(row: AiRequestRow): Promise<number | null> {
+    const { id, workspaceId, priority, createdAt } = row;
+    const sameLine = row.workspace?.aiSettings?.enabled
+      ? Prisma.sql`workspace_id = ${workspaceId}::uuid`
+      : Prisma.sql`NOT EXISTS (
+            SELECT 1 FROM workspace_ai_settings own
+            WHERE own.workspace_id = ai_requests.workspace_id AND own.enabled)`;
     const [place] = await this.prisma.$queryRaw<{ queued: boolean; ahead: number }[]>`
       SELECT
         EXISTS (SELECT 1 FROM ai_requests WHERE id = ${id}::uuid AND status = 'QUEUED') AS queued,
         (SELECT count(*)::int FROM ai_requests
           WHERE status = 'QUEUED'
             AND (priority, created_at, id)
-              < (${priority}::int, ${createdAt}::timestamptz, ${id}::uuid)) AS ahead`;
+              < (${priority}::int, ${createdAt}::timestamptz, ${id}::uuid)
+            AND ${sameLine}) AS ahead`;
     return place?.queued === true ? place.ahead + 1 : null;
   }
 

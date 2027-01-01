@@ -384,6 +384,9 @@ describe('the own AI provider of a workspace (UL-537)', () => {
   });
 
   it('rejects an allowed host with a scheme', () => {
+    expect(errorOf({ ...base, AI_BYOK_CLOSED_ADDRESSES: 'example.com' })).toContain(
+      'AI_BYOK_CLOSED_ADDRESSES: must be comma-separated IP addresses',
+    );
     expect(errorOf({ ...base, AI_BYOK_ALLOWED_HOSTS: 'http://ollama:11434' })).toContain(
       'AI_BYOK_ALLOWED_HOSTS: must be comma-separated host',
     );

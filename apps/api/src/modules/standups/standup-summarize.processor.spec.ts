@@ -36,7 +36,10 @@ function setup() {
     run: {
       localDate: '2026-12-10',
       threadRoot: { channelId: 'channel' },
-      config: { projectId: 'project', project: { workspaceId: 'workspace' } },
+      config: {
+        projectId: 'project',
+        project: { workspaceId: 'workspace', workspace: { aiSettings: null as object | null } },
+      },
     },
   };
   const repository = {
@@ -670,3 +673,48 @@ describe('the reservation of a start in the daily limits (UL-1114)', () => {
 });
 
 type Setup = ReturnType<typeof setup>;
+
+describe('StandupSummarizeProcessor with an own provider of the workspace (UL-950)', () => {
+  const aiSettings = { enabled: true, version: 'v1', rpmLimit: null, dailyTokenBudget: null };
+  const own = (t: ReturnType<typeof setup>) => {
+    const project = { workspaceId: 'workspace', workspace: { aiSettings } };
+    const run = { ...t.row.run, config: { ...t.row.run.config, project } };
+    t.repository.find.mockImplementation(() => Promise.resolve({ ...t.row, run }));
+  };
+
+  it('asks for the workspace, at its gate', async () => {
+    const t = setup();
+    own(t);
+
+    await expect(t.run()).resolves.toBe('READY');
+
+    expect(t.provider.mock.calls[0]![0].workspaceId).toBe('workspace');
+    expect(t.gate.peek.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      'chat:ws:workspace:v1',
+    ]);
+  });
+
+  it('keeps one slot of the worker free of own providers', async () => {
+    const t = setup();
+    own(t);
+    let answer: (() => void) | undefined;
+    t.provider.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(good);
+          };
+        }),
+    );
+    const first = t.run();
+    await vi.waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.repository.claim).toHaveBeenCalledTimes(1);
+    answer!();
+    await expect(first).resolves.toBe('READY');
+  });
+});

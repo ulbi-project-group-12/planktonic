@@ -4,6 +4,7 @@
 // The fakes record every request, so "the text did not leave the server" is checked on what they
 // got. A case where a text is left out first proves that somebody allowed gets it with the same
 // question. The chunks are written with raw SQL: indexing has its own specs.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DelayedError, type Job } from 'bullmq';
@@ -104,6 +105,7 @@ beforeEach(async () => {
     ),
     new AiModelChainRepository(prisma, config),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const requests = new AiRequestsRepository(prisma);
   bus = new AiCancelBus(config);

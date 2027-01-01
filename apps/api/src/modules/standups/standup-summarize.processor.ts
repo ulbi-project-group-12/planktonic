@@ -12,6 +12,12 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai/ai-context-budget.js';
+import {
+  type ChatGate,
+  chatGateOf,
+  OWN_SLOT_WAIT_MS,
+  OwnProviderSlots,
+} from '../ai/ai-chat-gate.js';
 import { AiAccessLostError, AiRunLostError } from '../ai/ai-errors.js';
 import {
   type AiFailure,
@@ -32,7 +38,7 @@ import {
 } from '../ai/ai-switch.js';
 import { AiTokenBudget, reserveTokensOf } from '../ai/ai-token-budget.js';
 import { sleepAtGate } from '../ai/gate-sleep.js';
-import { AI_CHAT_GATE_KEY, ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
+import { ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
 import { untilAborted } from '../ai/until-aborted.js';
 import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
 import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
@@ -60,6 +66,8 @@ export type StandupSummarizeResult = 'READY' | 'NONE' | 'ERROR' | 'SKIPPED' | 'S
 const DELAY_JITTER_MS = 250;
 /** How long a job waits for a worker that cannot tell what the settings say now. */
 const SETTINGS_WAIT_MS = 5_000;
+/** How many of the 2 jobs of a worker may ask the own providers of workspaces at once. */
+const OWN_PROVIDER_JOBS = 1;
 
 /** Every answer of the day has gone since the press. */
 class NoAnswersError extends Error {}
@@ -74,6 +82,8 @@ interface Work {
   claimedAt: Date | null;
   /** The claim is certain: then only this run knows what the start costs. */
   owned: boolean;
+  /** Where it waits: at the gate of its workspace's own provider (UL-950) or at the shared one. */
+  chat: ChatGate;
   /** The releases of the gate before it was asked: one after that wakes the job. */
   epoch: string | null;
 }
@@ -102,6 +112,7 @@ export class StandupSummarizeProcessor
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private timer: NodeJS.Timeout | undefined;
+  private readonly ownSlots = new OwnProviderSlots(OWN_PROVIDER_JOBS);
 
   constructor(
     private readonly repository: StandupSummaryRepository,
@@ -164,8 +175,10 @@ export class StandupSummarizeProcessor
       );
     }
     const { projectId, project } = row.run.config;
+    const chat = chatGateOf(project.workspaceId, project.workspace.aiSettings);
     const work: Work = {
-      epoch: await this.gate.epoch(AI_CHAT_GATE_KEY),
+      chat,
+      epoch: await this.gate.epoch(chat.key),
       row,
       requestedById: row.requestedById,
       place: { workspaceId: project.workspaceId, projectId, channelId },
@@ -198,8 +211,27 @@ export class StandupSummarizeProcessor
       return this.fail(work, place.channelId, 'ai.queue_timeout');
     }
     if (aiSwitch === 'unknown') return this.sleep(job, token, work, SETTINGS_WAIT_MS);
+    if (!work.chat.own) return this.start(job, token, work);
+    if (!this.ownSlots.take(place.workspaceId)) {
+      return this.sleep(job, token, work, OWN_SLOT_WAIT_MS);
+    }
+    try {
+      return await this.start(job, token, work);
+    } finally {
+      this.ownSlots.free(place.workspaceId);
+    }
+  }
+
+  private async start(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    work: Work,
+  ): Promise<StandupSummarizeResult> {
+    const { row, chat } = work;
     // Asked before the claim: a job that cannot run now reads no answers.
-    const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_KIND_PRIORITY.STANDUP);
+    const gate = await this.gate.peek(chat.key, AI_KIND_PRIORITY.STANDUP, {
+      limits: chat.limits,
+    });
     if (!gate.allowed) return this.sleep(job, token, work, gate.retryInMs);
 
     const startedAt = new Date();
@@ -221,13 +253,13 @@ export class StandupSummarizeProcessor
   private async sleep(
     job: Job<StandupSummaryJob>,
     token: string | undefined,
-    { row, epoch }: Work,
+    { row, chat, epoch }: Work,
     waitMs: number,
   ): Promise<never> {
     const ms = waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
     const leftMs = lastStartOf(row) + 1 - Date.now();
     await sleepAtGate(job, token, Math.min(ms, leftMs), this.gate, {
-      key: AI_CHAT_GATE_KEY,
+      key: chat.key,
       epoch,
     });
     throw new DelayedError();
@@ -271,6 +303,7 @@ export class StandupSummarizeProcessor
     };
     try {
       const { data, ...usage } = await this.chain.chat({
+        workspaceId: place.workspaceId,
         messages: () => prompt?.messages ?? [],
         schema: standupSummaryAnswerSchema,
         schemaName: 'standup_summary',
@@ -340,6 +373,13 @@ export class StandupSummarizeProcessor
     const { row, place, spent } = work;
     const { channelId } = place;
     const cause = rootOf(how.error);
+    // The last look of the model chain may find the switch as well.
+    const stopped =
+      cause instanceof AiDisabledError
+        ? 'off'
+        : cause instanceof AiSwitchUnknownError
+          ? 'unknown'
+          : how.stopped;
     if (how.timedOut) return this.fail(work, channelId, 'ai.provider_timeout');
     if (cause instanceof AiRunLostError) {
       await this.settle(row, spent);
@@ -351,12 +391,12 @@ export class StandupSummarizeProcessor
       if (dropped) await this.announce(row, channelId, 'NONE');
       return dropped ? 'NONE' : 'SKIPPED';
     }
-    if (how.stopped === 'off') return this.fail(work, channelId, 'ai.disabled');
+    if (stopped === 'off') return this.fail(work, channelId, 'ai.disabled');
     // Free only when this run has cost nothing: going back after a paid call could pay for it without
     // end. The tokens do not tell, as an answer without `usage` counts none.
     const paid = how.error instanceof AiTokensSpentError ? how.error : null;
     const busy = cause instanceof ProviderGateBusyError ? cause : null;
-    const unknown = how.stopped === 'unknown';
+    const unknown = stopped === 'unknown';
     const waitMs = busy && !paid ? busy.retryInMs : unknown && !how.sent ? SETTINGS_WAIT_MS : null;
     const failure: AiFailure = how.answered
       ? { code: 'ai.generation_failed', retryable: false }

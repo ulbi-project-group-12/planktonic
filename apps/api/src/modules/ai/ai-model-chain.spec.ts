@@ -1,5 +1,7 @@
 // UL-548: the order of the tries and what ends them, with a scripted provider and breaker. The
 // same rules on a real Redis, Postgres and HTTP: test/integration/ai-model-chain.int-spec.ts.
+import type { OwnProvider } from './ai-own-provider.js';
+import { ownProvidersStub } from './ai-own-provider.testing.js';
 import { Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError, APIError } from 'openai';
 import {
@@ -77,29 +79,31 @@ function setup(models: string[], script: Step[], passes: Record<string, BreakerP
     .fn()
     .mockResolvedValue(models.map((modelId) => ({ provider: 'openrouter', modelId })));
   const shared = { gateKey: AI_CHAT_GATE_KEY, chat } as unknown as AiProvider;
-  const chain = new AiModelChain(shared, { list } as never, breaker as unknown as AiModelBreaker);
   const beforeSend = vi.fn().mockResolvedValue(undefined);
   const controller = new AbortController();
   /** `waitedMs`: how long ago the user asked; `usedMs`: what the handler took of the run. */
   const ask = (
-    provider?: AiProvider,
+    own?: OwnProvider,
     waitedMs = 0,
     priority: AiPriority = AI_PRIORITY.USER_ACTION,
     usedMs = 0,
   ) =>
-    chain.chat(
-      {
-        messages: [{ role: 'user', content: PROMPT }],
-        schema: z.string(),
-        schemaName: 'answer',
-        priority,
-        askedAt: new Date(Date.now() - waitedMs),
-        deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS - usedMs,
-        beforeSend,
-        signal: controller.signal,
-      },
-      provider,
-    );
+    new AiModelChain(
+      shared,
+      { list } as never,
+      breaker as unknown as AiModelBreaker,
+      ownProvidersStub(own),
+    ).chat({
+      workspaceId: 'ws-1',
+      messages: [{ role: 'user', content: PROMPT }],
+      schema: z.string(),
+      schemaName: 'answer',
+      priority,
+      askedAt: new Date(Date.now() - waitedMs),
+      deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS - usedMs,
+      beforeSend,
+      signal: controller.signal,
+    });
   const asked = () => chat.mock.calls.map(([request]) => request.model);
   return { ask, asked, chat, breaker, beforeSend, controller, list };
 }
@@ -206,10 +210,10 @@ describe('AiModelChain: a bad answer', () => {
 
   it('keeps its tokens when the run is cancelled while the next slot is refused', async () => {
     const cause = new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 });
-    const { ask, controller, beforeSend } = setup(['one', 'two'], [invalid('one'), cause]);
-    beforeSend.mockResolvedValueOnce(undefined).mockImplementationOnce(() => {
+    const { ask, controller, chat } = setup(['one', 'two'], [invalid('one')]);
+    chat.mockImplementationOnce(() => {
       controller.abort();
-      return Promise.resolve();
+      return Promise.reject(cause);
     });
 
     await expect(ask()).rejects.toMatchObject({ model: 'one', tokensIn: 10, tokensOut: 5, cause });
@@ -711,11 +715,9 @@ describe('AiModelChain without a chain', () => {
   it('never leaves a workspace’s own provider', async () => {
     const { ask, chat, breaker, list } = setup(['one', 'two'], ['ok']);
     const error = down();
-    const own = vi.fn<AiProvider['chat']>().mockRejectedValue(error);
+    const own = vi.fn<OwnProvider['chat']>().mockRejectedValue(error);
 
-    await expect(ask({ gateKey: 'chat:ws:1', chat: own } as unknown as AiProvider)).rejects.toBe(
-      error,
-    );
+    await expect(ask({ version: 'v1', chat: own as OwnProvider['chat'] })).rejects.toBe(error);
 
     expect(own).toHaveBeenCalledTimes(1);
     expect(chat).not.toHaveBeenCalled();

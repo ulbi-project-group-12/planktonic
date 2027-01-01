@@ -25,10 +25,10 @@ export interface AiBudgetLimits {
   perWorkspacePerDay: number | null;
 }
 
-/** Requests per UTC day (UL-1074); 0: nobody may ask. */
+/** Requests per UTC day (UL-1074); 0: nobody may ask; null: no ceiling. */
 export interface AiRequestLimits {
   perUserPerDay: number;
-  perWorkspacePerDay: number;
+  perWorkspacePerDay: number | null;
 }
 
 export interface AiBudgetReservation {
@@ -37,6 +37,8 @@ export interface AiBudgetReservation {
   userId: string;
   workspaceId: string;
   tokens: number;
+  /** Counted in the day of the workspace's own provider (UL-950), also for the user. */
+  own?: boolean;
 }
 
 export type AiBudgetDecision =
@@ -67,7 +69,7 @@ export class AiTokenBudgetUnavailableError extends Error {
  * the day it was made in.
  *
  * KEYS[1] reservation. ARGV: prefix, user, workspace, tokens, user limit, workspace limit ('' for
- * none), prefix of the request counters, their user limit, their workspace limit. The counter
+ * none), prefix of the request counters, their user limit, their workspace limit ('' for none). The counter
  * keys are built from Redis' clock (no Redis Cluster here).
  */
 const RESERVE_SCRIPT = `
@@ -153,7 +155,7 @@ export class AiTokenBudget implements OnApplicationShutdown {
 
   /** Throws {@link AiTokenBudgetUnavailableError} without Redis; the reservation may exist then. */
   async reserve(
-    { id, userId, workspaceId, tokens }: AiBudgetReservation,
+    { id, userId, workspaceId, tokens, own = false }: AiBudgetReservation,
     { perUserPerDay, perWorkspacePerDay }: AiBudgetLimits,
     requests: AiRequestLimits,
   ): Promise<AiBudgetDecision> {
@@ -161,15 +163,15 @@ export class AiTokenBudget implements OnApplicationShutdown {
       client.eval(RESERVE_SCRIPT, {
         keys: [reservationKey(id)],
         arguments: [
-          PREFIX,
-          userId,
+          own ? `${PREFIX}:own` : PREFIX,
+          own ? `${workspaceId}:${userId}` : userId,
           workspaceId,
           String(tokens),
           perUserPerDay === null ? '' : String(perUserPerDay),
           perWorkspacePerDay === null ? '' : String(perWorkspacePerDay),
-          REQUESTS_PREFIX,
+          own ? `${REQUESTS_PREFIX}:own` : REQUESTS_PREFIX,
           String(requests.perUserPerDay),
-          String(requests.perWorkspacePerDay),
+          requests.perWorkspacePerDay === null ? '' : String(requests.perWorkspacePerDay),
         ],
       }),
     );

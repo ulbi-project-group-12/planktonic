@@ -4,6 +4,8 @@
 // A model whose upstream refuses, or that is down, costs the user nothing: the same job asks the
 // next one, and a breaker in Redis keeps every worker off the first for a while. Our own key's
 // limit is not a model's fault: the job waits and no other model is asked.
+import type { OwnProvider } from '../../src/modules/ai/ai-own-provider.js';
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
@@ -118,7 +120,12 @@ const openRouter = {
 } as unknown as ConfigService<WorkerEnv, true>;
 
 /** A chain as one worker has it: with Redis clients of its own. */
-function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiModelChain {
+function chain(
+  breakerUrl = redisUrl(),
+  rpm?: number,
+  timeoutMs?: number,
+  own: OwnProvider | null = null,
+): AiModelChain {
   const settings = settingsStub({
     'ai.breaker': { failureThreshold: 5, cooldownSeconds: COOLDOWN_MS / 1000 },
   });
@@ -130,23 +137,22 @@ function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiMod
     provider(undefined, undefined, rpm, timeoutMs),
     new AiModelChainRepository(prisma(), openRouter),
     breaker,
+    ownProvidersStub(own),
   );
 }
 
-function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
-  return from.chat(
-    {
-      messages: [{ role: 'user', content: PROMPT }],
-      schema: z.object({ text: z.string() }),
-      schemaName: 'answer',
-      priority: AI_PRIORITY.INTERACTIVE,
-      askedAt: new Date(),
-      deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
-      beforeSend: () => Promise.resolve(),
-      signal,
-    },
-    own,
-  );
+function ask(from: AiModelChain, signal?: AbortSignal) {
+  return from.chat({
+    workspaceId: randomUUID(),
+    messages: [{ role: 'user', content: PROMPT }],
+    schema: z.object({ text: z.string() }),
+    schemaName: 'answer',
+    priority: AI_PRIORITY.INTERACTIVE,
+    askedAt: new Date(),
+    deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
+    beforeSend: () => Promise.resolve(),
+    signal,
+  });
 }
 
 /** A switched-on model of the catalog; the first added comes first. */
@@ -181,7 +187,7 @@ async function swallow(calls: number, from: AiModelChain): Promise<void> {
   for (let i = 0; i < calls; i += 1) await ask(from).catch(() => undefined);
 }
 
-function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
+function processor(using: AiModelChain): AiGenerateProcessor {
   const app = stand.apps[0]!;
   const rows = new AiRequestsRepository(prisma());
   const bus = new AiCancelBus(app.get(ConfigService));
@@ -197,19 +203,17 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
       {
         kind: 'CATCHUP',
         run: async ({ request, signal, deadlineAt, confirmAccess }) => {
-          const { data, ...usage } = await using.chat(
-            {
-              messages: [{ role: 'user', content: PROMPT }],
-              schema: z.object({ text: z.string() }),
-              schemaName: 'answer',
-              priority: request.priority as AiPriority,
-              askedAt: request.createdAt,
-              deadlineAt,
-              signal,
-              beforeSend: confirmAccess,
-            },
-            own,
-          );
+          const { data, ...usage } = await using.chat({
+            workspaceId: request.workspaceId,
+            messages: [{ role: 'user', content: PROMPT }],
+            schema: z.object({ text: z.string() }),
+            schemaName: 'answer',
+            priority: request.priority as AiPriority,
+            askedAt: request.createdAt,
+            deadlineAt,
+            signal,
+            beforeSend: confirmAccess,
+          });
           return { ...usage, result: { text: data.text, sufficient: true, citations: [] } };
         },
       },
@@ -930,10 +934,13 @@ describe('a workspace’s own provider', () => {
     await own.start();
     cleanups.push(() => own.stop());
     const id = await request();
-    const ownProvider = provider(own.baseURL, `chat:ws:${randomUUID()}`);
+    const client = provider(own.baseURL, `chat:ws:${randomUUID()}`);
+    const ownProvider: OwnProvider = { version: 'v1', chat: (call) => client.chat(call) };
 
     // The last attempt: the first one would put the request back for a retry.
-    expect(await processor(chain(), ownProvider).process(job(id, 1))).toBe('ERROR');
+    expect(
+      await processor(chain(undefined, undefined, undefined, ownProvider)).process(job(id, 1)),
+    ).toBe('ERROR');
 
     expect(own.asked).toEqual([ENV_MODEL]);
     expect(shared.asked).toEqual([]);
@@ -952,7 +959,7 @@ describe('a cancel', () => {
       return fails(503);
     });
 
-    await expect(ask(chain(), undefined, controller.signal)).rejects.toThrow();
+    await expect(ask(chain(), controller.signal)).rejects.toThrow();
 
     expect(shared.asked).toEqual([ONE]);
     expect(await breakerKeys()).toEqual([]);

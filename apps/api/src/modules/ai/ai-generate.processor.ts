@@ -8,6 +8,7 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
+import { type ChatGate, chatGateOf, OWN_SLOT_WAIT_MS, OwnProviderSlots } from './ai-chat-gate.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
 import {
@@ -58,6 +59,9 @@ const DELAY_JITTER_MS = 250;
 
 /** How long a job waits for a worker that cannot tell what the settings say now. */
 const SETTINGS_WAIT_MS = 5_000;
+
+/** How many of the 4 jobs of a worker may ask the own providers of workspaces at once. */
+const OWN_PROVIDER_JOBS = 2;
 
 /** Never retried: nobody knows when the admin turns the switch on again. */
 const SWITCHED_OFF: AiFailure = { code: 'ai.disabled', retryable: false };
@@ -112,12 +116,17 @@ const TIMED_OUT = 'timed_out';
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
+ * - A workspace with an own AI provider (UL-950) waits at the gate of that one and in a line of its
+ *   own. A job that slept for another gate than the one its workspace has now asks at once. At most
+ *   {@link OWN_PROVIDER_JOBS} such jobs run at a time, one for each workspace; the others wait.
+ *
  * A provider of `WorkerModule` only (through `AiWorkerModule`).
  */
 @Processor(QUEUES.aiGenerate, { concurrency: 4 })
 export class AiGenerateProcessor extends QueueProcessor implements OnApplicationBootstrap {
   private readonly running = new Map<string, AbortController>();
   private readonly handlers: ReadonlyMap<string, AiHandler>;
+  private readonly ownSlots = new OwnProviderSlots(OWN_PROVIDER_JOBS);
 
   constructor(
     private readonly repository: AiRequestsRepository,
@@ -158,11 +167,40 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     // A step of a longer wait. The gate is not asked: a wait for overloaded models is not in it, and
     // it would let the job through to spend a slot on them.
     const { notBefore, gate: asleepFor } = job.data;
-    if (notBefore !== undefined && notBefore > Date.now() && !this.isReleased(asleepFor, epochs)) {
+    const chat = chatGateOf(request.workspaceId, request.workspace?.aiSettings);
+    if (
+      notBefore !== undefined &&
+      notBefore > Date.now() &&
+      !isOtherGate(asleepFor, chat) &&
+      !this.isReleased(asleepFor, epochs)
+    ) {
       const key = asleepFor ? asleepFor.key : AI_CHAT_GATE_KEY;
       return this.sleep(job, token, request, notBefore, asleepFor, askedOf(key, epochs));
     }
+    if (!chat.own) return this.start(job, token, request, { chat, aiSwitch, epochs });
+    const { workspaceId } = request;
+    if (!this.ownSlots.take(workspaceId)) {
+      if (isPastQueueLimit(request)) {
+        await this.fail(request, 'QUEUED', 'ai.queue_timeout');
+        return 'ERROR';
+      }
+      const waitMs = OWN_SLOT_WAIT_MS + Math.floor(Math.random() * DELAY_JITTER_MS);
+      return this.sleep(job, token, request, Date.now() + waitMs);
+    }
+    try {
+      return await this.start(job, token, request, { chat, aiSwitch, epochs });
+    } finally {
+      this.ownSlots.free(workspaceId);
+    }
+  }
 
+  /** Runs a QUEUED request that is not asleep any more, unless something refuses or delays it. */
+  private async start(
+    job: Job<AiGenerateJob>,
+    token: string | undefined,
+    request: AiRequestRow,
+    { chat, aiSwitch, epochs }: { chat: ChatGate; aiSwitch: 'on' | 'unknown'; epochs: Epochs },
+  ): Promise<AiGenerateResult> {
     const handler = this.handlers.get(request.kind);
     const refusal = await this.refusal(request, handler);
     if (refusal !== null || !handler) {
@@ -180,7 +218,9 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     // Asked before the claim, so a job that cannot run now never leaves QUEUED.
     let gate;
     try {
-      gate = await this.gate.peek(AI_CHAT_GATE_KEY, request.priority as AiPriority);
+      gate = await this.gate.peek(chat.key, request.priority as AiPriority, {
+        limits: chat.limits,
+      });
     } catch (error) {
       // No Redis: the next attempt may find it. The last one must not leave the row QUEUED.
       if (!isLastAttempt(job)) throw error;
@@ -194,9 +234,9 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         await this.fail(request, 'QUEUED', 'ai.queue_timeout');
         return 'ERROR';
       }
-      return this.delay(job, token, request, { ...gate, key: AI_CHAT_GATE_KEY }, epochs);
+      return this.delay(job, token, request, { ...gate, key: chat.key }, epochs);
     }
-    const line = gate.room && (await this.lineBefore(job, request, gate.room));
+    const line = gate.room && (await this.lineBefore(job, request, chat.key, gate.room));
     if (line) return this.delay(job, token, request, line, epochs);
     const claimedAt = new Date();
     if (!(await this.repository.claim(request.id, claimedAt))) return 'SKIPPED';
@@ -241,13 +281,14 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   private async lineBefore(
     job: Job<AiGenerateJob>,
     request: AiRequestRow,
+    key: string,
     { left, nextWindowInMs }: { left: number; nextWindowInMs: number },
   ): Promise<GateWait | null> {
     if (job.attemptsStarted !== 1) return null;
     // Its place only makes the order fair: without it the request just runs.
     const position = await this.repository.queuePosition(request).catch(() => null);
     if (position === null || position <= left) return null;
-    return { key: AI_CHAT_GATE_KEY, reason: 'minute', retryInMs: nextWindowInMs, left };
+    return { key, reason: 'minute', retryInMs: nextWindowInMs, left };
   }
 
   /**
@@ -452,6 +493,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         return 'SKIPPED';
       }
       const paid = error instanceof AiTokensSpentError;
+      if (cause instanceof AiSwitchUnknownError) stopped = 'unknown';
       if (stopped === 'unknown' && !paid && !controller.signal.aborted) {
         refused = true;
         const back = this.repository.putBack(request.id, request.startedAt, tokens);
@@ -459,6 +501,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         await this.tellPlace(request);
         return await this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
       }
+      // The last look of the model chain may find it too.
+      if (cause instanceof AiDisabledError) stopped = 'off';
       let failure = classifyAiFailure(error);
       if (stopped === 'off') failure = SWITCHED_OFF;
       // Something was paid for in this run: going back for free could pay for it without end. The
@@ -470,7 +514,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       // Another slot may already run this job again, with a controller of its own.
       if (this.running.get(request.id) === controller) this.running.delete(request.id);
       if (!refused && waitedMs !== null) {
-        this.metrics.aiQueueWait.observe({ key: AI_CHAT_GATE_KEY }, waitedMs / 1000);
+        const { key } = chatGateOf(request.workspaceId, request.workspace?.aiSettings);
+        this.metrics.aiQueueWait.observe({ key: gateLabel(key) }, waitedMs / 1000);
       }
     }
   }
@@ -553,6 +598,15 @@ function isPastQueueLimit({ priority, createdAt }: AiRequestRow): boolean {
   return (
     priority === AI_PRIORITY.INTERACTIVE && Date.now() - createdAt.getTime() > AI_QUEUE_MAX_WAIT_MS
   );
+}
+
+/**
+ * Whether the job sleeps for a chat gate its workspace does not use any more; overloaded models are the
+ * shared provider's. A job of an older worker does not say, and then it slept for the shared one.
+ */
+function isOtherGate(asleepFor: AiGateWait | undefined, chat: ChatGate): boolean {
+  if (asleepFor?.key === AI_EMBED_GATE_KEY) return false;
+  return (asleepFor?.key ?? AI_CHAT_GATE_KEY) !== chat.key;
 }
 
 /** What to compare once the job sleeps; null when no release can end its wait. */

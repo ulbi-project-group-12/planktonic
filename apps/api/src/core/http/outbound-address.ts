@@ -16,6 +16,8 @@ const CLOSED_IPV4 = blockList('ipv4', [
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
   ['127.0.0.0', 8],
+  // Azure's internal service, a public address by its range.
+  ['168.63.129.16', 32],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
@@ -42,13 +44,36 @@ const CLOSED_IPV6 = blockList('ipv6', [
   ['3fff::', 20],
 ]);
 
-/** Whether an IP address (without brackets) belongs to the public internet. */
-export function isPublicAddress(address: string): boolean {
+/**
+ * Addresses an operator closes besides, as `address` or `address/prefix`, comma-separated: the public
+ * ones of their own servers. Null when an entry is anything else.
+ */
+export function parseClosedAddresses(value: string | undefined): BlockList | null {
+  const list = new BlockList();
+  for (const entry of (value ?? '').split(',').map((part) => part.trim())) {
+    if (entry === '') continue;
+    const [, address = '', prefix] = /^([\da-f.:]+)(?:\/(\d{1,3}))?$/i.exec(entry) ?? [];
+    const family = isIP(address);
+    const bits = family === 4 ? 32 : 128;
+    if (family === 0 || Number(prefix ?? bits) > bits) return null;
+    list.addSubnet(address, Number(prefix ?? bits), family === 4 ? 'ipv4' : 'ipv6');
+  }
+  return list;
+}
+
+const NOTHING_MORE = new BlockList();
+
+/** Whether an IP address (without brackets) belongs to the public internet and not to `closed`. */
+export function isPublicAddress(address: string, closed = NOTHING_MORE): boolean {
   switch (isIP(address)) {
     case 4:
-      return !CLOSED_IPV4.check(address, 'ipv4');
+      return !CLOSED_IPV4.check(address, 'ipv4') && !closed.check(address, 'ipv4');
     case 6:
-      return GLOBAL_IPV6.check(address, 'ipv6') && !CLOSED_IPV6.check(address, 'ipv6');
+      return (
+        GLOBAL_IPV6.check(address, 'ipv6') &&
+        !CLOSED_IPV6.check(address, 'ipv6') &&
+        !closed.check(address, 'ipv6')
+      );
     default:
       return false;
   }
@@ -70,13 +95,18 @@ const INTERNAL_ZONES = new Set([
   'arpa',
 ]);
 
+/** Names in a public zone that lead to the metadata of a cloud server. */
+const INTERNAL_HOSTS = new Set(['metadata.goog']);
+
 function isPublicHost(hostname: string): boolean {
   const address = hostname.replace(/^\[|\]$/g, '');
   if (isIP(address) !== 0) return isPublicAddress(address);
   const labels = hostname.split('.');
   // A dot at the end leaves an empty last label: a second spelling of a name, never needed.
   const zone = labels.at(-1) ?? '';
-  return labels.length > 1 && zone !== '' && !INTERNAL_ZONES.has(zone);
+  return (
+    labels.length > 1 && zone !== '' && !INTERNAL_ZONES.has(zone) && !INTERNAL_HOSTS.has(hostname)
+  );
 }
 
 /** Hosts an operator lets through by name, as `host` or `host:port`, in the spelling of `URL`. */
@@ -99,7 +129,7 @@ export function parseAllowedHosts(value: string | undefined): AllowedHosts | nul
 }
 
 /** An entry without a port means the default port of the scheme only. */
-function isAllowed(url: URL, allowed: AllowedHosts): boolean {
+export function isAllowed(url: URL, allowed: AllowedHosts): boolean {
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');
   return allowed.has(url.host) || allowed.has(`${url.hostname}:${port}`);
 }

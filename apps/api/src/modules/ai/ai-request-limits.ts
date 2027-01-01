@@ -16,26 +16,29 @@ import type { AttemptDecision } from '../../core/rate-limit/rate-limit.store.js'
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
+import type { ChatGate } from './ai-chat-gate.js';
 import type { AiPriority } from './ai-priority.js';
 import { type AiBudgetDecision, type AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
-import { AI_CHAT_GATE_KEY, type ProviderGate } from './provider-gate.js';
+import type { ProviderGate } from './provider-gate.js';
 
 // The limits a person meets when they ask the AI for something, for every route that does.
 
 const logger = new Logger('AiRequestLimits');
 
 /**
- * `429 ai.quota_exhausted` once the shared daily quota is spent, or the provider asked for a pause
+ * `429 ai.quota_exhausted` once the daily quota behind `chat` (the shared one, or that of the own
+ * provider of the workspace) is spent, or the provider asked for a pause
  * longer than `maxWaitMs`, the longest the request may wait (one that crosses midnight UTC outlasts
  * the day's mark). Fails open without Redis (unlike the per-user limit): the worker's gate
  * still protects the provider.
  */
 export async function spentDayRefusal(
   providerGate: Pick<ProviderGate, 'peek'>,
+  { key, limits }: ChatGate,
   priority: AiPriority,
   maxWaitMs: number,
 ): Promise<HttpException | null> {
-  const gate = await providerGate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
+  const gate = await providerGate.peek(key, priority, { limits }).catch(() => null);
   if (gate === null || gate.allowed) return null;
   const longPause = gate.reason === 'cooldown' && gate.retryInMs > maxWaitMs;
   if (gate.reason !== 'day' && !longPause) return null;
@@ -50,20 +53,26 @@ export async function spentDayRefusal(
  * Counts a new request in the day of its author and of the workspace, both its tokens (UL-386) and
  * itself (UL-1074), or says which limit is reached; then nothing is counted. Every
  * priority: these limits bound what one person takes from the others, and waiting does not bring it
- * back. Without Redis nobody knows what is left, and the request could not be queued either: 503.
+ * back. With an own provider (UL-950) the workspace has the token budget its owner set, no number of
+ * requests, and counts apart from what it asked the shared one; a person keeps both limits in it.
+ * Without Redis nobody knows what is left, and the request could not be queued either: 503.
  */
 export async function dailyRefusal(
   budget: Pick<AiTokenBudget, 'reserve' | 'release'>,
   settings: Pick<SettingsService, 'get'>,
   request: { id: string; userId: string; workspaceId: string; kind: AiKind },
+  { own }: ChatGate,
 ): Promise<HttpException | null> {
   const { id, userId, workspaceId, kind } = request;
   let decision: AiBudgetDecision;
   try {
     decision = await budget.reserve(
-      { id, userId, workspaceId, tokens: reserveTokensOf(kind) },
-      settings.get('ai.token_budgets'),
-      settings.get('ai.user_limits'),
+      { id, userId, workspaceId, tokens: reserveTokensOf(kind), ...(own && { own: true }) },
+      {
+        ...settings.get('ai.token_budgets'),
+        ...(own && { perWorkspacePerDay: own.dailyTokenBudget }),
+      },
+      { ...settings.get('ai.user_limits'), ...(own && { perWorkspacePerDay: null }) },
     );
   } catch (error) {
     logger.warn(`AI token budget was not read: ${String(error)}`);

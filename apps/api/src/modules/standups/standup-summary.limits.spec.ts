@@ -44,7 +44,7 @@ class CountingBudget extends AiTokenBudgetStub {
     const spent =
       own >= limits.perUserPerDay
         ? ('USER' as const)
-        : this.held.size >= limits.perWorkspacePerDay
+        : this.held.size >= (limits.perWorkspacePerDay ?? Infinity)
           ? ('WORKSPACE' as const)
           : null;
     if (spent !== null) {
@@ -70,7 +70,7 @@ interface Row extends SummaryRun {
 }
 
 function setup(
-  limits: Partial<AiRequestLimits> = {},
+  limits: Partial<Record<keyof AiRequestLimits, number>> = {},
   { perTenMinutes = 10, turns = true }: { perTenMinutes?: number; turns?: boolean } = {},
 ) {
   const state = {
@@ -113,6 +113,7 @@ function setup(
   };
   let lock = Promise.resolve();
   const repository = {
+    findOwnProvider: () => Promise.resolve(null),
     find: vi.fn(async () => {
       await tick();
       return state.row && { ...state.row, sections: null, sources: [], errorCode: null };
@@ -233,7 +234,7 @@ describe('a press counts as a question of the panel (UL-1114)', () => {
     expect([t.placesOfTenMinutes(), t.placesOfTenMinutes('boris')]).toEqual([1, 0]);
   });
 
-  it.each<[string, Partial<AiRequestLimits>, number, [string, string]]>([
+  it.each<[string, Parameters<typeof setup>[0], number, [string, string]]>([
     ['the last place of a person in a day', { perUserPerDay: 1 }, 10, ['ada', 'ada']],
     ['the last place of the workspace', { perWorkspacePerDay: 1 }, 10, ['ada', 'boris']],
     ['the last place of ten minutes', {}, 1, ['ada', 'ada']],
@@ -346,7 +347,7 @@ describe('a press that is refused (UL-1114)', () => {
       });
     }
     // With the share of background work, as the worker will ask.
-    expect(t.gate.peek).toHaveBeenCalledWith(expect.anything(), 10);
+    expect(t.gate.peek).toHaveBeenCalledWith(expect.anything(), 10, { limits: undefined });
     expect(t.budget.reserve).not.toHaveBeenCalled();
     nothingIsLeft(t);
   });

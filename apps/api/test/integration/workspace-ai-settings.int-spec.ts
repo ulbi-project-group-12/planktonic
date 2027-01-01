@@ -1,5 +1,7 @@
 // The own AI provider of a workspace (UL-537): who may read and change it, a key that never comes
 // back, the address rules, lost updates, the journal, and a server without or with another key ring.
+import { AiGateWaiters } from '../../src/modules/ai/ai-gate-waiters.js';
+import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
@@ -119,6 +121,8 @@ function serverWith(env: Partial<Env>, byok = true) {
     stand.apps[0]!.get(AccessService),
     stand.apps[0]!.get(AuditService),
     settingsStub({ 'ai.byok_enabled': byok }),
+    stand.apps[0]!.get(AiRequestsRepository),
+    stand.apps[0]!.get(AiGateWaiters),
     { get: (name: keyof Env) => env[name] } as unknown as ConfigService<Env, true>,
   );
 }

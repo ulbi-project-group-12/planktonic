@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type ErrorCode,
@@ -20,6 +20,8 @@ import {
 } from '../../core/http/outbound-address.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import type { ReauthCaller } from '../auth/reauth/reauth.service.js';
+import { AiGateWaiters } from './ai-gate-waiters.js';
+import { AiRequestsRepository } from './ai-requests.repository.js';
 import { keyTail, openProviderKey, sealProviderKey } from './ai-key-secrets.js';
 import {
   type AiSettingsWrite,
@@ -46,12 +48,11 @@ function journalled(settings: NewAiSettings) {
 
 /**
  * The own AI provider of a workspace (UL-537): stored here, for its owner and admins only. The access
- * key is sealed as soon as it arrives and never leaves again.
- *
- * It is only stored: requests of the workspace still go to the shared provider (UL-950).
+ * key is sealed as soon as it arrives; only the worker opens it, for a call (`AiOwnProviders`).
  */
 @Injectable()
 export class WorkspaceAiSettingsService {
+  private readonly logger = new Logger(WorkspaceAiSettingsService.name);
   private readonly ring: TwoFactorKeyRing | null;
   private readonly allowedHosts: AllowedHosts;
 
@@ -60,6 +61,8 @@ export class WorkspaceAiSettingsService {
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    private readonly requests: AiRequestsRepository,
+    private readonly waiters: AiGateWaiters,
     config: ConfigService<Env, true>,
   ) {
     this.ring = aiKeyRingFromEnv({
@@ -101,6 +104,7 @@ export class WorkspaceAiSettingsService {
           after: { ...journalled(after), keyChanged: given !== null },
         }),
     );
+    await this.wakeWaiting(workspaceId);
     return this.answer(workspaceId, saved);
   }
 
@@ -113,6 +117,17 @@ export class WorkspaceAiSettingsService {
         before: journalled(before),
       }),
     );
+    await this.wakeWaiting(write.workspaceId);
+  }
+
+  /** The requests that wait go to the provider stored now. Never throws: the change is committed. */
+  private async wakeWaiting(workspaceId: string): Promise<void> {
+    try {
+      await this.waiters.wakeRequests(await this.requests.listQueuedIdsOf(workspaceId));
+    } catch (error) {
+      const why = error instanceof Error ? error.name : 'unknown';
+      this.logger.warn(`The waiting AI requests of ${workspaceId} were not read (${why})`);
+    }
   }
 
   /** The refusals of a rename (`WorkspaceService.update`): hidden from others, forbidden to members. */

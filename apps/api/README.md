@@ -1127,7 +1127,7 @@ recovery of a model brings forward. Without Redis there is no such addition. An 
 never told more than is left of its 10 minutes in the queue, whatever it waits for: it ends
 `ai.queue_timeout` then.
 
-A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
+The own provider of a workspace gets one call and never falls back ("Own AI provider of a workspace").
 
 **The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
 into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
@@ -1571,8 +1571,9 @@ docker compose --profile realtime logs worker
 ## Own AI provider of a workspace
 
 `GET`, `PUT` and `DELETE /workspaces/:slug/ai-settings` (UL-537) keep the address, the model and the
-access key of an OpenAI-compatible provider, for the owner and admins of the workspace. They are
-**only stored**: AI requests of the workspace still go to the shared provider (UL-950).
+access key of an OpenAI-compatible provider, for the owner and admins of the workspace. While they are
+switched on, that provider answers every AI request of the workspace (UL-950): questions, catch-ups,
+task drafts and standup summaries.
 
 - **The key** is sealed as it arrives (`ai-key-secrets.ts`, AES-256-GCM under
   `AI_KEYS_ENCRYPTION_KEYS`) and comes back in no response, log or audit record; the answer has its last
@@ -1586,9 +1587,41 @@ access key of an OpenAI-compatible provider, for the owner and admins of the wor
   one: nothing seals the stored keys again by itself.
 - **The address** (`core/http/outbound-address.ts`): https, a public name or IP address, port 443 or from
   1024 up, no credentials, query or fragment. Hosts of `AI_BYOK_ALLOWED_HOSTS` may be internal and use
-  http. A name is not resolved at the save, so whoever connects has to check the resolved address.
+  http. A name is not resolved at the save: the worker checks the address when it connects.
 - **Lost updates:** `base` is the `version` the form was loaded with; another stored version is
   `409 request.conflict`.
+
+How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
+
+- **Who answers** is decided for each call, and looked at again as the last thing before the text leaves.
+  The settings stored at that last look count, for requests that wait as well: after a save, a switch or
+  a removal they go to the provider stored now, a text that has left is not called back. A request that
+  sleeps is woken by the change.
+- **No fallback.** When the own provider fails, its key cannot be opened, `ai.byok_enabled` is off or its
+  address is no longer allowed, the request fails with a code. The shared provider never gets the text.
+- **Embeddings stay shared.** The search index and the search of a question use the server's embedding
+  provider (`EMBED_*`) for every workspace: it gets the text of messages, tasks, decisions and standup
+  answers of the index, and each question. Only the chat model is the workspace's own.
+- **The key** is opened in the worker for one call; no client is kept.
+- **The connection** (`core/http/outbound-fetch.ts`) is a new one for each call. Every address the name
+  resolves to has to be public and not in `AI_BYOK_CLOSED_ADDRESSES`, and the socket goes to one of
+  those; hosts of `AI_BYOK_ALLOWED_HOSTS` skip this check. The certificate has to match the name.
+  Redirects are refused, an answer is cut off at 2 MB, and connecting may take 10 s.
+- **Its own gate**, `chat:ws:<workspace>:<version>`: `rpmLimit` and the provider's 429 hold only this
+  workspace, and a spent day, a pause or resting models of the shared one do not hold it. New settings
+  start with an open gate. Its requests have a line of their own, with `etaMs` only while its gate is closed.
+- **Its own day:** `dailyTokenBudget` (none when empty) is the workspace's budget. The limits of a person
+  stay, counted apart from the shared ones; `ai.user_limits.perWorkspacePerDay` does not apply.
+- **The worker** runs at most 2 of its 4 `ai.generate` jobs, and 1 of its 2 standup summaries, for own
+  providers at a time, one per workspace: a slow one does not hold up the others.
+- **Codes:** `ai.provider_unauthorized` (401, 403, an unreadable key; also stored as `lastCheckError`
+  until a call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
+  moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,
+  `ai.provider_timeout`.
+
+**First rollout:** a worker older than UL-950 ignores the settings. Set `AI_KEYS_ENCRYPTION_KEYS` only
+when every api and worker runs this version, and before a rollback to an older one switch
+`ai.enabled` off or remove the settings. Api and worker need the same ring.
 
 ## Checking answer quality
 
