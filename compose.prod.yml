@@ -225,6 +225,10 @@ services:
       # AI requests a day (UL-1074): JSON, {"perUserPerDay":50,"perWorkspacePerDay":500}. Empty: the
       # system setting `ai.user_limits` decides; a value here locks it.
       SETTING_AI__USER_LIMITS: ${SETTING_AI__USER_LIMITS:-}
+      # Own AI provider of a workspace (UL-537): the key ring that seals its access keys, and the
+      # internal hosts let through. Empty ring: the feature is not available.
+      AI_KEYS_ENCRYPTION_KEYS: ${AI_KEYS_ENCRYPTION_KEYS:-}
+      AI_BYOK_ALLOWED_HOSTS: ${AI_BYOK_ALLOWED_HOSTS:-}
       # Sign-in with Google (UL-526): the OAuth client ids accepted as the ID token audience.
       # Public values; neither set means unavailable.
       GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}

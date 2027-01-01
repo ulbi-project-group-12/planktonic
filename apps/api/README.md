@@ -209,6 +209,8 @@ variable and the rule, never the value, and the process exits 1.
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
+| `AI_KEYS_ENCRYPTION_KEYS`                                                     | key ring of the access keys workspaces store (UL-537): the format of `TWO_FACTOR_ENCRYPTION_KEYS`, no key in common with it                                                                                                         | unset: no own provider, `503` on a save                   |
+| `AI_BYOK_ALLOWED_HOSTS`                                                       | comma-separated `host[:port]` of own AI providers that may be internal or without https                                                                                                                                             | unset: public https only                                  |
 | `EMBED_BASE_URL`, `EMBED_API_KEY`, `AI_EMBED_MODEL`, `EMBED_DIM`              | worker only (UL-387): an OpenAI-compatible embedding endpoint, its key, the model (`bge-m3`) and its vector size, which must be 1024; all four or none                                                                              | off (nothing is indexed)                                  |
 | `AI_EMBED_BATCH_SIZE`, `AI_SHARED_EMBED_TPD`, `AI_SHARED_EMBED_RPM`           | worker only (UL-387): texts per request (1–100), tokens per UTC day (at least 100000 and 2500 per text of a batch) and requests per minute                                                                                          | `10`, `9000000`, `300`                                    |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
@@ -1523,6 +1525,28 @@ curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
 
+## Own AI provider of a workspace
+
+`GET`, `PUT` and `DELETE /workspaces/:slug/ai-settings` (UL-537) keep the address, the model and the
+access key of an OpenAI-compatible provider, for the owner and admins of the workspace. They are
+**only stored**: AI requests of the workspace still go to the shared provider (UL-950).
+
+- **The key** is sealed as it arrives (`ai-key-secrets.ts`, AES-256-GCM under
+  `AI_KEYS_ENCRYPTION_KEYS`) and comes back in no response, log or audit record; the answer has its last
+  four characters. It is sealed for one workspace and one address, so a changed row does not open it.
+- **A save without `apiKey`** keeps the stored key for the same `baseUrl` only. Another address needs the
+  key again (`ai.provider_key_required`): a key never goes to a host it was not given for.
+- **No ring, or `ai.byok_enabled` off:** `available: false`, a save answers
+  `503 ai.own_provider_unavailable`; reading and removing still work.
+- **A ring that cannot open the stored key:** `apiKeyUsable: false`. The settings can be switched off or
+  removed, or saved with the key entered again. To rotate, put the new version first and keep the old
+  one: nothing seals the stored keys again by itself.
+- **The address** (`core/http/outbound-address.ts`): https, a public name or IP address, port 443 or from
+  1024 up, no credentials, query or fragment. Hosts of `AI_BYOK_ALLOWED_HOSTS` may be internal and use
+  http. A name is not resolved at the save, so whoever connects has to check the resolved address.
+- **Lost updates:** `base` is the `version` the form was loaded with; another stored version is
+  `409 request.conflict`.
+
 ## Checking answer quality
 
 One command asks ten reference questions about an invented team chat and prints how they were
@@ -1819,7 +1843,8 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  before the logging middleware runs: it gets no `x-request-id` and no log line, and for malformed JSON
+  a fixed message, because the parser's own text quotes the body (UL-537). The GitHub webhook
   is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
   with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.

@@ -355,7 +355,10 @@
       "provider_unauthorized": "The AI provider of this workspace rejected its access key.",
       "provider_unreachable": "The AI provider of this workspace is unreachable.",
       "provider_model_not_found": "The AI provider of this workspace has no such model.",
-      "provider_timeout": "The AI provider of this workspace did not answer in time."
+      "provider_timeout": "The AI provider of this workspace did not answer in time.",
+      "own_provider_unavailable": "This server does not let a workspace connect its own AI provider.",
+      "provider_url_not_allowed": "This address is not allowed. Enter a public https address of the provider.",
+      "provider_key_required": "The saved key cannot be used with these settings. Enter the access key again."
     }
   }
 }

@@ -56,6 +56,9 @@ export default defineConfig({
       TWO_FACTOR_ENCRYPTION_KEYS: `v2:${Buffer.from('fedcba9876543210fedcba9876543210').toString('base64')},v1:${Buffer.from('int-test-two-factor-key-32-bytes').toString('base64')}`,
       // Pin the legacy spelling unset too: an exported developer key must not make tests ambiguous.
       TWO_FACTOR_ENCRYPTION_KEY: '',
+      // The own AI provider of a workspace (UL-537): the same shape, and one internal host let through.
+      AI_KEYS_ENCRYPTION_KEYS: `v1:${Buffer.from('int-test-ai-provider-key-32bytes').toString('base64')}`,
+      AI_BYOK_ALLOWED_HOSTS: 'ollama.internal:11434',
       // No bot, whatever the shell exports: a spec that needs one sets a fake token of its own.
       TELEGRAM_BOT_TOKEN: '',
       TELEGRAM_WEBHOOK_SECRET: '',
