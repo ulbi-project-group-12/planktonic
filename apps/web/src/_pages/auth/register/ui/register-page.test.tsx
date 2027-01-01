@@ -49,6 +49,7 @@ describe('the GitHub sign-up button', () => {
     expect(terms).toHaveAttribute('href', GITHUB_TERMS_URL);
     expect(terms).toHaveAttribute('target', '_blank');
     expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms).toHaveAttribute('data-variant', 'external');
     expect(terms.parentElement).toHaveTextContent(
       'By continuing with GitHub, you accept the terms of use',
     );

@@ -1,7 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Modal, Typography } from '@/shared/ui';
+import { PROJECT_REPOSITORY_URL } from '@/shared/config';
+import { Link, Modal, Typography } from '@/shared/ui';
 
 interface TermsDialogProps {
   isShown: boolean;
@@ -15,10 +16,12 @@ interface TermsDialogProps {
  * paragraphs and the acceptable-use list) inside the existing Modal.
  *
  * The primary action accepts the terms: the caller is expected to check the checkbox and close
- * the dialog. Closing by Esc, overlay click or the cross icon keeps the checkbox state unchanged.
+ * the dialog. Closing without it — by the secondary action, Esc, overlay click or the cross icon —
+ * keeps the checkbox state unchanged.
  */
 export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
   const t = useTranslations('auth');
+  const tModal = useTranslations('ui.modal');
 
   return (
     <Modal
@@ -27,12 +30,37 @@ export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
       title={t('register.termsDialog.title')}
       size="l"
       primaryAction={{
-        label: t('register.termsDialog.closeAction'),
+        label: t('register.termsDialog.acceptAction'),
         onClick: onAccept,
+      }}
+      secondaryAction={{
+        label: tModal('close'),
+        onClick: onClose,
       }}
     >
       <div className="flex flex-col gap-2">
-        <Typography as="h3" size="h6" weight="700" className="first:mt-0">
+        <Typography as="p" size="body-xs" color="text-secondary">
+          {t('register.termsDialog.revision')}
+        </Typography>
+        <Typography as="p" size="body-s" color="text-secondary">
+          {t.rich('register.termsDialog.operator', {
+            repo: (chunks) => (
+              <Link
+                href={PROJECT_REPOSITORY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="external"
+              >
+                {chunks}
+              </Link>
+            ),
+          })}
+        </Typography>
+        <Typography as="p" size="body-s" color="text-secondary">
+          {t('register.termsDialog.governingLaw')}
+        </Typography>
+
+        <Typography as="h3" size="h6" weight="700">
           {t('register.termsDialog.section1.title')}
         </Typography>
         <Typography as="p" size="body-s" color="text-secondary">

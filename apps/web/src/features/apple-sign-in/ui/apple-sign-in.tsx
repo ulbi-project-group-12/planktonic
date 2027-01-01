@@ -275,10 +275,10 @@ export function AppleSignIn({
         {t.rich('apple.terms', {
           terms: (chunks) => (
             <Link
-              href="https://www.apple.com/legal/internet-services/itunes/"
+              href="https://www.apple.com/legal/internet-services/icloud/"
               target="_blank"
               rel="noopener noreferrer"
-              variant="inline"
+              variant="external"
               className="text-body-xs"
             >
               {chunks}
