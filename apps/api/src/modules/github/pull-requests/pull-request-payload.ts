@@ -46,6 +46,8 @@ const PullRequestPayloadSchema = z.object({
   }),
   // Whom `review_requested` and `review_request_removed` are about; absent for a team.
   requested_reviewer: z.object({ id }).nullish(),
+  /** Who did it. */
+  sender: z.object({ id }).nullish(),
 });
 
 const ReviewPayloadSchema = z.object({

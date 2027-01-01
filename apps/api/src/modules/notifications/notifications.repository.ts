@@ -45,6 +45,16 @@ export interface NotificationTaskRow {
   project: { key: string; workspaceId: string; workspace: { slug: string } };
 }
 
+/** A pull request a notification points at; `projectRepoId` is what access is decided on. */
+export interface NotificationPullRequestRow {
+  id: string;
+  number: number;
+  title: string;
+  url: string;
+  projectRepoId: string;
+  projectRepo: { fullName: string };
+}
+
 /**
  * What a `NotificationRow` is read with, in `list` and `findByDedupeKey` alike: one select, so
  * the two cannot drift apart.
@@ -151,6 +161,21 @@ export class NotificationsRepository {
         project: {
           select: { key: true, workspaceId: true, workspace: { select: { slug: true } } },
         },
+      },
+    });
+  }
+
+  /** Not an access check: who sees `projectRepoId` is for `AccessService.canSeeRepo` to say. */
+  findPullRequests(ids: readonly string[]): Promise<NotificationPullRequestRow[]> {
+    return this.prisma.pullRequest.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        url: true,
+        projectRepoId: true,
+        projectRepo: { select: { fullName: true } },
       },
     });
   }

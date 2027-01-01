@@ -8,6 +8,7 @@ import {
   NotificationReadAllResponse,
   NotificationReadParams,
   NotificationReadResponse,
+  NotificationPullRequest,
   NotificationTask,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
@@ -42,8 +43,11 @@ describe('notifications (UL-341)', () => {
       actor: null,
       message: null,
       task: null,
+      pullRequest: null,
     };
     expect(NotificationItem.parse(item)).toEqual(item);
+    // As an older server sends it: JSON leaves an undefined field out.
+    expect(NotificationItem.parse({ ...item, pullRequest: undefined })).toEqual(item);
   });
 
   it('checks the standup reminder payload', () => {
@@ -113,6 +117,22 @@ describe('notifications (UL-341)', () => {
     };
     expect(NotificationTask.parse({ ...task, blockedReason: 'API' })).toEqual(task);
     expect(NotificationTask.safeParse({ ...task, key: undefined }).success).toBe(false);
+  });
+
+  it('names a pull request by its number, title, repository and address only (UL-346)', () => {
+    const pullRequest = {
+      id: ID,
+      number: 2,
+      title: 'Ship it',
+      repository: 'acme/web',
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    expect(NotificationPullRequest.parse({ ...pullRequest, headRef: 'secret' })).toEqual(
+      pullRequest,
+    );
+    expect(NotificationPullRequest.safeParse({ ...pullRequest, url: undefined }).success).toBe(
+      false,
+    );
   });
 
   it('keeps keys ASCII, short and without spaces', () => {

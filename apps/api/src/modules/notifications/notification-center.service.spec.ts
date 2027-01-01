@@ -70,12 +70,33 @@ function reminderRow(id: string, runId: string): NotificationRow {
   };
 }
 
+const PR1 = '0193b3a0-7c1e-7000-8000-000000000071';
+const PR2 = '0193b3a0-7c1e-7000-8000-000000000072';
+const SEEN_REPO = '0193b3a0-7c1e-7000-8000-000000000081';
+const LOST_REPO = '0193b3a0-7c1e-7000-8000-000000000082';
+
+function pullRequest(id: string, projectRepoId: string, number: number) {
+  const url = `https://github.com/acme/web/pull/${String(number)}`;
+  const title = `Change ${String(number)}`;
+  return { id, number, title, url, projectRepoId, projectRepo: { fullName: 'acme/web' } };
+}
+
+function reviewRow(id: string, entityId: string): NotificationRow {
+  return {
+    ...row(id, entityId),
+    type: 'review_requested',
+    entityType: 'PULL_REQUEST',
+    actor: { id: ANN, name: 'Ann' },
+  };
+}
+
 function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
     findTasks: vi.fn().mockResolvedValue([]),
     findStandupRuns: vi.fn().mockResolvedValue([]),
+    findPullRequests: vi.fn().mockResolvedValue([]),
     countUnread: vi.fn(),
     markRead: vi.fn(),
     markAllRead: vi.fn(),
@@ -86,16 +107,18 @@ function setup(rows: NotificationRow[]) {
       Promise.resolve(permission === 'project.task.read' && scope.projectId === OPEN_PROJECT),
     ),
   };
+  const canSeeRepo = vi.fn((_user: unknown, id: string) => Promise.resolve(id === SEEN_REPO));
   const realtime = { publish: vi.fn() };
   Object.assign(access, {
     listReadableProjectIds: vi.fn().mockResolvedValue([OPEN_PROJECT]),
+    canSeeRepo,
   });
   const service = new NotificationCenterService(
     repository as unknown as NotificationsRepository,
     access as unknown as AccessService,
     realtime as unknown as RealtimePublisher,
   );
-  return { service, repository, access, realtime };
+  return { service, repository, access, canSeeRepo, realtime };
 }
 
 describe('NotificationCenterService.list (UL-341)', () => {
@@ -229,6 +252,7 @@ describe('NotificationCenterService.list (UL-341)', () => {
         actor: null,
         message: null,
         task: null,
+        pullRequest: null,
       });
     }
     expect(repository.findStandupRuns).toHaveBeenCalledExactlyOnceWith([RUN1, RUN2, GONE]);
@@ -241,6 +265,44 @@ describe('NotificationCenterService.list (UL-341)', () => {
     const { service, repository } = setup([row(M1, M1)]);
     await service.list(BOB, { limit: 5 });
     expect(repository.findStandupRuns).not.toHaveBeenCalled();
+  });
+
+  it('names a pull request only to whoever sees its repository now (UL-346)', async () => {
+    const { service, repository, canSeeRepo } = setup([
+      reviewRow(M1, PR1),
+      reviewRow(T1, PR1),
+      reviewRow(M2, PR2),
+      reviewRow(T2, GONE),
+    ]);
+    repository.findPullRequests.mockResolvedValue([
+      pullRequest(PR1, SEEN_REPO, 1),
+      pullRequest(PR2, LOST_REPO, 2),
+    ]);
+
+    const { items } = await service.list(BOB, { limit: 5 });
+
+    expect(items[0]).toMatchObject({
+      entityId: PR1,
+      actor: { name: 'Ann' },
+      pullRequest: {
+        id: PR1,
+        number: 1,
+        title: 'Change 1',
+        repository: 'acme/web',
+        url: 'https://github.com/acme/web/pull/1',
+      },
+    });
+    // The id of the connection is not the client's business.
+    expect(JSON.stringify(items)).not.toContain(SEEN_REPO);
+    for (const hidden of items.slice(2)) {
+      expect(hidden).toMatchObject({ entityId: '', actor: null, pullRequest: null });
+      expect(hidden.payload).toEqual({});
+    }
+    expect(repository.findPullRequests).toHaveBeenCalledExactlyOnceWith([PR1, PR2, GONE]);
+    expect(canSeeRepo.mock.calls).toEqual([
+      [{ id: BOB }, SEEN_REPO],
+      [{ id: BOB }, LOST_REPO],
+    ]);
   });
 
   it('answers the last page without a cursor', async () => {

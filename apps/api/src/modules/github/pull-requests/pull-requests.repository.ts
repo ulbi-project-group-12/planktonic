@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { OutboxService } from '../../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { CommittedNotification } from '../../notifications/notification-events.service.js';
 import { type AutomaticMoveResult, moveTasks } from './automatic-moves.repository.js';
 import { lockConnection, markApplied } from './event-transaction.repository.js';
 import { placeEvent, type PullRequestSnapshot } from './pull-request-payload.js';
@@ -17,6 +18,10 @@ import {
   ReviewsSchema,
 } from './pull-request-status.js';
 import { readStoredSuites, syncReviewRequests } from './pull-request-status.repository.js';
+import {
+  type ReviewRequest,
+  ReviewRequestNotificationsRepository,
+} from './review-request-notifications.repository.js';
 
 export interface PullRequestEvent {
   deliveryId: string;
@@ -41,6 +46,8 @@ export interface PullRequestEvent {
   reviewPending: boolean;
   /** Whose request this very event takes back. */
   unrequested: bigint | null;
+  /** The person this very event asks; null for a team and for any other event. */
+  reviewRequest: ReviewRequest | null;
 }
 
 export interface AppliedPullRequestEvent {
@@ -61,6 +68,8 @@ export interface AppliedPullRequestEvent {
   retryOf: Date | null;
   /** The delivery reached us before the repository was connected (again). */
   beforeConnection: boolean;
+  /** The notification of a review request this attempt wrote, to announce (UL-346). */
+  notified: CommittedNotification | null;
 }
 
 const SNAPSHOT = {
@@ -90,6 +99,7 @@ export class PullRequestsRepository {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
+    private readonly reviewRequests: ReviewRequestNotificationsRepository,
   ) {}
 
   /**
@@ -102,7 +112,8 @@ export class PullRequestsRepository {
    * its review requests; then the tasks it is or becomes linked to, by id; then the links
    * (`syncTaskLinks`) and the columns its tasks move to (`moveTasks`). A close can lock two of them,
    * In progress and Done; nothing else that writes tasks does, and the events of one project go one
-   * after another, so no two transactions wait for each other's column.
+   * after another, so no two transactions wait for each other's column. Last the notification of a
+   * review request (UL-346), which takes only the key locks of the two people and the workspace.
    * Not a shared lock: the repository's name is written in here too, and two events that share the
    * lock would each wait for the other. So the events of one repository go one after another.
    */
@@ -165,9 +176,19 @@ export class PullRequestsRepository {
                 connectedAt: repo.createdAt,
                 appliedBefore: marked,
               });
+        const notify = async () =>
+          event.reviewRequest &&
+          this.reviewRequests.notify(tx, event.reviewRequest, {
+            connection: repo,
+            pullRequestId,
+            headSha: snapshot.headSha,
+            at,
+            beforeConnection,
+          });
         if (!placed) {
           const kept = { prev: stored, next: stored };
-          return { ...result, applied: false, ...kept, links: null, moves: null };
+          const notified = await notify();
+          return { ...result, applied: false, ...kept, links: null, moves: null, notified };
         }
         const { prev, next } = placed;
         // The checks of the commit it has now; they can have finished before this event came, or
@@ -226,7 +247,7 @@ export class PullRequestsRepository {
         const results: AutomaticMoveResult[] = [];
         for (const move of wanted) results.push(await moveTasks(tx, this.outbox, source, move));
         const moves = results.length === 0 ? null : joinResults(results);
-        return { ...result, applied: true, prev, next, links, moves };
+        return { ...result, applied: true, prev, next, links, moves, notified: await notify() };
       }),
     );
   }

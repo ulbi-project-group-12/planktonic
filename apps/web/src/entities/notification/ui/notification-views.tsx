@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarClock,
   ClipboardList,
+  GitPullRequest,
   MessagesSquare,
   OctagonAlert,
   UserCheck,
@@ -90,6 +91,18 @@ function TaskDueSoonText({ item }: { item: NotificationItem }): string {
   });
 }
 
+function ReviewRequestedText({ item: { actor, pullRequest } }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications.review');
+  if (!pullRequest) return t('hidden');
+  const { repository, number, title } = pullRequest;
+  // As a string: a number would get a thousands separator.
+  const values = { pullRequest: `${repository}#${String(number)}`, title };
+  // Whoever asked may have no account here: then nobody is named.
+  return actor === null
+    ? t('requestedBySomeone', values)
+    : t('requested', { ...values, name: actor.name });
+}
+
 function FallbackText(): string {
   return useTranslations('layout.notifications')('fallback');
 }
@@ -104,6 +117,7 @@ export const notificationViews: Partial<Record<NotificationType, NotificationVie
   task_blocked: { icon: OctagonAlert, Text: TaskBlockedText },
   task_due_soon: { icon: CalendarClock, Text: TaskDueSoonText },
   thread_replies: { icon: MessagesSquare, Text: ThreadRepliesText },
+  review_requested: { icon: GitPullRequest, Text: ReviewRequestedText },
   standup_reminder: { icon: ClipboardList, Text: StandupReminderText },
 };
 

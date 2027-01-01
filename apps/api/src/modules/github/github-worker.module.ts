@@ -6,6 +6,7 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import { GithubEventRouter } from './github-event-router.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
+import { NotificationsWorkerModule } from '../notifications/notifications.worker-module.js';
 import { AutomaticMovesRepository } from './pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from './pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from './pull-requests/pull-request-events.handler.js';
@@ -14,6 +15,7 @@ import { PullRequestMessageService } from './pull-requests/pull-request-message.
 import { PullRequestReviewHandler } from './pull-requests/pull-request-review.handler.js';
 import { PullRequestStatusRepository } from './pull-requests/pull-request-status.repository.js';
 import { PullRequestsRepository } from './pull-requests/pull-requests.repository.js';
+import { ReviewRequestNotificationsRepository } from './pull-requests/review-request-notifications.repository.js';
 import { TaskPullRequestsNotifier } from './pull-requests/task-pull-requests.notifier.js';
 import { TaskPullRequestsRepository } from './pull-requests/task-pull-requests.repository.js';
 
@@ -23,7 +25,12 @@ import { TaskPullRequestsRepository } from './pull-requests/task-pull-requests.r
  * here; `GithubEventRouter` finds them.
  */
 @Module({
-  imports: [AccessModule, DiscoveryModule, QueueModule.forFeature(QUEUES.githubWebhook)],
+  imports: [
+    AccessModule,
+    DiscoveryModule,
+    NotificationsWorkerModule,
+    QueueModule.forFeature(QUEUES.githubWebhook),
+  ],
   providers: [
     AutomaticMovesRepository,
     CheckSuiteHandler,
@@ -36,6 +43,7 @@ import { TaskPullRequestsRepository } from './pull-requests/task-pull-requests.r
     PullRequestReviewHandler,
     PullRequestStatusRepository,
     PullRequestsRepository,
+    ReviewRequestNotificationsRepository,
     TaskPullRequestsNotifier,
     TaskPullRequestsRepository,
   ],

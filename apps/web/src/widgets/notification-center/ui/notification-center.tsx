@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useState } from 'react';
+import { type MouseEvent, useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   applyNotificationRead,
+  isGithubHref,
   notificationHref,
   NotificationRow,
   useNotifications,
@@ -169,6 +170,20 @@ export function NotificationCenter({ className }: { className?: string }) {
         <ul aria-label={t('title')} className="flex flex-col">
           {items.map((item) => {
             const href = notificationHref(item);
+            const contentId = `${rowId}-${item.id}-content`;
+            const unread =
+              item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null;
+            // Opening must not wait for the read answer; the answer or the realtime event
+            // extinguishes the row and the badge when it arrives (UL-343/344).
+            const readOnOpen = {
+              onClick: () => {
+                readOne(item);
+              },
+              onAuxClick: (event: MouseEvent) => {
+                // A middle click opens it in a new tab and sends no `click`.
+                if (event.button === 1) readOne(item);
+              },
+            };
             return (
               <li key={item.id} className="flex items-start gap-1">
                 {href === undefined ? (
@@ -182,8 +197,8 @@ export function NotificationCenter({ className }: { className?: string }) {
                       event.preventDefault();
                     }}
                   >
-                    <NotificationRow item={item} />
-                    {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
+                    <NotificationRow id={contentId} item={item} />
+                    {unread}
                   </DropdownItem>
                 ) : (
                   <DropdownItem
@@ -191,29 +206,28 @@ export function NotificationCenter({ className }: { className?: string }) {
                     id={`${rowId}-${item.id}`}
                     className="h-auto min-w-0 flex-1 items-start py-2"
                   >
-                    <Link
-                      href={href}
-                      onClick={() => {
-                        // Opening must not wait for the read answer; the answer or the realtime
-                        // event extinguishes the row and the badge when it arrives (UL-343/344).
-                        readOne(item);
-                      }}
-                      onAuxClick={(event) => {
-                        // A middle click opens it in a new tab and sends no `click`.
-                        if (event.button === 1) readOne(item);
-                      }}
-                    >
-                      <NotificationRow item={item} />
-                      {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
-                    </Link>
+                    {isGithubHref(href) ? (
+                      // Its own tab: the read request lives on in this one.
+                      <a href={href} target="_blank" rel="noopener noreferrer" {...readOnOpen}>
+                        <NotificationRow id={contentId} item={item} />
+                        <span className="sr-only">{t('review.opensGithub')}</span>
+                        {unread}
+                      </a>
+                    ) : (
+                      <Link href={href} {...readOnOpen}>
+                        <NotificationRow id={contentId} item={item} />
+                        {unread}
+                      </Link>
+                    )}
                   </DropdownItem>
                 )}
                 {item.readAt === null ? (
                   <DropdownItem
-                    // Named by its own label and its row: "Mark read" alone repeats on every row.
+                    // Named by its own label and what its row says: "Mark read" alone repeats on
+                    // every row, and where the link of the row leads is not about this button.
                     id={`${rowId}-${item.id}-read`}
                     aria-label={t('markRead')}
-                    aria-labelledby={`${rowId}-${item.id}-read ${rowId}-${item.id}`}
+                    aria-labelledby={`${rowId}-${item.id}-read ${contentId}`}
                     className="mt-1 size-7 shrink-0 justify-center px-0"
                     onSelect={(event) => {
                       event.preventDefault();

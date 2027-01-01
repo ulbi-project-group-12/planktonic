@@ -58,6 +58,12 @@
       "dueSoon": "Срок задачи {key} «{title}» — {date}",
       "hidden": "Задача, которая вам больше не видна"
     },
+    "review": {
+      "requested": "{name}: нужно ваше ревью {pullRequest} «{title}»",
+      "requestedBySomeone": "Вас просят о ревью {pullRequest} «{title}»",
+      "hidden": "Пул-реквест, который вам больше не виден",
+      "opensGithub": "откроется GitHub в новой вкладке"
+    },
     "standupReminder": {
       "text": "Пора заполнить стендап: {project}, {date}",
       "hidden": "Стендап проекта, который вам больше не виден"

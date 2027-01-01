@@ -571,6 +571,7 @@ const notification = {
   actor: null,
   message: null,
   task: null,
+  pullRequest: null,
 };
 
 describe('NotificationNewEvent', () => {

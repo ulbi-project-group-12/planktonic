@@ -157,10 +157,20 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   linked to members.
 - `review_request_removed` creates nothing and deletes nothing. If the request is gone by the time
   `notify.deliver` runs, external delivery is skipped (rule A5); the in-app row stays.
-- The actor is the member linked to the webhook `sender`, if any; rule A1 still runs, although
-  GitHub does not let a person request their own review.
-- `entityType = PULL_REQUEST`. `payload`: `pullRequestId`, `projectId`, PR number and title, the
-  repository full name, the actor's GitHub login.
+- The actor is the person linked to the webhook `sender` if they are a member of the workspace, else
+  nobody: the row then says "You were asked for a review". Rule A1 still runs, although GitHub does
+  not let a person request their own review.
+- `entityType = PULL_REQUEST`, `entityId` is `<pullRequestId>`, and `payload` is empty (UL-346). The
+  number, the title, the repository and the address are read with the row, for whoever passes
+  `AccessService.canSeeRepo` at that moment (ADR-0011): a copy in the row would outlive the right to
+  see it.
+- The row is written in the transaction that records the event, and only if the person is asked for a
+  review after it: a request that arrives after its removal or after the review itself gives none. One
+  that a push overtook gives one, with its own head.
+- A closed, merged or draft pull request gives a row too: GitHub allows the request. Telegram skips a
+  closed or merged one as `outdated`.
+- A request from before the repository was connected gives none, also when GitHub sends it again
+  later. Nor does one of a repository that is not connected, or whose installation is suspended.
 
 ### `thread_replies` (the only digest)
 
@@ -320,6 +330,11 @@ standup page: a member, or a workspace owner or admin) is emptied the same way: 
 `entityId` is an empty string, `groupKey` and `actor` are `null` (UL-1068). It keeps its id, type
 and read mark, and is full again with the access.
 
+So is a `review_requested` of a repository the person does not see now (`canSeeRepo`, never in a
+support session), and its `pullRequest` is `null` (UL-346). In Telegram it names the repository, the
+number, the title and the address of the pull request, also of a private repository: it goes only to
+a person who sees the repository at that moment.
+
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both
 is their delivery settings, not a duplicate.
@@ -327,7 +342,7 @@ is their delivery settings, not a duplicate.
 ## Delivery outside the app
 
 Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `task_blocked`,
-`task_due_soon` and `standup_reminder`; a type without a Telegram text stays in the center.
+`task_due_soon`, `review_requested` and `standup_reminder`; a type without a Telegram text stays in the center.
 
 1. The outbox relays `notification.created` to `notify.deliver`. When a bot is configured, the type has
    a text and the person has a linked chat, it writes one `notification_deliveries` row (`PENDING`) and
@@ -369,8 +384,8 @@ comes after the row ended `unknown_outcome`, the row follows it: `SENT`, or `PEN
 | two workers have the same row                    | one message: only one `UPDATE` finds `PENDING` |
 
 `outdated` is what the center still lists and a phone need not ring for: an edit took the mention out,
-the task has another assignee, is not blocked any more, is done or has another deadline, or the day of
-the standup is over.
+the task has another assignee, is not blocked any more, is done or has another deadline, the review is
+not asked for any more, is given, or its pull request is closed, or the day of the standup is over.
 
 **The sweep** runs every minute. A `PENDING` row two minutes past `send_after` whose job is gone gets
 a new one; a waiting job, or one between two tries, is left alone. A job that still sleeps for longer

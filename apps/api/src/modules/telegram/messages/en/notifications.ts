@@ -11,5 +11,9 @@ export const telegramNotificationsEn: TelegramNotificationsCopy = {
       : `${actor} assigned you ${key}: ${title}`,
   taskBlocked: (key, title) => `${key} was blocked: ${title}`,
   taskDueSoon: (key, title, due) => `${key} is due ${due}: ${title}`,
+  reviewRequested: (actor, name, title) =>
+    actor === null
+      ? `You were asked for a review of ${name}: ${title}`
+      : `${actor} asked for your review of ${name}: ${title}`,
   standupReminder: (project, date) => `Time to fill in the standup: ${project}, ${date}`,
 };

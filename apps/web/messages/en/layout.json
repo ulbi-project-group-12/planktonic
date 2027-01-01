@@ -58,6 +58,12 @@
       "dueSoon": "{key} is due {date}: {title}",
       "hidden": "A task you can no longer see"
     },
+    "review": {
+      "requested": "{name} asked for your review of {pullRequest}: {title}",
+      "requestedBySomeone": "You were asked for a review of {pullRequest}: {title}",
+      "hidden": "A pull request you can no longer see",
+      "opensGithub": "opens GitHub in a new tab"
+    },
     "standupReminder": {
       "text": "Time to fill in the standup: {project}, {date}",
       "hidden": "A standup of a project you can no longer see"

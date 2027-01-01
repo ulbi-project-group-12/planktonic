@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NotificationItem } from '@app/contracts';
-import { notificationHref } from './notification-href';
+import { isGithubHref, notificationHref } from './notification-href';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const MESSAGE = '00000000-0000-7000-8000-000000000002';
@@ -46,6 +46,7 @@ function item(overrides: Partial<NotificationItem> = {}): NotificationItem {
     actor: { id: AUTHOR, name: 'Ann' },
     message: message(),
     task: null,
+    pullRequest: null,
     ...overrides,
   };
 }
@@ -256,21 +257,55 @@ describe('notificationHref (UL-344)', () => {
     });
   });
 
-  describe('unknown and out-of-scope targets', () => {
-    it('has no pull-request link: review notifications belong to UL-346', () => {
-      expect(
-        notificationHref(
-          item({
-            type: 'review_requested',
-            entityType: 'PULL_REQUEST',
-            entityId: TASK,
-            payload: {},
-            message: null,
-          }),
-        ),
-      ).toBeUndefined();
+  describe('review_requested (UL-346)', () => {
+    const pullRequest = {
+      id: TASK,
+      number: 2,
+      title: 'Ship it',
+      repository: 'acme/web',
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    const review = (overrides: Partial<NotificationItem> = {}) =>
+      item({
+        type: 'review_requested',
+        entityType: 'PULL_REQUEST',
+        entityId: TASK,
+        payload: {},
+        message: null,
+        pullRequest,
+        ...overrides,
+      });
+
+    it('leads to the pull request on GitHub', () => {
+      expect(notificationHref(review())).toBe(pullRequest.url);
+      expect(isGithubHref(pullRequest.url)).toBe(true);
+      expect(isGithubHref('/workspaces/team')).toBe(false);
     });
 
+    it.each([
+      ['a pull request the reader cannot see', { entityId: '', pullRequest: null }],
+      // An api older than this client leaves the field out.
+      ['a row without the field', { pullRequest: undefined as unknown as null }],
+      ['a pull request of another id', { entityId: RUN }],
+      ['a type this build does not know', { type: 'review_something_new' }],
+    ])('has no link for %s', (_name, overrides) => {
+      expect(notificationHref(review(overrides))).toBeUndefined();
+    });
+
+    it.each([
+      'http://github.com/acme/web/pull/2',
+      'https://github.com.example.org/acme/web/pull/2',
+      'https://github.com@example.org/',
+      'https://example.org/https://github.com/',
+      'javascript:alert(1)//https://github.com/',
+      '//github.com/acme/web/pull/2',
+      '',
+    ])('has no link to %s', (url) => {
+      expect(notificationHref(review({ pullRequest: { ...pullRequest, url } }))).toBeUndefined();
+    });
+  });
+
+  describe('unknown and out-of-scope targets', () => {
     it.each([
       ['an unknown notification type', { type: 'something_new' }],
       ['an unknown entity type', { entityType: 'SOMETHING_NEW' }],

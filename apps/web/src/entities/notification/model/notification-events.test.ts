@@ -73,6 +73,7 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
     task: null,
+    pullRequest: null,
     ...overrides,
   };
 }
@@ -140,6 +141,7 @@ describe('applyNotificationNew', () => {
     expect(applyNotificationNew(queryClient, { notification: old })).toEqual({
       ...old,
       task: null,
+      pullRequest: null,
     });
     expect(listedIds(queryClient)).toEqual([old.id]);
   });

@@ -5,6 +5,7 @@ import {
   type ListNotificationsResponse,
   type NotificationItem,
   type NotificationMessage,
+  type NotificationPullRequest,
   type NotificationReadAllResponse,
   type NotificationReadResponse,
   type NotificationTask,
@@ -16,6 +17,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import {
   type NotificationMessageRow,
+  type NotificationPullRequestRow,
   type NotificationRow,
   type NotificationTaskRow,
   NotificationsRepository,
@@ -51,6 +53,11 @@ function toTask({ id, number, title, project }: NotificationTaskRow): Notificati
   };
 }
 
+function toPullRequest(row: NotificationPullRequestRow): NotificationPullRequest {
+  const { id, number, title, url, projectRepo } = row;
+  return { id, number, title, repository: projectRepo.fullName, url };
+}
+
 /** The distinct ids the rows of one entity type point at. */
 function entityIds(rows: readonly NotificationRow[], entityType: string): string[] {
   return [
@@ -65,7 +72,8 @@ function entityIds(rows: readonly NotificationRow[], entityType: string): string
  * neither the channel, the message nor its people (UL-884). A `TASK` row works the same with `task`
  * (UL-345), except that it keeps the id of the task. A `STANDUP_RUN` row of a project the caller
  * can no longer read, by the rule of the standup page (`project.read`), is emptied like a message
- * row (UL-1068): its `entityId` is the standup day, its `payload` names the project.
+ * row (UL-1068): its `entityId` is the standup day, its `payload` names the project. So is a
+ * `PULL_REQUEST` row of a repository the caller does not see now (`canSeeRepo`, UL-346).
  */
 @Injectable()
 export class NotificationCenterService {
@@ -92,12 +100,15 @@ export class NotificationCenterService {
     userId: string,
     rows: readonly NotificationRow[],
   ): Promise<NotificationItem[]> {
-    const [messages, tasks, runs] = await Promise.all([
+    const [messages, tasks, runs, pullRequests] = await Promise.all([
       this.readableMessages(userId, rows),
       this.readableTasks(userId, rows),
       this.readableStandupRuns(userId, rows),
+      this.visiblePullRequests(userId, rows),
     ]);
-    return rows.map((row): NotificationItem => this.toItem(row, messages, tasks, runs));
+    return rows.map((row): NotificationItem =>
+      this.toItem(row, messages, tasks, runs, pullRequests),
+    );
   }
 
   private toItem(
@@ -105,14 +116,18 @@ export class NotificationCenterService {
     messages: Map<string, NotificationMessage>,
     tasks: Map<string, NotificationTask>,
     runs: ReadonlySet<string>,
+    pullRequests: Map<string, NotificationPullRequest>,
   ): NotificationItem {
     const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
     const task = row.entityType === 'TASK' ? (tasks.get(row.entityId) ?? null) : null;
+    const pullRequest =
+      row.entityType === 'PULL_REQUEST' ? (pullRequests.get(row.entityId) ?? null) : null;
     // Who wrote or gave a task, how many replies there are, a deadline: all of it is activity of the
     // channel or the project. The group key of a digest names its thread.
     // Nothing is left that would name the source: not even its id, which a task row keeps.
     const unnamed =
       (row.entityType === 'MESSAGE' && message === null) ||
+      (row.entityType === 'PULL_REQUEST' && pullRequest === null) ||
       (row.entityType === 'STANDUP_RUN' && !runs.has(row.entityId));
     const isHidden = unnamed || (row.entityType === 'TASK' && task === null);
     return {
@@ -127,6 +142,7 @@ export class NotificationCenterService {
       actor: isHidden ? null : row.actor,
       message,
       task,
+      pullRequest,
     };
   }
 
@@ -181,6 +197,27 @@ export class NotificationCenterService {
     const projects = [...new Set(found.map((run) => run.config.projectId))];
     const readable = new Set(await this.access.listReadableProjectIds({ id: userId }, projects));
     return new Set(found.filter((run) => readable.has(run.config.projectId)).map((run) => run.id));
+  }
+
+  /** The page's pull requests whose repository the caller sees now, by id: one check for each. */
+  private async visiblePullRequests(
+    userId: string,
+    rows: readonly NotificationRow[],
+  ): Promise<Map<string, NotificationPullRequest>> {
+    const ids = entityIds(rows, 'PULL_REQUEST');
+    if (ids.length === 0) return new Map();
+    const found = await this.repository.findPullRequests(ids);
+    const visible = new Set<string>();
+    await Promise.all(
+      [...new Set(found.map((row) => row.projectRepoId))].map(async (projectRepoId) => {
+        if (await this.access.canSeeRepo({ id: userId }, projectRepoId)) visible.add(projectRepoId);
+      }),
+    );
+    return new Map(
+      found
+        .filter((row) => visible.has(row.projectRepoId))
+        .map((row) => [row.id, toPullRequest(row)]),
+    );
   }
 
   async unreadCount(userId: string): Promise<NotificationUnreadCountResponse> {

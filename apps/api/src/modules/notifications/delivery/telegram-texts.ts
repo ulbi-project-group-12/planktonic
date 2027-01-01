@@ -22,6 +22,8 @@ export type TelegramFacts =
   | { type: 'task_assigned'; actor: string | null; key: string; title: string }
   | { type: 'task_blocked'; key: string; title: string }
   | { type: 'task_due_soon'; key: string; title: string; dueAt: Date; tz: string }
+  /** `name` is `owner/repository#number`. */
+  | { type: 'review_requested'; actor: string | null; name: string; title: string }
   | { type: 'standup_reminder'; project: string; localDate: string };
 
 /** The types that go to Telegram (docs/notifications.md, the table): those with a text here. */
@@ -30,6 +32,7 @@ const TELEGRAM_TYPES: Record<TelegramFacts['type'], true> = {
   task_assigned: true,
   task_blocked: true,
   task_due_soon: true,
+  review_requested: true,
   standup_reminder: true,
 };
 
@@ -61,6 +64,10 @@ function body(facts: TelegramFacts, locale: Locale): string {
     case 'task_due_soon': {
       const due = dateTime(facts.dueAt, locale, facts.tz);
       return copy.taskDueSoon(facts.key, oneLine(facts.title), due);
+    }
+    case 'review_requested': {
+      const actor = facts.actor === null ? null : oneLine(facts.actor);
+      return copy.reviewRequested(actor, facts.name, oneLine(facts.title));
     }
     case 'standup_reminder':
       return copy.standupReminder(facts.project, calendarDate(facts.localDate, locale));

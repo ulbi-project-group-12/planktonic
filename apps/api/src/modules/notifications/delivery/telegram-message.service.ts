@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DEFAULT_LOCALE, type Locale, TaskDueSoonNotificationPayload } from '@app/contracts';
 import { AccessService } from '../../../core/access/access.service.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
+import { parsePullRequestUrl } from '../../github/pull-requests/pull-request-url.js';
 import { namedPlainText } from '../../messages/mention-names.repository.js';
 import { standupLocalDate } from '../../standups/standup-schedule.js';
 import type { SkipReason } from './delivery.js';
@@ -62,6 +63,8 @@ export class TelegramMessageService {
         return this.mention(row);
       case 'standup_reminder':
         return this.standup(row);
+      case 'review_requested':
+        return this.reviewRequest(row);
       default:
         return this.task(row, type);
     }
@@ -134,6 +137,24 @@ export class TelegramMessageService {
         return { facts: { type, key, title, dueAt, tz: user.tz }, link };
       }
     }
+  }
+
+  /** The link opens GitHub: the person is asked for a review there, not here. */
+  private async reviewRequest({ entityId, userId, actor }: Stored): Promise<Source> {
+    const found = await this.repository.findPullRequest(entityId, userId);
+    if (found === null) return { skip: 'source_gone' };
+    const { number, title, url, state, projectRepoId, projectRepo, isAsked } = found;
+    // Nobody waits for a review of a finished one.
+    if (state !== 'OPEN' || !isAsked) return { skip: 'outdated' };
+    if (parsePullRequestUrl(url) === null) return { skip: 'source_gone' };
+    if (!(await this.access.canSeeRepo({ id: userId }, projectRepoId))) {
+      return { skip: 'no_access' };
+    }
+    const name = `${projectRepo.fullName}#${String(number)}`;
+    return {
+      facts: { type: 'review_requested', actor: actor?.name ?? null, name, title },
+      link: url,
+    };
   }
 
   private async standup({ entityId, userId }: Stored): Promise<Source> {

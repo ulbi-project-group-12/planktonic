@@ -1125,6 +1125,7 @@ export {
   NotificationReadAllResponse,
   NotificationReadParams,
   NotificationReadResponse,
+  NotificationPullRequest,
   NotificationTask,
   NotificationType,
   NotificationUnreadCountResponse,
