@@ -1119,9 +1119,14 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     if (!viewingHistory) return;
     const controller = new AbortController();
     const recover = () => {
-      // Hidden after a reconnect (UL-1120): only a full read brings the page back.
+      // Hidden after a reconnect (UL-1120): only a full read brings the page back. It reads the rows
+      // by number too, and a second such read, answered after it, could bring older counts of
+      // reactions and replies (UL-1128).
       const read = beginPartialRead(queryClient, messagesQueryKey(channelId));
-      if (read.isInDoubt()) void read.readWhole();
+      if (read.isInDoubt()) {
+        void read.readWhole();
+        return;
+      }
       catchUpHistoryCount(queryClient, channelId, controller.signal).catch(() => undefined);
       // Edits and deletes of the open rows whose live events were lost (UL-489).
       refreshHistoryWindow(queryClient, channelId, controller.signal).catch(() => undefined);
