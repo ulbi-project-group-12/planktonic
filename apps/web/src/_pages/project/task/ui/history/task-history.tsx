@@ -8,6 +8,8 @@ import { taskKeys, useTaskEvents } from '@/entities/task';
 import { Button, GithubMark, Skeleton, Typography } from '@/shared/ui';
 import { TaskEventRow } from './event-kinds';
 import { groupTaskEvents, type TaskEventGroup } from './group-events';
+import { cn } from '@/shared/lib';
+import { wrappingButtonClass } from '../wrapping-button';
 
 interface TaskHistoryProps {
   workspaceSlug: string;
@@ -178,7 +180,7 @@ export function TaskHistory({ workspaceSlug, projectKey, taskKey, version }: Tas
         <Button
           type="button"
           variant="secondary"
-          className="w-fit"
+          className={cn('w-fit', wrappingButtonClass, 'min-h-9 desktop-s:min-h-10')}
           loading={history.isFetchingNextPage}
           onClick={() => {
             void history.fetchNextPage();

@@ -34,7 +34,7 @@ export function TaskCard({ task, workspaceSlug, projectKey, sourceCheck }: TaskC
   const sourceRef = useKeptHeight<HTMLElement>(task.sourceMessage?.channelReadable === true);
 
   return (
-    <article className="flex flex-col gap-6" aria-label={task.key}>
+    <article className="@container flex flex-col gap-6" aria-label={task.key}>
       <header className="flex flex-col gap-2">
         <Typography size="caption" color="text-secondary" className="font-mono">
           {task.key}
@@ -54,7 +54,7 @@ export function TaskCard({ task, workspaceSlug, projectKey, sourceCheck }: TaskC
 
       <TaskBlockedField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
 
-      <div className="flex flex-wrap gap-x-8 gap-y-3">
+      <div className="@container flex flex-wrap gap-x-8 gap-y-3">
         <TaskStatusField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
         <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">

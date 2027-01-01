@@ -17,7 +17,9 @@ interface TaskViewProps {
   taskKey: string;
 }
 
-const columnClass = 'mx-auto flex w-full max-w-3xl flex-col gap-6 p-8';
+/** The side padding shrinks only where large text meets a narrow screen (UL-1104). */
+const columnClass =
+  'mx-auto flex w-full max-w-3xl flex-col gap-6 px-[clamp(1rem,100vw-18rem,2rem)] py-8';
 
 /**
  * Task page states (UL-276), mirroring the channel view: a skeleton while loading, «not found»

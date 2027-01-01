@@ -71,12 +71,11 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
   }));
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex max-w-full min-w-[min(11rem,100%)] flex-col gap-1">
       <Typography id={labelId} size="caption" color="text-secondary">
         {t('view.status')}
       </Typography>
       <Select
-        className="min-w-44"
         aria-labelledby={labelId}
         options={options}
         value={[task.column.id]}

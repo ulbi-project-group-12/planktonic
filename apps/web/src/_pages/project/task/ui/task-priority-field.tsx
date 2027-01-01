@@ -22,12 +22,12 @@ export function TaskPriorityField({ priority, disabled, onChange }: TaskPriority
   }));
 
   return (
-    <div className="flex flex-col items-center gap-1 text-center">
+    <div className="flex max-w-full flex-col items-center gap-1 text-center">
       <Typography id={labelId} size="caption" color="text-secondary">
         {t('view.priority')}
       </Typography>
       <Select
-        className="w-36"
+        className="w-36 max-w-full"
         aria-labelledby={labelId}
         options={options}
         value={[priority]}

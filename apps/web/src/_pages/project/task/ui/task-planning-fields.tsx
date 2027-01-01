@@ -33,7 +33,7 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
 
   return (
     <>
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex max-w-full min-w-0 flex-col items-center gap-1">
         <TaskPriorityField
           priority={task.priority}
           disabled={priority.state.status === 'saving'}
@@ -51,7 +51,7 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           onDismiss={priority.dismiss}
         />
       </div>
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex max-w-full min-w-0 flex-col items-center gap-1">
         <TaskDueField
           task={task}
           disabled={dueAt.state.status === 'saving'}

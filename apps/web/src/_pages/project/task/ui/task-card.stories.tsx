@@ -55,7 +55,8 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div className="mx-auto w-full max-w-3xl p-8">
+      // The page's own column, so a narrow screen shows what the reader gets (UL-1104).
+      <div className="mx-auto w-full max-w-3xl px-[clamp(1rem,100vw-18rem,2rem)] py-8">
         <Story />
       </div>
     ),
@@ -65,21 +66,68 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
-  loaders: [
-    async () => {
-      await startApiMocks({
-        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
-        handlers: [
-          http.get('*/api/workspaces/alpha-team/projects/WEB/columns', () =>
-            HttpResponse.json([column]),
-          ),
-          http.get('*/api/workspaces/alpha-team/projects/WEB/assignees', () =>
-            HttpResponse.json([ASSIGNEE, AUTHOR]),
-          ),
-        ],
-      });
-      return {};
+const loaders: NonNullable<Story['loaders']> = [
+  async () => {
+    await startApiMocks({
+      workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+      handlers: [
+        http.get('*/api/workspaces/alpha-team/projects/WEB/columns', () =>
+          HttpResponse.json([column]),
+        ),
+        http.get('*/api/workspaces/alpha-team/projects/WEB/assignees', () =>
+          HttpResponse.json([ASSIGNEE, AUTHOR]),
+        ),
+        // A save always fails here, to show what a failure looks like.
+        http.patch(
+          '*/api/workspaces/alpha-team/projects/WEB/tasks/WEB-12',
+          () => new HttpResponse(null, { status: 503 }),
+        ),
+      ],
+    });
+    return {};
+  },
+];
+
+export const Default: Story = { loaders };
+
+const file = (end: number, name: string) => ({
+  id: `0198e99f-5b4d-7b3f-b58f-0e675c876ef${String(end)}`,
+  uploaderId: AUTHOR.id,
+  name,
+  size: 123_456_789,
+  mime: 'application/pdf',
+  status: 'READY' as const,
+  width: null,
+  height: null,
+  createdAt: task.createdAt,
+});
+
+/** Files, a long overdue deadline and words with no place to break: check it at 320 px. */
+export const Crowded: Story = {
+  args: {
+    task: {
+      ...task,
+      title: `Release ${'unbreakable'.repeat(6)}`,
+      description: 'unbreakable'.repeat(12),
+      // Before the clock of the screenshot tests, so it shows as overdue there.
+      dueAt: '2026-11-15T12:00:00.000Z',
+      blockedReason: 'Waiting for the review',
+      files: [
+        file(1, 'quarterly-report-final-version-reviewed-by-everybody.pdf'),
+        file(2, 'a.pdf'),
+      ],
     },
-  ],
+  },
+  loaders,
+};
+
+/** The three states of the deadline: the card is as high in each on a narrow screen. */
+export const DueNone: Story = { args: { task: { ...task, dueAt: null } }, loaders };
+export const DueLater: Story = {
+  args: { task: { ...task, dueAt: '2027-06-15T12:00:00.000Z' } },
+  loaders,
+};
+export const DueOverdue: Story = {
+  args: { task: { ...task, dueAt: '2026-11-15T12:00:00.000Z' } },
+  loaders,
 };

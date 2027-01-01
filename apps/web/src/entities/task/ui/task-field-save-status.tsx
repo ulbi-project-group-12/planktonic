@@ -8,6 +8,13 @@ import type { TaskFieldMutationState } from '../api/use-task-field-mutation';
 /** The user's value as the failure banner quotes it: long text is cut, not the whole field. */
 const QUOTE_LENGTH = 120;
 
+/**
+ * In a narrow card (large text on a phone, UL-1104) the icon and the cross share a line and the
+ * text takes the whole width under them; a long word breaks instead of widening the card.
+ */
+const ALERT_CLASS =
+  'max-w-full wrap-anywhere @max-[19rem]:flex-wrap @max-[19rem]:gap-2 @max-[19rem]:p-2 @max-[19rem]:[&>div]:order-last @max-[19rem]:[&>div]:basis-full @max-[19rem]:[&>[data-slot=alert-close]]:ml-auto';
+
 interface TaskFieldSaveStatusProps<V> {
   /** The field's name inside a sentence, lower case: `task.edit.fieldNames.<key>`. */
   fieldName: string;
@@ -57,6 +64,7 @@ export function TaskFieldSaveStatus<V>({
   if (state.status === 'conflict') {
     return (
       <Alert
+        className={ALERT_CLASS}
         palette="warning"
         title={t('conflict')}
         description={t('conflictHint', { value })}
@@ -75,6 +83,7 @@ export function TaskFieldSaveStatus<V>({
       : tCommon('errors.network');
   return (
     <Alert
+      className={ALERT_CLASS}
       palette="danger"
       title={t('failed', { field: fieldName })}
       description={`${reason} ${t('failedHint', { value })}`}
