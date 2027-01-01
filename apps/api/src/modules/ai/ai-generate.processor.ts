@@ -314,11 +314,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     onDelayed?: () => void,
   ): Promise<AiGenerateResult> {
     try {
-      const ms = until - Date.now();
       // A wait for the settings leaves `gate` as it was: waking early does it no harm.
       const before = job.data;
       const now = gate ?? before.gate;
-      const notBefore = ms > AI_MAX_SLEEP_MS ? until : undefined;
+      const notBefore = until - Date.now() > AI_MAX_SLEEP_MS ? until : undefined;
       if (
         notBefore !== before.notBefore ||
         now?.key !== before.gate?.key ||
@@ -330,7 +329,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           ...(now && { gate: now }),
         });
       }
-      await sleepAtGate(job, token, ms, this.gate, asked);
+      // Counted after the write above, so that a slow one does not move the end of the wait.
+      await sleepAtGate(job, token, until - Date.now(), this.gate, asked);
     } catch (error) {
       // BullMQ retries the job, except after the last attempt. If the move did happen and only its
       // answer was lost, the job wakes to a finished row and is skipped.

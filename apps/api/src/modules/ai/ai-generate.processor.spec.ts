@@ -199,7 +199,7 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     const day = { allowed: false, reason: 'day', retryInMs: 40_000_000 };
     for (const leftMs of [60_000, 200]) {
       const limit = NOW + leftMs;
-      const { processor, gate, repository, moveToDelayed, job } = setup(
+      const { processor, gate, repository, moveToDelayed, updateData, job } = setup(
         row({ createdAt: new Date(limit - AI_QUEUE_MAX_WAIT_MS) }),
       );
       vi.setSystemTime(NOW);
@@ -208,9 +208,14 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
         vi.setSystemTime(NOW + 2_000);
         return Promise.resolve(3);
       });
+      updateData.mockImplementation(() => {
+        vi.setSystemTime(NOW + 7_000);
+        return Promise.resolve();
+      });
 
       await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
 
+      expect(updateData).toHaveBeenCalledOnce();
       expect(moveToDelayed).toHaveBeenCalledWith(limit + 1, 't');
     }
   });
