@@ -1,5 +1,6 @@
-import { Processor } from '@nestjs/bullmq';
-import { DelayedError, type Job } from 'bullmq';
+import { InjectQueue, Processor } from '@nestjs/bullmq';
+import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { DelayedError, type Job, type Queue } from 'bullmq';
 import {
   type AiRequestErrorCode,
   STANDUP_SUMMARY_EVENT,
@@ -16,6 +17,7 @@ import {
   type AiFailure,
   AiTokensSpentError,
   classifyAiFailure,
+  isUnmetered,
   rootOf,
   spentTokens,
 } from '../ai/ai-failure.js';
@@ -28,10 +30,19 @@ import {
   AiDisabledError,
   AiSwitchUnknownError,
 } from '../ai/ai-switch.js';
+import { AiTokenBudget, reserveTokensOf } from '../ai/ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
 import { untilAborted } from '../ai/until-aborted.js';
 import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
-import { STANDUP_SUMMARY_LAST_START_MS, type StandupSummaryJob } from './standup-summary-job.js';
+import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
+import {
+  STANDUP_SUMMARY_LAST_START_MS,
+  STANDUP_SUMMARY_SWEEP_EVERY_MS,
+  STANDUP_SUMMARY_SWEEP_JOB,
+  STANDUP_SUMMARY_SWEEP_RESCHEDULE_MS,
+  STANDUP_SUMMARY_SWEEP_SCHEDULER_ID,
+  type StandupSummaryJob,
+} from './standup-summary-job.js';
 import {
   buildStandupSummaryPrompt,
   checkedSections,
@@ -42,7 +53,7 @@ import {
 import { type StandupSummaryRow, StandupSummaryRepository } from './standup-summary.repository.js';
 
 /** How a job ended; its return value, for logs and tests. */
-export type StandupSummarizeResult = 'READY' | 'NONE' | 'ERROR' | 'SKIPPED';
+export type StandupSummarizeResult = 'READY' | 'NONE' | 'ERROR' | 'SKIPPED' | 'SWEPT';
 
 /** Spreads the jobs that wake for the same window of the gate. */
 const DELAY_JITTER_MS = 250;
@@ -58,6 +69,10 @@ interface Work {
   requestedById: string;
   place: SummaryPlace;
   spent: AiTokens;
+  /** The claim this run has made, or may have made: its answer can be lost. */
+  claimedAt: Date | null;
+  /** The claim is certain: then only this run knows what the start costs. */
+  owned: boolean;
 }
 
 /**
@@ -72,22 +87,65 @@ interface Work {
  *   attempt, until the last moment a start may begin: `ai.queue_timeout`. Once a model was called, the
  *   same spends the attempt.
  * - The last failure is always stored. A dead worker's start counts as failed after its time.
+ * - The daily limits (UL-1114): the reservation of the press is settled once the start has ended, by
+ *   its run if it had one, also when the row was taken from it, and otherwise by whoever ended it.
+ *   Going back to wait keeps it. The run that died never told its cost, so its reservation stays.
+ * - Every 5 minutes the job `sweep` ends the starts whose own job was lost, and settles them.
  * - No text of an answer, and nothing the model said, goes to the log, the job or an error.
  */
 @Processor(QUEUES.standupSummarize, { concurrency: 2 })
-export class StandupSummarizeProcessor extends QueueProcessor {
+export class StandupSummarizeProcessor
+  extends QueueProcessor
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
+  private timer: NodeJS.Timeout | undefined;
+
   constructor(
     private readonly repository: StandupSummaryRepository,
     private readonly access: AccessService,
     private readonly chain: AiModelChain,
     private readonly gate: ProviderGate,
     private readonly settings: SettingsService,
+    private readonly budget: AiTokenBudget,
     private readonly realtime: RealtimePublisher,
+    @InjectQueue(QUEUES.standupSummarize) private readonly queue: Queue,
   ) {
     super();
   }
 
+  onApplicationBootstrap(): void {
+    this.schedule();
+    this.timer = setInterval(() => {
+      this.schedule();
+    }, STANDUP_SUMMARY_SWEEP_RESCHEDULE_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.timer);
+  }
+
+  private schedule(): void {
+    // Not awaited: startup must not wait for an unreachable Redis (AiRequestSweepProcessor).
+    this.queue
+      .upsertJobScheduler(
+        STANDUP_SUMMARY_SWEEP_SCHEDULER_ID,
+        { every: STANDUP_SUMMARY_SWEEP_EVERY_MS },
+        { name: STANDUP_SUMMARY_SWEEP_JOB },
+      )
+      .catch((error: unknown) => {
+        this.logger.error(
+          `Could not schedule the standup summary sweep: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  }
+
   async process(job: Job<StandupSummaryJob>, token?: string): Promise<StandupSummarizeResult> {
+    if (job.name === STANDUP_SUMMARY_SWEEP_JOB) {
+      const ended = await settleOverdueStarts(this.repository, this.budget);
+      if (ended > 0) this.logger.warn(`Ended ${String(ended)} standup summaries with a lost job`);
+      return 'SWEPT';
+    }
     const { runId, runToken } = job.data;
     const row = await this.repository.find(runId);
     if (row?.status !== 'PENDING' || row.runToken !== runToken) {
@@ -96,7 +154,11 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     const channelId = row.run.threadRoot?.channelId;
     const spent = { model: null, tokensIn: row.tokensIn, tokensOut: row.tokensOut };
     if (channelId === undefined || row.requestedById === null) {
-      return this.fail(row, channelId, 'ai.generation_failed', spent);
+      return this.fail(
+        { row, spent, claimedAt: null, owned: false },
+        channelId,
+        'ai.generation_failed',
+      );
     }
     const { projectId, project } = row.run.config;
     const work: Work = {
@@ -104,6 +166,8 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       requestedById: row.requestedById,
       place: { workspaceId: project.workspaceId, projectId, channelId },
       spent,
+      claimedAt: null,
+      owned: false,
     };
     try {
       return await this.run(job, token, work);
@@ -111,7 +175,7 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       if (error instanceof DelayedError || !isLastAttempt(job)) throw error;
       const why = error instanceof Error ? error.name : 'unknown';
       this.logger.warn(`Standup summary of ${runId}: its last attempt failed (${why})`);
-      return this.fail(row, channelId, 'ai.generation_failed', work.spent);
+      return this.fail(work, channelId, 'ai.generation_failed');
     }
   }
 
@@ -122,12 +186,12 @@ export class StandupSummarizeProcessor extends QueueProcessor {
   ): Promise<StandupSummarizeResult> {
     const { row, place } = work;
     if (row.startedAt !== null) {
-      return this.fail(row, place.channelId, 'ai.generation_failed', work.spent);
+      return this.fail(work, place.channelId, 'ai.generation_failed');
     }
     const aiSwitch = await aiSwitchState(this.settings);
-    if (aiSwitch === 'off') return this.fail(row, place.channelId, 'ai.disabled', work.spent);
+    if (aiSwitch === 'off') return this.fail(work, place.channelId, 'ai.disabled');
     if (Date.now() > lastStartOf(row)) {
-      return this.fail(row, place.channelId, 'ai.queue_timeout', work.spent);
+      return this.fail(work, place.channelId, 'ai.queue_timeout');
     }
     if (aiSwitch === 'unknown') return this.sleep(job, token, row, SETTINGS_WAIT_MS);
     // Asked before the claim: a job that cannot run now reads no answers.
@@ -135,7 +199,17 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     if (!gate.allowed) return this.sleep(job, token, row, gate.retryInMs);
 
     const startedAt = new Date();
-    if (!(await this.repository.claim(row, startedAt))) return 'SKIPPED';
+    // Before the claim: should only its answer be lost, the failure still finds the row.
+    work.claimedAt = startedAt;
+    try {
+      work.owned = await this.repository.claim(row, startedAt);
+    } catch (error) {
+      // It may have been stored. Nothing was sent yet, so it is given back: the next attempt would
+      // take it for the claim of a run that died.
+      await this.repository.putBack(row, work.spent, startedAt).catch(() => false);
+      throw error;
+    }
+    if (!work.owned) return 'SKIPPED';
     return this.generate(job, token, work, startedAt);
   }
 
@@ -199,19 +273,19 @@ export class StandupSummarizeProcessor extends QueueProcessor {
         signal,
         beforeSend: () => untilAborted(signal, prepare()),
       });
-      work.spent = added(before, usage);
+      work.spent = await this.charged(row, before, usage);
       if (signal.aborted) {
-        return await this.fail(row, place.channelId, 'ai.provider_timeout', work.spent);
+        return await this.fail(work, place.channelId, 'ai.provider_timeout');
       }
       const sections = prompt ? checkedSections(data, prompt) : null;
       if (!prompt || !sections) {
-        return await this.fail(row, place.channelId, 'ai.generation_failed', work.spent);
+        return await this.fail(work, place.channelId, 'ai.generation_failed');
       }
       return await this.store(work, sections, sourcesOf(answers, prompt));
     } catch (error) {
       // After the answer the tokens are counted already, and the error knows nothing of them.
       const answered = work.spent !== before;
-      if (!answered) work.spent = added(before, spentTokens(error));
+      if (!answered) work.spent = await this.charged(row, before, spentTokens(error));
       return await this.failed(job, token, work, {
         error,
         stopped,
@@ -235,6 +309,7 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       { sections, sources, at: new Date() },
       spent,
     );
+    await this.settle(row, spent);
     if (outcome === 'lost') return 'SKIPPED';
     // An answer changed during the call: its old words must not come back.
     const status = outcome === 'stored' ? 'READY' : 'NONE';
@@ -257,16 +332,18 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     const { row, place, spent } = work;
     const { channelId } = place;
     const cause = rootOf(how.error);
-    if (how.timedOut) return this.fail(row, channelId, 'ai.provider_timeout', spent);
+    if (how.timedOut) return this.fail(work, channelId, 'ai.provider_timeout');
     if (cause instanceof AiRunLostError) {
+      await this.settle(row, spent);
       return 'SKIPPED';
     }
     if (cause instanceof NoAnswersError) {
       const dropped = await this.repository.drop(row);
+      await this.settle(row, spent);
       if (dropped) await this.announce(row, channelId, 'NONE');
       return dropped ? 'NONE' : 'SKIPPED';
     }
-    if (how.stopped === 'off') return this.fail(row, channelId, 'ai.disabled', spent);
+    if (how.stopped === 'off') return this.fail(work, channelId, 'ai.disabled');
     // Free only when this run has cost nothing: going back after a paid call could pay for it without
     // end. The tokens do not tell, as an answer without `usage` counts none.
     const paid = how.error instanceof AiTokensSpentError ? how.error : null;
@@ -280,27 +357,52 @@ export class StandupSummarizeProcessor extends QueueProcessor {
           { code: 'ai.generation_failed', retryable: paid?.final !== true }
         : classifyAiFailure(how.error);
     if (waitMs === null && (!failure.retryable || isLastAttempt(job))) {
-      return this.fail(row, channelId, failure.code, spent);
+      return this.fail(work, channelId, failure.code);
     }
-    if (!(await this.repository.putBack(row, spent))) {
+    if (!(await this.repository.putBack(row, spent, work.claimedAt))) {
+      await this.settle(row, spent);
       return 'SKIPPED';
     }
+    work.claimedAt = null;
+    work.owned = false;
     if (waitMs !== null) return this.sleep(job, token, row, waitMs);
     // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
     throw new Error(`Standup summary of ${row.runId} failed (${failure.code}), retrying`);
   }
 
   private async fail(
-    row: StandupSummaryRow,
+    { row, spent, claimedAt, owned }: Pick<Work, 'row' | 'spent' | 'claimedAt' | 'owned'>,
     channelId: string | undefined,
     code: AiRequestErrorCode,
-    spent: AiTokens,
   ): Promise<StandupSummarizeResult> {
-    const moved = await this.repository.fail(row, code, spent);
+    const moved = await this.repository.fail(row, code, spent, claimedAt ?? row.startedAt);
+    // Not one that another run has claimed: that run may still live, and settles itself.
+    if (owned || (moved && row.startedAt === null)) await this.settle(row, spent);
     if (!moved) return 'SKIPPED';
     this.logger.warn(`Standup summary of ${row.runId} failed: ${code}`);
     if (channelId !== undefined) await this.announce(row, channelId, 'ERROR');
     return 'ERROR';
+  }
+
+  /**
+   * What the start has spent with this run. When that is not known its reservation is kept, before
+   * the row moves; should Redis not confirm that, the row counts a whole reservation as spent.
+   */
+  private async charged(
+    { runToken }: StandupSummaryRow,
+    before: AiTokens,
+    run: AiTokens,
+  ): Promise<AiTokens> {
+    const lost = isUnmetered(run) && !(await this.budget.keep(summaryBudgetId(runToken)));
+    return {
+      model: run.model,
+      tokensIn: before.tokensIn + run.tokensIn + (lost ? reserveTokensOf('STANDUP') : 0),
+      tokensOut: before.tokensOut + run.tokensOut,
+    };
+  }
+
+  private settle({ runToken }: StandupSummaryRow, spent: AiTokens): Promise<void> {
+    return this.budget.settle(summaryBudgetId(runToken), spent.tokensIn + spent.tokensOut);
   }
 
   /** To the people who read the thread now; a support session reads no summary. */
@@ -316,13 +418,6 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     });
   }
 }
-
-/** The tokens of a run and of the attempts before it. */
-const added = (before: AiTokens, { model, tokensIn, tokensOut }: AiTokens): AiTokens => ({
-  model,
-  tokensIn: before.tokensIn + tokensIn,
-  tokensOut: before.tokensOut + tokensOut,
-});
 
 const lastStartOf = ({ requestedAt }: StandupSummaryRow) =>
   requestedAt.getTime() + STANDUP_SUMMARY_LAST_START_MS;

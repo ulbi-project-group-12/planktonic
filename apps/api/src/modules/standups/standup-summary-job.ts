@@ -3,6 +3,13 @@ import { AI_GENERATION_TIMEOUT_MS } from '../ai/ai-priority.js';
 
 export const STANDUP_SUMMARY_JOB = 'summarize';
 
+/** The repeatable job of the same queue: ends the starts whose own job was lost (UL-1114). */
+export const STANDUP_SUMMARY_SWEEP_JOB = 'sweep';
+export const STANDUP_SUMMARY_SWEEP_SCHEDULER_ID = 'standup-summary-sweep';
+export const STANDUP_SUMMARY_SWEEP_EVERY_MS = 5 * 60_000;
+/** How often the worker registers the scheduler again: Redis may have lost it with the jobs. */
+export const STANDUP_SUMMARY_SWEEP_RESCHEDULE_MS = 10 * 60_000;
+
 /** Ids only: a job stays in Redis for days. */
 export interface StandupSummaryJob {
   runId: string;

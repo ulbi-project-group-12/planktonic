@@ -2,6 +2,8 @@
 // standup-summary.int-spec.ts.
 import { describe, expect, it, vi } from 'vitest';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
+import { AiTokenBudgetStub } from '../ai/ai-token-budget.testing.js';
 import { StandupSummaryService } from './standup-summary.service.js';
 
 const MESSAGES = [
@@ -33,6 +35,7 @@ function setup() {
   const repository = {
     find: vi.fn(() => Promise.resolve(row)),
     answerVersions: vi.fn(() => Promise.resolve(new Map(MESSAGES.map((id) => [id, 1])))),
+    endOverdue: () => Promise.resolve([]),
     start: vi.fn((_input: unknown, _read: unknown, judge: (f: MessageSendFacts) => string | null) =>
       Promise.resolve({ status: judge(facts) ?? 'started' }),
     ),
@@ -59,8 +62,13 @@ function setup() {
     {} as never,
     { can, canReadChannelFacts: () => true, canSendMessageFacts } as never,
     { load } as never,
-    { get: (key: string) => (key === 'ai.enabled' ? true : []) } as never,
-    { consume: () => Promise.resolve({ allowed: true }) } as never,
+    settingsStub({ 'ai.enabled': true }),
+    {
+      consumeAttempt: () => Promise.resolve({ allowed: true, receipt: {} }),
+      release: () => Promise.resolve(),
+    } as never,
+    { peek: () => Promise.resolve({ allowed: true }) } as never,
+    new AiTokenBudgetStub(),
     { publishToPeople: () => Promise.resolve() } as never,
     { add } as never,
   );

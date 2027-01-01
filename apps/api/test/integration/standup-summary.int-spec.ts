@@ -19,12 +19,14 @@ import type { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
 import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
 import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
-import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
+import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
 import { StandupRunRepository } from '../../src/modules/standups/standup-run.repository.js';
 import { StandupSummarizeProcessor } from '../../src/modules/standups/standup-summarize.processor.js';
 import {
   STANDUP_SUMMARY_MAX_WAIT_MS,
+  STANDUP_SUMMARY_SWEEP_JOB,
   type StandupSummaryJob,
 } from '../../src/modules/standups/standup-summary-job.js';
 import { StandupSummaryRepository } from '../../src/modules/standups/standup-summary.repository.js';
@@ -54,10 +56,15 @@ const model = new FakeChat(
 beforeAll(() => model.start());
 afterAll(() => model.stop());
 
+const reloadSettings = () =>
+  Promise.all(stand.apps.map((app) => app.get(SettingsService).reload()));
+
 let processor: StandupSummarizeProcessor;
 let f: Awaited<ReturnType<typeof fixture>>;
 
 beforeEach(async () => {
+  // The reset of the stand has emptied system_settings.
+  await reloadSettings();
   model.reset();
   const app = stand.apps[0]!;
   const prisma = stand.prisma as unknown as PrismaService;
@@ -77,7 +84,9 @@ beforeEach(async () => {
     chain,
     gate,
     app.get(SettingsService),
+    app.get(AiTokenBudget),
     app.get(RealtimePublisher),
+    app.get<Queue>(getQueueToken(QUEUES.standupSummarize)),
   );
   f = await fixture();
 });
@@ -204,9 +213,9 @@ async function currentJob(): Promise<StandupSummaryJob> {
   return { runId, runToken };
 }
 
-function work(data: StandupSummaryJob) {
+function work(data: StandupSummaryJob, attemptsMade = 0) {
   const moveToDelayed = vi.fn(() => Promise.resolve());
-  const job = { data, attemptsMade: 0, opts: { attempts: 2 }, moveToDelayed };
+  const job = { data, attemptsMade, opts: { attempts: 2 }, moveToDelayed };
   return processor.process(job as unknown as Job<StandupSummaryJob>);
 }
 
@@ -432,19 +441,241 @@ describe('the switch and the limit of a press (UL-407)', () => {
 
   it('counts a start in the limit of AI questions, and not a press that joins one', async () => {
     await answer(f.ada, 'Login page is done');
-    const consume = vi.spyOn(stand.apps[0]!.get(RateLimiter), 'consume');
-    await press();
-    expect(consume.mock.calls.flatMap(([rules]) => rules)).toContainEqual(
-      expect.objectContaining({ subject: f.ada }),
-    );
-
-    consume.mockResolvedValue({ allowed: false, retryAfterMs: 1_000 });
+    await limit('rate_limits.ai_request', [{ limit: 1, windowMs: 60_000 }]);
+    expect((await press()).status).toBe(202);
+    expect((await press()).status).toBe(202);
     expect((await press(f.boris)).status).toBe(202);
     await work(await currentJob());
-    expect(await press(f.boris)).toMatchObject({
+
+    expect(await press()).toMatchObject({
       ...{ status: 429, body: { code: 'request.rate_limited' } },
     });
     expect(await read()).toMatchObject({ status: 'READY' });
+    expect(await used(f.ada)).toEqual({ tokens: 100, requests: 1 });
+    // The place of the one who only joined is still free.
+    expect((await press(f.boris)).status).toBe(202);
+  });
+});
+
+/** Stores a setting, as an admin does, and lets every api read it. */
+async function limit(key: string, value: object) {
+  await stand.prisma.systemSetting.create({ data: { key, value } });
+  await reloadSettings();
+}
+
+/** What the day of a person or a workspace counts, read straight from Redis. */
+async function used(id: string) {
+  const [seconds] = await stand.redis.time();
+  const day = String(Math.floor(Number(seconds) / 86_400));
+  const kind = id === f.workspaceId ? 'w' : 'u';
+  const read = async (name: string) =>
+    Number((await stand.redis.get(`${name}:${kind}:${id}:${day}`)) ?? 0);
+  return { tokens: await read('ai:budget'), requests: await read('ai:requests') };
+}
+
+describe('the daily limits of a start (UL-1114)', () => {
+  const RESERVED = { tokens: 10_000, requests: 1 };
+  const NOTHING = { tokens: 0, requests: 0 };
+  const sweep = () => processor.process({ name: STANDUP_SUMMARY_SWEEP_JOB, data: {} } as never);
+  const ageStart = () =>
+    stand.prisma.standupSummary.update({
+      where: { runId: f.runId },
+      data: { requestedAt: new Date(Date.now() - STANDUP_SUMMARY_MAX_WAIT_MS - 1) },
+    });
+  const ask = async (userId = f.ada) => {
+    const app = stand.apps[1]!;
+    const response = await fetch(`${await app.getUrl()}/api/ai/requests`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: await authorization(app, userId),
+      },
+      body: JSON.stringify({
+        kind: 'CATCHUP',
+        scope: { type: 'CHANNEL', workspaceSlug: f.slug, channelId: f.channelId },
+        clientRequestId: randomUUID(),
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  it('reserves at the press and counts what was spent once it is ready', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    expect(await used(f.ada)).toEqual(RESERVED);
+    expect(await used(f.workspaceId)).toEqual(RESERVED);
+
+    expect(await work(await currentJob())).toBe('READY');
+
+    expect(await used(f.ada)).toEqual({ tokens: 100, requests: 1 });
+    expect(await used(f.workspaceId)).toEqual({ tokens: 100, requests: 1 });
+  });
+
+  it('two presses at once take the last place of every limit together', async () => {
+    await answer(f.ada, 'Login page is done');
+    await limit('ai.user_limits', { perUserPerDay: 1, perWorkspacePerDay: 1 });
+    await limit('ai.token_budgets', { perUserPerDay: 10_000, perWorkspacePerDay: 10_000 });
+    await limit('rate_limits.ai_request', [{ limit: 1, windowMs: 60_000 }]);
+
+    const pressed = await Promise.all([press(f.ada, 0), press(f.ada, 1), press(f.boris, 1)]);
+
+    expect(pressed.map(({ status }) => status)).toEqual([202, 202, 202]);
+    expect(await used(f.workspaceId)).toEqual(RESERVED);
+    expect((await used(f.ada)).requests + (await used(f.boris)).requests).toBe(1);
+  });
+
+  it('is one number with the questions of the panel, both ways', async () => {
+    await answer(f.ada, 'Login page is done');
+    await limit('ai.user_limits', { perUserPerDay: 1, perWorkspacePerDay: 100 });
+    expect((await press()).status).toBe(202);
+    expect(await ask()).toMatchObject({
+      ...{ status: 429, body: { code: 'ai.daily_requests_exhausted' } },
+    });
+    await work(await currentJob());
+
+    expect((await ask(f.boris)).status).toBe(201);
+    expect(await press(f.boris)).toMatchObject({
+      ...{ status: 429, body: { code: 'ai.daily_requests_exhausted' } },
+    });
+    expect(await used(f.workspaceId)).toMatchObject({ requests: 2 });
+  });
+
+  it('refuses at once while the day of the provider is spent, and counts nothing', async () => {
+    await answer(f.ada, 'Login page is done');
+    await stand.apps[0]!.get(ProviderGate).cooldown(AI_CHAT_GATE_KEY, 23 * 60 * 60_000);
+
+    const refused = await press();
+
+    expect(refused).toMatchObject({ status: 429, body: { code: 'ai.quota_exhausted' } });
+    expect(Date.parse((refused.body as { resetAt: string }).resetAt)).toBeGreaterThan(Date.now());
+    expect(await row()).toBeNull();
+    expect(await used(f.ada)).toEqual(NOTHING);
+  });
+
+  it('gives the tokens back when the job never reached a model', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    await sweep();
+    expect(await row()).toMatchObject({ status: 'PENDING' });
+    expect(await used(f.ada)).toEqual(RESERVED);
+
+    await ageStart();
+    await sweep();
+
+    expect(await row()).toMatchObject({ status: 'ERROR', errorCode: 'ai.generation_failed' });
+    expect(await used(f.ada)).toEqual({ tokens: 0, requests: 1 });
+    // The job that was not lost after all writes and counts nothing.
+    expect(await work(await currentJob())).toBe('SKIPPED');
+    expect(await used(f.ada)).toEqual({ tokens: 0, requests: 1 });
+    expect(model.bodies).toEqual([]);
+  });
+
+  it('a start that replaces a lost one has the room that one held', async () => {
+    await answer(f.ada, 'Login page is done');
+    await limit('ai.token_budgets', { perUserPerDay: 10_000, perWorkspacePerDay: null });
+    await press();
+    await ageStart();
+    expect((await press()).status).toBe(202);
+    expect(await used(f.ada)).toEqual({ tokens: 10_000, requests: 2 });
+  });
+
+  it('keeps the tokens of a start whose worker died, for the sweep and for a new one', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    await stand.prisma.standupSummary.update({
+      where: { runId: f.runId },
+      data: { startedAt: new Date() },
+    });
+    await ageStart();
+    await sweep();
+    expect(await row()).toMatchObject({ status: 'PENDING' });
+    expect((await press()).status).toBe(202);
+    expect(await used(f.ada)).toEqual({ tokens: 20_000, requests: 2 });
+  });
+
+  it('counts a paid call whose summary went with an edited answer', async () => {
+    const { messageId, version } = await answer(f.ada, 'Login page is done');
+    await press();
+    whileModelWorks(() =>
+      patchReply(stand.apps[0]!, f.channelId, f.rootId, messageId, 'Else', version, f.ada),
+    );
+    expect(await work(await currentJob())).toBe('NONE');
+    expect(await row()).toBeNull();
+    expect(await used(f.ada)).toEqual({ tokens: 100, requests: 1 });
+  });
+
+  it('two starts at once of one person, one of them replaced: each is settled by its own run', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const first = await currentJob();
+    whileModelWorks(async () => {
+      await stand.prisma.standupSummary.delete({ where: { runId: f.runId } });
+      expect((await press()).status).toBe(202);
+      expect(await used(f.ada)).toEqual({ tokens: 20_000, requests: 2 });
+    });
+    expect(await work(first)).toBe('SKIPPED');
+    expect(await used(f.ada)).toEqual({ tokens: 10_100, requests: 2 });
+    expect(await work(await currentJob())).toBe('READY');
+    expect(await used(f.ada)).toEqual({ tokens: 200, requests: 2 });
+  });
+
+  /** The claim of the next job runs `instead` and then loses its answer. */
+  const loseClaim = (instead: (claim: () => Promise<boolean>) => Promise<unknown>) => {
+    const claim = StandupSummaryRepository.prototype.claim;
+    vi.spyOn(StandupSummaryRepository.prototype, 'claim').mockImplementationOnce(async function (
+      this: StandupSummaryRepository,
+      run,
+      at,
+    ) {
+      await instead(() => claim.call(this, run, at));
+      throw new Error('connection lost');
+    });
+  };
+
+  it('a claim that was stored while its answer was lost is given back for the next attempt', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const job = await currentJob();
+    loseClaim((claim) => claim());
+
+    await expect(work(job)).rejects.toThrow('connection lost');
+    expect(await row()).toMatchObject({ status: 'PENDING', startedAt: null });
+    expect(await used(f.ada)).toEqual(RESERVED);
+
+    expect(await work(job, 1)).toBe('READY');
+    expect(await used(f.ada)).toEqual({ tokens: 100, requests: 1 });
+  });
+
+  it('a claim that fails at last leaves the run of another job and its reservation', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const job = await currentJob();
+    const theirs = new Date(2_000);
+    loseClaim(() =>
+      stand.prisma.standupSummary.update({
+        where: { runId: f.runId },
+        data: { startedAt: theirs },
+      }),
+    );
+
+    expect(await work(job, 1)).toBe('SKIPPED');
+
+    expect(await row()).toMatchObject({ status: 'PENDING', startedAt: theirs });
+    expect(await used(f.ada)).toEqual(RESERVED);
+  });
+
+  it('a failure of a job does not end the start that another one has claimed', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const repository = new StandupSummaryRepository(stand.prisma as unknown as PrismaService);
+    const job = await currentJob();
+    const nothing = { model: null, tokensIn: 0, tokensOut: 0 };
+    const [mine, theirs] = [new Date(1_000), new Date(2_000)];
+    expect(await repository.claim(job, theirs)).toBe(true);
+
+    expect(await repository.fail(job, 'ai.disabled', nothing, null)).toBe(false);
+    expect(await repository.fail(job, 'ai.disabled', nothing, mine)).toBe(false);
+    expect(await repository.fail(job, 'ai.disabled', nothing, theirs)).toBe(true);
   });
 });
 
@@ -452,11 +683,11 @@ describe('what changes between the checks of a press and its start (UL-407)', ()
   /** `during` runs after the first checks: the limit is counted last before the locks are taken. */
   const beforeTheLocks = (during: () => Promise<unknown>) => {
     const limiter = stand.apps[0]!.get(RateLimiter);
-    const real = limiter.consume.bind(limiter);
+    const real = limiter.consumeAttempt.bind(limiter);
     const ran = vi.fn(during);
-    vi.spyOn(limiter, 'consume').mockImplementation(async (rules, ...rest) => {
+    vi.spyOn(limiter, 'consumeAttempt').mockImplementation(async (rules) => {
       if (rules.some(({ scope }) => scope.startsWith('ai:request:'))) await ran();
-      return real(rules, ...rest);
+      return real(rules);
     });
     return ran;
   };
@@ -485,6 +716,7 @@ describe('what changes between the checks of a press and its start (UL-407)', ()
     expect(await press()).toMatchObject({ status, body: { code } });
     expect(ran).toHaveBeenCalledTimes(1);
     expect(await row()).toBeNull();
+    expect(await used(f.ada)).toEqual({ tokens: 0, requests: 0 });
   });
 });
 

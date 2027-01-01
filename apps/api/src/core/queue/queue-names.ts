@@ -8,7 +8,7 @@ export const QUEUES = {
   debugPing: 'debug.ping',
   /** Opens a standup day (UL-371): one Job Scheduler per configuration, `standup:<configId>`. */
   standupRemind: 'standup.remind',
-  /** The AI summary of a standup day (UL-407): one job per start, its id the token of the start. */
+  /** The AI summary of a standup day (UL-407): one job per start, its id its token, plus the sweep. */
   standupSummarize: 'standup.summarize',
   /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
   pushMessage: 'push.message',

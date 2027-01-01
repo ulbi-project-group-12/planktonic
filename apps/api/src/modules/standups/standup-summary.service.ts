@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { type HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import {
   AI_REQUEST_ERROR_CODES,
@@ -13,16 +14,23 @@ import {
 import { AccessService, type MessageSendFacts } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
+import type { AttemptReceipt } from '../../core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
+import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCitationAccess } from '../ai/ai-citation-access.js';
-import { enforceAiRequestLimit } from '../ai/ai-request-limits.js';
+import { AI_KIND_PRIORITY } from '../ai/ai-priority.js';
+import { dailyRefusal, spentDayRefusal, takeAiRequestPlace } from '../ai/ai-request-limits.js';
+import { AiTokenBudget } from '../ai/ai-token-budget.js';
+import { ProviderGate } from '../ai/provider-gate.js';
 import { storedCitation } from '../ai/sources/ai-citations.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { maySummarize } from './standup-summary-access.js';
+import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
 import {
   STANDUP_SUMMARY_JOB,
+  STANDUP_SUMMARY_LAST_START_MS,
   STANDUP_SUMMARY_MAX_WAIT_MS,
   type StandupSummaryJob,
   standupSummaryJobOptions,
@@ -61,6 +69,12 @@ const NONE: StandupSummary = {
   canGenerate: false,
 };
 
+/** A press that is being decided holds up the next one of the same day no longer than this. */
+const TURN_WINDOW_MS = 10_000;
+/** How long a press waits for its turn. It goes on without one then: the row lock still decides. */
+const TURN_WAIT_MS = 3_000;
+const TURN_RETRY_MS = 100;
+
 interface Scope {
   workspaceId: string;
   projectId: string;
@@ -83,6 +97,8 @@ export class StandupSummaryService {
     private readonly citations: AiCitationAccess,
     private readonly settings: SettingsService,
     private readonly limiter: RateLimiter,
+    private readonly gate: ProviderGate,
+    private readonly budget: AiTokenBudget,
     private readonly realtime: RealtimePublisher,
     @InjectQueue(QUEUES.standupSummarize) private readonly queue: Queue<StandupSummaryJob>,
   ) {}
@@ -115,7 +131,7 @@ export class StandupSummaryService {
       throw refused('forbidden');
     }
 
-    // Before the switch and the limit: a second press asks for nothing new.
+    // Before the switch and every limit: a second press asks for nothing new.
     let runToken = await this.activeToken(run.id);
     if (runToken === null) {
       runToken = randomUUID();
@@ -146,16 +162,101 @@ export class StandupSummaryService {
   ): Promise<string | null> {
     if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
     if ((await this.repository.answerVersions(runId)).size === 0) throw refused('no_answers');
-    await enforceAiRequestLimit(this.limiter, this.settings, userId);
-    const at = new Date();
-    const result = await this.repository.start(
-      { runId, runToken, userId, at, aliveSince: aliveSince(at) },
-      (tx) => this.messages.readSendFacts(tx, place.channelId, userId),
-      (facts) => this.judge(facts, place.projectId),
+    const turn = await this.takeTurn(runId);
+    try {
+      return turn.active ?? (await this.startCounted(runToken, userId, place, runId));
+    } finally {
+      if (turn.receipt) await this.limiter.release(turn.receipt);
+    }
+  }
+
+  /**
+   * One press of a day at a time (UL-1114), so that the second of two at once finds the row of the
+   * first and is not refused by a limit the first one has just filled. In Redis, as the limits are:
+   * asking them under the lock of the channel row would hold up every message of the channel.
+   */
+  private async takeTurn(
+    runId: string,
+  ): Promise<{ active: string | null; receipt: AttemptReceipt | null }> {
+    const until = Date.now() + TURN_WAIT_MS;
+    for (;;) {
+      const turn = await this.limiter.consumeAttempt([
+        { scope: 'standup:summary:start', subject: runId, limit: 1, windowMs: TURN_WINDOW_MS },
+      ]);
+      const receipt = turn.allowed ? turn.receipt : null;
+      const active = await this.activeToken(runId);
+      if (receipt !== null || active !== null || Date.now() >= until) return { active, receipt };
+      await sleep(TURN_RETRY_MS);
+    }
+  }
+
+  /**
+   * Counts the start in the limits of `POST /ai/requests`, in their order, and stores it. One that is
+   * not stored under its token is uncounted at once: it joined another, or was refused.
+   */
+  private async startCounted(
+    runToken: string,
+    userId: string,
+    { workspaceId, projectId, channelId }: Scope & { channelId: string },
+    runId: string,
+  ): Promise<string | null> {
+    // First: what a lost start of this day still holds may be the room this one needs.
+    await settleOverdueStarts(this.repository, this.budget, runId);
+    const id = summaryBudgetId(runToken);
+    const refusal =
+      (await spentDayRefusal(this.gate, AI_KIND_PRIORITY.STANDUP, STANDUP_SUMMARY_LAST_START_MS)) ??
+      (await dailyRefusal(this.budget, this.settings, {
+        id,
+        userId,
+        workspaceId,
+        kind: 'STANDUP',
+      }));
+    if (refusal) return this.joinOrThrow(refusal, runId);
+
+    let counted: AttemptReceipt | null = null;
+    let mayBeStored = false;
+    try {
+      const asked = await takeAiRequestPlace(this.limiter, this.settings, userId);
+      if (!asked.allowed) {
+        return await this.joinOrThrow(rateLimitedException(asked.retryAfterMs), runId);
+      }
+      counted = asked.receipt;
+      mayBeStored = true;
+      const at = new Date();
+      const result = await this.repository.start(
+        { runId, runToken, userId, at, aliveSince: aliveSince(at) },
+        (tx) => this.messages.readSendFacts(tx, channelId, userId),
+        (facts) => this.judge(facts, projectId),
+      );
+      if (result.status === 'started') return null;
+      mayBeStored = false;
+      if (result.status === 'pending') return result.runToken;
+      throw refused(result.status);
+    } catch (error) {
+      // The commit may have come through although its answer did not.
+      if (mayBeStored) mayBeStored = await this.isStored(runId, runToken);
+      throw error;
+    } finally {
+      if (!mayBeStored) {
+        await this.budget.release(id);
+        if (counted) await this.limiter.release(counted);
+      }
+    }
+  }
+
+  /** A press without its turn may be refused because of the start it came with. */
+  private async joinOrThrow(refusal: HttpException, runId: string): Promise<string> {
+    const active = await this.activeToken(runId);
+    if (active === null) throw refusal;
+    return active;
+  }
+
+  /** Also true when nobody can say: a reservation too many ends with its day. */
+  private async isStored(runId: string, runToken: string): Promise<boolean> {
+    return this.repository.find(runId).then(
+      (row) => row?.runToken === runToken,
+      () => true,
     );
-    if (result.status === 'started') return null;
-    if (result.status === 'pending') return result.runToken;
-    throw refused(result.status);
   }
 
   /** The checks of `generate` again, on the facts read under the row locks. */

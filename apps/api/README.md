@@ -1430,9 +1430,20 @@ written from.
   the channel `FOR SHARE`, as the writer of `ai_chunks` does.
 - **Who reads it:** who reads the thread's channel now. Everybody else in the project gets the body of a day
   without a summary, whether there is one or not. Its one way out is `StandupSummaryService.view`.
-- **What it costs.** A start counts in `rate_limits.ai_request`, and so does a press at the same moment
-  that then joins it: the limit is asked before the channel row is locked (UL-1114). The daily token budgets and numbers of
-  requests (`ai.token_budgets`, `ai.user_limits`) do not count it yet.
+- **What it costs (UL-1114).** A start counts as one question of the panel, in the same counters: for who
+  pressed and for the workspace 10,000 tokens (`ai.token_budgets`) and one request (`ai.user_limits`),
+  and one place of `rate_limits.ai_request`, with the codes of `POST /ai/requests`. Once the provider's
+  day, or the 80 % of it that background work may use, is spent, a press answers 429
+  `ai.quota_exhausted` at once. A press that joins a start costs nothing and is refused by no limit.
+  - Presses of one day take turns in Redis (`standup:summary:start`, at most 3 s), so the second of two
+    at once finds the row of the first. Without its turn a press goes on: the lock on the channel row
+    allows one start, and a start that was not stored under its token gives back all it took. At the last
+    free place such a press may get 429 before the first one is stored; the next press joins. No limit is
+    asked under that lock: every message of the channel would wait for Redis.
+  - The reservation is `sum:<token>`. Its run settles it, also when its row was taken meanwhile; a start
+    without a run is settled by whoever ends it. The job `sweep` of the same queue ends the starts whose
+    job was lost (every 5 minutes, those older than 15), and so does the next press. After a worker that
+    died in a run the reservation stays until the day ends, as for a question.
 
 **When the assistant says it does not know (UL-398).** There is one result for it: the sentence "not
 enough information in the data available to you" (`handlers/messages`, the language of the author's

@@ -21,6 +21,7 @@ import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
+import { AiTokenBudget } from './ai-token-budget.js';
 import { aiTokenBudgetProvider } from './ai-token-budget.provider.js';
 import { CatchupHandler } from './handlers/catchup.handler.js';
 import { QaHandler } from './handlers/qa.handler.js';
@@ -67,8 +68,8 @@ const providerGate = {
     providerGate,
     aiTokenBudgetProvider,
   ],
-  // The second for the standup summary (UL-407), which has a table and routes of its own.
-  exports: [AiRequestsService, AiCitationAccess],
+  // All but the first for the standup summary (UL-407), which has a table and routes of its own.
+  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate],
 })
 export class AiModule {}
 
@@ -172,7 +173,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
 @Module({
   imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
   providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor],
-  // The last two for the standup summary (UL-407), whose processor is a provider of WorkerModule.
-  exports: [AiProvider, AiEmbedder, AiModelChain, ProviderGate],
+  // The last three for the standup summary (UL-407), whose processor is a provider of WorkerModule.
+  exports: [AiProvider, AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
 })
 export class AiWorkerModule {}

@@ -181,9 +181,9 @@ export class StandupSummaryRepository {
   }
 
   /** Gives a claimed start back to wait for its next try, with what it has spent so far. */
-  async putBack(run: SummaryRun, spent: AiTokens): Promise<boolean> {
+  async putBack(run: SummaryRun, spent: AiTokens, startedAt: Date | null): Promise<boolean> {
     const { count } = await this.prisma.standupSummary.updateMany({
-      where: pending(run),
+      where: { ...pending(run), startedAt },
       data: { startedAt: null, ...usageOf(spent) },
     });
     return count === 1;
@@ -194,12 +194,33 @@ export class StandupSummaryRepository {
     return (await this.prisma.standupSummary.count({ where: { ...pending(run), startedAt } })) > 0;
   }
 
-  async fail(run: SummaryRun, errorCode: AiRequestErrorCode, spent: AiTokens): Promise<boolean> {
+  /** `startedAt`: the claim the caller knows of. A start that another run has claimed is left to it. */
+  async fail(
+    run: SummaryRun,
+    errorCode: AiRequestErrorCode,
+    spent: AiTokens,
+    startedAt: Date | null,
+  ): Promise<boolean> {
     const { count } = await this.prisma.standupSummary.updateMany({
-      where: pending(run),
+      where: {
+        ...pending(run),
+        OR: [{ startedAt: null }, ...(startedAt === null ? [] : [{ startedAt }])],
+      },
       data: { status: 'ERROR', errorCode, startedAt: null, ...usageOf(spent) },
     });
     return count === 1;
+  }
+
+  /** Ends the starts asked for by `before` that no run has now; returns what each has spent. */
+  endOverdue(
+    before: Date,
+    runId?: string,
+  ): Promise<(SummaryRun & { tokensIn: number; tokensOut: number })[]> {
+    return this.prisma.standupSummary.updateManyAndReturn({
+      where: { runId, status: 'PENDING', startedAt: null, requestedAt: { lte: before } },
+      data: { status: 'ERROR', errorCode: 'ai.generation_failed' },
+      select: { runId: true, runToken: true, tokensIn: true, tokensOut: true },
+    });
   }
 
   /** Removes a start that has no answers to work on: the day has no summary again. */
