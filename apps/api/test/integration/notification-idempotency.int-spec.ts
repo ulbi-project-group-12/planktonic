@@ -36,6 +36,14 @@ const stand = useStand({ instances: [], realtime: false });
 const ANN = DEFAULT_AUTHOR_ID;
 const CHAT = 777_000_000_359n;
 const DAY_MS = 24 * 60 * 60_000;
+/** More than the deadline scenario takes: it must not cross midnight UTC. */
+const SCENARIO_MS = 60_000;
+
+/** How long to sleep first, so that `needed` ms pass without reaching the next midnight UTC. */
+const pastMidnight = (now: number, needed: number): number => {
+  const left = DAY_MS - (now % DAY_MS);
+  return left < needed ? left + 1_000 : 0;
+};
 
 const ACCEPTED = { ok: true, result: {} };
 const refusal = (error_code: number, description: string, parameters?: object) => ({
@@ -216,12 +224,20 @@ async function expectOne(rows: number): Promise<void> {
 }
 
 describe('a repeated deadline reminder (UL-359)', () => {
+  it('waits for the next day when too little of this one is left', () => {
+    const midnight = Date.UTC(2030, 0, 2);
+    expect(pastMidnight(midnight - SCENARIO_MS, SCENARIO_MS)).toBe(0);
+    expect(pastMidnight(midnight - SCENARIO_MS + 1, SCENARIO_MS)).toBe(SCENARIO_MS + 999);
+    expect(pastMidnight(midnight - 1, SCENARIO_MS)).toBe(1_001);
+    expect(pastMidnight(midnight, SCENARIO_MS)).toBe(0);
+  });
+
   it(
     'gives one notification and one message, and a second pair only for another day',
     async () => {
       // Both sides of the next midnight UTC are within the 24 hours the scan looks ahead, and are
-      // two dates. This test can fail when it starts in about the last 12 s of a UTC day: the first
-      // deadline passes, and midnight falls between the two halves of the test.
+      // two dates. Near the end of a day the first one would pass before the test is done.
+      await new Promise((resolve) => setTimeout(resolve, pastMidnight(Date.now(), SCENARIO_MS)));
       const midnight = Math.floor(Date.now() / DAY_MS + 1) * DAY_MS;
       const started = await startWorkers(2);
       const { taskId } = await seed(new Date(midnight - 1));
@@ -286,7 +302,8 @@ describe('a repeated deadline reminder (UL-359)', () => {
       await allSent(2);
       await expectOne(2);
     },
-    caseTimeout(16),
+    // The wait for the next day is a little longer than the scenario it makes room for.
+    caseTimeout(16) + SCENARIO_MS + 1_000,
   );
 });
 
@@ -371,11 +388,21 @@ describe('a repeated or retried telegram.send (UL-359)', () => {
   it(
     'a refusal, retried by the job: one message is accepted, on the second call',
     async () => {
-      answer = () => (calls.length === 1 ? refusal(401, 'Unauthorized') : ACCEPTED);
+      // The second call is not answered until the job was looked at: once sent, it is removed.
+      let release = (): void => undefined;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      answer = () =>
+        calls.length === 1 ? refusal(401, 'Unauthorized') : released.then(() => ACCEPTED);
       const { notificationId } = await notified();
-      await waitFor(async () => {
-        expect((await queues.sends.getJob(telegramJobId(notificationId)))?.attemptsMade).toBe(1);
-      });
+      try {
+        await waitFor(() => {
+          expect(calls).toHaveLength(2);
+        });
+        const job = await queues.sends.getJob(telegramJobId(notificationId));
+        expect(job?.attemptsMade).toBe(1);
+      } finally {
+        release();
+      }
       await oneRow('SENT');
       await noJob();
       expect(calls).toHaveLength(2);
