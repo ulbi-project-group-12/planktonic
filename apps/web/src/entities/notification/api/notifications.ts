@@ -37,13 +37,22 @@ async function readPage(
 /**
  * The caller's notifications, newest first, page by page (UL-341). The list is read when the center
  * opens and on focus; in between `notification:new` adds to it live (UL-342, `useNotificationEvents`).
+ * `isOnScreen` says whether the rows are seen now: a closed center still reads the list, but its old
+ * rows do not wait for the read after a reconnect (UL-1113, `keepUnconfirmedRowsOut`).
  */
-export function useNotifications({ enabled = true }: { enabled?: boolean } = {}) {
+export function useNotifications({
+  enabled = true,
+  isOnScreen,
+}: {
+  enabled?: boolean;
+  isOnScreen: boolean;
+}) {
   return useInfiniteQuery({
     queryKey: getNotificationListQueryKey(),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => readPage(pageParam, signal),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled,
+    meta: { isOnScreen },
   });
 }

@@ -415,6 +415,7 @@ describe('events out of order (UL-346)', () => {
       ['another person', { user: OTHER.id }],
       ['another pull request', { user: REVIEWER.id, number: 3 }],
       ['another repository', { user: REVIEWER.id, repoId: 99 }],
+      ['another installation', { user: REVIEWER.id, installationId: 2 }],
     ])('of %s answers nothing', async (_what, other) => {
       await review('approved', { at: 3, ...other });
       await deliver('review_requested', request(2));

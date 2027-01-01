@@ -914,8 +914,8 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
           signal.throwIfAborted();
           if (pageParam !== undefined) return older.promise;
           firstReads += 1;
-          // The reread fails: nothing but the rows in the tab is left.
-          return firstReads === 1
+          // The reread after the loss fails: nothing but the rows in the tab is left.
+          return firstReads <= 2
             ? Promise.resolve({ items: [row], nextCursor: row.id })
             : Promise.reject(new Error('unreachable'));
         },
@@ -925,13 +925,16 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
       await vi.advanceTimersByTimeAsync(0);
       const { socket, emit } = fakeSocket();
       const unsubscribe = subscribeToNotifications(queryClient, socket);
+      // The events are heard from the connect on, which reads the list again.
+      for (const catchUp of connectionMocks.tasks) void catchUp();
+      await vi.advanceTimersByTimeAsync(0);
       void observer.fetchNextPage();
 
       lose(queryClient, emit);
       older.resolve(page([review('019a8f00-0000-7000-8000-000000000050')]));
       await vi.advanceTimersByTimeAsync(2_000);
 
-      expect(firstReads).toBe(2);
+      expect(firstReads).toBe(3);
       expect(listedItems(queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }]);
       unsubscribe();
       unobserve();

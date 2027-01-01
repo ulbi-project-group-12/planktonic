@@ -71,6 +71,7 @@ export interface ReviewChange {
   at?: number;
   number?: number;
   repoId?: number;
+  installationId?: number;
   user?: number;
   /** The same review keeps its id when it is dismissed. */
   id?: number;
@@ -308,7 +309,14 @@ export function useGithubDeliveries(stand: Stand) {
   /** Stores a review delivery made from its fixture and returns its id. */
   function storeReview(
     state: 'approved' | 'changes_requested' | 'commented' | 'dismissed',
-    { at = 1, number = 2, repoId = REPO, user = 7, id = 100 + at }: ReviewChange = {},
+    {
+      at = 1,
+      number = 2,
+      repoId = REPO,
+      installationId,
+      user = 7,
+      id = 100 + at,
+    }: ReviewChange = {},
   ): Promise<string> {
     const payload = JSON.parse(fixtureBody('pull-request-review-submitted').toString('utf8')) as {
       action: string;
@@ -321,7 +329,7 @@ export function useGithubDeliveries(stand: Stand) {
     payload.pull_request.number = number;
     payload.review.user.id = user;
     Object.assign(payload.review, { id, state, submitted_at: second(at) });
-    return insert('pull_request_review', payload.action, payload);
+    return insert('pull_request_review', payload.action, payload, installationId);
   }
 
   /** Stores a `check_suite` delivery made from its fixture and returns its id. */
