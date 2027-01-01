@@ -7,7 +7,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    return { height: this.textContent === 'rows' ? 300 : 36 } as DOMRect;
+    return {
+      height: this.textContent === 'rows' ? 300 : this.textContent === '' ? 0 : 36,
+    } as DOMRect;
   });
 });
 afterEach(() => {
@@ -43,6 +45,17 @@ describe('KeepHeight (UL-1115)', () => {
     rerender(state(true, true));
     expect(box(container).style.height).toBe('300px');
     rerender(state(false, true));
+    expect(box(container).style.height).toBe('');
+  });
+
+  it('holds no height of a list that was empty: its error could not be seen (UL-1120)', () => {
+    const list = (isOut: boolean) => (
+      <KeepHeight isOut={isOut} isExact>
+        {isOut ? <p>failed</p> : null}
+      </KeepHeight>
+    );
+    const { container, rerender } = render(list(false));
+    rerender(list(true));
     expect(box(container).style.height).toBe('');
   });
 });

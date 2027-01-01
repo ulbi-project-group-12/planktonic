@@ -1,0 +1,63 @@
+'use client';
+
+import { Component, createContext, createRef, type ReactNode, use } from 'react';
+import { cn } from '@/shared/lib';
+
+const ConcealedContext = createContext(false);
+
+/**
+ * Whether the content around is concealed. For what a concealed part shows outside itself, in a
+ * window over the page: the class does not reach there.
+ */
+export function useIsConcealed(): boolean {
+  return use(ConcealedContext);
+}
+
+interface ConcealProps {
+  isConcealed: boolean;
+  className?: string;
+  children: ReactNode;
+}
+
+/**
+ * Takes content off the screen without unmounting it (UL-1120): it is not drawn, copied, focused or
+ * read out, but keeps its size, its scroll position and the state of its fields. What the person
+ * typed there can stay in view: the class `visible` on a descendant shows it again.
+ *
+ * The browser takes the focus from what is concealed. It goes back there afterwards, unless the
+ * person has put it somewhere else meanwhile.
+ *
+ * A class: only `getSnapshotBeforeUpdate` sees the focus before the update.
+ */
+export class Conceal extends Component<ConcealProps> {
+  private readonly ref = createRef<HTMLDivElement>();
+  private focused: HTMLElement | null = null;
+
+  override getSnapshotBeforeUpdate(previous: ConcealProps): null {
+    if (previous.isConcealed || !this.props.isConcealed) return null;
+    const active = document.activeElement;
+    this.focused =
+      active instanceof HTMLElement && this.ref.current?.contains(active) === true ? active : null;
+    return null;
+  }
+
+  override componentDidUpdate(previous: ConcealProps): void {
+    if (!previous.isConcealed || this.props.isConcealed) return;
+    const { focused } = this;
+    this.focused = null;
+    if (focused?.isConnected && document.activeElement === document.body) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+
+  override render() {
+    const { isConcealed, className, children } = this.props;
+    return (
+      <ConcealedContext value={isConcealed}>
+        <div ref={this.ref} className={cn(isConcealed && 'invisible', className)}>
+          {children}
+        </div>
+      </ConcealedContext>
+    );
+  }
+}
