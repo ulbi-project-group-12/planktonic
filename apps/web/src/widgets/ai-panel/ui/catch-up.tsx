@@ -3,11 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import type { AiCatchup } from '@app/contracts';
+import { type RateLimitWait, useSendFailure } from '@/entities/ai-request';
 import { Button, Spinner } from '@/shared/ui';
 import { focusIfLost } from '../model/focus-if-lost';
-import type { RateLimitWait } from '../model/rate-limit-wait';
 import { PanelScroll } from './panel-scroll';
-import { useSendFailure } from './use-send-failure';
 
 /**
  * Stands where a question would. It does not name the channel: a name from a cached list could

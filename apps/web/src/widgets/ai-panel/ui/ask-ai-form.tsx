@@ -3,12 +3,11 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
+import { type RateLimitWait, useSendFailure } from '@/entities/ai-request';
 import { useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
 import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
-import type { RateLimitWait } from '../model/rate-limit-wait';
-import { useSendFailure } from './use-send-failure';
 
 interface AskAiFormProps {
   /** The way back to earlier questions, above the field; it scrolls with it. */

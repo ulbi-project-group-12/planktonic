@@ -1,4 +1,8 @@
+'use client';
+
 import { useCallback, useSyncExternalStore } from 'react';
+import { RATE_LIMITED_CODE } from '@app/contracts';
+import { getApiErrorCode, isApiError } from '@/shared/api';
 
 /** The end of a wait on two clocks; over as soon as either says so. */
 export interface RateLimitWait {
@@ -10,6 +14,20 @@ export interface RateLimitWait {
 
 export function startRateLimitWait(ms: number): RateLimitWait {
   return { wallEnd: Date.now() + ms, monotonicEnd: performance.now() + ms };
+}
+
+/** How long a `429` asks to wait, in its body; `0` for any other failure. */
+export function retryAfterMs(error: unknown): number {
+  if (!isApiError(error) || error.status !== 429) return 0;
+  const wait = (error.body as { retryAfterMs?: unknown } | null | undefined)?.retryAfterMs;
+  return typeof wait === 'number' && wait > 0 ? wait : 0;
+}
+
+/** When the per-user limit lets the next question through; the day limits have their own texts. */
+export function rateLimitWait(error: unknown): RateLimitWait | null {
+  const wait = retryAfterMs(error);
+  if (wait === 0 || getApiErrorCode(error)?.code !== RATE_LIMITED_CODE) return null;
+  return startRateLimitWait(wait);
 }
 
 /** Never more than the wait began with. */
