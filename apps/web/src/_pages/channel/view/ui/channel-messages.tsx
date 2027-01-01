@@ -576,6 +576,8 @@ export function ChannelMessages({
   const unconfirmed = useUnconfirmed(workspaceSlug, channelId, messagesQueryKey(channelId));
   const isHidden =
     unconfirmed.isHidden && !accessDenied && (messages.data !== undefined || showWindow);
+  // Nothing is typed in the reaction picker: it closes for good, like an open menu.
+  if (isHidden && reactingTo !== null) setReactingTo(null);
   const readThrough = useMarkRead(
     channelId,
     isHidden ? null : readScroller,
@@ -1803,7 +1805,7 @@ export function ChannelMessages({
         }}
       />
       <ReactionPicker
-        isShown={reactingTo !== null && !isHidden}
+        isShown={reactingTo !== null}
         mine={
           (showWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed)
             .find((message) => message.id === reactingTo)

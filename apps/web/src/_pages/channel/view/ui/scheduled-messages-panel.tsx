@@ -369,7 +369,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="subtle"
-            disabled={busy || isOut}
+            disabled={busy || isOut || isWaiting}
             onClick={() => {
               setMoving(true);
             }}
@@ -429,6 +429,7 @@ function ScheduledMessageItem({
         initial={new Date(item.sendAt)}
         pending={update.isPending}
         confirmDisabled={isOut}
+        isWaiting={isWaiting}
         error={update.isError ? errorText(update.error) : undefined}
         onConfirm={(sendAt) => {
           update.mutate(

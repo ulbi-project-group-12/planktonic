@@ -25,6 +25,7 @@ import {
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import { beforeEach } from 'vitest';
+import { noteReactionChange } from './message-copies';
 import { getNewMessagesStore } from './new-messages';
 import { threadQueryKey, useThread, useThreadCatchUp } from './thread';
 import { messagesQueryKey, subscribeToChannelMessages, useChannelMessages } from './messages';
@@ -537,6 +538,115 @@ describe('reconnect catch-up integration (UL-186)', () => {
       view.unmount();
       unsubscribeAccess();
     }
+  });
+
+  /**
+   * A pinned window of two pages, 1..3 and 4..6, hidden after a reconnect. A full read of it asks for
+   * the first page, for every row by its number, then for the second page: `onAnswer` runs as each
+   * answer leaves the server.
+   */
+  async function readHiddenWindow(
+    stored: Map<string, MessageResponse>,
+    onAnswer: (asked: number, queryClient: ReturnType<typeof createQueryClient>) => void,
+  ) {
+    let isDown = false;
+    let asked = 0;
+    const queryClient = createQueryClient({ retry: false });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        if (isDown) return HttpResponse.json(null, { status: 503 });
+        const { searchParams } = new URL(request.url);
+        if (searchParams.has('afterSeq'))
+          return HttpResponse.json({ messages: [], hasMore: false });
+        const before = BigInt(searchParams.get('beforeSeq') ?? 100);
+        const limit = Number(searchParams.get('limit'));
+        const rows = [...stored.values()].filter(({ seq }) => BigInt(seq) < before);
+        const answer = { messages: rows.slice(-limit), hasMore: rows.length > limit };
+        asked += 1;
+        onAnswer(asked, queryClient);
+        return HttpResponse.json(answer);
+      }),
+    );
+    const queryKey = messagesQueryKey(CHANNEL);
+    const opened = [...stored.values()];
+    queryClient.setQueryData(queryKey, {
+      pages: [
+        { messages: opened.slice(3, 6), hasMore: true, offset: 3 },
+        { messages: opened.slice(0, 3), hasMore: false, offset: 0 },
+      ],
+      pageParams: [
+        { beforeSeq: '7', endOffset: 6, limit: 3 },
+        { beforeSeq: '4', endOffset: 3 },
+      ],
+    });
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, getSocket());
+    renderWithApi(createElement(StateProbe), { queryClient });
+    isDown = true;
+    act(() => {
+      transport.accept();
+    });
+    await act(() => queryClient.refetchQueries({ queryKey }));
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('failed');
+    });
+    isDown = false;
+    asked = 0;
+    await act(() => queryClient.refetchQueries({ queryKey }));
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('shown');
+    });
+    unsubscribeAccess();
+    const rows = queryClient
+      .getQueryData<InfiniteData<MessagesList200>>(queryKey)!
+      .pages.flatMap((page) => page.messages);
+    return { asked, row: (seq: number) => rows.find((row) => row.seq === String(seq)) };
+  }
+
+  const withCount = (seq: number, count: number): MessageResponse => ({
+    ...msg(seq),
+    reactions: [{ emoji: '👍', count, mine: false }],
+    thread: { replyCount: count, lastReplyAt: NOW, recentReplierIds: [] },
+  });
+  const six = (row = msg) =>
+    new Map([1, 2, 3, 4, 5, 6].map((seq) => [String(seq), row(seq)] as const));
+
+  it.each([
+    // Row 5 is in the first answer, row 2 in the last one.
+    ['after the page was read', 5, 1],
+    ['after the rows were read by number', 2, 2],
+  ])(
+    'keeps the copy asked for last when its version is the same: changed %s (UL-1120)',
+    async (_name, seq, changedAfter) => {
+      const stored = six((n) => withCount(n, 1));
+      const { asked, row } = await readHiddenWindow(stored, (answer, queryClient) => {
+        if (answer !== changedAfter) return;
+        // One more reaction is heard, and then another is missed.
+        const reactions = [{ emoji: '👍', count: 2 }];
+        noteReactionChange(queryClient, CHANNEL, { messageId: msg(seq).id, reactions });
+        stored.set(String(seq), withCount(seq, 3));
+      });
+      expect(asked).toBe(3);
+      expect(row(seq)?.thread?.replyCount).toBe(3);
+      // Heard after the last request was sent, a count would be the newer one.
+      expect(row(seq)?.reactions).toEqual([{ emoji: '👍', count: 3, mine: false }]);
+    },
+  );
+
+  it('keeps the window it has read by number until the read has ended (UL-1120)', async () => {
+    const stored = six();
+    const { asked, row } = await readHiddenWindow(stored, (answer, queryClient) => {
+      if (answer !== 3) return;
+      // Another window would have rows that nobody has read.
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [...six().values(), msg(7)], hasMore: false, offset: 0 }],
+        pageParams: [{ beforeSeq: '8', endOffset: 7 }],
+      });
+    });
+    expect(asked).toBe(3);
+    expect(row(6)).toBeDefined();
+    expect(row(7)).toBeUndefined();
   });
 
   it('asks only for what a page of history missed while all is well (UL-1120)', async () => {

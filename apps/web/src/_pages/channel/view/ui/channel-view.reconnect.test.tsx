@@ -463,10 +463,10 @@ describe('the channel page after a reconnect (UL-1120)', () => {
     });
     modes.feed = 'good';
     reconnect();
-    await user.click(await screen.findByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.getByText('Root text')).toBeVisible();
     });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await openMenu();
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));

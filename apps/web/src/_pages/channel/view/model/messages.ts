@@ -553,6 +553,7 @@ async function refreshHistoryWindow(
       followed.stop();
     }
     if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
+    readUnderWay(queryClient, queryKey)?.noteReread(page.messages, since);
     const first = page.messages[0];
     if (!page.hasMore || !first || BigInt(first.seq) <= oldest) return;
     beforeSeq = first.seq;
@@ -971,22 +972,21 @@ export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 export function useChannelMessages(channelId: string, currentUserId: string | undefined) {
   const queryClient = useQueryClient();
   const queryKey = messagesQueryKey(channelId);
-  const windowReadRef = useRef<{ signal: AbortSignal; beforeSeq: string | undefined }>(null);
+  const windowReadRef = useRef<AbortSignal>(null);
   /**
    * A read confirms the feed after a reconnect (UL-1120), but a pinned window does not take its
    * answer: it keeps its rows, and those that the answer does not hold would come back unread. So
-   * every row of the window is read by its number too, once in a read.
+   * every row of the window is read by its number too, once in a read: until the read has ended the
+   * window stays the same one (`structuralSharing`).
    */
   const confirmWindow = async (signal: AbortSignal) => {
     const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
     const isOlder = queryClient.getQueryState(queryKey)?.fetchMeta?.fetchMore !== undefined;
     if (isOlder || !data || !isViewingHistory(data)) return;
     if (!beginPartialRead(queryClient, queryKey).isInDoubt()) return;
-    const beforeSeq = data.pageParams[0]?.beforeSeq;
-    const last = windowReadRef.current;
-    if (last?.signal === signal && last.beforeSeq === beforeSeq) return;
+    if (windowReadRef.current === signal) return;
     await refreshHistoryWindow(queryClient, channelId, signal);
-    windowReadRef.current = { signal, beforeSeq };
+    windowReadRef.current = signal;
   };
   const feed = useInfiniteQuery({
     queryKey,
@@ -1005,7 +1005,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       const result = next as ChannelMessagesData;
       const incoming = withNewerPages(
         current,
-        read?.withHeard(result) ?? result,
+        read?.withHeard(result, current) ?? result,
         read?.changes() ?? [],
       );
       const oldest = incoming.pages.at(-1);

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
 import { notePublishedKeys, resetComposerDrafts, setChannelDraft } from '../model/composer-drafts';
+import { toLocalInputValue } from '../model/scheduled-messages';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
@@ -498,9 +499,8 @@ describe('while the channel is not confirmed after a reconnect (UL-1120)', () =>
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
     rerender(composer(false));
-    if (!screen.queryByRole('menu')) {
-      await user.click(screen.getByRole('button', { name: 'Schedule message' }));
-    }
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Schedule message' }));
     await user.click(await screen.findByRole('menuitem', { name: /Custom time/ }));
     const dialog = within(await screen.findByRole('dialog'));
     const why = () => dialog.getByText(/once the page has loaded again/);
@@ -530,5 +530,40 @@ describe('while the channel is not confirmed after a reconnect (UL-1120)', () =>
     rerender(list(true));
     expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
     expect(screen.getByText(/once the page has loaded again/)).toBeInTheDocument();
+  });
+
+  it('does not move a scheduled message, and keeps the chosen time', async () => {
+    const patches: unknown[] = [];
+    server.use(
+      http.get('*/api/scheduled-messages', () =>
+        HttpResponse.json({ scheduledMessages: [scheduled({ status: 'failed' })] }),
+      ),
+      http.patch('*/api/scheduled-messages/:id', async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json(scheduled());
+      }),
+    );
+    const user = userEvent.setup();
+    const list = (isWaiting: boolean) => (
+      <ScheduledMessagesPanel workspaceSlug="team" channelId={CHANNEL} isWaiting={isWaiting} />
+    );
+    const { rerender } = renderWithApi(list(true));
+    await user.click(await screen.findByRole('button', { name: '1 scheduled' }));
+    expect(await screen.findByRole('button', { name: 'Reschedule' })).toBeDisabled();
+    rerender(list(false));
+    await user.click(screen.getByRole('button', { name: 'Reschedule' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /reschedule/i }));
+    const time = dialog.getByLabelText<HTMLInputElement>(/time/i);
+    const chosen = toLocalInputValue(new Date(Date.now() + 30 * 24 * 3600 * 1000));
+    fireEvent.change(time, { target: { value: chosen } });
+    rerender(list(true));
+    expect(dialog.getByRole('button', { name: 'Reschedule' })).toBeDisabled();
+    expect(dialog.getByText(/once the page has loaded again/)).not.toHaveClass('invisible');
+    rerender(list(false));
+    expect(time).toHaveValue(chosen);
+    await user.click(dialog.getByRole('button', { name: 'Reschedule' }));
+    await waitFor(() => {
+      expect(patches).toEqual([{ sendAt: new Date(chosen).toISOString() }]);
+    });
   });
 });

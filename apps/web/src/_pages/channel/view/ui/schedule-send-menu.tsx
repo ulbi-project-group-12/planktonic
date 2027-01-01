@@ -49,6 +49,8 @@ export function ScheduleSendMenu({
   const [custom, setCustom] = useState(false);
   // The presets are computed when the menu opens, so "in 1 hour" means an hour from that moment.
   const [now, setNow] = useState<Date | null>(null);
+  // For good: it must not open by itself when the channel is back, with the times of before.
+  if (isWaiting && open) setOpen(false);
 
   if (disabled && disabledReason !== undefined) {
     // A disabled button gets no pointer or focus events, so the tooltip hangs on a focusable wrapper.
@@ -73,7 +75,7 @@ export function ScheduleSendMenu({
   return (
     <>
       <Dropdown
-        open={open && !isWaiting}
+        open={open}
         onOpenChange={(next) => {
           if (next) setNow(new Date());
           setOpen(next);
