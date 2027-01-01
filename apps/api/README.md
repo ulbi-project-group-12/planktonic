@@ -1407,6 +1407,33 @@ A row without a position (stored by an api from before UL-405, which drops the f
 `ai.generation_failed`, as every `CATCHUP` does on a worker from before it: asking again helps once the
 deploy is over.
 
+**The summary of a standup day (UL-407).** One for all who read the day's thread, so it is not an
+`ai_requests` row: `standup_summaries` has one row per day at most. `POST …/standup/runs/:localDate/summary`
+stores it `PENDING` and adds a job to `standup.summarize`; `StandupSummarizeProcessor` sends the live
+answers of that day to the model chain and stores three lists of points, each with the answers it was
+written from.
+
+- **One at a time.** Presses are serialized by the lock on the channel row, and a press while one is
+  being made joins it. `run_token` names one start and is the job's id (`sum-<token>`), so a lost job is
+  added again by the next press, and a job with another token writes nothing. BullMQ's `deduplication` by
+  day is not used: after 15 minutes without a result a new start is allowed, and its job must not be
+  dropped for the one that still waits. A start begins its run early enough to end within those 15
+  minutes, or ends `ai.queue_timeout`.
+- **A deleted or rewritten answer takes the summary with it.** The sections are a copy of what members
+  wrote, and a point may join the words of two. So every transaction that changes or deletes the text of
+  an answer calls `removeFromStandupSummaries`: today the edit and the delete of `MessagesRepository`
+  (the thread routes included) and `StandupAnswersRepository.submit`. Add the call to a new one.
+  An answer that changes during the model call is found when the result is stored: the row goes then
+  too. And every read compares the versions of the sources, and hides the whole summary when one
+  differs, as an api from before UL-407 does not know the table.
+- **Lock order:** channel, user, memberships, message, then `standup_summaries`. The worker's store takes
+  the channel `FOR SHARE`, as the writer of `ai_chunks` does.
+- **Who reads it:** who reads the thread's channel now. Everybody else in the project gets the body of a day
+  without a summary, whether there is one or not. Its one way out is `StandupSummaryService.view`.
+- **What it costs.** A start counts in `rate_limits.ai_request`, and so does a press at the same moment
+  that then joins it: the limit is asked before the channel row is locked (UL-1114). The daily token budgets and numbers of
+  requests (`ai.token_budgets`, `ai.user_limits`) do not count it yet.
+
 **When the assistant says it does not know (UL-398).** There is one result for it: the sentence "not
 enough information in the data available to you" (`handlers/messages`, the language of the author's
 account; without one, Russian for a question with a Cyrillic letter and English otherwise),

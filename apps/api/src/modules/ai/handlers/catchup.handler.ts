@@ -9,10 +9,9 @@ import type { AiPriority } from '../ai-priority.js';
 import { catchupAfterSeq } from '../ai-request-params.js';
 import type { AiTokens } from '../ai-requests.repository.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
-import { cutText } from '../cut-text.js';
-import { cleanAnswerText } from '../sources/ai-answer-text.js';
 import { checkedCitations } from '../sources/ai-citations.js';
 import { AiMessageSources } from '../sources/ai-message-sources.js';
+import { pointText } from '../sources/ai-point-text.js';
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_CATCHUP_MAX_MESSAGES,
@@ -168,7 +167,7 @@ function checkedPoints(
   const missed = new Set<string | undefined>(used.flatMap(({ own, ref }) => (own ? [] : [ref.id])));
   const kept = points
     .map(({ text, sources }) => ({
-      text: pointText(text),
+      text: pointText(text, AI_CATCHUP_MAX_POINT_CHARS),
       citations: checkedCitations(sources, byNumber),
     }))
     // A point nobody can check is not shown, nor one that tells the reader only what they wrote.
@@ -188,23 +187,6 @@ function checkedPoints(
       byNumber,
     ),
   };
-}
-
-/** For the text of a point no marker and no address is known: the server writes the marks itself. */
-const NO_SOURCES = { byNumber: new Map<never, never>(), used: [] };
-
-/** What would open a list, a quote or a heading inside the item of the list. */
-const BLOCK_MARKS = /^(?:(?:[-*+>]|#{1,6}|\d{1,2}[.)])(?: |$))+/;
-
-/** One line without a link, an address or a marker. */
-function pointText(text: string): string {
-  const clean = (part: string) =>
-    // After the cleaning, which reads code and links by the line and turns entities into characters.
-    cleanAnswerText(part, NO_SOURCES, { inAppLinks: false }).text.replace(/\s+/g, ' ');
-  // Twice: the cut may leave half a code span.
-  return clean(cutText(clean(text), AI_CATCHUP_MAX_POINT_CHARS))
-    .replace(BLOCK_MARKS, '')
-    .trim();
 }
 
 /** `used`: the sources of the prompt, oldest first. */

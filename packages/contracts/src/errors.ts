@@ -248,6 +248,8 @@ export const ERROR_MESSAGES = {
   'standup.answer_unavailable': 'This standup day takes no answers',
   'standup.answer_changed': 'The answer changed since the form was loaded',
   'standup.answer_too_long': 'The answers together do not fit into one message',
+  'standup.summary_no_answers': 'This standup day has no answers to summarize',
+  'standup.summary_unavailable': 'The standup channel is archived: no new summary can be made',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',

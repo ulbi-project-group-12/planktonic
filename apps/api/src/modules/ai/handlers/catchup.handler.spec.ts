@@ -374,6 +374,13 @@ describe('CatchupHandler: what is kept of a point', () => {
     expect((await textOf(point(text, 1))).text).not.toMatch(/`|https/);
   });
 
+  it('keeps a point within its length when half a code span grows by the cleaning', async () => {
+    const text = `${'a'.repeat(AI_CATCHUP_MAX_POINT_CHARS - 40)} \`${'<T>'.repeat(40)}\``;
+    const kept = (await textOf(point(text, 1))).text.slice('- '.length, -' [1]'.length);
+    expect(kept.length).toBeLessThanOrEqual(AI_CATCHUP_MAX_POINT_CHARS);
+    expect(kept).toContain('aaa < T');
+  });
+
   it.each([
     ['no point', []],
     ['no point with a source', [point('Invented.', 7)]],

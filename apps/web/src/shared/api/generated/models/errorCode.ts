@@ -211,6 +211,8 @@ export const ErrorCode = {
   standupanswer_unavailable: 'standup.answer_unavailable',
   standupanswer_changed: 'standup.answer_changed',
   standupanswer_too_long: 'standup.answer_too_long',
+  standupsummary_no_answers: 'standup.summary_no_answers',
+  standupsummary_unavailable: 'standup.summary_unavailable',
   channelnot_found: 'channel.not_found',
   channeldm_self: 'channel.dm_self',
   channelname_taken: 'channel.name_taken',

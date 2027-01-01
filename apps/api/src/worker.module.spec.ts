@@ -33,6 +33,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
 import { RetentionSweepProcessor } from './modules/retention/retention-sweep.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
+import { StandupSummarizeProcessor } from './modules/standups/standup-summarize.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js';
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
@@ -80,6 +81,7 @@ describe('processor registration', () => {
       RetentionSweepProcessor,
       AiCatalogSyncProcessor,
       StandupRemindProcessor,
+      StandupSummarizeProcessor,
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,
       VoiceRevocationProcessor,

@@ -20,7 +20,6 @@ import {
 import { apiError, statusText } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
-import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
@@ -34,6 +33,7 @@ import {
   aiGenerateJobOptions,
   type AiPriority,
 } from './ai-priority.js';
+import { enforceAiRequestLimit } from './ai-request-limits.js';
 import { catchupParams } from './ai-request-params.js';
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
 import {
@@ -254,7 +254,7 @@ export class AiRequestsService {
   ): Promise<{ row: AiRequestRow; created: boolean }> {
     let mayBeStored = false;
     try {
-      await this.enforceRequestLimit(input.userId);
+      await enforceAiRequestLimit(this.limiter, this.settings, input.userId);
       mayBeStored = true;
       const stored = await this.repository.insertOrFind(input);
       mayBeStored = stored.created;
@@ -273,22 +273,6 @@ export class AiRequestsService {
       (row) => row !== null,
       () => true,
     );
-  }
-
-  /**
-   * The per-user limit (UL-385), counted in Redis for all replicas: over it, 429 with
-   * retryAfterMs at once; nothing is stored or queued.
-   */
-  private async enforceRequestLimit(userId: string): Promise<void> {
-    const decision = await this.limiter.consume(
-      this.settings.get('rate_limits.ai_request').map(({ limit, windowMs }) => ({
-        scope: `ai:request:${String(windowMs)}`,
-        subject: userId,
-        limit,
-        windowMs,
-      })),
-    );
-    if (!decision.allowed) throw rateLimitedException(decision.retryAfterMs);
   }
 
   /** A job that failed keeps its id in Redis for 14 days and would block the repair. */

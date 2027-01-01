@@ -67,7 +67,8 @@ const providerGate = {
     providerGate,
     aiTokenBudgetProvider,
   ],
-  exports: [AiRequestsService],
+  // The second for the standup summary (UL-407), which has a table and routes of its own.
+  exports: [AiRequestsService, AiCitationAccess],
 })
 export class AiModule {}
 
@@ -171,6 +172,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
 @Module({
   imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
   providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor],
-  exports: [AiProvider, AiEmbedder],
+  // The last two for the standup summary (UL-407), whose processor is a provider of WorkerModule.
+  exports: [AiProvider, AiEmbedder, AiModelChain, ProviderGate],
 })
 export class AiWorkerModule {}

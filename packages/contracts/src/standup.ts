@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_REQUEST_ERROR_CODES, AiCitation } from './ai.js';
 import { ChannelId } from './channel.js';
 import { ProjectKeyParamsSchema } from './project.js';
 import { TimeZone } from './user.js';
@@ -339,3 +340,65 @@ export const StandupRunParamsSchema = ProjectKeyParamsSchema.extend({
 });
 
 export type StandupRunParams = z.infer<typeof StandupRunParamsSchema>;
+
+/** Most points one section of a summary holds, and the longest of them (UL-407). */
+export const STANDUP_SUMMARY_POINTS_MAX = 8;
+export const STANDUP_SUMMARY_POINT_MAX_LENGTH = 300;
+
+/** One point of a summary: plain text, and the `n` of the `citations` it was written from. */
+export const StandupSummaryItemSchema = z
+  .object({
+    text: z.string().min(1).max(STANDUP_SUMMARY_POINT_MAX_LENGTH),
+    sources: z.array(z.int().positive()).min(1),
+  })
+  .meta({ id: 'StandupSummaryItem' });
+
+export type StandupSummaryItem = z.infer<typeof StandupSummaryItemSchema>;
+
+const StandupSummarySection = z.array(StandupSummaryItemSchema).max(STANDUP_SUMMARY_POINTS_MAX);
+
+/** What moved, what is blocked and who needs help. A section may be empty. */
+export const StandupSummarySectionsSchema = z
+  .object({
+    progress: StandupSummarySection,
+    blockers: StandupSummarySection,
+    helpNeeded: StandupSummarySection,
+  })
+  .meta({ id: 'StandupSummarySections' });
+
+export type StandupSummarySections = z.infer<typeof StandupSummarySectionsSchema>;
+
+export const StandupSummaryStatus = z.enum(['NONE', 'PENDING', 'READY', 'ERROR']);
+
+export type StandupSummaryStatus = z.infer<typeof StandupSummaryStatus>;
+
+/**
+ * The AI summary of a standup day (UL-407), one for everybody who reads the day's thread.
+ *
+ * - `NONE`: there is no summary. A caller who cannot read the standup channel gets this too, with
+ *   `canGenerate: false`, whether there is one or not. An answer that is edited or deleted takes the
+ *   summary with it, so a `READY` one may become `NONE`.
+ * - `PENDING`: one is being prepared. `sections` are those of the previous summary, if any.
+ * - `ERROR`: the last try failed with `error`; `sections` are again those of the previous summary.
+ *
+ * `citations` are the answers the points name, as the caller may open them now. `coverage` says how
+ * many answers the day had for that summary and how many of them fitted into it. `stale`: the day has
+ * other answers now than the summary was made for. `generatedAt` is the time of `sections`.
+ * `canGenerate`: `POST` would start a summary now.
+ */
+export const StandupSummarySchema = z
+  .object({
+    status: StandupSummaryStatus,
+    sections: StandupSummarySectionsSchema.nullable(),
+    citations: z.array(AiCitation),
+    coverage: z
+      .object({ answers: z.int().nonnegative(), covered: z.int().nonnegative() })
+      .nullable(),
+    stale: z.boolean(),
+    generatedAt: z.iso.datetime().nullable(),
+    error: z.enum(AI_REQUEST_ERROR_CODES).nullable(),
+    canGenerate: z.boolean(),
+  })
+  .meta({ id: 'StandupSummary' });
+
+export type StandupSummary = z.infer<typeof StandupSummarySchema>;

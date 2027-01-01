@@ -12,6 +12,7 @@ import {
   StandupAnswerSchema,
   StandupRunDetailSchema,
   StandupSettingsResponseSchema,
+  StandupSummarySchema,
 } from '@app/contracts';
 import { createOpenApiDocument } from '../../src/core/openapi/swagger.setup.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
@@ -49,9 +50,13 @@ interface Expected {
 }
 
 const OK: Expected = { status: 200 };
+/** A summary is being made for them (UL-407). */
+const STARTED: Expected = { status: 202 };
 const NO_CHANNEL: Expected = { status: 200, channelHidden: true };
 const SIGNED_OUT: Expected = { status: 401 };
 const HIDDEN: Expected = { status: 404, code: 'project.not_found' };
+/** Who cannot read the standup channel is not told that the day has a thread. */
+const NO_DAY: Expected = { status: 404, code: 'standup.run_not_found' };
 const NOT_MANAGER: Expected = { status: 403, code: 'standup.manage_forbidden' };
 const NOT_MEMBER: Expected = { status: 403, code: 'standup.answer_forbidden' };
 const UNAVAILABLE: Expected = { status: 409, code: 'standup.answer_unavailable' };
@@ -114,6 +119,24 @@ const TABLE = {
     'project admin, standup channel private without them': UNAVAILABLE,
     'workspace admin outside the project, standup channel private': NOT_MEMBER,
   },
+  'GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/summary': {
+    ...refusedEverywhere,
+    'project admin': OK,
+    'project member': OK,
+    'workspace admin outside the project': NO_CHANNEL,
+    'project member, standup channel private without them': NO_CHANNEL,
+    'project admin, standup channel private without them': NO_CHANNEL,
+    'workspace admin outside the project, standup channel private': NO_CHANNEL,
+  },
+  'POST /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/summary': {
+    ...refusedEverywhere,
+    'project admin': STARTED,
+    'project member': STARTED,
+    'workspace admin outside the project': NO_DAY,
+    'project member, standup channel private without them': NO_DAY,
+    'project admin, standup channel private without them': NO_DAY,
+    'workspace admin outside the project, standup channel private': NO_DAY,
+  },
 } satisfies Record<string, Record<Caller, Expected>>;
 
 type Endpoint = keyof typeof TABLE;
@@ -124,7 +147,7 @@ const CELLS = CALLERS.flatMap((caller) =>
 
 /**
  * Project WEB with a standup of two questions in its public channel, the day of 10 December open
- * and one answer in it, by `leaver`; next to it another workspace with its owner.
+ * and one answer in it, by `leaver`, with a summary that repeats it; next to it another workspace with its owner.
  */
 async function fixture() {
   const unique = randomUUID().replaceAll('-', '').slice(0, 12);
@@ -233,6 +256,19 @@ async function fixture() {
   });
   expect(answered.status).toBe(200);
   const { messageId, version } = StandupAnswerSchema.parse(await answered.json());
+  await stand.prisma.standupSummary.create({
+    data: {
+      runId: run.id,
+      status: 'READY',
+      runToken: randomUUID(),
+      requestedById: leaver.id,
+      requestedAt: new Date(),
+      generatedAt: new Date(),
+      sections: { progress: [{ text: answer, sources: [1] }], blockers: [], helpNeeded: [] },
+      sources: [{ messageId, messageVersion: version, n: 1 }],
+      sourceMessageIds: [messageId],
+    },
+  });
 
   const people = [admin, member, leaver, deactivated, workspaceAdmin, outsider];
   return {
@@ -362,6 +398,7 @@ async function stored() {
     configs: await stand.prisma.standupConfig.findMany(),
     answers: await stand.prisma.standupAnswer.findMany({ orderBy: { id: 'asc' } }),
     messages: await stand.prisma.message.findMany({ orderBy: { id: 'asc' } }),
+    summaries: await stand.prisma.standupSummary.findMany(),
   };
 }
 
@@ -390,6 +427,21 @@ function expectChannelFields(endpoint: Endpoint, body: unknown, hidden: boolean)
       expect(run.participation?.answered).toHaveLength(1);
     }
   }
+}
+
+/** The summary of the day: the whole of it, or the body of a day that has none. */
+function expectSummary(body: unknown, { status }: Expected, hidden: boolean) {
+  const summary = StandupSummarySchema.parse(body);
+  if (hidden) {
+    expect(summary).toEqual({
+      ...{ status: 'NONE', sections: null, citations: [], coverage: null, stale: false },
+      ...{ generatedAt: null, error: null, canGenerate: false },
+    });
+    return;
+  }
+  expect(summary.status).toBe(status === 202 ? 'PENDING' : 'READY');
+  expect(summary.sections?.progress).toHaveLength(1);
+  expect(summary.citations).toMatchObject([{ n: 1, state: 'AVAILABLE' }]);
 }
 
 function pickChannel(run: {
@@ -430,7 +482,10 @@ describe('access to the standup of a project (UL-376)', () => {
 
       const text = await response.text();
       expect(response.status, text).toBe(expected.status);
-      if (expected.status === 200) {
+      if (expected.status < 300) {
+        if (endpoint.endsWith('/summary')) {
+          expectSummary(JSON.parse(text), expected, expected.channelHidden === true);
+        }
         expectChannelFields(endpoint, JSON.parse(text), expected.channelHidden === true);
         if (expected.channelHidden) {
           for (const trace of f.channelTraces) expect(text).not.toContain(trace);
@@ -554,6 +609,17 @@ describe('access to the standup of a project (UL-376)', () => {
       const text = await response.text();
       expect(response.status, text).toBe(403);
       expect(JSON.parse(text)).toMatchObject({ code: 'impersonation.read_only' });
+      for (const secret of f.secrets) expect(text).not.toContain(secret);
+    }
+    // The summary is closed to it altogether, as every AI route.
+    for (const [method, code] of [
+      ['GET', 'impersonation.forbidden'],
+      ['POST', 'impersonation.read_only'],
+    ] as const) {
+      const response = await send(support, method, `${base}/runs/${DAY}/summary`);
+      const text = await response.text();
+      expect(response.status, text).toBe(403);
+      expect(JSON.parse(text)).toMatchObject({ code });
       for (const secret of f.secrets) expect(text).not.toContain(secret);
     }
     expect(await stored()).toEqual(before);

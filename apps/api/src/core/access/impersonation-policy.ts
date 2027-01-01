@@ -126,6 +126,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}',
   // AI (§7.6): even a PUBLIC question spends the user's quota and writes as them.
   'GET /api/ai/*',
+  // The AI summary of a standup day (UL-407).
+  'GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/summary',
   // Saved messages (UL-250): the user's private bookmarks, and the lists reach DM and group items
   // through membership alone, not through the closed-channel filter of the readable routes.
   'GET /api/channels/{channelId}/saved-messages',

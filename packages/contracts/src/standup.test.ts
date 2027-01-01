@@ -11,6 +11,7 @@ import {
   UpdateStandupConfigRequestSchema,
   StandupParticipationSchema,
   StandupRunDetailSchema,
+  StandupSummarySchema,
   StandupSettingsResponseSchema,
   SubmitStandupAnswerRequestSchema,
 } from './standup.js';
@@ -262,5 +263,37 @@ describe('StandupRunDetailSchema', () => {
         pending: [],
       }),
     ).toEqual({ answered: [{ id, name: 'Ada' }], pending: [] });
+  });
+});
+
+describe('StandupSummarySchema', () => {
+  const none = {
+    status: 'NONE',
+    sections: null,
+    citations: [],
+    coverage: null,
+    stale: false,
+    generatedAt: null,
+    error: null,
+    canGenerate: false,
+  };
+  const withPoint = (point: object) => ({
+    ...none,
+    status: 'READY',
+    sections: { progress: [point], blockers: [], helpNeeded: [] },
+  });
+
+  it('takes a day without a summary and one with empty sections', () => {
+    expect(StandupSummarySchema.parse(none)).toEqual(none);
+    const point = { text: 'The login page is done.', sources: [1] };
+    expect(StandupSummarySchema.parse(withPoint(point))).toEqual(withPoint(point));
+  });
+
+  it.each([
+    ['names no answer', { text: 'Done.', sources: [] }],
+    ['is empty', { text: '', sources: [1] }],
+    ['is too long', { text: 'a'.repeat(301), sources: [1] }],
+  ])('refuses a point that %s', (_name, point) => {
+    expect(StandupSummarySchema.safeParse(withPoint(point)).success).toBe(false);
   });
 });

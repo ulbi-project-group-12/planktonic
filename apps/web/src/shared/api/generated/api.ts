@@ -789,6 +789,12 @@ import type {
   SearchMessagesParams,
   SetNotificationLevelRequest,
   StandupAnswer,
+  StandupGenerateSummary400,
+  StandupGenerateSummary401,
+  StandupGenerateSummary403,
+  StandupGenerateSummary404,
+  StandupGenerateSummary409,
+  StandupGenerateSummary503,
   StandupGetRun400,
   StandupGetRun401,
   StandupGetRun404,
@@ -796,6 +802,9 @@ import type {
   StandupGetSettings400,
   StandupGetSettings401,
   StandupGetSettings404,
+  StandupGetSummary400,
+  StandupGetSummary401,
+  StandupGetSummary404,
   StandupListRuns200,
   StandupListRuns400,
   StandupListRuns401,
@@ -809,6 +818,7 @@ import type {
   StandupSubmitAnswer409,
   StandupSubmitAnswer429,
   StandupSubmitAnswerBody,
+  StandupSummary,
   StandupUpdateSettings200,
   StandupUpdateSettings400,
   StandupUpdateSettings401,
@@ -24443,6 +24453,277 @@ export const useStandupSubmitAnswer = <
   TContext
 > => {
   return useMutation(getStandupSubmitAnswerMutationOptions(options), queryClient);
+};
+
+export const getStandupGetSummaryUrl = (slug: string, key: string, localDate: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs/${encodeURIComponent(String(localDate))}/summary`;
+};
+
+/**
+ * @summary Get the AI summary of a standup day
+ */
+export const standupGetSummary = async (
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupSummary> => {
+  return apiFetch<StandupSummary>(getStandupGetSummaryUrl(slug, key, localDate), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupGetSummaryQueryKey = (slug: string, key: string, localDate: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/standup/runs/${localDate}/summary`] as const;
+};
+
+export const getStandupGetSummaryQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupGetSummary>>,
+  TError = ErrorType<StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupGetSummaryQueryKey(slug, key, localDate);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupGetSummary>>> = ({ signal }) =>
+    standupGetSummary(slug, key, localDate, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      localDate !== null &&
+      localDate !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupGetSummaryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof standupGetSummary>>
+>;
+export type StandupGetSummaryQueryError = ErrorType<
+  StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404
+>;
+
+/** @summary Get the AI summary of a standup day */
+export function useStandupGetSummary<
+  TData = Awaited<ReturnType<typeof standupGetSummary>>,
+  TError = ErrorType<StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSummary>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSummary>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the AI summary of a standup day */
+export function useStandupGetSummary<
+  TData = Awaited<ReturnType<typeof standupGetSummary>>,
+  TError = ErrorType<StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSummary>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSummary>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the AI summary of a standup day */
+export function useStandupGetSummary<
+  TData = Awaited<ReturnType<typeof standupGetSummary>>,
+  TError = ErrorType<StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the AI summary of a standup day */
+export function useStandupGetSummary<
+  TData = Awaited<ReturnType<typeof standupGetSummary>>,
+  TError = ErrorType<StandupGetSummary400 | StandupGetSummary401 | StandupGetSummary404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSummary>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupGetSummaryQueryOptions(slug, key, localDate, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStandupGenerateSummaryUrl = (slug: string, key: string, localDate: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs/${encodeURIComponent(String(localDate))}/summary`;
+};
+
+/**
+ * @summary Summarize a standup day with AI, or join the summary that is being made
+ */
+export const standupGenerateSummary = async (
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupSummary> => {
+  return apiFetch<StandupSummary>(getStandupGenerateSummaryUrl(slug, key, localDate), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getStandupGenerateSummaryMutationKey = () => ['standupGenerateSummary'] as const;
+
+export const getStandupGenerateSummaryMutationOptions = <
+  TError = ErrorType<
+    | StandupGenerateSummary400
+    | StandupGenerateSummary401
+    | StandupGenerateSummary403
+    | StandupGenerateSummary404
+    | StandupGenerateSummary409
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
+    | StandupGenerateSummary503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof standupGenerateSummary>>,
+    TError,
+    StandupGenerateSummaryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof standupGenerateSummary>>,
+  TError,
+  StandupGenerateSummaryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStandupGenerateSummaryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof standupGenerateSummary>>,
+    StandupGenerateSummaryMutationVariables
+  > = (props) => {
+    const { slug, key, localDate } = props ?? {};
+
+    return standupGenerateSummary(slug, key, localDate, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StandupGenerateSummaryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof standupGenerateSummary>>
+>;
+
+export type StandupGenerateSummaryMutationError = ErrorType<
+  | StandupGenerateSummary400
+  | StandupGenerateSummary401
+  | StandupGenerateSummary403
+  | StandupGenerateSummary404
+  | StandupGenerateSummary409
+  | RateLimitedResponse
+  | AiQuotaExhaustedResponse
+  | AiTokenBudgetExhaustedResponse
+  | AiDailyRequestsExhaustedResponse
+  | StandupGenerateSummary503
+>;
+export type StandupGenerateSummaryMutationVariables = {
+  slug: string;
+  key: string;
+  localDate: string;
+};
+
+/** @summary Summarize a standup day with AI, or join the summary that is being made */
+export const useStandupGenerateSummary = <
+  TError = ErrorType<
+    | StandupGenerateSummary400
+    | StandupGenerateSummary401
+    | StandupGenerateSummary403
+    | StandupGenerateSummary404
+    | StandupGenerateSummary409
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
+    | AiDailyRequestsExhaustedResponse
+    | StandupGenerateSummary503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof standupGenerateSummary>>,
+      TError,
+      StandupGenerateSummaryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof standupGenerateSummary>>,
+  TError,
+  StandupGenerateSummaryMutationVariables,
+  TContext
+> => {
+  return useMutation(getStandupGenerateSummaryMutationOptions(options), queryClient);
 };
 
 export const getThreadsCreateUrl = (channelId: string, messageId: string) => {

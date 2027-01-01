@@ -229,6 +229,7 @@ describe('MessagesRepository.update', () => {
       const tx = {
         $queryRaw: mockQueryRaw(publicChannelFacts),
         $executeRaw: vi.fn().mockResolvedValue(0),
+        standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
         message: { updateMany, findUnique },
       };
       return callback(tx);
@@ -262,6 +263,7 @@ describe('MessagesRepository.update', () => {
             [{ body: bodyBefore, body_text: bodyBefore }],
           ]),
           $executeRaw: vi.fn().mockResolvedValue(0),
+          standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
           message: {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             findUnique: vi.fn().mockResolvedValue({ ...updatedRow, ...stored }),
@@ -622,6 +624,7 @@ describe('MessagesRepository.delete', () => {
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         $executeRaw: vi.fn().mockResolvedValue(0),
+        standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
       };
       return callback(tx);
     });
@@ -761,6 +764,7 @@ describe('MessagesRepository.delete', () => {
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           $executeRaw: vi.fn().mockResolvedValue(0),
+          standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -807,6 +811,7 @@ describe('MessagesRepository.delete', () => {
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           $executeRaw: vi.fn().mockResolvedValue(0),
+          standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
         }),
       );
       const repository = setup(vi.fn(), $transaction);
@@ -864,6 +869,7 @@ describe('the AI search index (UL-388, UL-389, UL-390)', () => {
         [{ body: before, body_text: before, last_seq: stored.seq ?? 1n }],
       ]),
       $executeRaw,
+      standupSummary: { updateMany: vi.fn(), deleteMany: vi.fn() },
       message: {
         create: vi.fn().mockResolvedValue({ ...row, ...stored }),
         updateMany: vi.fn().mockResolvedValue({ count }),

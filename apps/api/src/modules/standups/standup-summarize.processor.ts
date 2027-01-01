@@ -1,0 +1,345 @@
+import { Processor } from '@nestjs/bullmq';
+import { DelayedError, type Job } from 'bullmq';
+import {
+  type AiRequestErrorCode,
+  STANDUP_SUMMARY_EVENT,
+  type StandupSummaryStatus,
+} from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
+import { QUEUES } from '../../core/queue/queue-names.js';
+import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
+import { AI_KIND_OUTPUT_TOKENS } from '../ai/ai-context-budget.js';
+import { AiAccessLostError, AiRunLostError } from '../ai/ai-errors.js';
+import {
+  type AiFailure,
+  AiTokensSpentError,
+  classifyAiFailure,
+  rootOf,
+  spentTokens,
+} from '../ai/ai-failure.js';
+import { AiModelChain } from '../ai/ai-model-chain.js';
+import { AI_GENERATION_TIMEOUT_MS, AI_KIND_PRIORITY } from '../ai/ai-priority.js';
+import type { AiTokens } from '../ai/ai-requests.repository.js';
+import {
+  aiSwitchNow,
+  aiSwitchState,
+  AiDisabledError,
+  AiSwitchUnknownError,
+} from '../ai/ai-switch.js';
+import { AI_CHAT_GATE_KEY, ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
+import { untilAborted } from '../ai/until-aborted.js';
+import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
+import { STANDUP_SUMMARY_LAST_START_MS, type StandupSummaryJob } from './standup-summary-job.js';
+import {
+  buildStandupSummaryPrompt,
+  checkedSections,
+  type StandupSummaryPrompt,
+  standupSummaryAnswerSchema,
+  type SummaryAnswer,
+} from './standup-summary.prompt.js';
+import { type StandupSummaryRow, StandupSummaryRepository } from './standup-summary.repository.js';
+
+/** How a job ended; its return value, for logs and tests. */
+export type StandupSummarizeResult = 'READY' | 'NONE' | 'ERROR' | 'SKIPPED';
+
+/** Spreads the jobs that wake for the same window of the gate. */
+const DELAY_JITTER_MS = 250;
+/** How long a job waits for a worker that cannot tell what the settings say now. */
+const SETTINGS_WAIT_MS = 5_000;
+
+/** Every answer of the day has gone since the press. */
+class NoAnswersError extends Error {}
+
+/** One start and what it has spent so far, its earlier attempts included. */
+interface Work {
+  row: StandupSummaryRow;
+  requestedById: string;
+  place: SummaryPlace;
+  spent: AiTokens;
+}
+
+/**
+ * Worker side of the standup summary (UL-407). The row decides, not the job:
+ *
+ * - Only a PENDING row with the token of the job is worked on, so a late or repeated job writes
+ *   nothing. `started_at` is the claim: a job that finds it set follows a run that died, whose call
+ *   may have been paid for, and ends the start as failed.
+ * - The answers are read right before each model is asked, and then the rights of who pressed, the
+ *   token and the switch `ai.enabled`. They are compared again when the result is stored.
+ * - While the provider gate is closed, or nobody knows the switch, the job sleeps without spending an
+ *   attempt, until the last moment a start may begin: `ai.queue_timeout`. Once a model was called, the
+ *   same spends the attempt.
+ * - The last failure is always stored. A dead worker's start counts as failed after its time.
+ * - No text of an answer, and nothing the model said, goes to the log, the job or an error.
+ */
+@Processor(QUEUES.standupSummarize, { concurrency: 2 })
+export class StandupSummarizeProcessor extends QueueProcessor {
+  constructor(
+    private readonly repository: StandupSummaryRepository,
+    private readonly access: AccessService,
+    private readonly chain: AiModelChain,
+    private readonly gate: ProviderGate,
+    private readonly settings: SettingsService,
+    private readonly realtime: RealtimePublisher,
+  ) {
+    super();
+  }
+
+  async process(job: Job<StandupSummaryJob>, token?: string): Promise<StandupSummarizeResult> {
+    const { runId, runToken } = job.data;
+    const row = await this.repository.find(runId);
+    if (row?.status !== 'PENDING' || row.runToken !== runToken) {
+      return 'SKIPPED';
+    }
+    const channelId = row.run.threadRoot?.channelId;
+    const spent = { model: null, tokensIn: row.tokensIn, tokensOut: row.tokensOut };
+    if (channelId === undefined || row.requestedById === null) {
+      return this.fail(row, channelId, 'ai.generation_failed', spent);
+    }
+    const { projectId, project } = row.run.config;
+    const work: Work = {
+      row,
+      requestedById: row.requestedById,
+      place: { workspaceId: project.workspaceId, projectId, channelId },
+      spent,
+    };
+    try {
+      return await this.run(job, token, work);
+    } catch (error) {
+      if (error instanceof DelayedError || !isLastAttempt(job)) throw error;
+      const why = error instanceof Error ? error.name : 'unknown';
+      this.logger.warn(`Standup summary of ${runId}: its last attempt failed (${why})`);
+      return this.fail(row, channelId, 'ai.generation_failed', work.spent);
+    }
+  }
+
+  private async run(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    work: Work,
+  ): Promise<StandupSummarizeResult> {
+    const { row, place } = work;
+    if (row.startedAt !== null) {
+      return this.fail(row, place.channelId, 'ai.generation_failed', work.spent);
+    }
+    const aiSwitch = await aiSwitchState(this.settings);
+    if (aiSwitch === 'off') return this.fail(row, place.channelId, 'ai.disabled', work.spent);
+    if (Date.now() > lastStartOf(row)) {
+      return this.fail(row, place.channelId, 'ai.queue_timeout', work.spent);
+    }
+    if (aiSwitch === 'unknown') return this.sleep(job, token, row, SETTINGS_WAIT_MS);
+    // Asked before the claim: a job that cannot run now reads no answers.
+    const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_KIND_PRIORITY.STANDUP);
+    if (!gate.allowed) return this.sleep(job, token, row, gate.retryInMs);
+
+    const startedAt = new Date();
+    if (!(await this.repository.claim(row, startedAt))) return 'SKIPPED';
+    return this.generate(job, token, work, startedAt);
+  }
+
+  /** Puts the job off without spending an attempt, no longer than its start may wait. */
+  private async sleep(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    row: StandupSummaryRow,
+    waitMs: number,
+  ): Promise<never> {
+    const wakeAt = Date.now() + waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
+    await job.moveToDelayed(Math.min(wakeAt, lastStartOf(row) + 1), token);
+    throw new DelayedError();
+  }
+
+  private async generate(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    work: Work,
+    startedAt: Date,
+  ): Promise<StandupSummarizeResult> {
+    const { row, place } = work;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, AI_GENERATION_TIMEOUT_MS);
+    const before = work.spent;
+    let answers: SummaryAnswer[] = [];
+    let prompt: StandupSummaryPrompt | undefined;
+    // Remembered here: the model chain may wrap the error, which then says nothing by its class.
+    let stopped = null as 'off' | 'unknown' | null;
+    // A model of the chain was let through: what follows may be a failure after a paid call.
+    let sent = false;
+    const prepare = async () => {
+      answers = await this.repository.listAnswers(row.runId);
+      prompt = buildStandupSummaryPrompt(answers);
+      if (!(await maySummarize(this.access, work.requestedById, place))) {
+        throw new AiAccessLostError();
+      }
+      if (!(await this.repository.isRunning(row, startedAt))) throw new AiRunLostError();
+      if (prompt.used.length === 0) throw new NoAnswersError();
+      // From memory and last: nothing waits between it and the send.
+      const now = aiSwitchNow(this.settings);
+      if (now === 'on') {
+        sent = true;
+        return;
+      }
+      stopped = now;
+      throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
+    };
+    try {
+      const { data, ...usage } = await this.chain.chat({
+        messages: () => prompt?.messages ?? [],
+        schema: standupSummaryAnswerSchema,
+        schemaName: 'standup_summary',
+        priority: AI_KIND_PRIORITY.STANDUP,
+        askedAt: row.requestedAt,
+        deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
+        maxOutputTokens: AI_KIND_OUTPUT_TOKENS.STANDUP,
+        signal,
+        beforeSend: () => untilAborted(signal, prepare()),
+      });
+      work.spent = added(before, usage);
+      if (signal.aborted) {
+        return await this.fail(row, place.channelId, 'ai.provider_timeout', work.spent);
+      }
+      const sections = prompt ? checkedSections(data, prompt) : null;
+      if (!prompt || !sections) {
+        return await this.fail(row, place.channelId, 'ai.generation_failed', work.spent);
+      }
+      return await this.store(work, sections, sourcesOf(answers, prompt));
+    } catch (error) {
+      // After the answer the tokens are counted already, and the error knows nothing of them.
+      const answered = work.spent !== before;
+      if (!answered) work.spent = added(before, spentTokens(error));
+      return await this.failed(job, token, work, {
+        error,
+        stopped,
+        sent,
+        answered,
+        timedOut: signal.aborted,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async store(
+    { row, place, spent }: Work,
+    sections: NonNullable<ReturnType<typeof checkedSections>>,
+    sources: StandupSummaryRow['sources'],
+  ): Promise<StandupSummarizeResult> {
+    const outcome = await this.repository.store(
+      row,
+      place.channelId,
+      { sections, sources, at: new Date() },
+      spent,
+    );
+    if (outcome === 'lost') return 'SKIPPED';
+    // An answer changed during the call: its old words must not come back.
+    const status = outcome === 'stored' ? 'READY' : 'NONE';
+    await this.announce(row, place.channelId, status);
+    return status;
+  }
+
+  private async failed(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    work: Work,
+    how: {
+      error: unknown;
+      stopped: 'off' | 'unknown' | null;
+      sent: boolean;
+      answered: boolean;
+      timedOut: boolean;
+    },
+  ): Promise<StandupSummarizeResult> {
+    const { row, place, spent } = work;
+    const { channelId } = place;
+    const cause = rootOf(how.error);
+    if (how.timedOut) return this.fail(row, channelId, 'ai.provider_timeout', spent);
+    if (cause instanceof AiRunLostError) {
+      return 'SKIPPED';
+    }
+    if (cause instanceof NoAnswersError) {
+      const dropped = await this.repository.drop(row);
+      if (dropped) await this.announce(row, channelId, 'NONE');
+      return dropped ? 'NONE' : 'SKIPPED';
+    }
+    if (how.stopped === 'off') return this.fail(row, channelId, 'ai.disabled', spent);
+    // Free only when this run has cost nothing: going back after a paid call could pay for it without
+    // end. The tokens do not tell, as an answer without `usage` counts none.
+    const paid = how.error instanceof AiTokensSpentError ? how.error : null;
+    const busy = cause instanceof ProviderGateBusyError ? cause : null;
+    const unknown = how.stopped === 'unknown';
+    const waitMs = busy && !paid ? busy.retryInMs : unknown && !how.sent ? SETTINGS_WAIT_MS : null;
+    const failure: AiFailure = how.answered
+      ? { code: 'ai.generation_failed', retryable: false }
+      : busy || unknown
+        ? // The attempt is spent, and a bad answer is not bought twice.
+          { code: 'ai.generation_failed', retryable: paid?.final !== true }
+        : classifyAiFailure(how.error);
+    if (waitMs === null && (!failure.retryable || isLastAttempt(job))) {
+      return this.fail(row, channelId, failure.code, spent);
+    }
+    if (!(await this.repository.putBack(row, spent))) {
+      return 'SKIPPED';
+    }
+    if (waitMs !== null) return this.sleep(job, token, row, waitMs);
+    // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
+    throw new Error(`Standup summary of ${row.runId} failed (${failure.code}), retrying`);
+  }
+
+  private async fail(
+    row: StandupSummaryRow,
+    channelId: string | undefined,
+    code: AiRequestErrorCode,
+    spent: AiTokens,
+  ): Promise<StandupSummarizeResult> {
+    const moved = await this.repository.fail(row, code, spent);
+    if (!moved) return 'SKIPPED';
+    this.logger.warn(`Standup summary of ${row.runId} failed: ${code}`);
+    if (channelId !== undefined) await this.announce(row, channelId, 'ERROR');
+    return 'ERROR';
+  }
+
+  /** To the people who read the thread now; a support session reads no summary. */
+  private announce(
+    { run }: StandupSummaryRow,
+    channelId: string,
+    status: StandupSummaryStatus,
+  ): Promise<void> {
+    return this.realtime.publishToPeople({ channelId }, STANDUP_SUMMARY_EVENT, {
+      projectId: run.config.projectId,
+      localDate: run.localDate,
+      status,
+    });
+  }
+}
+
+/** The tokens of a run and of the attempts before it. */
+const added = (before: AiTokens, { model, tokensIn, tokensOut }: AiTokens): AiTokens => ({
+  model,
+  tokensIn: before.tokensIn + tokensIn,
+  tokensOut: before.tokensOut + tokensOut,
+});
+
+const lastStartOf = ({ requestedAt }: StandupSummaryRow) =>
+  requestedAt.getTime() + STANDUP_SUMMARY_LAST_START_MS;
+
+function isLastAttempt(job: Job): boolean {
+  return job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+}
+
+/** Every answer of the day, those that did not fit without a number. */
+function sourcesOf(
+  answers: readonly SummaryAnswer[],
+  { byNumber }: StandupSummaryPrompt,
+): StandupSummaryRow['sources'] {
+  const numbers = new Map([...byNumber].map(([n, { id }]) => [id, n]));
+  return answers.map(({ messageId, version }) => ({
+    messageId,
+    messageVersion: version,
+    n: numbers.get(messageId) ?? null,
+  }));
+}

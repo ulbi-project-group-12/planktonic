@@ -7,6 +7,7 @@ import { ReactionEmoji } from './reaction.js';
 import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
+import { StandupLocalDate, StandupSummaryStatus } from './standup.js';
 import { BoardPositionSchema, TaskKeySchema } from './task.js';
 import { ThreadReplyResponse } from './thread.js';
 import { ProjectKey } from './project.js';
@@ -738,6 +739,23 @@ export const AiDeltaEvent = z.object({
 export type AiDeltaEvent = z.infer<typeof AiDeltaEvent>;
 
 /**
+ * `standup:summary`: the AI summary of a standup day changed state (UL-407). Sent after the state is
+ * stored to the people who read the day's thread right now, never to a support session. It carries no
+ * text: the client reads `GET …/standup/runs/:localDate/summary`, which checks access and the sources.
+ * An edited or deleted answer removes the summary without this event: read it again on
+ * `thread:reply:updated` and `thread:reply:deleted` of the day's thread.
+ */
+export const STANDUP_SUMMARY_EVENT = 'standup:summary';
+
+export const StandupSummaryEvent = z.object({
+  projectId: z.uuid(),
+  localDate: StandupLocalDate,
+  status: StandupSummaryStatus,
+});
+
+export type StandupSummaryEvent = z.infer<typeof StandupSummaryEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -773,6 +791,7 @@ export interface ServerToClientEvents {
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
+  [STANDUP_SUMMARY_EVENT]: (event: StandupSummaryEvent) => void;
   [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
   [NOTIFICATION_READ_EVENT]: (event: NotificationReadEvent) => void;
 }
@@ -816,6 +835,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [WORKSPACE_CHANGED_EVENT]: WorkspaceChangedEvent,
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
+  [STANDUP_SUMMARY_EVENT]: StandupSummaryEvent,
   [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
   [NOTIFICATION_READ_EVENT]: NotificationReadEvent,
 } as const satisfies {
