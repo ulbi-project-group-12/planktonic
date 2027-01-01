@@ -75,18 +75,36 @@ describe('TelegramSender (UL-356)', () => {
       Promise.resolve({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked' }),
     );
     await expect(send()).resolves.toEqual({
-      kind: 'refused',
+      kind: 'gone',
       reason: expect.stringContaining('403') as string,
     });
   });
 
   it.each([
-    [400, 'refused'],
-    [429, 'refused'],
-    [500, 'unknown'],
-    [502, 'unknown'],
-  ])('takes the answer %i as %s', async (error_code, kind) => {
-    const { send } = setup(() => Promise.resolve({ ok: false, error_code, description: 'No' }));
+    [{ retry_after: 37 }, 37_000],
+    [{ retry_after: 3_600 }, 3_600_000],
+    // No longer than an hour at a time: the next call learns the rest.
+    [{ retry_after: 86_400 }, 3_600_000],
+    // Telegram always names one; without it, or with one that is no wait, a short pause.
+    [{ retry_after: 0 }, 5_000],
+    [undefined, 5_000],
+  ])('a 429 with %o is a pause of %i ms', async (parameters, ms) => {
+    const { send } = setup(() =>
+      Promise.resolve({ ok: false, error_code: 429, description: 'Too Many Requests', parameters }),
+    );
+    await expect(send()).resolves.toMatchObject({ kind: 'paused', ms });
+  });
+
+  it.each([
+    [400, 'Bad Request: message is too long', 'rejected'],
+    [400, 'Bad Request: chat not found', 'gone'],
+    [401, 'Unauthorized', 'refused'],
+    [403, 'Forbidden: user is deactivated', 'gone'],
+    [404, 'Not Found', 'refused'],
+    [500, 'Internal Server Error', 'unknown'],
+    [502, 'Bad Gateway', 'unknown'],
+  ])('takes the answer %i %s as %s', async (error_code, description, kind) => {
+    const { send } = setup(() => Promise.resolve({ ok: false, error_code, description }));
     await expect(send()).resolves.toMatchObject({ kind });
   });
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import type { NotificationDeliveryState } from '../../../generated/prisma/enums.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { findMentionNames } from '../../messages/mention-names.repository.js';
 import type { DeliveryPlan } from '../quiet-time.js';
@@ -197,10 +198,17 @@ export class NotificationDeliveryRepository {
    * answer, and now the outcome is known.
    */
   async sent(notificationId: string): Promise<void> {
-    await this.prisma.$executeRaw`
-      UPDATE notification_deliveries SET state = 'SENT', skip_reason = NULL, updated_at = now()
-      WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM'
-        AND (state = 'SENDING' OR (state = 'FAILED' AND skip_reason = ${UNKNOWN_OUTCOME}))`;
+    await this.answered(notificationId, 'SENT', null);
+  }
+
+  /** The chat is closed to the bot (UL-357): nobody there to send it to. */
+  async blocked(notificationId: string): Promise<void> {
+    await this.answered(notificationId, 'SKIPPED', 'blocked');
+  }
+
+  /** Telegram refuses this very message, whenever it comes (UL-357). */
+  async rejected(notificationId: string): Promise<void> {
+    await this.answered(notificationId, 'FAILED', 'rejected');
   }
 
   /**
@@ -209,10 +217,36 @@ export class NotificationDeliveryRepository {
    * PENDING alone, so until then no other call of it can have started.
    */
   async putBack(notificationId: string): Promise<void> {
+    await this.answered(notificationId, 'PENDING', null);
+  }
+
+  /** What Telegram's answer makes of the row whose call it answers. */
+  private async answered(
+    notificationId: string,
+    state: NotificationDeliveryState,
+    reason: SkipReason | FailReason | null,
+  ): Promise<void> {
     await this.prisma.$executeRaw`
-      UPDATE notification_deliveries SET state = 'PENDING', skip_reason = NULL, updated_at = now()
+      UPDATE notification_deliveries
+      SET state = ${state}::notification_delivery_state, skip_reason = ${reason}::text, updated_at = now()
       WHERE notification_id = ${notificationId}::uuid AND channel = 'TELEGRAM'
         AND (state = 'SENDING' OR (state = 'FAILED' AND skip_reason = ${UNKNOWN_OUTCOME}))`;
+  }
+
+  /** How many due messages to the person are older than this one: its place in their chat (UL-357). */
+  async countAhead(
+    notificationId: string,
+    userId: string,
+    sendAfter: Date,
+    now: Date,
+  ): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<{ ahead: number }[]>`
+      SELECT count(*)::int AS ahead FROM notification_deliveries
+      WHERE user_id = ${userId}::uuid AND channel = 'TELEGRAM' AND state = 'PENDING'
+        AND send_after <= ${now.toISOString()}::timestamptz
+        AND (send_after, notification_id)
+          < (${sendAfter.toISOString()}::timestamptz, ${notificationId}::uuid)`;
+    return row?.ahead ?? 0;
   }
 
   /** Ends a claimed delivery. False when it was not in SENDING any more. */

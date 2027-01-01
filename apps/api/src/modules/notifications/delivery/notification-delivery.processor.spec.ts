@@ -42,6 +42,8 @@ const stored = {
   },
 };
 
+const lost: OverdueDelivery = { notificationId: ID, sendAfter: new Date(0) };
+
 function setup({
   row = stored,
   state = 'PENDING',
@@ -51,6 +53,7 @@ function setup({
   created = true,
   held = true,
   jobDelay = 0,
+  ranAt,
   latest = row?.user,
 }: {
   row?: typeof stored | null;
@@ -62,6 +65,8 @@ function setup({
   created?: boolean;
   held?: boolean;
   jobDelay?: number;
+  /** When the last run of the job began. */
+  ranAt?: number;
   /** The settings as they are after the job was added. */
   latest?: QuietSettings;
 } = {}) {
@@ -72,7 +77,7 @@ function setup({
     ),
     findQuietSettings: vi.fn().mockResolvedValue(latest),
     moveHeld: vi.fn((_user: string, from: Date) =>
-      Promise.resolve([{ notificationId: ID, sendAfter: from, held }]),
+      Promise.resolve([{ notificationId: ID, sendAfter: held ? from : lost.sendAfter, held }]),
     ),
     failInterrupted: vi.fn().mockResolvedValue(0),
     giveUpOld: vi.fn().mockResolvedValue(0),
@@ -95,6 +100,7 @@ function setup({
     getJobState: vi.fn().mockResolvedValue(jobState),
     getJob: vi.fn().mockResolvedValue({
       delay: jobDelay,
+      processedOn: ranAt,
       changeDelay,
       isDelayed: () => Promise.resolve(jobState === 'delayed'),
     }),
@@ -315,8 +321,6 @@ describe('a reschedule left to a job of its own (UL-358)', () => {
 });
 
 describe('the sweep of deliveries (UL-356)', () => {
-  const lost: OverdueDelivery = { notificationId: ID, sendAfter: new Date(0) };
-
   it.each(['failed', 'completed', 'unknown'])(
     'queues a row again whose job is %s',
     async (state) => {
@@ -336,9 +340,11 @@ describe('the sweep of deliveries (UL-356)', () => {
   );
 
   it.each([
-    ['sleeps until an older end of quiet time', LONGEST_BACKOFF_MS + 1, true],
-    ['waits between two tries', LONGEST_BACKOFF_MS, false],
-  ])('a due row whose job %s (UL-358)', async (_name, jobDelay, woken) => {
+    ['sleeps until an older end of quiet time', LONGEST_BACKOFF_MS + 1, undefined, true],
+    ['was put to sleep before the row was due', LONGEST_BACKOFF_MS + 1, -1, true],
+    ['waits between two tries', LONGEST_BACKOFF_MS, 1, false],
+    ['waits for its place in the chat', LONGEST_BACKOFF_MS + 1, 1, false],
+  ])('a due row whose job %s (UL-358, UL-357)', async (_name, jobDelay, ran, woken) => {
     // The same rule for the sweep and for changed settings.
     for (const name of ['sweep', 'reschedule']) {
       const { calls, changeDelay, run } = setup({
@@ -346,6 +352,7 @@ describe('the sweep of deliveries (UL-356)', () => {
         jobState: 'delayed',
         held: false,
         jobDelay,
+        ...(ran !== undefined && { ranAt: lost.sendAfter.getTime() + ran }),
       });
       await run(name);
       expect(changeDelay.mock.calls).toEqual(woken ? [[0]] : []);

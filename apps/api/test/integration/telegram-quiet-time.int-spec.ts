@@ -23,12 +23,15 @@ import {
 import { NotificationDeliveryProcessor } from '../../src/modules/notifications/delivery/notification-delivery.processor.js';
 import { NotificationDeliveryRepository } from '../../src/modules/notifications/delivery/notification-delivery.repository.js';
 import { TelegramMessageService } from '../../src/modules/notifications/delivery/telegram-message.service.js';
+import type { TelegramPace } from '../../src/modules/notifications/delivery/telegram-pace.js';
 import {
   TelegramSendProcessor,
   type TelegramSendResult,
 } from '../../src/modules/notifications/delivery/telegram-send.processor.js';
 import { DndRepository } from '../../src/modules/notifications/dnd.repository.js';
 import { WorkHoursRepository } from '../../src/modules/notifications/work-hours.repository.js';
+import { TelegramLinkRepository } from '../../src/modules/telegram/telegram-link.repository.js';
+import { TelegramLinkService } from '../../src/modules/telegram/telegram-link.service.js';
 import { TelegramSender } from '../../src/modules/telegram/telegram-sender.js';
 import { UsersRepository } from '../../src/modules/users/users.repository.js';
 import { waitingOn } from './support/locks.js';
@@ -112,7 +115,13 @@ function worker() {
     {} as Queue,
     sends,
   );
-  const send = new TelegramSendProcessor(deliveries, messages, sender, schedules);
+  // The pace is the matter of telegram-pace.int-spec.ts: here every call has its turn.
+  const pace = {
+    take: () => Promise.resolve({ kind: 'free' }),
+    began: () => undefined,
+  } as unknown as TelegramPace;
+  const links = new TelegramLinkService(new TelegramLinkRepository(prisma));
+  const send = new TelegramSendProcessor(deliveries, messages, sender, schedules, pace, links);
 
   /** Runs the next job that is due as BullMQ would. Undefined when none is. */
   const runNext = async (): Promise<TelegramSendResult | 'asleep' | 'failed' | undefined> => {
@@ -552,8 +561,7 @@ describe('settings that change while a message waits (UL-358)', () => {
     await relay();
 
     wait(30 * HOUR);
-    answer = () =>
-      Promise.resolve({ ok: false, error_code: 429, description: 'Too Many Requests' });
+    answer = () => Promise.resolve({ ok: false, error_code: 401, description: 'Unauthorized' });
     await expect(runNext()).resolves.toBe('failed');
     await dnd(FRIDAY + 60 * HOUR);
     await relay();
@@ -712,8 +720,7 @@ describe('settings that change while a message waits (UL-358)', () => {
     await deliver(held);
     await deliver(sent);
     await expect(runNext()).resolves.toBe('sent');
-    answer = () =>
-      Promise.resolve({ ok: false, error_code: 429, description: 'Too Many Requests' });
+    answer = () => Promise.resolve({ ok: false, error_code: 401, description: 'Unauthorized' });
     await deliver(refused);
     await expect(runNext()).resolves.toBe('failed');
 

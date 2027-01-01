@@ -53,9 +53,9 @@ export class TelegramLinkService {
 
   /**
    * `/stop` or a blocked bot: unlinks the chat's user, if any. `linkedBefore` keeps a link made
-   * after that moment (a late blocked-bot update).
+   * after that moment (a late blocked-bot update, or a send that was refused).
    */
-  async unlinkChat(chatId: number, linkedBefore?: Date): Promise<boolean> {
+  async unlinkChat(chatId: number | bigint, linkedBefore?: Date): Promise<boolean> {
     return this.links.unlinkChat(BigInt(chatId), linkedBefore);
   }
 
