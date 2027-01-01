@@ -6,6 +6,7 @@ const threadMessageSelect = {
   id: true,
   body: true,
   forwardedBody: true,
+  forwardedChannelId: true,
   author: { select: { id: true, name: true } },
 } as const;
 
@@ -19,7 +20,7 @@ const citedInProject = {
 export interface ThreadMessage {
   id: string;
   body: string;
-  /** The text of a forwarded message, as everyone who reads the thread sees it. */
+  /** The text of a forwarded message; null by the rule of `findSourceMessages`. */
   forwardedBody: string | null;
   author: { id: string; name: string };
 }
@@ -49,7 +50,7 @@ export class AiSourcesRepository {
 
   /**
    * The live root of a thread and its newest `take` live replies, newest first; null without a
-   * live root.
+   * live root. A forwarded text follows the rule of `findSourceMessages`.
    */
   async findThread(
     channelId: string,
@@ -67,7 +68,17 @@ export class AiSourcesRepository {
       take,
       select: threadMessageSelect,
     });
-    return { root, newestReplies };
+    const open = await indexedSources(
+      this.prisma,
+      { channels: { some: { id: channelId } } },
+      [root, ...newestReplies].flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
+    );
+    const readable = ({ forwardedChannelId, forwardedBody, ...message }: typeof root) => ({
+      ...message,
+      forwardedBody:
+        forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
+    });
+    return { root: readable(root), newestReplies: newestReplies.map(readable) };
   }
 
   /**

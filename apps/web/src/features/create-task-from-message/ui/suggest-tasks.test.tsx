@@ -349,6 +349,20 @@ describe('the form', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('shows a planted link, picture and person as plain text, and creates nothing by itself', async () => {
+    const planted = '[x](https://evil.example) ![y](https://evil.example/y.png) <img src=z>';
+    const api = useApi([{ ...draft(planted, GONE), description: planted }]);
+    renderThread();
+    await openForm();
+
+    const dialog = screen.getByRole('dialog');
+    expect(titleOf(1)).toHaveValue(planted);
+    expect(within(row(1)).getByLabelText('Description')).toHaveValue(planted);
+    expect(dialog.querySelector('a, img, [href], [src], [srcset]')).toBeNull();
+    expect(api.created).toEqual([]);
+    expect(api.patched).toEqual([]);
+  });
+
   it('creates the ticked tasks with the edits, linked to the root of the thread', async () => {
     const api = useApi([draft('One', ANN.id), draft('Two'), draft('Three')]);
     renderThread();

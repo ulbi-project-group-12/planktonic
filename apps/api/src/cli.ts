@@ -7,8 +7,9 @@
 // Arguments are parsed before Nest starts, so a usage error never touches the database. Then the
 // Nest application context (no HTTP, CliModule) runs the command and closes. docs/platform-admin.md
 // is the operator's guide.
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { loadAndJudge } from './cli/ai-eval/ai-eval-target.js';
+import { loadAiEvalEnv, loadAndJudge } from './cli/ai-eval/ai-eval-target.js';
 import { AiIndexCommandService } from './cli/ai-index/ai-index-command.service.js';
 import { CliUsageError, parseCliArgs, USAGE } from './cli/cli-args.js';
 import { cliActor } from './cli/cli-actor.js';
@@ -38,6 +39,13 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 
   if (command.kind === 'ai.eval') return runAiEval(command);
+  if (command.kind === 'ai.attacks') {
+    // No Nest application: it has a model and nothing else, so neither a database nor Redis.
+    loadAiEvalEnv();
+    Logger.overrideLogger(['error']);
+    const { attackedModel, runAiAttacks } = await import('./cli/ai-attacks/ai-attacks.js');
+    return runAiAttacks(attackedModel(process.env), output);
+  }
 
   // abortOnError: false makes a startup failure (an invalid environment included) reject here
   // instead of Nest calling process.exit. Only warnings and errors are logged: stdout is the

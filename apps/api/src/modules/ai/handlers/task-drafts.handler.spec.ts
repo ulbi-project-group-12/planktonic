@@ -71,7 +71,10 @@ function setup({
   };
   const chat = vi
     .fn<(request: AiChainRequest<TaskDraftsAnswer>) => ReturnType<AiModelChain['chat']>>()
-    .mockResolvedValue({ data: answer, model: 'stub', tokensIn: 10, tokensOut: 5 });
+    .mockImplementation(async (request) => {
+      await request.beforeSend();
+      return { data: answer, model: 'stub', tokensIn: 10, tokensOut: 5 };
+    });
   const handler = new TaskDraftsHandler(
     sources as unknown as AiSourcesRepository,
     { chat } as unknown as AiModelChain,
@@ -361,12 +364,40 @@ describe('TaskDraftsHandler: the answer', () => {
   });
 
   it('asks for access again right before the call goes out', async () => {
-    const { run, chat, confirmAccess } = setup();
+    const { run, confirmAccess, sources } = setup();
     await run();
-    expect(confirmAccess).not.toHaveBeenCalled();
+    expect(confirmAccess).toHaveBeenCalledOnce();
+    expect(confirmAccess.mock.invocationCallOrder[0]!).toBeGreaterThan(
+      sources.findThread.mock.invocationCallOrder[0]!,
+    );
 
     confirmAccess.mockRejectedValue(new Error('lost'));
-    await expect(chat.mock.calls[0]![0].beforeSend()).rejects.toThrow('lost');
+    await expect(run()).rejects.toThrow('lost');
+  });
+
+  it('reads the thread and the people anew for each model it asks', async () => {
+    const { run, chat, sources } = setup({ answer: { summary: 's', tasks: [task()] } });
+    const sent: string[] = [];
+    chat.mockImplementation(async ({ beforeSend, messages }) => {
+      for (let model = 0; model < 2; model += 1) {
+        await beforeSend();
+        sent.push((typeof messages === 'function' ? messages() : messages)[1]!.content);
+      }
+      const data = { summary: 's', tasks: [task({ assigneeId: BORIS.id })] };
+      return { data, model: 'stub', tokensIn: 10, tokensOut: 5 };
+    });
+    sources.findThread
+      .mockResolvedValueOnce({ root: message(0, 'Old words'), newestReplies: [] })
+      .mockResolvedValueOnce({ root: message(0, 'New words'), newestReplies: [] });
+    sources.listProjectMembers.mockResolvedValueOnce([ANNA]);
+
+    const { result } = await run();
+
+    expect(sent[0]).toContain('Old words');
+    expect(sent[1]).toContain('New words');
+    expect(sent[1]).not.toContain('Old words');
+    // Offered by the second prompt only, which is the one that was answered.
+    expect(result.taskDrafts?.[0]?.assigneeId).toBe(BORIS.id);
   });
 
   it('keeps the tokens of the call when the work after it fails', async () => {
@@ -383,7 +414,10 @@ describe('TaskDraftsHandler: the answer', () => {
     const { run, chat, sources } = setup();
     const answer = { summary: '', tasks: [] };
     const usage = { model: 'stub', tokensIn: 10, tokensOut: 5, unmetered: true };
-    chat.mockResolvedValue({ data: answer, ...usage });
+    chat.mockImplementation(async ({ beforeSend }) => {
+      await beforeSend();
+      return { data: answer, ...usage };
+    });
     await expect(run()).resolves.toMatchObject(usage);
 
     sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockRejectedValueOnce(new Error('db'));
@@ -398,7 +432,7 @@ describe('TaskDraftsHandler: the answer', () => {
     const reading = before.run();
     before.controller.abort('timed_out');
     await expect(reading).rejects.toThrow('aborted');
-    expect(before.chat).not.toHaveBeenCalled();
+    expect(before.confirmAccess).not.toHaveBeenCalled();
 
     const after = setup();
     after.sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockImplementationOnce(() => {
@@ -411,12 +445,14 @@ describe('TaskDraftsHandler: the answer', () => {
     });
   });
 
-  it('calls no model for a thread that is gone or a request without one', async () => {
-    const { run, chat, sources } = setup();
+  it('sends nothing for a thread that is gone or a request without one', async () => {
+    const { run, chat, sources, prompt } = setup();
     await expect(run({ ...request, projectId: null })).rejects.toThrow(/need a thread/);
-    sources.findThread.mockResolvedValue(null);
-    await expect(run()).rejects.toThrow(/thread is gone/);
     expect(chat).not.toHaveBeenCalled();
+    sources.findThread.mockResolvedValue(null);
+    // `beforeSend` throws, which stops the call.
+    await expect(run()).rejects.toThrow(/thread is gone/);
+    expect(prompt).toThrow();
   });
 });
 

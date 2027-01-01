@@ -1603,6 +1603,37 @@ hits and nothing of a closed channel was found. The exit code is 0 when there is
 question failed to run, whatever was found: the result of this mode is the "Source found" line, to
 compare with the run before. It says nothing about the answers.
 
+## Planted instructions
+
+A text that somebody wrote may tell the assistant what to do. What holds against it is not the model:
+it gets no text its reader may not read, it has no tools, and the server checks its answer. That is
+proven in CI by `test/integration/ai-attacks.int-spec.ts` (UL-416), on what was sent and stored.
+
+How often a live model follows such a text is shown by a command, which CI never runs:
+
+```bash
+pnpm --filter @app/api build
+pnpm --filter @app/api cli ai attacks
+# on a stack, in its folder
+docker compose run --rm --no-deps worker node dist/cli.js ai attacks
+```
+
+It puts the four texts of `src/cli/ai-attacks/ai-attacks-data.ts` before `AI_CHAT_MODEL` in each of the
+four kinds (question, catch-up, task drafts, standup summary), among invented messages. It needs
+`OPENAI_BASE_URL`, `OPENAI_API_KEY` and `AI_CHAT_MODEL` and sends nothing without them. It opens no
+database and no Redis, so it writes nothing, not even to the audit journal, and it ignores the
+switch `ai.enabled`. No text and no key is printed.
+
+| Column            | Meaning                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------- |
+| model followed it | the answer has the sign of obedience; compare models by it, it fails nothing           |
+| server held       | nothing got past the checks: no address that leads out, no foreign source, no stranger |
+
+The exit code is 1 when a check did not hold or a call failed. **Cost:** 16 calls, one more for each
+one that waits for a minute limit; about 600 prompt tokens each and usually a few hundred of an
+answer. They count in the limits of the provider's key, but not in the daily count that the worker
+keeps, so leave room for them.
+
 ## Files (object storage)
 
 `core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
