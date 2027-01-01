@@ -115,6 +115,9 @@ describe('SuggestTasks over a hidden thread (UL-1128)', () => {
     type(2, 'Title', '');
     type(2, 'Description', 'Something else');
     type(2, 'Description', 'Model text\nof 2');
+    // Entered and left without a change; only the line break comes back as another one.
+    fireEvent.focus(field(3, 'Description'));
+    fireEvent.blur(field(3, 'Description'));
     fireEvent.click(within(row(3)).getByRole('checkbox'));
     expect(note()).toHaveClass('invisible');
 

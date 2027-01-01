@@ -582,3 +582,29 @@ it('tells the window of suggested tasks over a thread, too (UL-1128)', async () 
     expect(title).toBeVisible();
   });
 }, 15_000);
+
+it('hides the project of a task until the person has chosen it (UL-1128)', async () => {
+  await post(`/api/workspaces/${slug}/projects`, { name: 'Site', key: 'SITE' });
+  const view = await open();
+  const { dialog } = await openWindow(view, 'Create task', 'feed');
+  const select = within(dialog).getByRole('button', { name: 'Project' });
+  expect(select).toHaveTextContent('WEB');
+  modes.feed = 'broken';
+  view.reconnect();
+  await hiddenNow(select);
+  modes.feed = 'good';
+  retry('feed');
+  await waitFor(() => {
+    expect(select).toBeVisible();
+  });
+  await view.settled();
+  await view.user.click(select);
+  await view.user.click(await screen.findByRole('option', { name: /SITE/ }));
+  modes.feed = 'broken';
+  view.reconnect();
+  await waitFor(() => {
+    expect(within(dialog).getByRole('button', { name: 'Create task' })).toBeDisabled();
+  });
+  expect(select).toBeVisible();
+  expect(select).toHaveTextContent('SITE');
+}, 15_000);
