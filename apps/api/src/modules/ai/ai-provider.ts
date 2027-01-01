@@ -34,6 +34,9 @@ import {
   ProviderGateBusyError,
 } from './provider-gate.js';
 
+/** What a call needs of its gate. */
+export type AiCallGate = Pick<ProviderGate, 'acquire' | 'settle' | 'throttled' | 'succeeded'>;
+
 /**
  * Output cap of one answer when the call names none. Free OpenRouter models spend `max_tokens`
  * on reasoning first (lead's test, 2026-12-09): about 3000 leaves room for the JSON itself.
@@ -131,7 +134,7 @@ export class AiProvider {
 
   constructor(
     config: AiProviderConfig | null,
-    private readonly gate: ProviderGate,
+    private readonly gate: AiCallGate,
     readonly gateKey: string = AI_CHAT_GATE_KEY,
   ) {
     this.defaultModel = config?.defaultModel ?? null;
@@ -259,12 +262,13 @@ export class AiProvider {
     const choice = firstChoice(completion);
     const cutOff = field(choice, 'finish_reason') === 'length';
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
+    const content = textOf(field(field(choice, 'message'), 'content'));
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
-      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues);
+      const isProse = problem === 'truncated' && !beginsLikeJson(content);
+      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues, isProse);
     };
 
-    const content = textOf(field(field(choice, 'message'), 'content'));
     if (content.trim() === '') {
       throw reject(cutOff ? 'truncated' : 'empty');
     }
@@ -373,6 +377,21 @@ function withoutCodeFence(content: string): string {
   const info = trimmed.slice(3, firstLineEnd).trim().toLowerCase();
   if (info !== '' && info !== 'json') return content;
   return trimmed.slice(firstLineEnd + 1, -3);
+}
+
+/**
+ * Whether an answer that was cut off could have become the JSON object asked for, bare or in a fence
+ * that {@link withoutCodeFence} drops: nothing was written yet, or only its beginning.
+ */
+function beginsLikeJson(content: string): boolean {
+  const text = content.trimStart();
+  if ('```'.startsWith(text)) return true;
+  if (!text.startsWith('```')) return text.startsWith('{');
+  const firstLineEnd = text.indexOf('\n');
+  if (firstLineEnd === -1) return 'json'.startsWith(text.slice(3).trim().toLowerCase());
+  const info = text.slice(3, firstLineEnd).trim().toLowerCase();
+  const body = text.slice(firstLineEnd + 1).trimStart();
+  return (info === '' || info === 'json') && (body === '' || body.startsWith('{'));
 }
 
 function durationSince(startedAt: number): string {

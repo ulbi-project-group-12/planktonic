@@ -423,7 +423,7 @@ describe('AiProvider.chat on a 429 of the model’s upstream (UL-548)', () => {
 
   it('names its own key in both refusals', async () => {
     const config = { baseURL: openaiUrl, apiKey: 'unit-key', defaultModel: 'm' };
-    const own = new AiProvider(config, gate as unknown as ProviderGate, 'chat:ws:1');
+    const own = new AiProvider(config, gate, 'chat:ws:1');
     gate.acquire.mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 5 });
     await expect(ask(own)).rejects.toMatchObject({ key: 'chat:ws:1', reason: 'minute' });
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import type { AiProviderCheckErrorCode } from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, type WsRole } from '../../generated/prisma/client.js';
@@ -14,6 +15,7 @@ const settingsSelect = {
   dailyTokenBudget: true,
   rpmLimit: true,
   version: true,
+  lastCheckedAt: true,
   lastCheckError: true,
 } satisfies Prisma.WorkspaceAiSettingsSelect;
 
@@ -22,7 +24,7 @@ export type StoredAiSettings = Prisma.WorkspaceAiSettingsGetPayload<{
   select: typeof settingsSelect;
 }>;
 
-export type NewAiSettings = Omit<StoredAiSettings, 'version' | 'lastCheckError'>;
+export type NewAiSettings = Omit<StoredAiSettings, 'version' | 'lastCheckedAt' | 'lastCheckError'>;
 
 /**
  * A failed write of the row, for the log: an error of Prisma may print what was to be written, or the
@@ -100,14 +102,14 @@ export class WorkspaceAiSettingsRepository {
   }
 
   /**
-   * What a call of `at` says about the settings `version` (UL-950): an error code, or null when it
+   * What a call of `at` says about the settings `version` (UL-950, UL-1125): an error code, or null when it
    * went well. Nothing for other settings than these, nor after a later call. `version` stays.
    */
   async noteCheck(
     workspaceId: string,
     version: string,
     at: Date,
-    error: string | null,
+    error: AiProviderCheckErrorCode | null,
   ): Promise<void> {
     await this.prisma.workspaceAiSettings.updateMany({
       where: {
@@ -116,6 +118,21 @@ export class WorkspaceAiSettingsRepository {
         OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: at } }],
       },
       data: { lastCheckedAt: at, lastCheckError: error },
+    });
+  }
+
+  /**
+   * Before a check of the stored settings, which changes none of them: the rights of a write, and
+   * `onFound` writes the audit record.
+   */
+  beforeCheck(
+    write: AiSettingsWrite,
+    onFound: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ): Promise<void> {
+    return this.locked(write, async (tx, stored) => {
+      // Removed since the page was loaded.
+      if (!stored) throw apiError(409, 'request.conflict');
+      await onFound(tx);
     });
   }
 

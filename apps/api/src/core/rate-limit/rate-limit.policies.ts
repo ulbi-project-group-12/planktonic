@@ -23,6 +23,8 @@ export interface RateLimitWindow {
  *   27 requests to GitHub.
  * - `github.pr_link`: 10 per minute; a pull request without a record makes 3 requests to GitHub,
  *   which count towards the limit of the whole installation.
+ * - `ai.provider_check`: 5 per minute and 30 per hour; each may ask the own AI provider of a workspace
+ *   and holds the request for up to 15 s (UL-1125).
  */
 export const RATE_LIMIT_POLICIES = {
   'message.send': [
@@ -44,6 +46,10 @@ export const RATE_LIMIT_POLICIES = {
   ],
   'github.connect': [{ limit: 30, windowMs: 15 * 60_000 }],
   'github.pr_link': [{ limit: 10, windowMs: 60_000 }],
+  'ai.provider_check': [
+    { limit: 5, windowMs: 60_000 },
+    { limit: 30, windowMs: 3_600_000 },
+  ],
 } as const satisfies Record<string, readonly RateLimitWindow[]>;
 
 export type RateLimitPolicy = keyof typeof RATE_LIMIT_POLICIES;

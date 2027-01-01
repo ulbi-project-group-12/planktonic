@@ -1018,6 +1018,13 @@ import type {
   WorkspaceAiSettingsSave409,
   WorkspaceAiSettingsSave503,
   WorkspaceAiSettingsSaveBody,
+  WorkspaceAiSettingsTest200,
+  WorkspaceAiSettingsTest400,
+  WorkspaceAiSettingsTest401,
+  WorkspaceAiSettingsTest403,
+  WorkspaceAiSettingsTest404,
+  WorkspaceAiSettingsTest409,
+  WorkspaceAiSettingsTest503,
   WorkspaceChangeMemberRole200,
   WorkspaceChangeMemberRole400,
   WorkspaceChangeMemberRole401,
@@ -9605,6 +9612,120 @@ export const useWorkspaceAiSettingsRemove = <
   TContext
 > => {
   return useMutation(getWorkspaceAiSettingsRemoveMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsTestUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings/test`;
+};
+
+/**
+ * Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.
+ * @summary Check the connection to the own AI provider of a workspace
+ */
+export const workspaceAiSettingsTest = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsTest200> => {
+  return apiFetch<WorkspaceAiSettingsTest200>(getWorkspaceAiSettingsTestUrl(slug), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getWorkspaceAiSettingsTestMutationKey = () => ['workspaceAiSettingsTest'] as const;
+
+export const getWorkspaceAiSettingsTestMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsTest400
+    | WorkspaceAiSettingsTest401
+    | WorkspaceAiSettingsTest403
+    | WorkspaceAiSettingsTest404
+    | WorkspaceAiSettingsTest409
+    | RateLimitedResponse
+    | WorkspaceAiSettingsTest503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+    TError,
+    WorkspaceAiSettingsTestMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+  TError,
+  WorkspaceAiSettingsTestMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsTestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+    WorkspaceAiSettingsTestMutationVariables
+  > = (props) => {
+    const { slug } = props ?? {};
+
+    return workspaceAiSettingsTest(slug, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsTestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>
+>;
+
+export type WorkspaceAiSettingsTestMutationError = ErrorType<
+  | WorkspaceAiSettingsTest400
+  | WorkspaceAiSettingsTest401
+  | WorkspaceAiSettingsTest403
+  | WorkspaceAiSettingsTest404
+  | WorkspaceAiSettingsTest409
+  | RateLimitedResponse
+  | WorkspaceAiSettingsTest503
+>;
+export type WorkspaceAiSettingsTestMutationVariables = { slug: string };
+
+/**
+ * Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.
+ * @summary Check the connection to the own AI provider of a workspace
+ */
+export const useWorkspaceAiSettingsTest = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsTest400
+    | WorkspaceAiSettingsTest401
+    | WorkspaceAiSettingsTest403
+    | WorkspaceAiSettingsTest404
+    | WorkspaceAiSettingsTest409
+    | RateLimitedResponse
+    | WorkspaceAiSettingsTest503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+      TError,
+      WorkspaceAiSettingsTestMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+  TError,
+  WorkspaceAiSettingsTestMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsTestMutationOptions(options), queryClient);
 };
 
 export const getAdminStartImpersonationUrl = () => {
