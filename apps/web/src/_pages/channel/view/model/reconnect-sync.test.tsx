@@ -25,6 +25,8 @@ import {
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import { beforeEach } from 'vitest';
+import { getNewMessagesStore } from './new-messages';
+import { threadQueryKey, useThread, useThreadCatchUp } from './thread';
 import { messagesQueryKey, subscribeToChannelMessages, useChannelMessages } from './messages';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
@@ -117,6 +119,12 @@ function StateProbe() {
   useChannelMessages(CHANNEL, AUTHOR);
   const state = useUnconfirmedState(messagesQueryKey(CHANNEL));
   return createElement('output', { 'data-testid': 'state' }, state ?? 'shown');
+}
+
+function ThreadProbe({ rootId }: { rootId: string }) {
+  useThread(CHANNEL, rootId);
+  useThreadCatchUp(CHANNEL, rootId);
+  return null;
 }
 
 function MessagesProbe() {
@@ -395,4 +403,74 @@ describe('reconnect catch-up integration (UL-186)', () => {
       unsubscribeAccess();
     },
   );
+
+  it('asks only for what a page of history missed while all is well (UL-1120)', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        asked.push(new URL(request.url).searchParams.has('afterSeq') ? 'missed' : 'whole');
+        return HttpResponse.json({ messages: [], hasMore: false });
+      }),
+    );
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(createElement(StateProbe), { queryClient });
+    // As in the app: the channel registers its catch-up before the listeners of the whole page.
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    act(() => {
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [msg(1), msg(2)], hasMore: false, offset: 0 }],
+        pageParams: [{ beforeSeq: '3', endOffset: 0 }],
+      });
+      getNewMessagesStore(queryClient, CHANNEL).setState({ seenThrough: 4n });
+    });
+    asked.length = 0;
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(asked).toEqual(['missed']);
+    expect(screen.getByTestId('state')).toHaveTextContent('shown');
+    unsubscribeAccess();
+    unsubscribe();
+  });
+
+  it('reads an open thread once while all is well (UL-1120)', async () => {
+    const root = { ...msg(1), thread: { replyCount: 1, lastReplyAt: null, recentReplierIds: [] } };
+    let asked = 0;
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages/:id/replies`, () => {
+        asked += 1;
+        const replies = [{ ...msg(2), parentId: root.id, threadSeq: 1 }];
+        return HttpResponse.json({ root, replies, hasMore: false });
+      }),
+    );
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(createElement(ThreadProbe, { rootId: root.id }), { queryClient });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(threadQueryKey(CHANNEL, root.id))).toBeDefined();
+    });
+    // The thread's catch-up is registered first, as when its page mounts with the app.
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    asked = 0;
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(asked).toBe(1);
+    unsubscribeAccess();
+  });
 });

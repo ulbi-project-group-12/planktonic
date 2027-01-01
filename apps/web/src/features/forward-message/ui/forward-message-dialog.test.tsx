@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getChannelListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { Conceal } from '@/shared/ui';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import {
   holdAnswer,
@@ -108,6 +109,29 @@ describe('ForwardMessageDialog (UL-200)', () => {
     });
     expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
   });
+});
+
+it('hides the quote of a concealed feed and keeps the note (UL-1120)', async () => {
+  useApi();
+  const dialog = (isConcealed: boolean) => (
+    <Conceal isConcealed={isConcealed}>
+      <ForwardMessageDialog
+        workspaceSlug={SLUG}
+        source={{ channelId: SOURCE, type: 'PRIVATE', projectKey: 'WEB' }}
+        message={MESSAGE}
+        isShown
+        onClose={vi.fn()}
+      />
+    </Conceal>
+  );
+  const { rerender } = renderWithApi(dialog(false));
+  const note = screen.getByPlaceholderText('Add a note (optional)');
+  await userEvent.type(note, 'FYI');
+  rerender(dialog(true));
+  expect(screen.getByText('Ship on Friday')).toHaveClass('invisible');
+  expect(note).toHaveValue('FYI');
+  rerender(dialog(false));
+  expect(screen.getByText('Ship on Friday')).not.toHaveClass('invisible');
 });
 
 describe('an answer after the session ended', () => {

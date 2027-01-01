@@ -1,4 +1,9 @@
-import { type Query, type QueryClient, QueryObserver } from '@tanstack/react-query';
+import {
+  InfiniteQueryObserver,
+  type Query,
+  type QueryClient,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './query-client';
 import {
@@ -340,6 +345,42 @@ describe('keepUnconfirmedDataOut for a page that keeps its data (UL-1120)', () =
     await settle();
     expect(state()).toBeNull();
   });
+
+  it.each(['answers', 'fails'])(
+    'reads all again when a next page that took the place of the reread %s',
+    async (outcome) => {
+      const queryClient = createQueryClient({ retry: false });
+      const keeper = keepUnconfirmedDataOut(queryClient, { covers, keepsData: true });
+      const asked: { page: number; end: (isGood: boolean) => void }[] = [];
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey: ['list', 1],
+        initialPageParam: 0,
+        getNextPageParam: (_last, all) => all.length,
+        queryFn: ({ pageParam }) =>
+          new Promise<string>((resolve, reject) => {
+            const end = (isGood: boolean) => {
+              if (isGood) resolve('page');
+              else reject(new Error('unreachable'));
+            };
+            asked.push({ page: pageParam, end });
+          }),
+      });
+      observer.subscribe(() => undefined);
+      asked[0]!.end(true);
+      await settle();
+      keeper.doubt();
+      void observer.fetchNextPage();
+      await settle();
+      asked[1]!.end(outcome === 'answers');
+      await settle();
+      const state = () => unconfirmedState(queryClient, ['list', 1]);
+      expect(asked.map(({ page }) => page)).toEqual([0, 1, 0]);
+      expect(state()).toBeNull();
+      asked[2]!.end(false);
+      await settle();
+      expect(state()).toBe('failed');
+    },
+  );
 
   it('hides nothing for a read that fails while there is no connection', async () => {
     const { keeper, list, reread, state } = await page();

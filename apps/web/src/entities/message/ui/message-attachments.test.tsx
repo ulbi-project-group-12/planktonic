@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithIntl } from '@/shared/lib/testing';
+import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
+import { Conceal } from '@/shared/ui';
 import type { DownloadEnvironment } from '../api/download-attachment';
 import { MessageAttachments } from './message-attachments';
 
@@ -35,4 +36,22 @@ describe('MessageAttachments download (UL-264)', () => {
     });
     expect(environment.fetchLink).toHaveBeenCalledWith(attachment.fileId);
   });
+});
+
+it('closes the large image when the feed around it is concealed (UL-1120)', async () => {
+  const image = { ...attachment, name: 'plan.png', mime: 'image/png', width: 40, height: 30 };
+  const row = (isConcealed: boolean) => (
+    <Conceal isConcealed={isConcealed}>
+      <MessageAttachments attachments={[image]} />
+    </Conceal>
+  );
+  const { rerender } = renderWithApi(row(false));
+  await userEvent.click(screen.getByRole('button', { name: /plan\.png/ }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  rerender(row(true));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  rerender(row(false));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

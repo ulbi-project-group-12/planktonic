@@ -121,7 +121,10 @@ beforeEach(async () => {
       async () =>
         (await gate('thread')) ??
         HttpResponse.json({
-          root: { ...root, thread: { replyCount: 1, lastReplyAt: root.createdAt } },
+          root: {
+            ...root,
+            thread: { replyCount: 1, lastReplyAt: root.createdAt, recentReplierIds: [] },
+          },
           replies: [{ ...root, id: REPLY_ID, parentId: root.id, threadSeq: 1, body: 'Old reply' }],
           hasMore: false,
         }),
@@ -364,6 +367,32 @@ describe('the channel page after a reconnect (UL-1120)', () => {
         expect(panel().getByText('Old reply')).toBeVisible();
       });
       expect(panel().getByRole('button', { name: 'Send' })).toBeEnabled();
+    },
+    15_000,
+  );
+
+  it.each(['channel', 'thread'] as const)(
+    'keeps an unsent message of the %s in view, and waits with its Retry',
+    async (place) => {
+      const { reconnect, settled, user } = await open();
+      if (place === 'thread') {
+        act(() => {
+          openThread(channelId, root.id);
+        });
+        await panel().findByText('Old reply');
+        await settled();
+      }
+      server.use(
+        http.post(/\/messages(\/[^/]+\/replies)?$/, () => HttpResponse.json(null, { status: 503 })),
+      );
+      const scope = place === 'thread' ? panel : main;
+      await user.type(field(scope()), 'Not gone yet{Enter}');
+      const retry = await scope().findByRole('button', { name: 'Retry' });
+      modes[place === 'thread' ? 'thread' : 'feed'] = 'broken';
+      reconnect();
+      await scope().findByTestId('unconfirmed-notice');
+      expect(getComputedStyle(scope().getByText('Not gone yet')).visibility).toBe('visible');
+      expect(retry).toBeDisabled();
     },
     15_000,
   );
