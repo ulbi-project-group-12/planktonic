@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ErrorCode } from './errors.js';
 
 /**
  * A workspace's own AI provider (UL-537): an OpenAI-compatible address, a chat model and an access
@@ -55,6 +56,19 @@ export type UpdateWorkspaceAiSettingsRequest = z.infer<
   typeof UpdateWorkspaceAiSettingsRequestSchema
 >;
 
+/** What a check of the connection (`POST /workspaces/:slug/ai-settings/test`) may find wrong. */
+export const AI_PROVIDER_CHECK_ERROR_CODES = [
+  'ai.provider_unauthorized',
+  'ai.provider_unreachable',
+  'ai.provider_model_not_found',
+  'ai.provider_timeout',
+  'ai.provider_refused',
+] as const satisfies readonly ErrorCode[];
+
+export type AiProviderCheckErrorCode = (typeof AI_PROVIDER_CHECK_ERROR_CODES)[number];
+
+const checkError = z.enum(AI_PROVIDER_CHECK_ERROR_CODES).nullable();
+
 export const WorkspaceAiProviderSchema = z.object({
   /** As the server stores it: normalized, without a slash at the end. */
   baseUrl: z.string(),
@@ -70,6 +84,13 @@ export const WorkspaceAiProviderSchema = z.object({
   dailyTokenBudget,
   rpmLimit,
   version: z.uuid(),
+  /**
+   * When the provider was last asked with these settings, by a check or by an AI request that it
+   * answered or whose key it rejected; `null` after a save. `lastCheckError` is what came of it, `null`
+   * when it went well.
+   */
+  lastCheckedAt: z.iso.datetime().nullable(),
+  lastCheckError: checkError,
 });
 
 export type WorkspaceAiProvider = z.infer<typeof WorkspaceAiProviderSchema>;
@@ -84,3 +105,8 @@ export const WorkspaceAiSettingsResponseSchema = z.object({
 });
 
 export type WorkspaceAiSettingsResponse = z.infer<typeof WorkspaceAiSettingsResponseSchema>;
+
+/** Answer of `POST /workspaces/:slug/ai-settings/test`: `error` is `null` when the provider works. */
+export const WorkspaceAiSettingsTestResponseSchema = z.object({ error: checkError });
+
+export type WorkspaceAiSettingsTestResponse = z.infer<typeof WorkspaceAiSettingsTestResponseSchema>;
