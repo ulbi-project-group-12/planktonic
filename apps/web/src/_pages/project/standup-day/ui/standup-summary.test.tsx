@@ -374,6 +374,33 @@ describe('asking for one', () => {
     expect(screen.getByText(progress)).toBeInTheDocument();
   });
 
+  it('drops a rate limit’s alert under a newer summary, and still waits it out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = serve();
+    state.post = () => refusal(429, 'request.rate_limited', { retryAfterMs: 90_000 });
+    show();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
+    const button = await findButton('Regenerate');
+    await user.click(button);
+    expect(await screen.findByText('You have asked too many questions.')).toBeInTheDocument();
+
+    state.summary = answer(standupSummaryMock({ generatedAt: '2026-12-10T10:00:00.000Z' }));
+    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'READY' });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    await waitFor(() => {
+      expect(screen.queryByText('You have asked too many questions.')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('You can ask again in 2 minutes.')).toBeInTheDocument();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button);
+    expect(state.posts).toBe(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
+    expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
   it('stays preparing when an event replaces the read after the press', async () => {
     const state = serve();
     const { queryClient } = show();
@@ -493,6 +520,34 @@ describe('asking for one', () => {
     expect(await screen.findByText('Preparing a new summary.')).toBeInTheDocument();
     expect(screen.getByText(progress)).toBeInTheDocument();
     expect(button).toHaveAccessibleName('Preparing…');
+  });
+
+  it('shows no text of the POST’s body while the summary is read again', async () => {
+    const state = serve();
+    const body = 'Text only the answer to the press carries.';
+    state.post = () =>
+      HttpResponse.json(
+        standupSummaryMock({
+          status: 'PENDING',
+          sections: { progress: [{ text: body, sources: [1] }], blockers: [], helpNeeded: [] },
+        }),
+        { status: 202 },
+      );
+    show();
+    const button = await findButton('Regenerate');
+    const held = holdAnswer(() =>
+      HttpResponse.json(standupSummaryMock({ status: 'PENDING', canGenerate: false })),
+    );
+    server.use(http.get(summaryUrl, held.handler));
+
+    await userEvent.click(button);
+    await held.asked;
+
+    // The status of the answer is taken, and shown before the read ends.
+    expect(await screen.findByText('Preparing a new summary.')).toBeInTheDocument();
+    expect(screen.getByText(progress)).toBeInTheDocument();
+    expect(screen.queryByText(body)).not.toBeInTheDocument();
+    held.answer();
   });
 
   it('does not show what the answer to the press carries', async () => {
@@ -780,6 +835,28 @@ describe('what must go', () => {
     });
     // The focus was on the button that went away.
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('keeps nothing of the block, nor why, when a press finds the channel closed', async () => {
+    const state = serve(noStandupSummaryMock());
+    state.post = () => refusal(404, 'standup.run_not_found');
+    const { queryClient } = show();
+    const button = await findButton('Summarize');
+    // What the api reads for a closed channel.
+    state.summary = answer(noStandupSummaryMock({ canGenerate: false }));
+
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    await waitFor(() => {
+      expect(heading()).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows nothing of a press of one day on another', async () => {

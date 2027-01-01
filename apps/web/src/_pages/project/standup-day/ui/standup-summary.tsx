@@ -55,13 +55,15 @@ function useFocusKeeper(onGone: () => void) {
 /** The text of a refusal of `POST`, which stays until the next press. */
 function SendFailure({ error, wait }: { error: unknown; wait: RateLimitWait | null }) {
   const t = useTranslations('project.standupDay.summary');
-  const { errorMessage, waitMessage } = useSendFailure(error, wait);
+  const { errorMessage, waitMessage, waiting } = useSendFailure(error, wait);
   // Only an answer of the api has words of its own; anything else may have started the summary.
-  const message = wait === null && error && !isApiError(error) ? t('notSent') : errorMessage;
+  const unanswered = wait === null && error && !isApiError(error);
+  // Without an error the refusal is dropped: a wait that still runs only says why the button is off.
+  const message = !error ? undefined : unanswered ? t('notSent') : errorMessage;
   return (
     <>
       {message ? <Alert palette="danger" className="wrap-anywhere" title={message} /> : null}
-      {waitMessage ? (
+      {waitMessage && (error || waiting) ? (
         <Typography color="text-secondary" role="status">
           {waitMessage}
         </Typography>
@@ -113,7 +115,8 @@ export function StandupSummaryBlock({
   useEffect(() => {
     if (status === 'PENDING' && sendError && !isApiError(sendError)) reset();
   }, [status, sendError, reset]);
-  // No refusal of a start stands above a summary that has been made since.
+  // No refusal of a start stands above a summary that has been made since. The wait of a rate limit
+  // goes on, as the api still refuses: the button stays off and the quiet line says for how long.
   const madeAt = status === 'READY' ? data?.generatedAt : null;
   const madeAtRef = useRef(madeAt);
   useEffect(() => {
