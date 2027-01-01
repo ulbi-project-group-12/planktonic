@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { STANDUP_SUMMARY_POINT_MAX_LENGTH, STANDUP_SUMMARY_POINTS_MAX } from '@app/contracts';
+import {
+  STANDUP_SUMMARY_POINT_MAX_LENGTH,
+  STANDUP_SUMMARY_POINTS_MAX,
+  StandupSummarySectionsSchema,
+} from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai/ai-context-budget.js';
 import {
   buildStandupSummaryPrompt,
@@ -90,6 +94,19 @@ describe('checkedSections (UL-407)', () => {
     for (const { text } of progress ?? []) {
       expect(text.length).toBeLessThanOrEqual(STANDUP_SUMMARY_POINT_MAX_LENGTH);
     }
+  });
+
+  it('cuts a long code span to a point the contract takes', () => {
+    const text = `${'a'.repeat(STANDUP_SUMMARY_POINT_MAX_LENGTH - 40)} \`${'<T>'.repeat(40)}\``;
+    const sections = check([{ text, sources: [1] }]);
+    expect(StandupSummarySectionsSchema.safeParse(sections).error).toBeUndefined();
+    expect(sections?.progress[0]?.text).toContain('aaa < T');
+  });
+
+  it('gives nothing the contract would refuse', () => {
+    const wrong = new Map([[1.5, { type: 'STANDUP_ANSWER' as const, id: 'a' }]]);
+    const answer = { progress: [{ text: 'One', sources: [1.5] }], blockers: [], helpNeeded: [] };
+    expect(checkedSections(answer, { byNumber: wrong })).toBeNull();
   });
 
   it('leaves one plain line without links, markers or block marks', () => {

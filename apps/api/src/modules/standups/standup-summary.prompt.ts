@@ -4,6 +4,7 @@ import {
   STANDUP_SUMMARY_POINTS_MAX,
   type StandupSummaryItem,
   type StandupSummarySections,
+  StandupSummarySectionsSchema,
 } from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai/ai-context-budget.js';
 import type { AiChatMessage } from '../ai/ai-provider.js';
@@ -95,7 +96,8 @@ export type StandupSummaryPrompt = ReturnType<typeof buildStandupSummaryPrompt>;
 
 /**
  * The model's points under the server's rules; nothing in them is trusted (OWASP LLM01). A point
- * that names no answer of the prompt is dropped. Null when it gave points and none is left.
+ * that names no answer of the prompt is dropped. Null when it gave points and none is left, or when
+ * the result is not what a summary may hold.
  */
 export function checkedSections(
   answer: StandupSummaryAnswer,
@@ -119,5 +121,7 @@ export function checkedSections(
   };
   const given = Object.values(answer).some((points) => points.length > 0);
   const left = Object.values(sections).some((points) => points.length > 0);
-  return given && !left ? null : sections;
+  if (given && !left) return null;
+  // What the contract refuses could be read by nobody once it is stored.
+  return StandupSummarySectionsSchema.safeParse(sections).data ?? null;
 }

@@ -12,8 +12,15 @@ export function pointText(text: string, max: number): string {
   const clean = (part: string) =>
     // After the cleaning, which reads code and links by the line and turns entities into characters.
     cleanAnswerText(part, NO_SOURCES, { inAppLinks: false }).text.replace(/\s+/g, ' ');
-  // Twice: the cut may leave half a code span.
-  return clean(cutText(clean(text), max))
-    .replace(BLOCK_MARKS, '')
-    .trim();
+  const whole = clean(text);
+  // Twice: the cut may leave half a code span. That is cleaned as text and may grow by it: then less
+  // is taken, in growing steps.
+  let limit = max;
+  for (let step = 0; ;) {
+    const point = clean(cutText(whole, limit)).replace(BLOCK_MARKS, '').trim();
+    const over = point.length - max;
+    if (over <= 0) return point;
+    step = Math.max(over, step * 2);
+    limit = Math.max(0, limit - step);
+  }
 }

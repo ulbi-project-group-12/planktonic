@@ -123,6 +123,23 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     expect(t.events()).toEqual(['READY']);
   });
 
+  it('stores the answers that did not fit without a number', async () => {
+    const t = setup();
+    const answers = Array.from({ length: 400 }, (_, i) => ({
+      ...{ messageId: `message-${String(i)}`, version: 1, author: 'Ada', text: 'x'.repeat(500) },
+    }));
+    t.repository.listAnswers.mockResolvedValue(answers);
+    await expect(t.run()).resolves.toBe('READY');
+    const [, , { sources }] = t.repository.store.mock.calls[0] as unknown as [
+      unknown,
+      unknown,
+      { sources: { n: number | null }[] },
+    ];
+    expect(sources).toHaveLength(400);
+    expect(sources[0]?.n).toBe(1);
+    expect(sources.at(-1)?.n).toBeNull();
+  });
+
   it('does nothing for a row that is not its own', async () => {
     const t = setup();
     for (const other of [{ runToken: 'other' }, { status: 'READY' }]) {
@@ -262,10 +279,14 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     expect(t.ended()).toEqual(['ai.generation_failed']);
   });
 
-  it('ends without a second call when a paid answer cannot be stored', async () => {
+  it.each([
+    ['an error of any kind', () => new Error(SECRET)],
+    ['one that a call would be repeated for', down],
+  ])('ends without a second call when a paid answer cannot be stored: %s', async (_kind, error) => {
     const t = setup();
-    t.repository.store.mockRejectedValue(new Error(SECRET));
+    t.repository.store.mockRejectedValue(error());
     await expect(t.run()).resolves.toBe('ERROR');
+    expect(t.repository.putBack).not.toHaveBeenCalled();
     expect(t.repository.fail).toHaveBeenCalledWith(expect.anything(), 'ai.generation_failed', {
       ...{ model: 'm', tokensIn: 70, tokensOut: 30 },
     });

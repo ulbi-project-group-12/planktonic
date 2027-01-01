@@ -422,6 +422,46 @@ describe('the switch and the limit of a press (UL-407)', () => {
   });
 });
 
+describe('what changes between the checks of a press and its start (UL-407)', () => {
+  /** `during` runs after the first checks: the limit is counted last before the locks are taken. */
+  const beforeTheLocks = (during: () => Promise<unknown>) => {
+    const limiter = stand.apps[0]!.get(RateLimiter);
+    const real = limiter.consume.bind(limiter);
+    const ran = vi.fn(during);
+    vi.spyOn(limiter, 'consume').mockImplementation(async (rules, ...rest) => {
+      if (rules.some(({ scope }) => scope.startsWith('ai:request:'))) await ran();
+      return real(rules, ...rest);
+    });
+    return ran;
+  };
+  const inChannel = (data: { type?: 'PRIVATE'; archivedAt?: Date }) => () =>
+    stand.prisma.channel.update({ where: { id: f.channelId }, data });
+
+  it.each([
+    ['the channel was closed', inChannel({ type: 'PRIVATE' }), 404, 'standup.run_not_found'],
+    [
+      'the channel was archived',
+      inChannel({ archivedAt: new Date() }),
+      ...([409, 'standup.summary_unavailable'] as const),
+    ],
+    [
+      'the last answer was deleted',
+      () =>
+        stand.prisma.message.updateMany({
+          where: { parentId: f.rootId },
+          data: { deletedAt: new Date() },
+        }),
+      ...([409, 'standup.summary_no_answers'] as const),
+    ],
+  ] as const)('starts nothing when %s', async (_what, change, status, code) => {
+    await answer(f.ada, 'Login page is done');
+    const ran = beforeTheLocks(change);
+    expect(await press()).toMatchObject({ status, body: { code } });
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(await row()).toBeNull();
+  });
+});
+
 describe('a deleted or rewritten answer (UL-407)', () => {
   const app = () => stand.apps[0]!;
   const ways: [string, (id: string, version: number) => Promise<unknown>][] = [
@@ -711,6 +751,28 @@ describe('what the model says is not trusted (UL-407)', () => {
     expect(summary.sections!.progress).toHaveLength(1);
     expect(summary.citations.map(({ n }) => n)).toEqual([1]);
     expect(textOf(summary)).not.toMatch(/evil\.test|nowhere|Uncited/);
+  });
+
+  it('a long point with code is cut, and everybody can read and renew the summary', async () => {
+    await answer(f.ada, 'Login page is done');
+    const text = `${'a'.repeat(260)} \`${'<T>'.repeat(40)}\``;
+    model.script(CHAT_MODEL, tells({ helpNeeded: [{ text, sources: [1] }] }));
+    expect(await summarize()).toBe('READY');
+    expect(await read(f.boris)).toMatchObject({ status: 'READY' });
+    expect((await press(f.boris)).status).toBe(202);
+  });
+
+  it.each([
+    ['sections', { sections: { progress: [{ text: 'a'.repeat(301), sources: [1] }] } }],
+    ['sources', { sources: [{ messageId: 'x' }] }],
+  ])('a stored summary whose %s cannot be read counts as none', async (_what, data) => {
+    await answer(f.ada, 'Login page is done');
+    await summarize();
+    await stand.prisma.standupSummary.update({ where: { runId: f.runId }, data });
+
+    expect(await read()).toMatchObject({ status: 'NONE', sections: null, canGenerate: true });
+    expect(await summarize()).toBe('READY');
+    expect(await read()).toMatchObject({ status: 'READY' });
   });
 
   it.each([

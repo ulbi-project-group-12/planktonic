@@ -199,16 +199,19 @@ export class StandupSummaryService {
    * right to read their channel now, and with every answer it was written from: one that is changed
    * or gone hides the whole summary, should a transaction ever miss `removeFromStandupSummaries`.
    *
-   * The caller's rights are read last, after everything that is shown.
+   * The right to read is asked first, so that the time of the answer tells nothing, and again last,
+   * after everything that is shown.
    */
   private async view(userId: string, scope: Scope, run: StandupRunRow): Promise<StandupSummary> {
     const channelId = run.threadRoot?.channelId;
     if (channelId === undefined) return NONE;
+    const mayRead = () => this.access.can({ id: userId }, 'channel.read', { channelId });
+    if (!(await mayRead())) return NONE;
     const row = await this.repository.find(run.id);
     const citationsFor = await this.citations.load(citedIn(row));
     const versions = await this.repository.answerVersions(run.id);
     const canGenerate = await maySummarize(this.access, userId, { ...scope, channelId });
-    if (!(await this.access.can({ id: userId }, 'channel.read', { channelId }))) return NONE;
+    if (!(await mayRead())) return NONE;
 
     const active = row !== null && isActive(row);
     const day: StandupSummary = {

@@ -86,11 +86,13 @@ export class StandupSummaryRepository {
       select: summarySelect,
     });
     if (row === null) return null;
-    return {
-      ...row,
-      sections: StandupSummarySectionsSchema.nullable().parse(row.sections),
-      sources: SummarySources.parse(row.sources),
-    };
+    // Stored text that cannot be read counts as none, so that a press can replace it. Both or none:
+    // sections without their sources could not be checked against the answers.
+    const sections = StandupSummarySectionsSchema.safeParse(row.sections);
+    const sources = SummarySources.safeParse(row.sources);
+    return sections.success && sources.success
+      ? { ...row, sections: sections.data, sources: sources.data }
+      : { ...row, sections: null, sources: [] };
   }
 
   /** The live answers of this day only, the first one first, with their text as it is now. */
