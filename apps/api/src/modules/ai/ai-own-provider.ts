@@ -1,6 +1,6 @@
 import type { BlockList } from 'node:net';
 import { Logger } from '@nestjs/common';
-import { APIError } from 'openai';
+import { APIConnectionTimeoutError, APIError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
 import { aiKeyRingFromEnv, type Env, type TwoFactorKeyRing } from '../../core/config/env.js';
 import {
@@ -12,7 +12,7 @@ import {
 import { outboundFetch, type OutboundFetchOptions } from '../../core/http/outbound-fetch.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import { chatGateOf } from './ai-chat-gate.js';
-import { AiOwnProviderError, AiProviderChangedError } from './ai-errors.js';
+import { AiOwnProviderError, AiProviderChangedError, AiUnsentTimeoutError } from './ai-errors.js';
 import {
   AiModelRefusedError,
   AiTokensSpentError,
@@ -35,6 +35,7 @@ export type OwnProviderEnv = Partial<
 /** The provider a workspace chose, for one call. */
 export interface OwnProvider {
   version: string;
+  dailyTokenBudget: number | null;
   chat<T>(request: AiChatRequest<T>): Promise<AiChatResult<T>>;
 }
 
@@ -104,7 +105,11 @@ export class AiOwnProviders {
       this.gate,
       key,
     );
-    return { version, chat: (request) => this.ask(workspaceId, stored, provider, request) };
+    return {
+      version,
+      dailyTokenBudget: stored.dailyTokenBudget,
+      chat: (request) => this.ask(workspaceId, stored, provider, request),
+    };
   }
 
   /**
@@ -133,6 +138,11 @@ export class AiOwnProviders {
       if (lastCheckError !== null) await this.note(workspaceId, version, at, null);
       return answer;
     } catch (caught) {
+      const cause = rootOf(caught);
+      if (cause instanceof APIConnectionTimeoutError && !(cause instanceof AiUnsentTimeoutError)) {
+        // It held a slot of the worker all that time: the next call waits, longer each time.
+        await this.gate.hung(provider.gateKey);
+      }
       const code = refusalOf(caught);
       if (code === null) throw caught;
       if (code === 'ai.provider_unauthorized') await this.note(workspaceId, version, at, code);

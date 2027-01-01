@@ -267,6 +267,10 @@ export const AI_REQUEST_ERROR_CODES = [
   'ai.provider_model_not_found',
   'ai.provider_timeout',
   'ai.provider_refused',
+  'ai.token_budget_exhausted',
+  'ai.workspace_token_budget_exhausted',
+  'ai.daily_requests_exhausted',
+  'ai.workspace_daily_requests_exhausted',
 ] as const satisfies readonly ErrorCode[];
 
 export type AiRequestErrorCode = (typeof AI_REQUEST_ERROR_CODES)[number];

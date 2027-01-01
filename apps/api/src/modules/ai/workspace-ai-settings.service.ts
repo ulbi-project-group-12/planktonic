@@ -120,13 +120,16 @@ export class WorkspaceAiSettingsService {
     await this.wakeWaiting(write.workspaceId);
   }
 
-  /** The requests that wait go to the provider stored now. Never throws: the change is committed. */
+  /** The requests and summaries that wait go to the provider stored now. Never throws: the change is committed. */
   private async wakeWaiting(workspaceId: string): Promise<void> {
     try {
-      await this.waiters.wakeRequests(await this.requests.listQueuedIdsOf(workspaceId));
+      await this.waiters.wakeWorkspace({
+        requests: await this.requests.listQueuedIdsOf(workspaceId),
+        summaries: await this.requests.listPendingSummariesOf(workspaceId),
+      });
     } catch (error) {
       const why = error instanceof Error ? error.name : 'unknown';
-      this.logger.warn(`The waiting AI requests of ${workspaceId} were not read (${why})`);
+      this.logger.warn(`What waits for the AI provider of ${workspaceId} were not read (${why})`);
     }
   }
 

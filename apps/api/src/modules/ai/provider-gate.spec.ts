@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import { AI_PRIORITY } from './ai-priority.js';
 import {
+  AI_DAY_PAUSE_MS,
   backoffMs,
+  hungPauseMs,
   gateLimits,
   isRaised,
   parseRetryAfter,
@@ -121,6 +123,15 @@ describe('backoffMs', () => {
     ]);
     expect(backoffMs(3, () => 0.5)).toBe(2000);
     expect(backoffMs(3, () => 0)).toBe(1);
+  });
+});
+
+describe('hungPauseMs', () => {
+  it('doubles from 30 s and never gets so long that it would spend the day', () => {
+    expect([1, 2, 3, 4, 5, 30].map(hungPauseMs)).toEqual([
+      30_000, 60_000, 120_000, 240_000, 240_000, 240_000,
+    ]);
+    expect(hungPauseMs(1_000)).toBeLessThan(AI_DAY_PAUSE_MS);
   });
 });
 

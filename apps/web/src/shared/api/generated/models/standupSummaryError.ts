@@ -20,4 +20,8 @@ export const StandupSummaryError = {
   aiprovider_model_not_found: 'ai.provider_model_not_found',
   aiprovider_timeout: 'ai.provider_timeout',
   aiprovider_refused: 'ai.provider_refused',
+  aitoken_budget_exhausted: 'ai.token_budget_exhausted',
+  aiworkspace_token_budget_exhausted: 'ai.workspace_token_budget_exhausted',
+  aidaily_requests_exhausted: 'ai.daily_requests_exhausted',
+  aiworkspace_daily_requests_exhausted: 'ai.workspace_daily_requests_exhausted',
 } as const;

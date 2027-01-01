@@ -1,6 +1,6 @@
 // Errors of the model clients (UL-382, UL-387). Their messages never carry the prompt, the text to
 // embed or the model's answer: a job's failure reason is stored in Redis and may reach a log.
-import { APIConnectionError, APIConnectionTimeoutError } from 'openai';
+import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
 import type { AiTokens } from './ai-requests.repository.js';
 
@@ -27,6 +27,20 @@ export class AiProviderChangedError extends Error {
     this.name = 'AiProviderChangedError';
   }
 }
+
+/**
+ * The request has to be counted in another day than the one it was asked in, as its workspace has
+ * changed its AI provider since, and that day is full (UL-950). Nothing was sent.
+ */
+export class AiDayFullError extends Error {
+  constructor(readonly code: AiRequestErrorCode) {
+    super(`The AI request has no room in the day of its provider (${code})`);
+    this.name = 'AiDayFullError';
+  }
+}
+
+/** The run did not end after it was stopped, so it was left behind. Nobody knows what it spent. */
+export class AiRunStuckError extends APIUserAbortError {}
 
 /** The author lost the right to read the scope after the run started: nothing was sent. */
 export class AiAccessLostError extends Error {

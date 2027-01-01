@@ -1595,25 +1595,35 @@ How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
 
 - **Who answers** is decided for each call, and looked at again as the last thing before the text leaves.
   The settings stored at that last look count, for requests that wait as well: after a save, a switch or
-  a removal they go to the provider stored now, a text that has left is not called back. A request that
-  sleeps is woken by the change.
+  a removal they go to the provider stored now, a text that has left is not called back. Requests
+  and standup summaries that sleep are woken by the change, and one that goes to sleep during it looks at
+  the settings once more.
 - **No fallback.** When the own provider fails, its key cannot be opened, `ai.byok_enabled` is off or its
   address is no longer allowed, the request fails with a code. The shared provider never gets the text.
 - **Embeddings stay shared.** The search index and the search of a question use the server's embedding
   provider (`EMBED_*`) for every workspace: it gets the text of messages, tasks, decisions and standup
-  answers of the index, and each question. Only the chat model is the workspace's own.
+  answers of the index, and each question. Only the chat model is the workspace's own. So a pause or a
+  spent day of the shared embedding provider still holds the questions of these workspaces.
 - **The key** is opened in the worker for one call; no client is kept.
 - **The connection** (`core/http/outbound-fetch.ts`) is a new one for each call. Every address the name
   resolves to has to be public and not in `AI_BYOK_CLOSED_ADDRESSES`, and the socket goes to one of
   those; hosts of `AI_BYOK_ALLOWED_HOSTS` skip this check. The certificate has to match the name.
-  Redirects are refused, an answer is cut off at 2 MB, and connecting may take 10 s.
+  Redirects are refused, an answer is cut off at 2 MB, and connecting may take 10 s. Every call ends, by
+  the end of its connection at the latest.
 - **Its own gate**, `chat:ws:<workspace>:<version>`: `rpmLimit` and the provider's 429 hold only this
   workspace, and a spent day, a pause or resting models of the shared one do not hold it. New settings
   start with an open gate. Its requests have a line of their own, with `etaMs` only while its gate is closed.
 - **Its own day:** `dailyTokenBudget` (none when empty) is the workspace's budget. The limits of a person
-  stay, counted apart from the shared ones; `ai.user_limits.perWorkspacePerDay` does not apply.
+  stay, counted apart from the shared ones; `ai.user_limits.perWorkspacePerDay` does not apply. Before a
+  call the request is counted in the day of the provider that is to answer: one asked for under other
+  settings is moved there, its spent tokens stay where they were spent. When that day is full, it ends
+  with the code of the limit (`ai.daily_requests_exhausted`, `ai.token_budget_exhausted` and the two of
+  the workspace), and nothing is sent.
 - **The worker** runs at most 2 of its 4 `ai.generate` jobs, and 1 of its 2 standup summaries, for own
-  providers at a time, one per workspace: a slow one does not hold up the others.
+  providers at a time, one per workspace: a slow one does not hold up the others. A free place goes to
+  the workspace that has waited longest. A call that ran into its time limit pauses the gate of its
+  workspace for 30 s, and twice as long after each further one, up to 4 min, until a call gets through or
+  the settings are saved anew. A run that does not end 5 s after its time or a cancel is left behind.
 - **Codes:** `ai.provider_unauthorized` (401, 403, an unreadable key; also stored as `lastCheckError`
   until a call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
   moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,

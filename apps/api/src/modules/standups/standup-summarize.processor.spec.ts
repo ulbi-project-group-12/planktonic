@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_GENERATION_TIMEOUT_MS } from '../ai/ai-priority.js';
 import type { AiChainRequest } from '../ai/ai-model-chain.js';
 import { AiTokensSpentError } from '../ai/ai-failure.js';
+import { AiSwitchUnknownError } from '../ai/ai-switch.js';
+import { AI_ABORT_GRACE_MS } from '../ai/until-aborted.js';
 import { AiTokenBudgetStub } from '../ai/ai-token-budget.testing.js';
 import { ProviderGateBusyError, ProviderGateUnavailableError } from '../ai/provider-gate.js';
 import { StandupSummarizeProcessor } from './standup-summarize.processor.js';
@@ -55,6 +57,7 @@ function setup() {
     endOverdue: vi.fn<(before: Date, runId?: string) => Promise<object[]>>(() =>
       Promise.resolve([]),
     ),
+    findOwnProvider: vi.fn<() => Promise<object | null>>(() => Promise.resolve(null)),
     store: vi.fn(() => Promise.resolve('stored' as 'stored' | 'changed' | 'lost')),
   };
   const access = { can: vi.fn(() => Promise.resolve(true)) };
@@ -63,9 +66,12 @@ function setup() {
   const provider = vi.fn<(request: AiChainRequest<unknown>) => Promise<unknown>>(() =>
     Promise.resolve(good),
   );
+  /** What the chain does between `beforeSend` and the call: its own last look. */
+  const lastLook = vi.fn(() => Promise.resolve());
   const chain = {
     chat: vi.fn(async (request: AiChainRequest<unknown>) => {
       await request.beforeSend();
+      await lastLook();
       const { messages } = request;
       sent.push(JSON.stringify(typeof messages === 'function' ? messages() : messages));
       return provider(request);
@@ -128,6 +134,7 @@ function setup() {
       budget,
       processor,
       upsertJobScheduler,
+      lastLook,
     },
   };
 }
@@ -676,6 +683,69 @@ type Setup = ReturnType<typeof setup>;
 
 describe('StandupSummarizeProcessor with an own provider of the workspace (UL-950)', () => {
   const aiSettings = { enabled: true, version: 'v1', rpmLimit: null, dailyTokenBudget: null };
+  it('spends no attempt when the last look of the chain cannot read the switch', async () => {
+    const t = setup();
+    t.lastLook.mockRejectedValue(new AiSwitchUnknownError());
+
+    await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.sent).toEqual([]);
+    expect(t.repository.putBack).toHaveBeenCalledTimes(1);
+    expect(t.repository.fail).not.toHaveBeenCalled();
+  });
+
+  it('counts the start for who answers it, and ends it when that day is full', async () => {
+    const t = setup();
+    Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
+    t.provider.mockImplementation(async ({ countIn }) => {
+      await countIn({ dailyTokenBudget: 9 });
+      return good;
+    });
+    await expect(t.run()).resolves.toBe('READY');
+    expect(t.budget.moved).toEqual([
+      expect.objectContaining({
+        ...{ id: 'sum:token', userId: 'ada', workspaceId: 'workspace', own: true },
+        ...{ perWorkspacePerDay: 9, spent: 7 },
+      }),
+    ]);
+
+    const until = { retryAfterMs: 1, resetAt: 1 };
+    t.budget.moveDecision = { allowed: false, spent: 'WORKSPACE', limit: 'TOKENS', ...until };
+    t.budget.calls.length = 0;
+    await expect(t.run(0)).resolves.toBe('ERROR');
+    expect(t.ended()).toEqual(['ai.workspace_token_budget_exhausted']);
+    expect(t.budget.calls).toEqual(['settle sum:token 7']);
+  });
+
+  it('wakes its job when the workspace has another provider once it sleeps', async () => {
+    const t = setup();
+    t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).not.toHaveBeenCalled();
+
+    t.repository.findOwnProvider.mockResolvedValue(aiSettings);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+
+    own(t);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['fails', 'hangs'])('has its slot free again after a run that %s', async (how) => {
+    const t = setup();
+    own(t);
+    t.provider.mockImplementationOnce(() =>
+      how === 'fails' ? Promise.reject(down()) : new Promise(() => undefined),
+    );
+    const first = t.run(1);
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS + AI_ABORT_GRACE_MS);
+    await expect(first).resolves.toBe('ERROR');
+
+    vi.setSystemTime(NOW);
+    await expect(t.run()).resolves.toBe('READY');
+  });
+
   const own = (t: ReturnType<typeof setup>) => {
     const project = { workspaceId: 'workspace', workspace: { aiSettings } };
     const run = { ...t.row.run, config: { ...t.row.run.config, project } };

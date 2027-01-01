@@ -69,6 +69,7 @@ export class CatchupHandler implements AiHandler {
     signal,
     deadlineAt,
     confirmAccess,
+    countIn,
   }: AiHandlerContext): Promise<AiHandlerOutput> {
     const { userId, workspaceId, channelId } = request;
     const afterSeq = catchupAfterSeq(request);
@@ -109,6 +110,7 @@ export class CatchupHandler implements AiHandler {
         deadlineAt,
         maxOutputTokens: AI_KIND_OUTPUT_TOKENS.CATCHUP,
         signal,
+        countIn,
         beforeSend: () => untilAborted(signal, prepare()),
       });
     } catch (error) {

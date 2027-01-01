@@ -17,11 +17,11 @@ import {
 } from '../../../test/fixtures/fake-chat.js';
 import { aiKeyRingFromEnv } from '../../core/config/env.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
-import { AiOwnProviderError } from './ai-errors.js';
+import { AiDayFullError, AiOwnProviderError } from './ai-errors.js';
 import { classifyAiFailure } from './ai-failure.js';
 import { sealProviderKey } from './ai-key-secrets.js';
 import type { AiModelBreaker } from './ai-model-breaker.js';
-import { AiModelChain } from './ai-model-chain.js';
+import { type AiChainRequest, AiModelChain } from './ai-model-chain.js';
 import { AiOwnProviders } from './ai-own-provider.js';
 import { AI_PRIORITY } from './ai-priority.js';
 import { AiProvider } from './ai-provider.js';
@@ -95,6 +95,7 @@ function setup(
     settle: vi.fn().mockResolvedValue(undefined),
     throttled: vi.fn<ProviderGate['throttled']>().mockResolvedValue(9_000),
     succeeded: vi.fn<ProviderGate['succeeded']>().mockResolvedValue(undefined),
+    hung: vi.fn<ProviderGate['hung']>().mockResolvedValue(undefined),
   };
   const providers = new AiOwnProviders(
     { find, noteCheck } as unknown as WorkspaceAiSettingsRepository,
@@ -123,6 +124,7 @@ function setup(
     providers,
   );
   const beforeSend = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const countIn = vi.fn<AiChainRequest<unknown>['countIn']>().mockResolvedValue(undefined);
   const ask = (deadlineInMs = 180_000) =>
     chain.chat({
       workspaceId: WORKSPACE,
@@ -132,6 +134,7 @@ function setup(
       priority: AI_PRIORITY.INTERACTIVE,
       askedAt: new Date(),
       deadlineAt: performance.now() + deadlineInMs,
+      countIn,
       beforeSend,
     });
   const failure = async (deadlineInMs?: number) => {
@@ -141,7 +144,7 @@ function setup(
     );
     return { error, ...classifyAiFailure(error) };
   };
-  return { ask, failure, find, noteCheck, gate, providers, beforeSend, breaker, switches };
+  return { ask, failure, find, noteCheck, gate, providers, beforeSend, countIn, breaker, switches };
 }
 
 describe('a workspace with an own provider', () => {
@@ -224,11 +227,27 @@ describe('a workspace with an own provider', () => {
 
   it('that never ends its answer is given up within the time of the run', async () => {
     own.script('own-model', { ...says('{}'), ends: 'stalls' });
-    const { failure } = setup([settingsOf()]);
+    const { failure, gate } = setup([settingsOf()]);
 
     // 10 s are kept to store the outcome.
     expect(await failure(10_200)).toMatchObject({ code: 'ai.provider_timeout' });
     expect(shared.asked).toEqual([]);
+    // Only its own gate has a pause.
+    expect(gate.hung.mock.calls).toEqual([[`chat:ws:${WORKSPACE}:v1`]]);
+  });
+
+  it('has no pause after a call that was never sent, or that failed at once', async () => {
+    const late = setup([settingsOf()]);
+    late.beforeSend.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    // 10 s are kept, and the last checks take the rest.
+    expect(await late.failure(10_100)).toMatchObject({ code: 'ai.provider_timeout' });
+    expect(own.asked).toEqual([]);
+    own.script('own-model', fails(503));
+    const down = setup([settingsOf()]);
+    await down.failure();
+
+    expect(late.gate.hung).not.toHaveBeenCalled();
+    expect(down.gate.hung).not.toHaveBeenCalled();
   });
 
   it('closes only its own gate with a 429', async () => {
@@ -259,6 +278,56 @@ describe('a workspace with an own provider', () => {
     expect(chat.mock.contexts).toHaveLength(1);
     expect(inspect(seen, { depth: 10, showHidden: true })).not.toContain(KEY);
     expect(JSON.stringify(logged)).not.toContain(PROMPT);
+  });
+});
+
+describe('the day a call is counted in', () => {
+  const budgetOf = (own: { dailyTokenBudget: number | null } | null) => own?.dailyTokenBudget;
+
+  it('is that of the provider that answers, before it is asked', async () => {
+    const { ask, countIn, gate } = setup([settingsOf({ dailyTokenBudget: 5 }), null]);
+
+    expect(await ask()).toMatchObject({ data: { text: 'shared' } });
+
+    expect(countIn.mock.calls.map(([own]) => budgetOf(own))).toEqual([5, undefined]);
+    expect(countIn.mock.invocationCallOrder[1]).toBeLessThan(
+      gate.acquire.mock.invocationCallOrder[1]!,
+    );
+  });
+
+  it('sends nothing to anybody when it is full', async () => {
+    const { failure, countIn, gate } = setup([null], { models: ['one', 'two'] });
+    countIn.mockRejectedValue(new AiDayFullError('ai.daily_requests_exhausted'));
+
+    expect(await failure()).toMatchObject({
+      code: 'ai.daily_requests_exhausted',
+      retryable: false,
+    });
+    expect(gate.acquire).not.toHaveBeenCalled();
+    expect([...own.asked, ...shared.asked]).toEqual([]);
+  });
+
+  it('is the right one however the settings change', async () => {
+    let seed = 950;
+    const random = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    let answered = 0;
+    for (let round = 0; round < 60; round += 1) {
+      const reads = Array.from({ length: 8 }, () =>
+        random(3) === 0
+          ? null
+          : settingsOf({ version: `v${String(random(2))}`, enabled: random(3) > 0 }),
+      );
+      const { ask, countIn } = setup(reads, { models: random(2) === 0 ? [] : ['one'] });
+      const [ownBefore, sharedBefore] = [own.asked.length, shared.asked.length];
+      await ask().catch(() => undefined);
+      const [toOwn, toShared] = [own.asked.length - ownBefore, shared.asked.length - sharedBefore];
+
+      expect(toOwn + toShared).toBeLessThanOrEqual(1);
+      if (toOwn + toShared === 0) continue;
+      answered += 1;
+      expect(countIn.mock.lastCall![0] === null).toBe(toShared === 1);
+    }
+    expect(answered).toBeGreaterThan(20);
   });
 });
 

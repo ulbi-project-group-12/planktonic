@@ -23,6 +23,7 @@ import {
   type AiChatResult,
   AiProvider,
 } from './ai-provider.js';
+import type { OwnDay } from './ai-request-limits.js';
 import type { AiTokens } from './ai-requests.repository.js';
 import { ProviderGateBusyError } from './provider-gate.js';
 import { untilAborted } from './until-aborted.js';
@@ -57,6 +58,11 @@ export type AiChainRequest<T> = Omit<
    * handler passes its `confirmAccess`.
    */
   beforeSend: () => Promise<void>;
+  /**
+   * Counts the request in the day of the provider that is to answer, before it is asked; throws when
+   * that day is full (`countInDay`). A handler passes the one of its context.
+   */
+  countIn: (own: OwnDay) => Promise<void>;
   /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */
   askedAt: Date;
   /** When the run ends (`AiHandlerContext.deadlineAt`): bounds each call. */
@@ -120,11 +126,13 @@ export class AiModelChain {
    * (`AiOwnProviders.confirm`): when the workspace has saved, switched or removed its provider since,
    * nothing is sent and the call starts again with what is stored now.
    */
-  async chat<T>({ workspaceId, ...request }: AiChainRequest<T>): Promise<AiChatResult<T>> {
+  async chat<T>({ workspaceId, countIn, ...request }: AiChainRequest<T>): Promise<AiChatResult<T>> {
     const { signal, deadlineAt } = request;
     const unlessAborted = <R>(work: Promise<R>) => (signal ? untilAborted(signal, work) : work);
     for (let changes = 1; ; changes += 1) {
       const own = await unlessAborted(this.own.find(workspaceId));
+      // `confirm` lets nothing leave for any other provider than the one it is counted for here.
+      await unlessAborted(countIn(own));
       const beforeSend = async () => {
         await request.beforeSend();
         await unlessAborted(this.own.confirm(workspaceId, own?.version ?? null));
@@ -146,7 +154,7 @@ export class AiModelChain {
     askedAt,
     deadlineAt,
     ...request
-  }: Omit<AiChainRequest<T>, 'workspaceId'>): Promise<AiChatResult<T>> {
+  }: Omit<AiChainRequest<T>, 'workspaceId' | 'countIn'>): Promise<AiChatResult<T>> {
     const { provider } = this;
     // Read per call: an admin's switch applies to the next request.
     const list = this.repository.list();
@@ -272,7 +280,7 @@ export class AiModelChain {
   /** One model, its outcome given to its breaker. */
   private async attempt<T>(
     provider: AiProvider,
-    request: Omit<AiChainRequest<T>, 'workspaceId' | 'askedAt' | 'deadlineAt'>,
+    request: Omit<AiChainRequest<T>, 'workspaceId' | 'countIn' | 'askedAt' | 'deadlineAt'>,
     { model, pass }: Candidate,
     timeLeftMs: number,
   ): Promise<Attempt<T>> {

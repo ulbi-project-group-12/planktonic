@@ -150,6 +150,7 @@ function ask(from: AiModelChain, signal?: AbortSignal) {
     priority: AI_PRIORITY.INTERACTIVE,
     askedAt: new Date(),
     deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
+    countIn: () => Promise.resolve(),
     beforeSend: () => Promise.resolve(),
     signal,
   });
@@ -202,7 +203,7 @@ function processor(using: AiModelChain): AiGenerateProcessor {
     [
       {
         kind: 'CATCHUP',
-        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
+        run: async ({ request, signal, deadlineAt, confirmAccess, countIn }) => {
           const { data, ...usage } = await using.chat({
             workspaceId: request.workspaceId,
             messages: [{ role: 'user', content: PROMPT }],
@@ -212,6 +213,7 @@ function processor(using: AiModelChain): AiGenerateProcessor {
             askedAt: request.createdAt,
             deadlineAt,
             signal,
+            countIn,
             beforeSend: confirmAccess,
           });
           return { ...usage, result: { text: data.text, sufficient: true, citations: [] } };
@@ -935,7 +937,11 @@ describe('a workspace’s own provider', () => {
     cleanups.push(() => own.stop());
     const id = await request();
     const client = provider(own.baseURL, `chat:ws:${randomUUID()}`);
-    const ownProvider: OwnProvider = { version: 'v1', chat: (call) => client.chat(call) };
+    const ownProvider: OwnProvider = {
+      version: 'v1',
+      dailyTokenBudget: null,
+      chat: (call) => client.chat(call),
+    };
 
     // The last attempt: the first one would put the request back for a retry.
     expect(

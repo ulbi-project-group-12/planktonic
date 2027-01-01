@@ -1,6 +1,6 @@
 import type { LookupAddress } from 'node:dns';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer as createSocketServer, type Socket } from 'node:net';
 import { inspect } from 'node:util';
 import OpenAI from 'openai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,8 +10,10 @@ import { outboundFetch, type OutboundFetchOptions } from './outbound-fetch.js';
 const KEY = 'unit-test-key-ul950';
 const NONE = parseClosedAddresses(undefined)!;
 const servers: Server[] = [];
+const closers: (() => void)[] = [];
 
 afterEach(() => {
+  for (const close of closers.splice(0)) close();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     server.close();
@@ -28,6 +30,26 @@ async function serve(answer: (request: IncomingMessage, response: ServerResponse
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`;
   return { url: `http://${host}/v1`, allowed: parseAllowedHosts(host)!, requests };
+}
+
+/** A server below HTTP: `answer` writes what it likes once a request has come. */
+async function serveRaw(answer: (socket: Socket) => void) {
+  const open = new Set<Socket>();
+  const server = createSocketServer((socket) => {
+    open.add(socket);
+    socket.on('error', () => undefined);
+    socket.on('close', () => open.delete(socket));
+    socket.once('data', () => {
+      answer(socket);
+    });
+  });
+  closers.push(() => {
+    for (const socket of open) socket.destroy();
+    server.close();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  return { url: `http://${host}/v1`, allowed: parseAllowedHosts(host)!, open };
 }
 
 const fetchWith = (options: Partial<OutboundFetchOptions> = {}) =>
@@ -157,6 +179,112 @@ describe('outboundFetch: what comes back', () => {
       'content-type': 'application/json',
     });
   });
+});
+
+describe('outboundFetch: every call ends', () => {
+  const head = (status: string, ...lines: string[]) =>
+    [`HTTP/1.1 ${status}`, ...lines, '', ''].join('\r\n');
+
+  it.each([
+    ['another protocol', head('101 Switching Protocols', 'Connection: Upgrade', 'Upgrade: other')],
+    ['another protocol it does not name', head('101 Switching Protocols')],
+    ['no content', head('204 No Content')],
+    ['a status there is not', head('999 Other', 'Content-Length: 0')],
+    ['something that is not HTTP', 'hello\r\n\r\n'],
+  ])(
+    'with an error after %s, and closes the connection',
+    async (_what, bytes) => {
+      const { url, allowed, open } = await serveRaw((socket) => socket.write(bytes));
+
+      await expect(fetchWith({ allowed })(url)).rejects.toThrow();
+
+      await vi.waitFor(() => {
+        expect(open.size).toBe(0);
+      });
+    },
+    2_000,
+  );
+
+  it.each([
+    ['before the answer', ''],
+    ['inside the headers', 'HTTP/1.1 200 OK\r\nContent-Le'],
+    ['after an interim answer', head('103 Early Hints', 'Link: </a>')],
+  ])(
+    'with an error when the server hangs up %s',
+    async (_when, bytes) => {
+      const { url, allowed } = await serveRaw((socket) => socket.end(bytes));
+
+      await expect(fetchWith({ allowed })(url)).rejects.toThrow();
+    },
+    2_000,
+  );
+
+  it('with an error in the body when the server hangs up inside it', async () => {
+    const { url, allowed } = await serveRaw((socket) =>
+      socket.end(`${head('200 OK', 'Content-Length: 100')}{`),
+    );
+
+    const response = await fetchWith({ allowed })(url);
+
+    await expect(response.text()).rejects.toThrow();
+  }, 2_000);
+
+  it.each([
+    ['says nothing', ''],
+    ['sends interim answers only', head('103 Early Hints', 'Link: </a>')],
+    ['stops in the headers', 'HTTP/1.1 200 OK\r\nContent-Le'],
+  ])(
+    'by its signal when the server %s',
+    async (_what, bytes) => {
+      const { url, allowed, open } = await serveRaw((socket) => socket.write(bytes));
+
+      const call = fetchWith({ allowed })(url, { signal: AbortSignal.timeout(50) });
+
+      await expect(call).rejects.toThrow();
+      await vi.waitFor(() => {
+        expect(open.size).toBe(0);
+      });
+    },
+    2_000,
+  );
+
+  it.each(['a body nobody has read', 'a body read in part'])(
+    'with its connection when %s is cancelled',
+    async (what) => {
+      const { url, allowed, open } = await serveRaw((socket) =>
+        socket.write(`${head('200 OK', 'Content-Length: 100')}{`),
+      );
+      const { body } = await fetchWith({ allowed })(url);
+      const reader = body!.getReader();
+      if (what === 'a body read in part') await reader.read();
+
+      await reader.cancel();
+
+      await vi.waitFor(() => {
+        expect(open.size).toBe(0);
+      });
+    },
+    2_000,
+  );
+
+  it('when no connection comes about in time', async () => {
+    // A name server that never answers.
+    const lookup = vi.fn<NonNullable<OutboundFetchOptions['lookup']>>();
+
+    await expect(
+      fetchWith({ lookup, connectTimeoutMs: 30 })('https://api.example.com/v1'),
+    ).rejects.toThrow('no connection');
+  }, 2_000);
+
+  it('but not by the limit of the connection once there is one', async () => {
+    const { url, allowed } = await serveRaw((socket) => {
+      setTimeout(() => socket.write(`${head('200 OK', 'Content-Length: 2')}{}`), 120);
+    });
+
+    const response = await fetchWith({ allowed, connectTimeoutMs: 40 })(url);
+
+    expect(await response.text()).toBe('{}');
+  }, 2_000);
 });
 
 describe('outboundFetch: the access key', () => {

@@ -101,6 +101,7 @@ function setup(models: string[], script: Step[], passes: Record<string, BreakerP
       priority,
       askedAt: new Date(Date.now() - waitedMs),
       deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS - usedMs,
+      countIn: () => Promise.resolve(),
       beforeSend,
       signal: controller.signal,
     });
@@ -717,7 +718,9 @@ describe('AiModelChain without a chain', () => {
     const error = down();
     const own = vi.fn<OwnProvider['chat']>().mockRejectedValue(error);
 
-    await expect(ask({ version: 'v1', chat: own as OwnProvider['chat'] })).rejects.toBe(error);
+    await expect(
+      ask({ version: 'v1', dailyTokenBudget: null, chat: own as OwnProvider['chat'] }),
+    ).rejects.toBe(error);
 
     expect(own).toHaveBeenCalledTimes(1);
     expect(chat).not.toHaveBeenCalled();
@@ -746,5 +749,9 @@ describe('AiChainRequest (UL-868)', () => {
   it('cannot leave out the last check before a send', () => {
     // Checked by `typecheck`: an optional one would let a new handler skip the switch unnoticed.
     expectTypeOf<AiChainRequest<string>['beforeSend']>().toEqualTypeOf<() => Promise<void>>();
+    // Nor may one skip the day of the provider that answers (UL-950).
+    expectTypeOf<Pick<AiChainRequest<string>, 'countIn'>>().not.toEqualTypeOf<
+      Partial<Pick<AiChainRequest<string>, 'countIn'>>
+    >();
   });
 });

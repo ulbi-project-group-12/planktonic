@@ -22,6 +22,11 @@ export const AI_DAY_PAUSE_MS = 5 * 60_000;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_CAP_MS = 60_000;
 const BACKOFF_TTL_MS = 5 * 60_000;
+const HUNG_BASE_MS = 30_000;
+/** Less than {@link AI_DAY_PAUSE_MS}: a longer pause would spend the day. */
+const HUNG_CAP_MS = 4 * 60_000;
+/** Longer than the longest pause and the call after it. */
+const HUNG_TTL_MS = 15 * 60_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const REDIS_TIMEOUT_MS = 2_000;
@@ -141,6 +146,11 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
   return Number.isFinite(ms) && ms > 0 ? Math.min(Math.ceil(ms), DAY_MS) : undefined;
 }
 
+/** The pause after a call that ran into its time limit: 30 s, 1 min, 2 min, 4 min; `step` counts from 1. */
+export function hungPauseMs(step: number): number {
+  return Math.min(HUNG_CAP_MS, HUNG_BASE_MS * 2 ** Math.max(0, step - 1));
+}
+
 /** Exponential backoff with full jitter: up to 1 s, 2 s, 4 s … 60 s; `step` counts from 1. */
 export function backoffMs(step: number, random: () => number = Math.random): number {
   const ceiling = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, step - 1));
@@ -252,7 +262,7 @@ const RELEASE_SCRIPT = `
   return pause
 `;
 
-const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1])`;
+const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1], KEYS[2])`;
 
 /**
  * The provider's limits (UL-539), shared by every process through Redis: requests per minute and
@@ -422,10 +432,30 @@ export class ProviderGate implements OnApplicationShutdown {
     return pause;
   }
 
-  /** A call got through: the next 429 without `Retry-After` starts from 1 s again. */
+  /**
+   * A call of `key` ran into its time limit: pauses `key` for 30 s, and twice as long after each
+   * further one, up to 4 min, until a call gets through. Never throws, as {@link throttled}.
+   */
+  async hung(key: string): Promise<void> {
+    try {
+      const step = await this.run((client) =>
+        client.eval(BACKOFF_SCRIPT, {
+          keys: [`${prefix(key)}:hung`],
+          arguments: [String(HUNG_TTL_MS)],
+        }),
+      );
+      await this.cooldown(key, hungPauseMs(Number(step)));
+    } catch {
+      this.logger.warn(`AI provider pause of ${key} was not stored`);
+    }
+  }
+
+  /** A call got through: the next 429 without `Retry-After` and the next pause start small again. */
   async succeeded(key: string): Promise<void> {
     try {
-      await this.run((client) => client.eval(CLEAR_SCRIPT, { keys: [`${prefix(key)}:backoff`] }));
+      await this.run((client) =>
+        client.eval(CLEAR_SCRIPT, { keys: [`${prefix(key)}:backoff`, `${prefix(key)}:hung`] }),
+      );
     } catch {
       // The step expires by itself.
     }

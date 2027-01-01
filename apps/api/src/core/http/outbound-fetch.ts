@@ -105,8 +105,12 @@ export function outboundFetch(options: OutboundFetchOptions) {
       request.once('socket', (socket) => {
         socket.once(secure ? 'secureConnect' : 'connect', connected);
       });
-      request.once('close', connected);
       request.on('error', reject);
+      request.once('close', () => {
+        connected();
+        // Changes nothing after an answer or an error. Without either the call ends here.
+        reject(new Error('no answer'));
+      });
       request.once('response', (response) => {
         try {
           answer(toResponse(response, maxBytes));
@@ -127,15 +131,30 @@ function toResponse(response: IncomingMessage, maxBytes: number): Response {
     const value = response.headers[name];
     if (typeof value === 'string') headers.set(name, value);
   }
-  return new Response(ReadableStream.from(limited(response, maxBytes)), { status, headers });
+  return new Response(bodyOf(response, maxBytes), { status, headers });
 }
 
-async function* limited(response: IncomingMessage, maxBytes: number): AsyncGenerator<Uint8Array> {
+/** The body, up to `maxBytes`. Its end, an error and a cancel each close the connection. */
+function bodyOf(response: IncomingMessage, maxBytes: number): ReadableStream<Uint8Array> {
+  const chunks = (response as AsyncIterable<Buffer>)[Symbol.asyncIterator]();
   let size = 0;
-  // Leaving the loop destroys the response, and its connection with it.
-  for await (const chunk of response as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error('answer too long');
-    yield new Uint8Array(chunk);
-  }
+  return new ReadableStream<Uint8Array>({
+    async pull(body) {
+      const next = await chunks.next();
+      if (next.done) {
+        body.close();
+        return;
+      }
+      size += next.value.length;
+      if (size > maxBytes) {
+        response.destroy();
+        throw new Error('answer too long');
+      }
+      body.enqueue(new Uint8Array(next.value));
+    },
+    cancel() {
+      // Not by the iterator: one that was never asked does not know the response.
+      response.destroy();
+    },
+  });
 }

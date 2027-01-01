@@ -47,17 +47,39 @@ export function chatGateOf(
 /** How long a job sleeps that finds no free slot for an own provider. */
 export const OWN_SLOT_WAIT_MS = 3_000;
 
+/** A workspace that has not asked for a slot for this long waits for none any more. */
+const SLOT_WAITER_GONE_MS = 4 * OWN_SLOT_WAIT_MS;
+
 /**
  * The jobs of one worker that may ask own providers at the same time: `max`, and one for each
  * workspace. A server that never answers would else fill the worker, and hold up everybody.
+ *
+ * A free slot goes to the workspace that has waited longest, and one that had its turn waits behind the
+ * others. So a workspace waits for no more than one job of each that came before it.
  */
 export class OwnProviderSlots {
   private readonly taken = new Set<string>();
+  /** When each waiting workspace asked last, the one that has waited longest first. */
+  private readonly waiting = new Map<string, number>();
 
   constructor(private readonly max: number) {}
 
   take(workspaceId: string): boolean {
-    if (this.taken.has(workspaceId) || this.taken.size >= this.max) return false;
+    // Its own job is at work: its turn is now.
+    if (this.taken.has(workspaceId)) return false;
+    const now = Date.now();
+    for (const [id, askedAt] of this.waiting) {
+      if (now - askedAt > SLOT_WAITER_GONE_MS) this.waiting.delete(id);
+    }
+    const line = [...this.waiting.keys()];
+    const place = line.indexOf(workspaceId);
+    const ahead = place === -1 ? line.length : place;
+    if (this.taken.size + ahead >= this.max) {
+      // Keeps its place in the map when it is there.
+      this.waiting.set(workspaceId, now);
+      return false;
+    }
+    this.waiting.delete(workspaceId);
     this.taken.add(workspaceId);
     return true;
   }

@@ -49,6 +49,8 @@ const requestSelect = {
   status: true,
   result: true,
   errorCode: true,
+  tokensIn: true,
+  tokensOut: true,
   createdAt: true,
   startedAt: true,
   finishedAt: true,
@@ -140,6 +142,15 @@ export class AiRequestsRepository {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM ai_requests WHERE status = 'QUEUED' AND workspace_id = ${workspaceId}::uuid`;
     return rows.map(({ id }) => id);
+  }
+
+  /** The starts of standup summaries in a workspace that are not over, by their tokens (UL-407). */
+  async listPendingSummariesOf(workspaceId: string): Promise<string[]> {
+    const rows = await this.prisma.standupSummary.findMany({
+      where: { status: 'PENDING', run: { config: { project: { workspaceId } } } },
+      select: { runToken: true },
+    });
+    return rows.map(({ runToken }) => runToken);
   }
 
   /** Where the request stands and the tokens of all its runs so far. */

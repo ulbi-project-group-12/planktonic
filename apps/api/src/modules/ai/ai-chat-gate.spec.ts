@@ -1,12 +1,19 @@
 // UL-950: where the requests of a workspace with its own AI provider wait, and which limits it has.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { settingsStub } from '../../core/settings/settings.testing.js';
-import { chatGateOf, type OwnProviderFacts, OwnProviderSlots } from './ai-chat-gate.js';
+import {
+  chatGateOf,
+  OWN_SLOT_WAIT_MS,
+  type OwnProviderFacts,
+  OwnProviderSlots,
+} from './ai-chat-gate.js';
 import { AI_PRIORITY } from './ai-priority.js';
-import { dailyRefusal, spentDayRefusal } from './ai-request-limits.js';
+import { AiDayFullError } from './ai-errors.js';
+import { countInDay, dailyRefusal, spentDayRefusal } from './ai-request-limits.js';
 import { queuePlace } from './ai-request-view.js';
 import type { AiRequestRow } from './ai-requests.repository.js';
-import type { AiTokenBudget } from './ai-token-budget.js';
+import { type AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
+import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 
 const own: OwnProviderFacts = {
   enabled: true,
@@ -37,6 +44,62 @@ describe('OwnProviderSlots', () => {
     ]);
     slots.free('a');
     expect(slots.take('c')).toBe(true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gives a free one to who has waited longest; who had a turn waits behind the others', () => {
+    vi.useFakeTimers({ now: 0 });
+    const slots = new OwnProviderSlots(1);
+    slots.take('slow');
+    expect([slots.take('a'), slots.take('b')]).toEqual([false, false]);
+    // A second job of the one at work does not wait yet.
+    expect(slots.take('slow')).toBe(false);
+    slots.free('slow');
+
+    expect([slots.take('slow'), slots.take('b'), slots.take('a')]).toEqual([false, false, true]);
+    slots.free('a');
+    expect([slots.take('slow'), slots.take('b')]).toEqual([false, true]);
+    slots.free('b');
+    expect(slots.take('slow')).toBe(true);
+  });
+
+  it('holds no place for one that asks no more', () => {
+    vi.useFakeTimers({ now: 0 });
+    const slots = new OwnProviderSlots(1);
+    slots.take('slow');
+    slots.take('gone');
+    vi.setSystemTime(4 * OWN_SLOT_WAIT_MS);
+    slots.take('a');
+    slots.free('slow');
+    expect(slots.take('a')).toBe(false);
+
+    vi.setSystemTime(4 * OWN_SLOT_WAIT_MS + 1);
+    expect(slots.take('a')).toBe(true);
+  });
+
+  it('comes to every workspace, however many of them have a provider that hangs', () => {
+    vi.useFakeTimers({ now: 0 });
+    const HOLD_MS = 195_000;
+    const slots = new OwnProviderSlots(2);
+    const slow = Array.from({ length: 6 }, (_, i) => `slow-${String(i)}`);
+    const ends = new Map<string, number>();
+    let good: number | null = null;
+    for (let now = 0; good === null && now < 20 * HOLD_MS; now += OWN_SLOT_WAIT_MS) {
+      vi.setSystemTime(now);
+      for (const [id, end] of ends) {
+        if (now < end) continue;
+        slots.free(id);
+        ends.delete(id);
+      }
+      for (const id of slow) if (slots.take(id)) ends.set(id, now + HOLD_MS);
+      // Last of all each time, and it came after the others.
+      if (now > 0 && slots.take('good')) good = now;
+    }
+    // Four wait before it at most: three rounds of two, and what the jobs sleep between.
+    expect(good).toBeLessThanOrEqual(3 * (HOLD_MS + 2 * OWN_SLOT_WAIT_MS));
   });
 });
 
@@ -76,6 +139,46 @@ describe('the limits of a workspace with an own provider', () => {
     const [sharedReservation, sharedTokens] = await reserved(null);
     expect(sharedReservation.own).toBeUndefined();
     expect(sharedTokens.perWorkspacePerDay).toBe(1);
+  });
+});
+
+describe('countInDay', () => {
+  const request = { id: 'r', userId: 'u', workspaceId: 'ws-1', kind: 'QA' as const };
+  const settings = settingsStub({
+    'ai.token_budgets': { perUserPerDay: 30_000, perWorkspacePerDay: 1 },
+    'ai.user_limits': { perUserPerDay: 5, perWorkspacePerDay: 2 },
+  });
+
+  it('asks for a place with the limits of that day, and says what was spent before', async () => {
+    const budget = new AiTokenBudgetStub();
+    await countInDay(budget, settings, request, own, 40);
+    await countInDay(budget, settings, request, null, 0);
+
+    const tokens = reserveTokensOf('QA');
+    const rest = { id: 'r', userId: 'u', workspaceId: 'ws-1', tokens, perUserPerDay: 30_000 };
+    expect(budget.moved).toEqual([
+      { ...rest, own: true, perWorkspacePerDay: 50_000, spent: 40 },
+      { ...rest, perWorkspacePerDay: 1, spent: 0 },
+    ]);
+    expect(budget.requestLimits).toEqual([
+      { perUserPerDay: 5, perWorkspacePerDay: null },
+      { perUserPerDay: 5, perWorkspacePerDay: 2 },
+    ]);
+  });
+
+  it.each([
+    ['USER', 'TOKENS', 'ai.token_budget_exhausted'],
+    ['WORKSPACE', 'TOKENS', 'ai.workspace_token_budget_exhausted'],
+    ['USER', 'REQUESTS', 'ai.daily_requests_exhausted'],
+    ['WORKSPACE', 'REQUESTS', 'ai.workspace_daily_requests_exhausted'],
+  ] as const)('says whose day is full: %s, %s', async (spent, limit, code) => {
+    const budget = new AiTokenBudgetStub();
+    budget.moveDecision = { allowed: false, spent, limit, retryAfterMs: 1, resetAt: 1 };
+
+    const full = countInDay(budget, settings, request, null, 0);
+
+    await expect(full).rejects.toBeInstanceOf(AiDayFullError);
+    await expect(full).rejects.toMatchObject({ code });
   });
 });
 

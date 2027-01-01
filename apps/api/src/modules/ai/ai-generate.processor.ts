@@ -35,8 +35,9 @@ import {
   AiRequestsRepository,
   type AiTokens,
 } from './ai-requests.repository.js';
+import { countInDay } from './ai-request-limits.js';
 import { AiScopeAccess } from './ai-scope-access.js';
-import { AI_MAX_SLEEP_MS, type GateEpoch, sleepAtGate } from './gate-sleep.js';
+import { AI_MAX_SLEEP_MS, type GateEpoch, sleepAtGate, wakeIfElsewhere } from './gate-sleep.js';
 import { storedAnswer } from './ai-stored-answer.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
 import { AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
@@ -47,6 +48,7 @@ import {
   ProviderGateBusyError,
   type ProviderGateReason,
 } from './provider-gate.js';
+import { endedByAbort } from './until-aborted.js';
 
 /** How a job ended; its return value, for logs and tests. */
 export type AiGenerateResult = 'DONE' | 'ERROR' | 'CANCELLED' | 'SKIPPED';
@@ -118,7 +120,9 @@ const TIMED_OUT = 'timed_out';
  *
  * - A workspace with an own AI provider (UL-950) waits at the gate of that one and in a line of its
  *   own. A job that slept for another gate than the one its workspace has now asks at once. At most
- *   {@link OWN_PROVIDER_JOBS} such jobs run at a time, one for each workspace; the others wait.
+ *   {@link OWN_PROVIDER_JOBS} such jobs run at a time, one for each workspace; the others wait in turn.
+ *   Each run has the request counted in the day of the provider that answers it.
+ * - A run that does not end after its time or a cancel is left behind, and its slot is free again.
  *
  * A provider of `WorkerModule` only (through `AiWorkerModule`).
  */
@@ -387,6 +391,13 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       return 'ERROR';
     }
     onDelayed?.();
+    if (gate) {
+      const { workspaceId } = request;
+      await wakeIfElsewhere(job, async () => {
+        const stored = await this.repository.findOwnProvider(workspaceId);
+        return isOtherGate(gate, chatGateOf(workspaceId, stored));
+      });
+    }
     throw new DelayedError();
   }
 
@@ -441,7 +452,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       });
     });
     try {
-      const output = await handler.run({
+      const run = handler.run({
         request,
         signal: controller.signal,
         deadlineAt,
@@ -460,10 +471,19 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           stopped = now;
           throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
         },
+        countIn: (own) =>
+          countInDay(
+            this.budget,
+            this.settings,
+            request,
+            own,
+            request.tokensIn + request.tokensOut,
+          ),
         emitDelta: (text) => {
-          deltas.push(text);
+          if (!controller.signal.aborted) deltas.push(text);
         },
       });
+      const output = await endedByAbort(controller.signal, run);
       const tokens = await this.charged(request, output);
       unsaved = tokens;
       // The answer came after the deadline or a cancel: it is never stored as DONE.

@@ -26,8 +26,10 @@ import {
 } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
+import { AiTokenBudgetUnavailableError } from './ai-token-budget.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import { AiDisabledError, AiSwitchUnknownError } from './ai-switch.js';
+import { AI_ABORT_GRACE_MS } from './until-aborted.js';
 import type { AiModelRest } from './ai-model-rest.js';
 import {
   type ProviderGate,
@@ -46,6 +48,8 @@ function row(overrides: Partial<AiRequestRow> = {}): AiRequestRow {
     status: 'QUEUED',
     createdAt: new Date(NOW),
     startedAt: null,
+    tokensIn: 0,
+    tokensOut: 0,
     ...overrides,
   } as AiRequestRow;
 }
@@ -78,6 +82,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     queuePosition: vi.fn().mockResolvedValue(3),
     /** The row as the last move left it; a test says so. */
     findSpent: vi.fn().mockResolvedValue(null),
+    findOwnProvider: vi.fn().mockResolvedValue(null),
   };
   const gate = {
     peek: vi.fn().mockResolvedValue({ allowed: true }),
@@ -1549,6 +1554,132 @@ describe('AiGenerateProcessor with an own provider of the workspace (UL-950)', (
 
     await expect(processor.process(job(), 't')).resolves.toBe('DONE');
     expect(gate.peek.mock.calls.map(([key]: unknown[]) => key)).toEqual(['chat:shared']);
+  });
+
+  it.each([
+    ['its time', 'ERROR'],
+    ['a cancel', 'CANCELLED'],
+  ])('gives the slot back after %s, whatever hangs in the run', async (how, outcome) => {
+    let runs = 0;
+    const t = setup(ownRow(), () => {
+      runs += 1;
+      return runs === 1 ? new Promise(() => undefined) : answers();
+    });
+    await t.processor.onApplicationBootstrap();
+    const stuck = t.processor.process(t.job(), 't');
+    await vi.advanceTimersByTimeAsync(0);
+    if (how === 'a cancel') t.cancel.send('request-1');
+    else await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS);
+
+    await vi.advanceTimersByTimeAsync(AI_ABORT_GRACE_MS);
+
+    await expect(stuck).resolves.toBe(outcome);
+    // Nobody knows what it spent.
+    expect(t.budget.calls[0]).toBe('keep request-1');
+    await expect(t.processor.process(t.job(), 't')).resolves.toBe('DONE');
+  });
+
+  it('waits a little for a run that was stopped: it knows what it has spent', async () => {
+    const cause = new APIUserAbortError();
+    const t = setup(
+      ownRow(),
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            setTimeout(() => {
+              reject(new AiTokensSpentError('m', 5, 6, { cause }));
+            }, AI_ABORT_GRACE_MS - 1);
+          });
+        }),
+    );
+    const run = t.processor.process(t.job(), 't');
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS + AI_ABORT_GRACE_MS);
+
+    await expect(run).resolves.toBe('ERROR');
+    expect(t.repository.fail.mock.calls[0]).toEqual([
+      'request-1',
+      'RUNNING',
+      'ai.provider_timeout',
+      { model: 'm', tokensIn: 5, tokensOut: 6 },
+    ]);
+  });
+
+  it('has the request counted for who answers it, with what its earlier runs spent', async () => {
+    const request = { ...ownRow(), tokensIn: 30, tokensOut: 4 };
+    const t = setup(request, async ({ countIn }) => {
+      await countIn(null);
+      return output;
+    });
+
+    await expect(t.processor.process(t.job(), 't')).resolves.toBe('DONE');
+
+    expect(t.budget.moved).toEqual([
+      expect.objectContaining({ id: 'request-1', workspaceId: 'ws-1', spent: 34 }),
+    ]);
+    expect(t.budget.moved[0]!.own).toBeUndefined();
+  });
+
+  it('ends a request whose new day is full, with its code and no second attempt', async () => {
+    const t = setup(ownRow(), async ({ countIn }) => {
+      await countIn(null);
+      return output;
+    });
+    const until = { retryAfterMs: 1, resetAt: 1 };
+    t.budget.moveDecision = { allowed: false, spent: 'USER', limit: 'REQUESTS', ...until };
+    t.repository.findSpent.mockResolvedValue({ status: 'ERROR', tokensIn: 0, tokensOut: 0 });
+
+    await expect(t.processor.process(t.job(0), 't')).resolves.toBe('ERROR');
+
+    expect(t.repository.fail.mock.calls[0]).toContain('ai.daily_requests_exhausted');
+    // The place it had is given back.
+    expect(t.budget.calls).toEqual(['settle request-1 0']);
+  });
+
+  it('tries again when nobody can say whether the new day has room', async () => {
+    const t = setup(ownRow(), async ({ countIn }) => {
+      await countIn(null);
+      return output;
+    });
+    t.budget.moveDecision = new AiTokenBudgetUnavailableError();
+
+    await expect(t.processor.process(t.job(0), 't')).rejects.toThrow('retrying');
+    expect(t.repository.requeue).toHaveBeenCalledOnce();
+  });
+
+  const DAY = { reason: 'day', retryInMs: 40_000_000 } as const;
+  it.each([
+    [
+      'gets one while its job goes to sleep',
+      row({ workspaceId: 'ws-1' }),
+      aiSettings,
+      'chat:shared',
+    ],
+    ['loses it during the run', ownRow(), null, 'chat:ws:ws-1:v1'],
+    ['saves it anew during the run', ownRow(), { ...aiSettings, version: 'v2' }, 'chat:ws:ws-1:v1'],
+  ])('wakes the job of a workspace that %s', async (_what, request, now, key) => {
+    const t = setup(request, () => Promise.reject(new ProviderGateBusyError(DAY, key)));
+    t.repository.findOwnProvider.mockResolvedValue(now);
+
+    await expect(t.processor.process(t.job(), 't')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.promote).toHaveBeenCalledTimes(1);
+    expect(t.repository.findOwnProvider.mock.invocationCallOrder[0]).toBeGreaterThan(
+      t.moveToDelayed.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it.each([
+    ['the provider is the same', 'chat:ws:ws-1:v1', () => Promise.resolve(aiSettings)],
+    ['it waits for the embeddings', 'embed:shared', () => Promise.resolve(null)],
+    ['nobody can say', 'chat:ws:ws-1:v1', () => Promise.reject(new Error('down'))],
+  ])('lets the job sleep when %s', async (_what, key, now) => {
+    const t = setup(ownRow(), () => Promise.reject(new ProviderGateBusyError(DAY, key)));
+    t.repository.findOwnProvider.mockImplementation(now);
+
+    await expect(t.processor.process(t.job(1), 't')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(t.promote).not.toHaveBeenCalled();
+    expect(t.repository.fail).not.toHaveBeenCalled();
   });
 
   it('runs one request of a workspace and two in all; the others wait and spend nothing', async () => {

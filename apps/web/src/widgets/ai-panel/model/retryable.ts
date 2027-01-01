@@ -2,13 +2,18 @@ import type { AiRequest, AiRequestErrorCode } from '@app/contracts';
 
 /**
  * Whether asking again can cure a failed request. No for what only the admin changes: the switch,
- * the access key, the model and what a workspace's own provider refuses.
+ * the access key, the model and what a workspace's own provider refuses. Nor for a daily limit: it holds
+ * until midnight UTC.
  */
 export const AI_ERROR_RETRYABLE: Readonly<Record<AiRequestErrorCode, boolean>> = {
   'ai.disabled': false,
   'ai.provider_unauthorized': false,
   'ai.provider_model_not_found': false,
   'ai.provider_refused': false,
+  'ai.token_budget_exhausted': false,
+  'ai.workspace_token_budget_exhausted': false,
+  'ai.daily_requests_exhausted': false,
+  'ai.workspace_daily_requests_exhausted': false,
   'ai.queue_timeout': true,
   'ai.generation_failed': true,
   'ai.provider_unreachable': true,

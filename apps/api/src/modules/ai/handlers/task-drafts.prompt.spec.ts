@@ -49,6 +49,7 @@ async function sent(root: ThreadMessage, replies: ThreadMessage[] = [], members 
     signal: new AbortController().signal,
     deadlineAt: 190_000,
     confirmAccess: () => Promise.resolve(),
+    countIn: () => Promise.resolve(),
     emitDelta: () => undefined,
   });
   const request = chat.mock.calls[0]![0];

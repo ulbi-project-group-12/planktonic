@@ -3,6 +3,7 @@ import type { AiRequestErrorCode } from '@app/contracts';
 import {
   AiAfterAnswerError,
   AiAnswerLostError,
+  AiDayFullError,
   AiEmbedFailedError,
   AiOwnProviderError,
   AiProviderChangedError,
@@ -10,6 +11,7 @@ import {
   AiUnsentTimeoutError,
 } from './ai-errors.js';
 import type { AiTokens } from './ai-requests.repository.js';
+import { AiTokenBudgetUnavailableError } from './ai-token-budget.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
 export interface AiFailure {
@@ -98,7 +100,8 @@ export function classifyAiFailure(error: unknown): AiFailure {
   }
   if (error instanceof AiModelUnavailableError || error instanceof AiProviderChangedError)
     return { code: 'ai.generation_failed', retryable: true };
-  if (error instanceof AiOwnProviderError) return { code: error.code, retryable: false };
+  if (error instanceof AiOwnProviderError || error instanceof AiDayFullError)
+    return { code: error.code, retryable: false };
   if (error instanceof AiModelRefusedError) {
     const code = error.why === 'gone' ? 'ai.provider_model_not_found' : 'ai.generation_failed';
     return { code, retryable: false };
@@ -107,7 +110,10 @@ export function classifyAiFailure(error: unknown): AiFailure {
     return { code: 'ai.generation_failed', retryable: false };
   if (error instanceof AiEmbedFailedError) return embedFailure(error);
   // Nothing was sent: our Redis did not answer.
-  if (error instanceof ProviderGateUnavailableError)
+  if (
+    error instanceof ProviderGateUnavailableError ||
+    error instanceof AiTokenBudgetUnavailableError
+  )
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof APIConnectionTimeoutError)
     return { code: 'ai.provider_timeout', retryable: true };

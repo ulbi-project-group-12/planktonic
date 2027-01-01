@@ -37,9 +37,10 @@ import {
   AiSwitchUnknownError,
 } from '../ai/ai-switch.js';
 import { AiTokenBudget, reserveTokensOf } from '../ai/ai-token-budget.js';
-import { sleepAtGate } from '../ai/gate-sleep.js';
+import { countInDay } from '../ai/ai-request-limits.js';
+import { sleepAtGate, wakeIfElsewhere } from '../ai/gate-sleep.js';
 import { ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
-import { untilAborted } from '../ai/until-aborted.js';
+import { endedByAbort, untilAborted } from '../ai/until-aborted.js';
 import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
 import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
 import {
@@ -253,7 +254,7 @@ export class StandupSummarizeProcessor
   private async sleep(
     job: Job<StandupSummaryJob>,
     token: string | undefined,
-    { row, chat, epoch }: Work,
+    { row, chat, epoch, place: { workspaceId } }: Work,
     waitMs: number,
   ): Promise<never> {
     const ms = waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
@@ -261,6 +262,10 @@ export class StandupSummarizeProcessor
     await sleepAtGate(job, token, Math.min(ms, leftMs), this.gate, {
       key: chat.key,
       epoch,
+    });
+    await wakeIfElsewhere(job, async () => {
+      const stored = await this.repository.findOwnProvider(workspaceId);
+      return chatGateOf(workspaceId, stored).key !== chat.key;
     });
     throw new DelayedError();
   }
@@ -294,17 +299,18 @@ export class StandupSummarizeProcessor
       if (prompt.used.length === 0) throw new NoAnswersError();
       // From memory and last: nothing waits between it and the send.
       const now = aiSwitchNow(this.settings);
-      if (now === 'on') {
-        sent = true;
-        return;
-      }
+      if (now === 'on') return;
       stopped = now;
       throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
     };
     try {
-      const { data, ...usage } = await this.chain.chat({
+      const run = this.chain.chat({
         workspaceId: place.workspaceId,
-        messages: () => prompt?.messages ?? [],
+        messages: () => {
+          // Asked for after the last look of the chain, which comes after `beforeSend`.
+          sent = true;
+          return prompt?.messages ?? [];
+        },
         schema: standupSummaryAnswerSchema,
         schemaName: 'standup_summary',
         priority: AI_KIND_PRIORITY.STANDUP,
@@ -312,8 +318,22 @@ export class StandupSummarizeProcessor
         deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
         maxOutputTokens: AI_KIND_OUTPUT_TOKENS.STANDUP,
         signal,
+        countIn: (own) =>
+          countInDay(
+            this.budget,
+            this.settings,
+            {
+              id: summaryBudgetId(row.runToken),
+              userId: work.requestedById,
+              workspaceId: place.workspaceId,
+              kind: 'STANDUP',
+            },
+            own,
+            before.tokensIn + before.tokensOut,
+          ),
         beforeSend: () => untilAborted(signal, prepare()),
       });
+      const { data, ...usage } = await endedByAbort(signal, run);
       work.spent = await this.charged(row, before, usage);
       if (signal.aborted) {
         return await this.fail(work, place.channelId, 'ai.provider_timeout');

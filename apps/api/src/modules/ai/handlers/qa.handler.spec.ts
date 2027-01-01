@@ -215,12 +215,14 @@ function setup({
   );
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const countIn = vi.fn(() => Promise.resolve());
   const run = (change: Partial<AiRequestRow> = {}) =>
     handler.run({
       request: { ...request, ...change },
       signal: controller.signal,
       deadlineAt: performance.now() + 190_000,
       confirmAccess,
+      countIn,
       emitDelta: () => undefined,
     });
   return {

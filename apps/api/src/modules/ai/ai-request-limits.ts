@@ -17,6 +17,7 @@ import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { ChatGate } from './ai-chat-gate.js';
+import { AiDayFullError } from './ai-errors.js';
 import type { AiPriority } from './ai-priority.js';
 import { type AiBudgetDecision, type AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
 import type { ProviderGate } from './provider-gate.js';
@@ -49,6 +50,50 @@ export async function spentDayRefusal(
   );
 }
 
+/** The own provider that is to answer, as far as the limits go; null for the shared one. */
+export type OwnDay = Pick<NonNullable<ChatGate['own']>, 'dailyTokenBudget'> | null;
+
+interface CountedRequest {
+  id: string;
+  userId: string;
+  workspaceId: string;
+  kind: AiKind;
+}
+
+/** What a request takes from the day of its provider, and how much that day has. */
+function dayOf(
+  settings: Pick<SettingsService, 'get'>,
+  { id, userId, workspaceId, kind }: CountedRequest,
+  own: OwnDay,
+) {
+  return [
+    { id, userId, workspaceId, tokens: reserveTokensOf(kind), ...(own && { own: true }) },
+    {
+      ...settings.get('ai.token_budgets'),
+      ...(own && { perWorkspacePerDay: own.dailyTokenBudget }),
+    },
+    { ...settings.get('ai.user_limits'), ...(own && { perWorkspacePerDay: null }) },
+  ] as const;
+}
+
+/**
+ * Before a run asks a provider: has the request counted in the day of that one (UL-950). It may have
+ * been asked while its workspace had another. Throws {@link AiDayFullError} when that day has no room;
+ * then nothing may be sent. `spent`: the tokens of its earlier runs.
+ */
+export async function countInDay(
+  budget: Pick<AiTokenBudget, 'move'>,
+  settings: Pick<SettingsService, 'get'>,
+  request: CountedRequest,
+  own: OwnDay,
+  spent: number,
+): Promise<void> {
+  const decision = await budget.move(...dayOf(settings, request, own), spent);
+  if (!decision.allowed) {
+    throw new AiDayFullError(DAILY_LIMIT_CODES[decision.limit][decision.spent]);
+  }
+}
+
 /**
  * Counts a new request in the day of its author and of the workspace, both its tokens (UL-386) and
  * itself (UL-1074), or says which limit is reached; then nothing is counted. Every
@@ -60,24 +105,16 @@ export async function spentDayRefusal(
 export async function dailyRefusal(
   budget: Pick<AiTokenBudget, 'reserve' | 'release'>,
   settings: Pick<SettingsService, 'get'>,
-  request: { id: string; userId: string; workspaceId: string; kind: AiKind },
+  request: CountedRequest,
   { own }: ChatGate,
 ): Promise<HttpException | null> {
-  const { id, userId, workspaceId, kind } = request;
   let decision: AiBudgetDecision;
   try {
-    decision = await budget.reserve(
-      { id, userId, workspaceId, tokens: reserveTokensOf(kind), ...(own && { own: true }) },
-      {
-        ...settings.get('ai.token_budgets'),
-        ...(own && { perWorkspacePerDay: own.dailyTokenBudget }),
-      },
-      { ...settings.get('ai.user_limits'), ...(own && { perWorkspacePerDay: null }) },
-    );
+    decision = await budget.reserve(...dayOf(settings, request, own));
   } catch (error) {
     logger.warn(`AI token budget was not read: ${String(error)}`);
     // Only the answer may be lost: then a request that never was is counted.
-    await budget.release(id);
+    await budget.release(request.id);
     throw apiError(503, 'service.unavailable');
   }
   if (decision.allowed) return null;

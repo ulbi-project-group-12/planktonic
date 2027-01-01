@@ -63,22 +63,61 @@ export class AiTokenBudgetUnavailableError extends Error {
 }
 
 /*
+ * Ends the reservation `key`: its tokens become what was `spent`, and with `asked` the request itself is
+ * given back too. Of `spent`, the sum of all runs, `before` was charged where the request was counted
+ * earlier. A counter that has ended is not made again. An api without UL-1074 counts no request, so its
+ * reservations name no such counters.
+ */
+const GIVE_BACK = `
+  local function giveBack(key, spent, asked)
+    local held = redis.call('HMGET', key, 'tokens', 'user', 'workspace', 'keep',
+      'userRequests', 'workspaceRequests', 'before')
+    if not held[1] then return 0 end
+    redis.call('DEL', key)
+    local reserved = tonumber(held[1])
+    local here = math.max(0, spent - tonumber(held[7] or '0'))
+    if held[4] then here = math.max(here, reserved) end
+    for _, name in ipairs({ held[2], held[3] }) do
+      local counted = redis.call('GET', name)
+      if counted then
+        redis.call('SET', name, math.max(0, tonumber(counted) + here - reserved), 'KEEPTTL')
+      end
+    end
+    if asked and held[5] and held[6] then
+      for _, name in ipairs({ held[5], held[6] }) do
+        if tonumber(redis.call('GET', name) or '0') > 0 then redis.call('DECR', name) end
+      end
+    end
+    return 1
+  end
+`;
+
+/*
  * One step for all four counters (tokens and requests, of the user and of the workspace), so that two
  * requests at the edge cannot both pass and a refused one moves none. The day is the UTC
  * day by Redis' clock, as in the provider gate. The reservation names its counters: it is settled in
  * the day it was made in.
  *
  * KEYS[1] reservation. ARGV: prefix, user, workspace, tokens, user limit, workspace limit ('' for
- * none), prefix of the request counters, their user limit, their workspace limit ('' for none). The counter
- * keys are built from Redis' clock (no Redis Cluster here).
+ * none), prefix of the request counters, their user limit, their workspace limit ('' for none), tokens
+ * spent so far ('' for a new request). The counter keys are built from Redis' clock (no Redis Cluster
+ * here).
+ *
+ * With the last one the reservation is moved (UL-950): in the same step the old one is given back. One
+ * that is where it should be stays, in its own day, and one that has ended is not made again.
  */
 const RESERVE_SCRIPT = `
-  if redis.call('EXISTS', KEYS[1]) == 1 then return { 'ok', 0, 0, '' } end
+  ${GIVE_BACK}
+  local held = redis.call('HGET', KEYS[1], 'user')
+  local moves = ARGV[10] ~= ''
+  local place = ARGV[1] .. ':u:' .. ARGV[2] .. ':'
+  if held and not moves then return { 'ok', 0, 0, '' } end
+  if moves and (not held or string.sub(held, 1, #place) == place) then return { 'ok', 0, 0, '' } end
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
   local day = math.floor(now / ${String(DAY_MS)})
   local reset = (day + 1) * ${String(DAY_MS)}
-  local user = ARGV[1] .. ':u:' .. ARGV[2] .. ':' .. day
+  local user = place .. day
   local workspace = ARGV[1] .. ':w:' .. ARGV[3] .. ':' .. day
   local userRequests = ARGV[7] .. ':u:' .. ARGV[2] .. ':' .. day
   local workspaceRequests = ARGV[7] .. ':w:' .. ARGV[3] .. ':' .. day
@@ -91,6 +130,7 @@ const RESERVE_SCRIPT = `
   if full(user, tokens, ARGV[5]) then return refuse('USER', 'TOKENS') end
   if full(workspaceRequests, 1, ARGV[9]) then return refuse('WORKSPACE', 'REQUESTS') end
   if full(workspace, tokens, ARGV[6]) then return refuse('WORKSPACE', 'TOKENS') end
+  if moves then giveBack(KEYS[1], tonumber(ARGV[10]), true) end
   local ends = reset + ${String(KEEP_AFTER_DAY_MS)}
   for _, key in ipairs({ user, workspace }) do
     redis.call('INCRBY', key, tokens)
@@ -101,7 +141,8 @@ const RESERVE_SCRIPT = `
     redis.call('PEXPIREAT', key, ends)
   end
   redis.call('HSET', KEYS[1], 'tokens', tokens, 'user', user, 'workspace', workspace,
-    'userRequests', userRequests, 'workspaceRequests', workspaceRequests)
+    'userRequests', userRequests, 'workspaceRequests', workspaceRequests,
+    'before', moves and ARGV[10] or '0')
   redis.call('PEXPIREAT', KEYS[1], ends)
   return { 'ok', 0, 0, '' }
 `;
@@ -113,28 +154,10 @@ const KEEP_SCRIPT = `
 `;
 
 // KEYS[1] reservation; ARGV: tokens spent, '1' when there never was a request: only then its place in
-// the number of requests is free again. A counter that has ended is not made again. An api without
-// UL-1074 counts no request, so its reservations name no such counters.
+// the number of requests is free again.
 const SETTLE_SCRIPT = `
-  local held = redis.call('HMGET', KEYS[1], 'tokens', 'user', 'workspace', 'keep',
-    'userRequests', 'workspaceRequests')
-  if not held[1] then return 0 end
-  redis.call('DEL', KEYS[1])
-  local reserved = tonumber(held[1])
-  local spent = tonumber(ARGV[1])
-  if held[4] then spent = math.max(spent, reserved) end
-  for _, key in ipairs({ held[2], held[3] }) do
-    local counted = redis.call('GET', key)
-    if counted then
-      redis.call('SET', key, math.max(0, tonumber(counted) + spent - reserved), 'KEEPTTL')
-    end
-  end
-  if ARGV[2] == '1' and held[5] and held[6] then
-    for _, key in ipairs({ held[5], held[6] }) do
-      if tonumber(redis.call('GET', key) or '0') > 0 then redis.call('DECR', key) end
-    end
-  end
-  return 1
+  ${GIVE_BACK}
+  return giveBack(KEYS[1], tonumber(ARGV[1]), ARGV[2] == '1')
 `;
 
 /**
@@ -154,10 +177,35 @@ export class AiTokenBudget implements OnApplicationShutdown {
   constructor(private readonly redisUrl: string) {}
 
   /** Throws {@link AiTokenBudgetUnavailableError} without Redis; the reservation may exist then. */
-  async reserve(
+  reserve(
+    reservation: AiBudgetReservation,
+    limits: AiBudgetLimits,
+    requests: AiRequestLimits,
+  ): Promise<AiBudgetDecision> {
+    return this.place(reservation, limits, requests, '');
+  }
+
+  /**
+   * Counts a request where `reservation` says (UL-950): in the day of the shared provider or in that of
+   * the workspace's own one. When it is counted in the other, it is taken out of there in the same step,
+   * with the tokens its runs have `spent` so far left behind. Refused, it stays where it is. Any number
+   * of moves counts it once. Throws {@link AiTokenBudgetUnavailableError}: it may have moved then, and
+   * may be moved again.
+   */
+  move(
+    reservation: AiBudgetReservation,
+    limits: AiBudgetLimits,
+    requests: AiRequestLimits,
+    spent: number,
+  ): Promise<AiBudgetDecision> {
+    return this.place(reservation, limits, requests, String(spent));
+  }
+
+  private async place(
     { id, userId, workspaceId, tokens, own = false }: AiBudgetReservation,
     { perUserPerDay, perWorkspacePerDay }: AiBudgetLimits,
     requests: AiRequestLimits,
+    spent: string,
   ): Promise<AiBudgetDecision> {
     const reply = await this.run((client) =>
       client.eval(RESERVE_SCRIPT, {
@@ -172,6 +220,7 @@ export class AiTokenBudget implements OnApplicationShutdown {
           own ? `${REQUESTS_PREFIX}:own` : REQUESTS_PREFIX,
           String(requests.perUserPerDay),
           requests.perWorkspacePerDay === null ? '' : String(requests.perWorkspacePerDay),
+          spent,
         ],
       }),
     );
