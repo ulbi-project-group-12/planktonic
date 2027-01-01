@@ -6,6 +6,7 @@
  */
 import type { DecisionSupersede201Author } from './decisionSupersede201Author';
 import type { DecisionSupersede201SourceMessage } from './decisionSupersede201SourceMessage';
+import type { DecisionSupersede201SourceThread } from './decisionSupersede201SourceThread';
 import type { DecisionSupersede201Status } from './decisionSupersede201Status';
 import type { DecisionSupersede201SupersededBy } from './decisionSupersede201SupersededBy';
 import type { DecisionSupersede201Supersedes } from './decisionSupersede201Supersedes';
@@ -22,6 +23,8 @@ export type DecisionSupersede201 = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionSupersede201SourceMessage;
+  /** @nullable */
+  sourceThread: DecisionSupersede201SourceThread;
   /** @nullable */
   supersedes: DecisionSupersede201Supersedes;
   /** @nullable */

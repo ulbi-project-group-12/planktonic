@@ -415,6 +415,7 @@ export function ChannelView({
           canModerate={canModerate}
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
+          projectKey={channel.data.projectKey}
           suggestTasksIn={aiAssistant ? channel.data.projectKey : null}
           isPrivate={isPrivate}
         />

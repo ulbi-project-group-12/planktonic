@@ -111,3 +111,47 @@ describe('DecisionsRepository and the AI search index (UL-392)', () => {
     ]);
   });
 });
+
+describe('DecisionsRepository.createDecision', () => {
+  function setup(sources: { id: string }[]) {
+    const $queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([{ role: 'MEMBER' }])
+      .mockResolvedValueOnce([{ role: 'MEMBER' }])
+      .mockResolvedValueOnce(sources);
+    const create = vi.fn().mockResolvedValue({ id: 'new' });
+    const $transaction = (operation: (client: unknown) => Promise<unknown>) =>
+      operation({ $queryRaw, decision: { create } });
+    const repository = new DecisionsRepository(
+      { $transaction } as unknown as PrismaService,
+      { add: vi.fn() } as unknown as OutboxService,
+    );
+    const save = (input: { sourceMessageId?: string; sourceThreadRootId?: string }) =>
+      repository.createDecision(
+        'workspace',
+        'project',
+        { title: 'New', body: 'why', ...input },
+        'user',
+        () => true,
+      );
+    return { save, create, lockedId: () => $queryRaw.mock.calls[2]?.[1] as unknown };
+  }
+
+  it.each([{ sourceMessageId: 'message' }, { sourceThreadRootId: 'root' }])(
+    'locks and stores the source %o',
+    async (input) => {
+      const { save, create, lockedId } = setup([{ id: 'x' }]);
+      await expect(save(input)).resolves.toEqual({ id: 'new' });
+      expect(lockedId()).toBe(Object.values(input)[0]);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining(input) as unknown }),
+      );
+    },
+  );
+
+  it('stores nothing when the root was deleted since the check', async () => {
+    const { save, create } = setup([]);
+    await expect(save({ sourceThreadRootId: 'root' })).resolves.toBe('source_gone');
+    expect(create).not.toHaveBeenCalled();
+  });
+});

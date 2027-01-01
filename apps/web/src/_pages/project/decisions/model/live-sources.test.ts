@@ -23,6 +23,13 @@ const HIDDEN = {
   sourceMessage: { messageId: null, channelId: null, deleted: false, channelReadable: false },
 };
 
+/** The same, saved from a thread (UL-378). */
+const fromThread = (channelId: string) => ({
+  title: 'Use PostgreSQL',
+  sourceMessage: null,
+  sourceThread: { rootId: MESSAGE, channelId, deleted: true, channelReadable: true },
+});
+
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
@@ -72,6 +79,19 @@ describe('subscribeToDecisionSources', () => {
     await vi.waitFor(() => {
       expect(reads).toHaveLength(1);
     });
+  });
+
+  it('drops the ids of a thread in a lost channel, and that its root was deleted', () => {
+    const { lose, shown } = open([fromThread(LOST), fromThread(KEPT)]);
+    lose(LOST);
+    expect(shown()).toEqual([
+      {
+        title: 'Use PostgreSQL',
+        sourceMessage: null,
+        sourceThread: { rootId: null, channelId: null, deleted: false, channelReadable: false },
+      },
+      fromThread(KEPT),
+    ]);
   });
 
   it('keeps the ids away when the read that follows never answers or an older one does', async () => {

@@ -27,6 +27,7 @@ const decision = {
     deleted: false,
     channelReadable: true,
   },
+  sourceThread: null,
   supersedes: null,
   supersedeReason: null,
   supersededBy: null,
@@ -69,6 +70,19 @@ describe('decision contracts', () => {
         .success,
     ).toBe(false);
     expect(CreateDecisionRequestSchema.safeParse({ title: 'x', body: 'y' }).success).toBe(false);
+  });
+
+  it('takes exactly one source: a message or a thread', () => {
+    const parse = (sources: object) =>
+      CreateDecisionRequestSchema.safeParse({ title: 'x', body: 'y', ...sources });
+    const thread = { sourceThreadRootId: messageId };
+    expect(parse(thread).data).toEqual({ title: 'x', body: 'y', ...thread });
+    // `null` is what a generated client sends for a field that is not set.
+    expect(parse({ ...thread, sourceMessageId: null }).success).toBe(true);
+    expect(parse({ sourceMessageId: messageId, sourceThreadRootId: null }).success).toBe(true);
+    expect(parse({ ...thread, sourceMessageId: messageId }).success).toBe(false);
+    expect(parse({ sourceMessageId: null, sourceThreadRootId: null }).success).toBe(false);
+    expect(parse({ sourceThreadRootId: 'nope' }).success).toBe(false);
   });
 
   it('limits the title and the description', () => {
@@ -127,6 +141,20 @@ describe('decision contracts', () => {
     expect(
       DecisionResponseSchema.parse({ ...decision, sourceMessage: hidden }).sourceMessage,
     ).toEqual(hidden);
+  });
+
+  it('accepts a decision from a thread, also one the reader cannot open', () => {
+    const open = {
+      rootId: messageId,
+      channelId: decision.sourceMessage.channelId,
+      deleted: true,
+      channelReadable: true,
+    };
+    const hidden = { rootId: null, channelId: null, deleted: false, channelReadable: false };
+    for (const sourceThread of [open, hidden]) {
+      const fromThread = { ...decision, sourceMessage: null, sourceThread };
+      expect(DecisionResponseSchema.parse(fromThread)).toEqual(fromThread);
+    }
   });
 
   it('requires a trimmed reason of limited length for a replacement', () => {

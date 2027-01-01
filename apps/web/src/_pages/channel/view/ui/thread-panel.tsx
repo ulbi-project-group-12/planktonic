@@ -9,6 +9,7 @@ import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useLoadedProjects } from '@/entities/project';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { SuggestTasks } from '@/features/create-task-from-message';
+import { SaveThreadDecision } from '@/features/save-decision';
 import { getApiErrorCode, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
@@ -70,12 +71,14 @@ interface ThreadPanelProps {
   targetReplyId?: string | null;
   /** Whom the `@` suggestions of the reply composer offer: the channel's own (UL-841). */
   mentionSource?: MentionSource;
+  /** The project of the channel, whose decisions the thread may join (UL-378); none in a DM or a group. */
+  projectKey?: string | null;
   /**
    * The project "Suggest tasks" creates in (UL-410); `null` where it is not offered: a DM, a group,
    * or a deployment without the assistant.
    */
   suggestTasksIn?: string | null;
-  /** A private channel: the tasks show its discussion to the whole project. */
+  /** A private channel: its tasks and decisions show the discussion to the whole project. */
   isPrivate?: boolean;
 }
 
@@ -95,6 +98,7 @@ export function ThreadPanel({
   canModerate,
   targetReplyId = null,
   mentionSource,
+  projectKey = null,
   suggestTasksIn = null,
   isPrivate = false,
 }: ThreadPanelProps) {
@@ -341,11 +345,23 @@ export function ThreadPanel({
   };
 
   // As in "Task from message": the flag marks project membership, the same people who may create
-  // tasks. A reader of the channel would spend an AI request on drafts the api then refuses.
-  const project = useLoadedProjects(workspaceSlug)?.find(({ key }) => key === suggestTasksIn);
-  const canCreateTasks = project?.canCreateChannel === true;
+  // tasks and decisions. A reader of the channel would spend an AI request on drafts the api then
+  // refuses.
+  const projects = useLoadedProjects(workspaceSlug);
+  const project = projects?.find(({ key }) => key === projectKey);
+  const isProjectMember = project?.canCreateChannel === true;
+  // Who will see a task or a decision of a private channel.
+  const shownTo = isPrivate && projectKey !== null ? (project?.name ?? projectKey) : null;
 
   const root = thread.data?.root;
+  // As "Create task" and "Save as decision" in the feed: not for a deleted message or an archived
+  // channel. Nor once the thread is refused. The same for both buttons: they come together.
+  const isActionOffered =
+    isProjectMember && root?.deletedAt === null && !isArchived && !unavailable;
+  // With large text they have a row of their own, and the replies must not move when it is filled or
+  // emptied (UL-836). No empty row for those who will never have them.
+  const isActionPlaceKept = !isArchived && (projects === undefined || isProjectMember);
+  const focusPanel = () => panelRef.current?.focus({ preventScroll: true });
 
   return (
     <aside
@@ -359,34 +375,14 @@ export function ThreadPanel({
         'fixed inset-0 z-20 desktop-s:static desktop-s:z-auto desktop-s:w-[400px] desktop-s:shrink-0 desktop-s:border-l desktop-s:border-line',
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2">
-        <Typography as="h2" size="h4">
-          {t('title')}
-        </Typography>
-        {suggestTasksIn !== null ? (
-          <div className="ml-auto">
-            <SuggestTasks
-              workspaceSlug={workspaceSlug}
-              channelId={channelId}
-              rootId={rootId}
-              projectKey={suggestTasksIn}
-              shownTo={isPrivate ? (project?.name ?? suggestTasksIn) : null}
-              isRefused={unavailable}
-              // As "Create task" in the feed: not for a deleted message or an archived channel. Nor
-              // once the thread is refused.
-              isOffered={canCreateTasks && root?.deletedAt === null && !isArchived && !unavailable}
-              onCreated={(task) => {
-                void appendTaskToMessage(queryClient, channelId, rootId, task);
-              }}
-              onClosed={() => panelRef.current?.focus({ preventScroll: true })}
-            />
-          </div>
-        ) : null}
+      {/* Floats: the actions go below the title when they do not fit beside it (large text), at the
+          full width, and "Close" keeps the corner. It comes first, or it would go below them. */}
+      <header className="-mb-2 flow-root shrink-0">
         <Button
           type="button"
           variant="subtle"
           size="icon"
-          className="max-desktop-s:size-11"
+          className="float-right mb-2 ml-2 max-desktop-s:size-11"
           aria-label={t('close')}
           onClick={() => {
             closeThread();
@@ -394,6 +390,43 @@ export function ThreadPanel({
         >
           <X className="size-4" aria-hidden />
         </Button>
+        <Typography
+          as="h2"
+          size="h4"
+          className="float-left mb-2 flex min-h-10 items-center max-desktop-s:min-h-11"
+        >
+          {t('title')}
+        </Typography>
+        <div className="float-right mb-2 flex max-w-full flex-wrap items-center justify-end gap-2">
+          {projectKey !== null ? (
+            <SaveThreadDecision
+              workspaceSlug={workspaceSlug}
+              projectKey={projectKey}
+              root={root}
+              shownTo={shownTo}
+              isOffered={isActionOffered}
+              isPlaceKept={isActionPlaceKept}
+              isRefused={unavailable}
+              onClosed={focusPanel}
+            />
+          ) : null}
+          {suggestTasksIn !== null ? (
+            <SuggestTasks
+              workspaceSlug={workspaceSlug}
+              channelId={channelId}
+              rootId={rootId}
+              projectKey={suggestTasksIn}
+              shownTo={shownTo}
+              isRefused={unavailable}
+              isOffered={isActionOffered}
+              isPlaceKept={isActionPlaceKept}
+              onCreated={(task) => {
+                void appendTaskToMessage(queryClient, channelId, rootId, task);
+              }}
+              onClosed={focusPanel}
+            />
+          ) : null}
+        </div>
       </header>
       <div className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>
         <div

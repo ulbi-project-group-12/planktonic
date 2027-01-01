@@ -30,6 +30,7 @@ import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { LinkMessageToTaskDialog } from '@/features/link-message-to-task';
+import { useLoadedProjects } from '@/entities/project';
 import { SaveDecisionDialog } from '@/features/save-decision';
 import { ForwardMessageDialog } from '@/features/forward-message';
 import {
@@ -435,6 +436,9 @@ export function ChannelMessages({
     toggleReactionRef.current({ messageId, emoji, on });
   }, []);
   // The message the save-decision window is open for (UL-377); null while it is closed.
+  const projectName = useLoadedProjects(workspaceSlug)?.find(
+    ({ key }) => key === channelProjectKey,
+  )?.name;
   const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
   const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
@@ -1830,6 +1834,7 @@ export function ChannelMessages({
           workspaceSlug={workspaceSlug}
           projectKey={channelProjectKey}
           sourceMessage={{ id: decisionSource.id, body: decisionSource.body }}
+          shownTo={channelType === 'PRIVATE' ? (projectName ?? channelProjectKey) : null}
           isShown
           onClose={() => {
             setDecisionSource(null);

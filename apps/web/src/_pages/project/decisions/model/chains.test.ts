@@ -12,6 +12,7 @@ function decision(id: string, supersedes?: string): DecisionResponse {
     author: { id: 'ann', name: 'Ann' },
     createdAt: '2026-12-10T09:00:00.000Z',
     sourceMessage: null,
+    sourceThread: null,
     supersedes: supersedes === undefined ? null : { id: supersedes, title: supersedes },
     supersedeReason: supersedes === undefined ? null : `${supersedes} was wrong`,
     supersededBy: null,

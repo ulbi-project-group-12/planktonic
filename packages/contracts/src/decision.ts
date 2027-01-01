@@ -53,21 +53,28 @@ export const DecisionStatusSchema = z.enum(['PROPOSED', 'ACCEPTED', 'SUPERSEDED'
 export type DecisionStatus = z.infer<typeof DecisionStatusSchema>;
 
 /**
- * Body of `POST /workspaces/:slug/projects/:key/decisions`. The source message must live in a
- * channel of this very project and be readable by the author: a DM or another project's
- * channel belongs to nobody the decision tab shows it to.
+ * Body of `POST /workspaces/:slug/projects/:key/decisions`. A decision is saved from exactly one of
+ * a message (`sourceMessageId`) and a whole thread (`sourceThreadRootId`, the message the replies
+ * hang on, UL-378); the other one is left out or `null`. The source must live in a channel of this
+ * very project and be readable by the author: a DM or another project's channel belongs to nobody
+ * the decision tab shows it to.
  *
  * `clientRequestId` makes the call idempotent (UL-1037): a repeat with the same id and content
  * returns the decision stored by the first call, and the same id with other content is refused
  * (`409 decision.client_request_id_reused`). Without it, or with `null`, which generated clients may
  * send for an unset field, every call saves a new decision.
  */
-export const CreateDecisionRequestSchema = z.object({
-  title: DecisionTitleSchema,
-  body: DecisionBodySchema,
-  sourceMessageId: z.uuidv7(),
-  clientRequestId: z.uuid().nullish(),
-});
+export const CreateDecisionRequestSchema = z
+  .object({
+    title: DecisionTitleSchema,
+    body: DecisionBodySchema,
+    sourceMessageId: z.uuidv7().nullish(),
+    sourceThreadRootId: z.uuidv7().nullish(),
+    clientRequestId: z.uuid().nullish(),
+  })
+  .refine((body) => (body.sourceMessageId == null) !== (body.sourceThreadRootId == null), {
+    message: 'exactly one of sourceMessageId and sourceThreadRootId',
+  });
 
 export type CreateDecisionRequest = z.infer<typeof CreateDecisionRequestSchema>;
 
@@ -107,6 +114,21 @@ export const DecisionSourceMessageSchema = z.object({
 
 export type DecisionSourceMessage = z.infer<typeof DecisionSourceMessageSchema>;
 
+/**
+ * The whole thread a decision was saved from (UL-378), by the rules of `DecisionSourceMessageSchema`.
+ * `deleted`: its first message was deleted; the replies, if any, can still be read.
+ */
+export const DecisionSourceThreadSchema = z.object({
+  /** `null` exactly when `channelReadable` is false. */
+  rootId: z.uuidv7().nullable(),
+  /** `null` exactly when `channelReadable` is false. */
+  channelId: z.uuidv7().nullable(),
+  deleted: z.boolean(),
+  channelReadable: z.boolean(),
+});
+
+export type DecisionSourceThread = z.infer<typeof DecisionSourceThreadSchema>;
+
 export const DecisionResponseSchema = z.object({
   id: z.uuidv7(),
   projectKey: z.string(),
@@ -117,6 +139,8 @@ export const DecisionResponseSchema = z.object({
   createdAt: z.iso.datetime(),
   /** `null` for a decision that was not saved from a single message. */
   sourceMessage: DecisionSourceMessageSchema.nullable(),
+  /** `null` for a decision that was not saved from a thread. Never set together with `sourceMessage`. */
+  sourceThread: DecisionSourceThreadSchema.nullable(),
   /** The decision this one replaced, or `null` (UL-379). */
   supersedes: DecisionLinkSchema.nullable(),
   /** Why this decision replaced `supersedes`; `null` exactly when that is. */

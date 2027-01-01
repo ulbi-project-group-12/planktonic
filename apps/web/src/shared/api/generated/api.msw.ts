@@ -24309,6 +24309,15 @@ export const getDecisionCreateResponseMock = (
     },
     null,
   ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   supersedes: faker.helpers.arrayElement([
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
@@ -24337,6 +24346,15 @@ export const getDecisionCreateResponseMock201 = (
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
@@ -24480,6 +24498,15 @@ export const getDecisionListResponseMock = (): DecisionList200Item[] =>
       },
       null,
     ]),
+    sourceThread: faker.helpers.arrayElement([
+      {
+        rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
     supersedes: faker.helpers.arrayElement([
       { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
       null,
@@ -24511,6 +24538,15 @@ export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
     sourceMessage: faker.helpers.arrayElement([
       {
         messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
+    sourceThread: faker.helpers.arrayElement([
+      {
+        rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
@@ -24628,6 +24664,15 @@ export const getDecisionGetByIdResponseMock = (
     },
     null,
   ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   supersedes: faker.helpers.arrayElement([
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
@@ -24656,6 +24701,15 @@ export const getDecisionGetByIdResponseMock200 = (
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
@@ -24774,6 +24828,15 @@ export const getDecisionSupersedeResponseMock = (
     },
     null,
   ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   supersedes: faker.helpers.arrayElement([
     { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
@@ -24802,6 +24865,15 @@ export const getDecisionSupersedeResponseMock201 = (
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  sourceThread: faker.helpers.arrayElement([
+    {
+      rootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),

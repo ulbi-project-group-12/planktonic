@@ -6,6 +6,7 @@
  */
 import type { DecisionCreate201Author } from './decisionCreate201Author';
 import type { DecisionCreate201SourceMessage } from './decisionCreate201SourceMessage';
+import type { DecisionCreate201SourceThread } from './decisionCreate201SourceThread';
 import type { DecisionCreate201Status } from './decisionCreate201Status';
 import type { DecisionCreate201SupersededBy } from './decisionCreate201SupersededBy';
 import type { DecisionCreate201Supersedes } from './decisionCreate201Supersedes';
@@ -22,6 +23,8 @@ export type DecisionCreate201 = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionCreate201SourceMessage;
+  /** @nullable */
+  sourceThread: DecisionCreate201SourceThread;
   /** @nullable */
   supersedes: DecisionCreate201Supersedes;
   /** @nullable */

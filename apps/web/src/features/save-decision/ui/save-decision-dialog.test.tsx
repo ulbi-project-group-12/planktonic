@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
@@ -15,8 +15,8 @@ import {
   renderWithApi,
   startTestSession,
 } from '@/shared/lib/testing';
-import { toast } from '@/shared/ui/toast';
-vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
+import { dismissToast, toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn(() => 'toast-id'), dismissToast: vi.fn() }));
 
 const SLUG = 'team';
 const MESSAGE = {
@@ -72,19 +72,23 @@ function useApi(status = 201) {
   return () => posted;
 }
 
-function renderDialog(sourceMessage = MESSAGE) {
+function renderDialog(
+  sourceMessage = MESSAGE,
+  props: { isThread?: boolean; shownTo?: string } = {},
+) {
   const onClose = vi.fn();
-  renderWithApi(
+  const { unmount } = renderWithApi(
     <SaveDecisionDialog
       workspaceSlug={SLUG}
       projectKey="WEB"
       sourceMessage={sourceMessage}
       isShown
       onClose={onClose}
+      {...props}
     />,
     { locale: 'en' },
   );
-  return { onClose };
+  return { onClose, unmount };
 }
 
 describe('SaveDecisionDialog', () => {
@@ -118,6 +122,362 @@ describe('SaveDecisionDialog', () => {
       body: MESSAGE.body,
       sourceMessageId: MESSAGE.id,
       clientRequestId: expect.any(String) as string,
+    });
+  });
+
+  it('saves a thread by its root, apart from a save of that message (UL-378)', async () => {
+    const source = { ...MESSAGE, id: uuidv7() };
+    const user = userEvent.setup();
+    const sent: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`/api/workspaces/${SLUG}/projects/WEB/decisions`, async ({ request }) => {
+        sent.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.error();
+      }),
+    );
+    for (const isThread of [false, true]) {
+      const { unmount } = renderDialog(source, { isThread });
+      // The lost answer of the message's save is not shown here.
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save decision' }));
+      await screen.findByRole('alert');
+      unmount();
+    }
+    expect(sent[0]).toMatchObject({ sourceMessageId: source.id });
+    expect(sent[0]).not.toHaveProperty('sourceThreadRootId');
+    expect(sent[1]).toMatchObject({ sourceThreadRootId: source.id });
+    expect(sent[1]).not.toHaveProperty('sourceMessageId');
+    expect(sent[1]?.clientRequestId).not.toBe(sent[0]?.clientRequestId);
+  });
+
+  it.each(['Website', undefined])(
+    'says who will read the text: private channel of %s',
+    (shownTo) => {
+      renderDialog(MESSAGE, { shownTo });
+      const body = screen.getByLabelText(/^Context and reasons/);
+      const warning = /everyone in project Website will see this text/;
+      if (shownTo) expect(body).toHaveAccessibleDescription(warning);
+      else expect(body).not.toHaveAccessibleDescription(warning);
+    },
+  );
+
+  describe('a window that goes without being closed (UL-378)', () => {
+    const offered = () =>
+      vi.mocked(toast).mock.calls.filter(([{ action }]) => action?.label === 'Copy my text');
+    beforeEach(() => {
+      vi.mocked(toast).mockClear();
+    });
+
+    it('offers what was typed to copy, and again when the copying fails', async () => {
+      const user = userEvent.setup();
+      const writeText = vi
+        .spyOn(navigator.clipboard, 'writeText')
+        .mockRejectedValueOnce(new Error('denied'))
+        .mockResolvedValue();
+      const { unmount } = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      unmount();
+
+      await waitFor(() => {
+        expect(offered()).toHaveLength(1);
+      });
+      offered()[0]?.[0].action?.onClick();
+      await waitFor(() => {
+        expect(offered()).toHaveLength(2);
+      });
+      offered()[1]?.[0].action?.onClick();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalledWith({ palette: 'success', title: 'Text copied' });
+      });
+      // Only the field that was changed.
+      expect(writeText).toHaveBeenLastCalledWith('Use PostgreSQL for the main DB, version 18');
+    });
+
+    it('goes with the session, and gives nothing to the next account', async () => {
+      startTestSession();
+      const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+      writeText.mockClear();
+      const { unmount } = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      unmount();
+      await waitFor(() => {
+        expect(offered()).toHaveLength(1);
+      });
+      await leaveFromAnotherTab();
+      expect(dismissToast).toHaveBeenCalledWith('toast-id');
+      offered()[0]?.[0].action?.onClick();
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('says nothing when nothing was typed, or the person closed it or saved', async () => {
+      const user = userEvent.setup();
+      renderDialog().unmount();
+
+      const closed = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), '!');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      closed.unmount();
+
+      useApi();
+      const saved = renderDialog();
+      await user.type(screen.getByLabelText(/^Decision/), '!');
+      await user.click(screen.getByRole('button', { name: 'Save decision' }));
+      await waitFor(() => {
+        expect(saved.onClose).toHaveBeenCalled();
+      });
+      saved.unmount();
+      await Promise.resolve();
+      expect(offered()).toHaveLength(0);
+    });
+  });
+
+  describe('the typed text when the discussion cannot be opened again (UL-378)', () => {
+    const TYPED = 'Use PostgreSQL for the main DB, version 18';
+    const url = `/api/workspaces/${SLUG}/projects/WEB/decisions`;
+    const calls = () => vi.mocked(toast).mock.calls.map(([input]) => input);
+    const denied = (status = 403) =>
+      HttpResponse.json(
+        { statusCode: status, code: 'decision.source_message_forbidden', message: 'x', error: 'x' },
+        { status },
+      );
+    let writeText: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      vi.mocked(toast).mockClear();
+      writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    });
+    const source = () => ({ ...MESSAGE, id: uuidv7() });
+    const save = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole('button', { name: 'Save decision' }));
+
+    it('is offered after a lost answer and a new opening', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      server.use(http.post(url, () => HttpResponse.error()));
+      renderDialog(message);
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      const again = renderDialog(message);
+      expect(screen.getAllByLabelText(/^Decision/).at(-1)).toHaveValue(TYPED);
+      again.unmount();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      calls()[0]?.action?.onClick();
+      expect(writeText).toHaveBeenLastCalledWith(TYPED);
+    });
+
+    describe.each([false, true])(
+      'the message was edited after a lost answer, thread %s',
+      (isThread) => {
+        /** Saves without an answer and closes; the message is edited, and the window opened again. */
+        async function reopenEdited(typed = '') {
+          const user = userEvent.setup();
+          const message = source();
+          server.use(http.post(url, () => HttpResponse.error()));
+          const first = renderDialog(message, { isThread });
+          if (typed !== '') await user.type(screen.getByLabelText(/^Decision/), typed);
+          await save(user);
+          await screen.findByRole('alert');
+          await user.click(screen.getByRole('button', { name: 'Cancel' }));
+          first.unmount();
+          vi.mocked(toast).mockClear();
+          return { user, ...renderDialog({ ...message, body: 'Another text' }, { isThread }) };
+        }
+
+        it('offers nothing when nobody typed', async () => {
+          const { unmount } = await reopenEdited();
+          expect(screen.getByLabelText(/^Decision/)).toHaveValue('Use PostgreSQL for the main DB');
+          unmount();
+          await Promise.resolve();
+          expect(calls()).toEqual([]);
+        });
+
+        it('offers only the field that was typed in', async () => {
+          const { unmount } = await reopenEdited(', version 18');
+          unmount();
+          await waitFor(() => {
+            expect(calls()).toHaveLength(1);
+          });
+          calls()[0]?.action?.onClick();
+          expect(writeText).toHaveBeenLastCalledWith(TYPED);
+        });
+
+        it('offers nothing when a second save, still untouched, is refused', async () => {
+          const { user, unmount } = await reopenEdited();
+          const held = holdAnswer(() => denied());
+          server.use(http.post(url, held.handler));
+          await save(user);
+          await held.asked;
+          unmount();
+          held.answer();
+          await waitFor(() => {
+            expect(calls()).toHaveLength(1);
+          });
+          expect(calls()[0]).not.toHaveProperty('action');
+        });
+      },
+    );
+
+    it.each([
+      ['lost', () => HttpResponse.error(), 'The decision may already be saved'],
+      ['refused', () => denied(), 'Couldn’t save the decision'],
+    ] as const)(
+      'is offered once when another opening was taken away during the save: %s',
+      async (_what, respond, title) => {
+        const user = userEvent.setup();
+        const message = source();
+        const held = holdAnswer(respond);
+        server.use(http.post(url, held.handler));
+        const first = renderDialog(message, { isThread: true });
+        await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+        await save(user);
+        await held.asked;
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        first.unmount();
+        renderDialog(message, { isThread: true }).unmount();
+        held.answer();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(calls()).toHaveLength(1);
+        expect(calls()[0]).toMatchObject({ title, action: { label: 'Copy my text' } });
+        calls()[0]?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(TYPED);
+      },
+    );
+
+    it('is not offered when the thread could be opened again: the text is kept there', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      const held = holdAnswer(() => HttpResponse.error());
+      server.use(http.post(url, held.handler));
+      renderDialog(message, { isThread: true });
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await held.asked;
+      cleanup();
+      const again = renderDialog(message, { isThread: true });
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      again.unmount();
+      held.answer();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      expect(calls()[0]?.description).toContain('your text is kept there');
+      expect(calls()[0]).not.toHaveProperty('action');
+    });
+
+    it.each([
+      [403, ', version 18', TYPED],
+      [404, ', version 18', TYPED],
+      [403, '', null],
+    ] as const)(
+      'closes the form of a thread when its save answers %i, typed "%s"',
+      async (status, typed, copied) => {
+        const user = userEvent.setup();
+        server.use(http.post(url, () => denied(status)));
+        const { onClose, unmount } = renderDialog(source(), { isThread: true });
+        if (typed !== '') await user.type(screen.getByLabelText(/^Decision/), typed);
+        await save(user);
+        await waitFor(() => {
+          expect(onClose).toHaveBeenCalledOnce();
+        });
+        unmount();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(calls()).toHaveLength(1);
+        expect(calls()[0]).toMatchObject({ title: 'Couldn’t save the decision' });
+        if (copied === null) {
+          expect(calls()[0]).not.toHaveProperty('action');
+          return;
+        }
+        calls()[0]?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(copied);
+      },
+    );
+
+    it('keeps the form of a message open when its save is refused', async () => {
+      const user = userEvent.setup();
+      server.use(http.post(url, () => denied()));
+      const { onClose } = renderDialog(source());
+      await save(user);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(calls()).toEqual([]);
+    });
+
+    it.each([
+      ['taken away', 'refused', () => denied(), 'Couldn’t save the decision'],
+      ['taken away', 'lost', () => HttpResponse.error(), 'The decision may already be saved'],
+      ['closed', 'refused', () => denied(), 'Couldn’t save the decision'],
+      ['closed', 'not found', () => denied(404), 'Couldn’t save the decision'],
+    ] as const)(
+      'is offered when the window was %s during a save: %s',
+      async (how, _what, respond, title) => {
+        const user = userEvent.setup();
+        const held = holdAnswer(respond);
+        server.use(http.post(url, held.handler));
+        const { unmount } = renderDialog(source());
+        await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+        await save(user);
+        await held.asked;
+        if (how === 'closed') await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        unmount();
+        await Promise.resolve();
+        expect(calls()).toEqual([]);
+
+        held.answer();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        const [notice] = calls();
+        expect(notice).toMatchObject({ title, action: { label: 'Copy my text' } });
+        expect(notice?.description ?? '').not.toContain('kept');
+        notice?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(TYPED);
+      },
+    );
+
+    it('is not offered when strict mode mounts the window twice', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      server.use(http.post(url, () => HttpResponse.error()));
+      renderDialog(message);
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      configure({ reactStrictMode: true });
+      onTestFinished(() => {
+        configure({ reactStrictMode: false });
+      });
+      renderDialog(message);
+      await Promise.resolve();
+      expect(calls()).toEqual([]);
+    });
+
+    it('is not the message itself: nothing to copy when nothing was typed', async () => {
+      const user = userEvent.setup();
+      const held = holdAnswer(() => denied());
+      server.use(http.post(url, held.handler));
+      const { unmount } = renderDialog(source());
+      await save(user);
+      await held.asked;
+      unmount();
+      held.answer();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      expect(calls()[0]).toMatchObject({ title: 'Couldn’t save the decision' });
+      expect(calls()[0]).not.toHaveProperty('action');
     });
   });
 

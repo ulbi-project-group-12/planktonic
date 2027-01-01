@@ -1224,9 +1224,9 @@ projects its author may read now; its citation opens the task.
 
 **Decisions (UL-392).** A decision is a row of the type `DECISION`, or a few parts when it is long:
 `source_id` is its id, `project_id` its project and `channel_id` null, whatever channel its source message
-was in, so members of the project find it and a workspace admin outside it does not. Its text goes to the
-providers as content of the project, also after that message is deleted or when it was in a private
-channel: the decision log keeps it. The text is `Decision · title · status`, the body and why it replaces
+or thread was in, so members of the project find it and a workspace admin outside it does not. Its text
+goes to the providers as content of the project, also after that message is deleted or when it was in a
+private channel: the decision log keeps it. Nothing of the source itself is in the index. The text is `Decision · title · status`, the body and why it replaces
 an earlier one. A new decision writes `ai.index.decision`, a replacement writes it for both, as the status
 of the old one changed; there is no edit and no deletion. The write holds the decision row.
 

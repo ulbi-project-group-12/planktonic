@@ -97,6 +97,14 @@ type Story = StoryObj<typeof meta>;
 // Its own answer: the handlers of the story opened before stay until the next `startApiMocks`.
 export const Default: Story = { loaders: answering(saved) };
 
+/** From a thread of a private channel: the form says who will read the text (UL-378). */
+export const PrivateThread: Story = {
+  loaders: answering(saved),
+  args: { isThread: true, shownTo: 'Website' },
+};
+
+export const PrivateThreadRussian: Story = { ...PrivateThread, globals: { locale: 'ru' } };
+
 /** The answer was lost: the decision may be saved. */
 export const Unclear: Story = { loaders: answering(lost), play: () => save(UNCLEAR) };
 

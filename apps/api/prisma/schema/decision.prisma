@@ -23,6 +23,9 @@ model Decision {
   /// The message the decision was saved from. Messages are soft-deleted, so the link survives
   /// a deletion; nullable for decisions that do not come from one message (UL-378, UL-411).
   sourceMessageId String?        @map("source_message_id") @db.Uuid
+  /// The root of the thread the decision was saved from (UL-378), instead of one message: never both
+  /// (decisions_one_source_check).
+  sourceThreadRootId String?     @map("source_thread_root_id") @db.Uuid
   /// The decision this one replaces (UL-379). Unique: a decision is replaced at most once, so
   /// replacements form a chain and never a tree. Never the row itself
   /// (decisions_supersede_not_self_check).
@@ -37,11 +40,13 @@ model Decision {
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   author        User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
   sourceMessage Message? @relation("DecisionSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
+  sourceThreadRoot Message? @relation("DecisionSourceThread", fields: [sourceThreadRootId], references: [id], onDelete: Restrict)
   supersedes    Decision? @relation("DecisionSupersedes", fields: [supersedesId], references: [id], onDelete: Restrict)
   supersededBy  Decision? @relation("DecisionSupersedes")
 
   @@unique([authorId, clientRequestId])
   @@index([projectId, createdAt])
   @@index([sourceMessageId])
+  @@index([sourceThreadRootId])
   @@map("decisions")
 }

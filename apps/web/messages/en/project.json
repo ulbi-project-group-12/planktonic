@@ -126,7 +126,7 @@
       "title": "Decisions",
       "subtitle": "What the team of {project} agreed on, newest first",
       "loading": "Loading decisions",
-      "empty": "No decisions yet. Save one from a message menu: “Save as decision”.",
+      "empty": "No decisions yet. Save one from a message menu or from a thread: “Save as decision”.",
       "meta": "{author} · {date}",
       "notFound": "Project not found",
       "notFoundHint": "The project was deleted or the key in the address is wrong.",
@@ -137,7 +137,8 @@
     },
     "source": {
       "open": "Open the discussion",
-      "openDeleted": "Open the discussion (the message was deleted)",
+      "openThread": "Open the thread",
+      "deleted": "The source message was deleted",
       "noAccess": "The discussion is in a channel you can’t read"
     },
     "save": {
@@ -150,17 +151,24 @@
       "unclearTitle": "The decision may already be saved",
       "unclear": "No clear answer came. You can save again: until this page is reloaded, the same text won’t be saved twice.",
       "unclearEdited": "No clear answer came about the earlier version. If it is already saved, this text won’t be, and you will see that here.",
-      "unclearClosed": "No clear answer came. Choose “Save as decision” on that message and save again: your text is kept there, and it won’t be saved twice.",
+      "unclearClosed": "No clear answer came. Choose “Save as decision” {source, select, thread {in that thread} other {on that message}} and save again: your text is kept there, and it won’t be saved twice.",
       "earlierSavedTitle": "An earlier version is already saved",
       "earlierSaved": "This text was not saved. To change the decision, replace it on the project’s decisions page. If you save now, this text becomes a separate decision.",
-      "earlierSavedClosed": "The changed text was not saved. It is kept: choose “Save as decision” on that message.",
-      "failedClosed": "{reason} Your text is kept: choose “Save as decision” on that message."
+      "earlierSavedClosed": "The changed text was not saved. It is kept: choose “Save as decision” {source, select, thread {in that thread} other {on that message}}.",
+      "failedClosed": "{reason} Your text is kept: choose “Save as decision” {source, select, thread {in that thread} other {on that message}}.",
+      "lost": {
+        "title": "The window closed before the decision was saved",
+        "copy": "Copy my text",
+        "copied": "Text copied",
+        "copyFailed": "Could not copy the text. Try again."
+      }
     },
     "form": {
       "title": "Decision",
       "titlePlaceholder": "Use PostgreSQL for the main database",
       "body": "Context and reasons",
       "bodyHint": "Write it so it makes sense without the chat: what was decided and why.",
+      "privateHint": "The channel is private, but everyone in project {project} will see this text.",
       "bodyPlaceholder": "We need transactions and JSON; the team already knows it.",
       "validation": {
         "titleRequired": "Enter the decision",

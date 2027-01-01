@@ -352,6 +352,7 @@ describe('replacing a decision (UL-379)', () => {
       status: 'ACCEPTED',
       author: { id: colleague.id },
       sourceMessage: null,
+      sourceThread: null,
       supersedes: { id: a.id, title: 'Use PostgreSQL' },
       supersedeReason: 'a is wrong',
       supersededBy: null,

@@ -17,6 +17,7 @@ export interface DecisionRow {
   status: DecisionStatus;
   createdAt: Date;
   sourceMessageId: string | null;
+  sourceThreadRootId: string | null;
   project: { key: string };
   author: { id: string; name: string };
   supersedes: { id: string; title: string } | null;
@@ -151,20 +152,21 @@ export class DecisionsRepository {
     );
   }
 
-  /** The candidate source message with the facts the create gate needs. */
+  /** The candidate source (a message, or the root of a thread) with the facts the create gate needs. */
   findMessageForSource(messageId: string) {
     return this.prisma.message.findUnique({
       where: { id: messageId },
       select: {
         id: true,
         channelId: true,
+        parentId: true,
         deletedAt: true,
         channel: { select: { workspaceId: true, projectId: true } },
       },
     });
   }
 
-  /** The source messages of a page of decisions, in one query. */
+  /** The source messages and thread roots of a page of decisions, in one query. */
   findSourceMessages(messageIds: string[]) {
     if (messageIds.length === 0) return Promise.resolve([]);
     return this.prisma.message.findMany({
@@ -175,8 +177,9 @@ export class DecisionsRepository {
 
   /**
    * Saves a decision. The membership facts are re-read under row locks inside the transaction
-   * (`refuseWrite`); the source message row is locked too, so a concurrent delete either happens
-   * before (the save is refused) or after (the link survives as a tombstone, like any later delete).
+   * (`refuseWrite`); the row of the source message or thread root is locked too, so a concurrent
+   * delete either happens before (the save is refused) or after (the link survives as a tombstone,
+   * like any later delete).
    *
    * Of two simultaneous requests with one `clientRequestId` the second waits at the unique index and,
    * once the first commits, rejects with its violation and stores nothing. The service then reads the
@@ -185,7 +188,7 @@ export class DecisionsRepository {
   createDecision(
     workspaceId: string,
     projectId: string,
-    { title, body, sourceMessageId, clientRequestId }: CreateDecisionRequest,
+    { title, body, sourceMessageId, sourceThreadRootId, clientRequestId }: CreateDecisionRequest,
     userId: string,
     canWrite: CanWrite,
   ): Promise<CreateDecisionResult> {
@@ -195,13 +198,21 @@ export class DecisionsRepository {
 
       const sources = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM messages
-        WHERE id = ${sourceMessageId}::uuid AND deleted_at IS NULL
+        WHERE id = ${sourceMessageId ?? sourceThreadRootId}::uuid AND deleted_at IS NULL
         FOR SHARE
       `;
       if (sources.length === 0) return 'source_gone';
 
       const decision = await tx.decision.create({
-        data: { projectId, title, body, authorId: userId, sourceMessageId, clientRequestId },
+        data: {
+          projectId,
+          title,
+          body,
+          authorId: userId,
+          sourceMessageId,
+          sourceThreadRootId,
+          clientRequestId,
+        },
         include: decisionInclude,
       });
       // The AI search index (UL-392).
@@ -237,7 +248,7 @@ export class DecisionsRepository {
         if (replaced[0] === undefined) return 'decision_not_found';
         if (replaced[0].status !== 'ACCEPTED') return 'already_superseded';
 
-        // No source message: it comes from a decision, and the chain leads back to the discussion.
+        // No source: it comes from a decision, and the chain leads back to the discussion.
         const decision = await tx.decision.create({
           data: {
             projectId,

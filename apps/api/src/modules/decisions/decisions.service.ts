@@ -3,7 +3,6 @@ import {
   type CreateDecisionRequest,
   type DecisionResponse,
   DecisionResponseSchema,
-  type DecisionSourceMessage,
   type ListDecisionsResponse,
   ListDecisionsResponseSchema,
   type SupersedeDecisionRequest,
@@ -18,18 +17,17 @@ interface SourceFacts {
   deletedAt: Date | null;
 }
 
-/** A source the reader may not open: that there is one, and nothing else about it (UL-873). */
-const HIDDEN_SOURCE: DecisionSourceMessage = {
-  messageId: null,
-  channelId: null,
-  deleted: false,
-  channelReadable: false,
-};
-
-function toResponse(
-  decision: DecisionRow,
-  sourceMessage: DecisionSourceMessage | null,
-): DecisionResponse {
+/**
+ * `source` is the message or the thread root of the decision when the reader may open it. Without it
+ * the answer tells that there is a source and of which kind, and nothing else: no id, and not that it
+ * was deleted (UL-873).
+ */
+function toResponse(decision: DecisionRow, source: SourceFacts | undefined): DecisionResponse {
+  const place = {
+    channelId: source?.channelId ?? null,
+    deleted: source !== undefined && source.deletedAt !== null,
+    channelReadable: source !== undefined,
+  };
   return {
     id: decision.id,
     projectKey: decision.project.key,
@@ -38,14 +36,28 @@ function toResponse(
     status: decision.status,
     author: decision.author,
     createdAt: decision.createdAt.toISOString(),
-    sourceMessage,
+    sourceMessage:
+      decision.sourceMessageId === null ? null : { messageId: source?.id ?? null, ...place },
+    sourceThread:
+      decision.sourceThreadRootId === null ? null : { rootId: source?.id ?? null, ...place },
     supersedes: decision.supersedes,
     supersedeReason: decision.supersedeReason,
     supersededBy: decision.supersededBy,
   };
 }
 
-/** Team decisions of a project: save from a message, list, read one (UL-377), replace (UL-379). */
+/** The message a decision hangs on: its source, or the root of its source thread (never both). */
+const sourceIdOf = (decision: DecisionRow) =>
+  decision.sourceMessageId ?? decision.sourceThreadRootId;
+
+/** Whether two ids name the same row: Postgres returns them in lower case, a client may not. */
+const isSameId = (stored: string | null, sent: string | null | undefined) =>
+  stored === (sent?.toLowerCase() ?? null);
+
+/**
+ * Team decisions of a project: save from a message (UL-377) or a thread (UL-378), list, read one,
+ * replace (UL-379).
+ */
 @Injectable()
 export class DecisionsService {
   constructor(
@@ -83,35 +95,25 @@ export class DecisionsService {
   }
 
   /**
-   * The source blocks of several decisions of one project for one reader: one query for the
-   * messages and one for the channels of the project the reader may read now, however many
-   * decisions there are. A source is always in a channel of the decision's own project.
+   * The sources of several decisions of one project that one reader may open now: one query for the
+   * messages and one for the channels of the project they may read, however many decisions there are.
+   * A source is always in a channel of the decision's own project.
    */
-  private async resolveSources(
+  private async readableSources(
     decisions: DecisionRow[],
     user: { id: string },
     project: { id: string; workspaceId: string },
-  ): Promise<Map<string, DecisionSourceMessage>> {
-    const ids = [
-      ...new Set(decisions.flatMap((d) => (d.sourceMessageId === null ? [] : [d.sourceMessageId]))),
-    ];
+  ): Promise<Map<string, SourceFacts>> {
+    const ids = [...new Set(decisions.map(sourceIdOf).filter((id) => id !== null))];
     if (ids.length === 0) return new Map();
     const messages: SourceFacts[] = await this.repository.findSourceMessages(ids);
     const readable = new Set(
       await this.access.listReadableChannelIds(user, project.workspaceId, project.id),
     );
     return new Map(
-      messages.map((message) => [
-        message.id,
-        readable.has(message.channelId)
-          ? {
-              messageId: message.id,
-              channelId: message.channelId,
-              deleted: message.deletedAt !== null,
-              channelReadable: true,
-            }
-          : HIDDEN_SOURCE,
-      ]),
+      messages
+        .filter((message) => readable.has(message.channelId))
+        .map((message) => [message.id, message]),
     );
   }
 
@@ -120,12 +122,9 @@ export class DecisionsService {
     user: { id: string },
     project: { id: string; workspaceId: string },
   ): Promise<DecisionResponse[]> {
-    const sources = await this.resolveSources(decisions, user, project);
+    const sources = await this.readableSources(decisions, user, project);
     return decisions.map((decision) =>
-      toResponse(
-        decision,
-        decision.sourceMessageId === null ? null : (sources.get(decision.sourceMessageId) ?? null),
-      ),
+      toResponse(decision, sources.get(sourceIdOf(decision) ?? '')),
     );
   }
 
@@ -161,9 +160,9 @@ export class DecisionsService {
   }
 
   /**
-   * Saves a message as a decision, idempotently on `(author, clientRequestId)` when the client sends
-   * the key (UL-1037): a repeat gets the stored decision back, whatever became of its source or of
-   * the author's right to save meanwhile.
+   * Saves a message or a thread as a decision, idempotently on `(author, clientRequestId)` when the
+   * client sends the key (UL-1037): a repeat gets the stored decision back, whatever became of its
+   * source or of the author's right to save meanwhile.
    *
    * The lookup before the save is the usual path of a repeat. After a failed save it is asked once
    * more: another copy of the request may have committed since, and then this one failed on the
@@ -211,8 +210,8 @@ export class DecisionsService {
       stored.projectId === project.id &&
       stored.title === input.title &&
       stored.body === input.body &&
-      // Postgres returns ids in lower case, the client may not.
-      stored.sourceMessageId === input.sourceMessageId.toLowerCase();
+      isSameId(stored.sourceMessageId, input.sourceMessageId) &&
+      isSameId(stored.sourceThreadRootId, input.sourceThreadRootId);
     if (!isSame) throw apiError(409, 'decision.client_request_id_reused');
     const scope = { id: project.id, workspaceId: workspace.id };
     const [response] = await this.toResponses([stored], user, scope);
@@ -220,11 +219,12 @@ export class DecisionsService {
   }
 
   /**
-   * Saves a message as a decision of the project. The source must be a live message in a
-   * channel of this very project that the author can read: a DM or a group belongs to no project
-   * (its participants are not the project's team), and another project's channel would link the
-   * log to a discussion its readers cannot follow. An unknown id, a deleted message and any of
-   * those are the same 403, so the existence of a message is never leaked.
+   * Saves a message or a whole thread as a decision of the project. The source (of a thread: its
+   * root, never a reply) must be a live message in a channel of this very project that the author
+   * can read: a DM or a group belongs to no project (its participants are not the project's team),
+   * and another project's channel would link the log to a discussion its readers cannot follow. An
+   * unknown id, a deleted message, a reply given as a thread and any of those are the same 403, so
+   * the existence of a message is never leaked.
    */
   private async saveNew(
     slug: string,
@@ -238,10 +238,13 @@ export class DecisionsService {
       userId,
       'project.decision.write',
     );
-    const message = await this.repository.findMessageForSource(input.sourceMessageId);
+    // The contract lets exactly one of them through.
+    const sourceId = input.sourceMessageId ?? input.sourceThreadRootId;
+    const message = sourceId == null ? null : await this.repository.findMessageForSource(sourceId);
     const allowed =
       message !== null &&
       message.deletedAt === null &&
+      (input.sourceThreadRootId == null || message.parentId === null) &&
       message.channel.workspaceId === workspace.id &&
       message.channel.projectId === project.id &&
       (await this.access.can(user, 'channel.read', { channelId: message.channelId }));
@@ -259,14 +262,7 @@ export class DecisionsService {
     if (decision === 'source_gone') throw apiError(403, 'decision.source_message_forbidden');
     // Past the gate the source is known, readable and live: no second read after the commit,
     // which could fail and turn a saved decision into a 500 that invites a duplicate retry.
-    return DecisionResponseSchema.parse(
-      toResponse(decision, {
-        messageId: message.id,
-        channelId: message.channelId,
-        deleted: false,
-        channelReadable: true,
-      }),
-    );
+    return DecisionResponseSchema.parse(toResponse(decision, message));
   }
 
   /**
@@ -298,6 +294,6 @@ export class DecisionsService {
     if (decision === 'forbidden') throw apiError(403, 'decision.write_forbidden');
     if (decision === 'decision_not_found') throw apiError(404, 'decision.not_found');
     if (decision === 'already_superseded') throw apiError(409, 'decision.already_superseded');
-    return DecisionResponseSchema.parse(toResponse(decision, null));
+    return DecisionResponseSchema.parse(toResponse(decision, undefined));
   }
 }
