@@ -11,6 +11,8 @@ import {
   type NotificationReadEvent as NotificationReadEventPayload,
   type NotificationReadResponse,
   StandupReminderNotificationPayload,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
+  TaskPullRequestsChangedEvent,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -32,6 +34,9 @@ function isNotificationListQuery(query: { queryKey: readonly unknown[] }): boole
 
 /** Events closer together than this share one read of the unread count. */
 const COUNT_RELOAD_DELAY_MS = 300;
+
+/** Changed connections closer together than this share one reread of the list after the first. */
+const LIST_RELOAD_PAUSE_MS = 300;
 
 /**
  * Single reads this tab knows of, by notification id: a committed `readAt` never changes, so it is
@@ -260,17 +265,34 @@ function remindsOf(item: NotificationItem, { workspaceSlug, projectKey }: LostPr
 }
 
 /**
- * The row as the server lists it once its source is closed to the reader: a message, or the
- * project of a standup reminder.
+ * The row as the server lists it once its source is closed to the reader: a message, a pull request
+ * or the project of a standup reminder.
  */
 function withoutSource(item: NotificationItem): NotificationItem {
-  return { ...item, entityId: '', payload: {}, groupKey: null, actor: null, message: null };
+  return {
+    ...item,
+    entityId: '',
+    payload: {},
+    groupKey: null,
+    actor: null,
+    message: null,
+    pullRequest: null,
+  };
+}
+
+/**
+ * A pull request row does not say which channel, project or connection decides who sees its
+ * repository. So any loss empties all of them, and the reread brings back what is still visible.
+ */
+function withoutPullRequest(item: NotificationItem): NotificationItem {
+  return item.pullRequest ? withoutSource(item) : item;
 }
 
 /**
  * Hides at once what the loaded rows name of these channels (lower-case ids), then reads the list
  * again. Not the reread alone: it may fail or be replaced by "load more", and the next live change
- * of the list would show the old names again (UL-1043).
+ * of the list would show the old names again (UL-1043). Every pull request row is emptied too: a
+ * lost channel may be the one that decides who sees the repository (UL-346).
  */
 export function dropNotificationsOfChannels(
   queryClient: QueryClient,
@@ -279,12 +301,13 @@ export function dropNotificationsOfChannels(
   return hideRows(queryClient, (item) =>
     item.message && channelIds.includes(item.message.channelId.toLowerCase())
       ? withoutSource(item)
-      : item,
+      : withoutPullRequest(item),
   );
 }
 
 /**
- * The same for the task rows and standup reminders of a project; its channels come with
+ * The same for the task rows and standup reminders of a project, and for every pull request row;
+ * its channels come with
  * `channel:removed`. A workspace admin keeps reading the reminders: the reread brings them back.
  */
 export function dropNotificationsOfProject(
@@ -296,7 +319,7 @@ export function dropNotificationsOfProject(
     if (item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey) {
       return { ...item, payload: {}, actor: null, task: null };
     }
-    return remindsOf(item, project) ? withoutSource(item) : item;
+    return remindsOf(item, project) ? withoutSource(item) : withoutPullRequest(item);
   });
 }
 
@@ -304,11 +327,73 @@ function hideRows(
   queryClient: QueryClient,
   hide: (item: NotificationItem) => NotificationItem,
 ): Promise<void> {
+  changeRows(queryClient, hide);
+  return refetchNotificationList(queryClient);
+}
+
+function changeRows(
+  queryClient: QueryClient,
+  change: (item: NotificationItem) => NotificationItem,
+): void {
   queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
     { predicate: isNotificationListQuery },
-    (data) => data && mapItems(data, hide),
+    (data) => data && mapItems(data, change),
   );
-  return refetchNotificationList(queryClient);
+}
+
+/** Whether a loaded row, hidden or not, is about a pull request, or a running read may bring one. */
+function mayListPullRequests(queryClient: QueryClient): boolean {
+  return queryClient
+    .getQueryCache()
+    .findAll({ predicate: isNotificationListQuery })
+    .some(({ state }) => {
+      const data = state.data as InfiniteData<ListNotificationsResponse> | undefined;
+      return (
+        state.fetchStatus !== 'idle' ||
+        data?.pages.some(({ items }) => items.some((item) => item.entityType === 'PULL_REQUEST'))
+      );
+    });
+}
+
+/**
+ * `task:pull-requests:changed` without task keys (UL-346): a repository was disconnected, or its
+ * visibility or notification channel is another one, so the person may have lost the pull requests
+ * their rows name, or see them from now on. The rows are emptied at once, as for a lost channel. The
+ * first event reads the list again at once. Those that follow within a moment share one more
+ * reread: until then no read runs, because its answer may be from before the last change.
+ */
+function followConnections(queryClient: QueryClient) {
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  let again = false;
+  const reread = () => {
+    again = false;
+    pause = setTimeout(() => {
+      pause = undefined;
+      if (again) reread();
+    }, LIST_RELOAD_PAUSE_MS);
+    void refetchNotificationList(queryClient);
+  };
+  const onChanged = (payload: unknown) => {
+    const parsed = TaskPullRequestsChangedEvent.safeParse(payload);
+    if (!parsed.success) {
+      console.warn('task:pull-requests:changed: ignored an invalid payload', parsed.error);
+      return;
+    }
+    if (parsed.data.taskKeys !== null || !mayListPullRequests(queryClient)) return;
+    changeRows(queryClient, withoutPullRequest);
+    if (pause === undefined) {
+      reread();
+      return;
+    }
+    again = true;
+    void queryClient.cancelQueries({ predicate: isNotificationListQuery });
+  };
+  return {
+    onChanged,
+    stop: () => {
+      clearTimeout(pause);
+    },
+  };
 }
 
 /**
@@ -336,6 +421,7 @@ export function subscribeToNotifications(
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
   const list = holdDuringListRead(queryClient);
+  const connections = followConnections(queryClient);
   let countTimer: ReturnType<typeof setTimeout> | undefined;
   const reloadCountSoon = () => {
     countTimer ??= setTimeout(() => {
@@ -354,13 +440,16 @@ export function subscribeToNotifications(
   const unregisterCatchUp = registerCatchUp(catchUp);
   socket.on(NOTIFICATION_NEW_EVENT, onNew);
   socket.on(NOTIFICATION_READ_EVENT, onRead);
+  socket.on(TASK_PULL_REQUESTS_CHANGED_EVENT, connections.onChanged);
   if (socket.connected) void runCatchUp(catchUp);
   return () => {
     unregisterCatchUp();
     list.stop();
+    connections.stop();
     clearTimeout(countTimer);
     socket.off(NOTIFICATION_NEW_EVENT, onNew);
     socket.off(NOTIFICATION_READ_EVENT, onRead);
+    socket.off(TASK_PULL_REQUESTS_CHANGED_EVENT, connections.onChanged);
   };
 }
 

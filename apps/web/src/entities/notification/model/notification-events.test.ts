@@ -1,10 +1,11 @@
 import { InfiniteQueryObserver, QueryObserver } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type ListNotificationsResponse,
   NOTIFICATION_NEW_EVENT,
   NOTIFICATION_READ_EVENT,
   type NotificationItem,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -749,6 +750,227 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
       });
     },
   );
+
+  const PULL_REQUEST = {
+    id: MESSAGE,
+    number: 2,
+    title: 'Ship it',
+    repository: 'acme/web',
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const review = (id: string) =>
+    mention(id, {
+      type: 'review_requested',
+      entityType: 'PULL_REQUEST',
+      entityId: PULL_REQUEST.id,
+      payload: {},
+      message: null,
+      pullRequest: PULL_REQUEST,
+    });
+  const HIDDEN_REVIEW = {
+    entityId: '',
+    payload: {},
+    groupKey: null,
+    actor: null,
+    message: null,
+    pullRequest: null,
+  };
+
+  // The row does not say which channel or project its repository hangs on.
+  it.each([
+    [
+      'a channel',
+      (queryClient: ReturnType<typeof cached>) => dropNotificationsOfChannels(queryClient, [ANN]),
+    ],
+    [
+      'a project',
+      (queryClient: ReturnType<typeof cached>) =>
+        dropNotificationsOfProject(queryClient, { workspaceSlug: 'team', projectKey: 'API' }),
+    ],
+  ])('empties every pull request row at once when %s is lost (UL-346)', async (_case, drop) => {
+    const row = review('019a8f00-0000-7000-8000-000000000051');
+    const other = mention('019a8f00-0000-7000-8000-000000000052');
+    const queryClient = cached([row, other]);
+
+    const dropped = drop(queryClient);
+
+    expect(listedItems(queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }, other]);
+    await dropped;
+  });
+
+  describe('a changed connection of a repository (UL-346)', () => {
+    const CHANGED = { workspaceSlug: 'team', projectKey: 'WEB', taskKeys: null };
+    const row = review('019a8f00-0000-7000-8000-000000000053');
+
+    /** An open center; every read of it waits for `answers[n]`. */
+    function openCenter(items: NotificationItem[] | undefined) {
+      const queryClient = items ? cached(items) : createQueryClient({ retry: false });
+      const answers: PromiseWithResolvers<unknown>[] = [];
+      const queryFn = vi.fn(({ signal }: { signal: AbortSignal }) => {
+        signal.throwIfAborted();
+        const answer = Promise.withResolvers<unknown>();
+        answers.push(answer);
+        return answer.promise;
+      });
+      const observer = new QueryObserver(queryClient, {
+        queryKey: getNotificationListQueryKey(),
+        queryFn,
+        staleTime: Infinity,
+      });
+      const unobserve = observer.subscribe(() => undefined);
+      const { socket, emit, count } = fakeSocket();
+      const unsubscribe = subscribeToNotifications(queryClient, socket);
+      const pages = (listed: NotificationItem[]) => ({
+        pages: [page(listed)],
+        pageParams: [undefined],
+      });
+      return {
+        queryClient,
+        queryFn,
+        emit,
+        count,
+        unsubscribe,
+        answer: async (at: number, listed: NotificationItem[]) => {
+          answers[at]?.resolve(pages(listed));
+          await vi.advanceTimersByTimeAsync(0);
+        },
+        close: () => {
+          unsubscribe();
+          unobserve();
+        },
+      };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('empties the rows at once and the reread brings back what is still visible', async () => {
+      const center = openCenter([row]);
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+
+      expect(listedItems(center.queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(center.queryFn).toHaveBeenCalledOnce();
+      await center.answer(0, [row]);
+      expect(listedItems(center.queryClient)).toStrictEqual([row]);
+      center.close();
+    });
+
+    it('asks twice for a burst, and takes no answer asked in the middle of it', async () => {
+      const center = openCenter([row]);
+      for (let event = 0; event < 20; event += 1) {
+        center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+        await vi.advanceTimersByTimeAsync(5);
+      }
+      await center.answer(0, [row]);
+      expect(listedItems(center.queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }]);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+      await center.answer(1, [row]);
+      expect(listedItems(center.queryClient)).toStrictEqual([row]);
+      center.close();
+    });
+
+    it('replaces a first load that was asked before it', async () => {
+      const center = openCenter(undefined);
+      expect(center.queryFn).toHaveBeenCalledOnce();
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+      await vi.advanceTimersByTimeAsync(0);
+      await center.answer(0, [row]);
+      expect(listedItems(center.queryClient)).toEqual([]);
+
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+      await center.answer(1, [{ ...row, ...HIDDEN_REVIEW }]);
+      expect(listedItems(center.queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }]);
+      center.close();
+    });
+
+    it.each([
+      [
+        'a changed connection',
+        (_queryClient: ReturnType<typeof cached>, emit: ReturnType<typeof fakeSocket>['emit']) => {
+          emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+        },
+      ],
+      [
+        'a lost channel',
+        (queryClient: ReturnType<typeof cached>) => {
+          void dropNotificationsOfChannels(queryClient, [ANN]);
+        },
+      ],
+    ])('takes no older page asked before %s', async (_case, lose) => {
+      const queryClient = createQueryClient({ retry: false });
+      const older = Promise.withResolvers<ListNotificationsResponse>();
+      let firstReads = 0;
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey: getNotificationListQueryKey(),
+        initialPageParam: undefined as string | undefined,
+        queryFn: ({ pageParam, signal }): Promise<ListNotificationsResponse> => {
+          signal.throwIfAborted();
+          if (pageParam !== undefined) return older.promise;
+          firstReads += 1;
+          // The reread fails: nothing but the rows in the tab is left.
+          return firstReads === 1
+            ? Promise.resolve({ items: [row], nextCursor: row.id })
+            : Promise.reject(new Error('unreachable'));
+        },
+        getNextPageParam: (last) => last.nextCursor ?? undefined,
+      });
+      const unobserve = observer.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      const { socket, emit } = fakeSocket();
+      const unsubscribe = subscribeToNotifications(queryClient, socket);
+      void observer.fetchNextPage();
+
+      lose(queryClient, emit);
+      older.resolve(page([review('019a8f00-0000-7000-8000-000000000050')]));
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(firstReads).toBe(2);
+      expect(listedItems(queryClient)).toStrictEqual([{ ...row, ...HIDDEN_REVIEW }]);
+      unsubscribe();
+      unobserve();
+    });
+
+    it('shows a row again that the person sees from now on', async () => {
+      const center = openCenter([{ ...row, ...HIDDEN_REVIEW }]);
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+      await vi.advanceTimersByTimeAsync(0);
+      await center.answer(0, [row]);
+      expect(listedItems(center.queryClient)).toStrictEqual([row]);
+      center.close();
+    });
+
+    it.each([
+      ['changes of named tasks', [row], { ...CHANGED, taskKeys: ['WEB-7'] }],
+      ['an invalid payload', [row], { taskKeys: null }],
+      ['a center without pull requests', [mention(row.id)], CHANGED],
+    ])('asks nothing for %s', async (_case, items, payload) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const center = openCenter(items);
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, payload);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(listedItems(center.queryClient)).toStrictEqual(items);
+      expect(center.queryFn).not.toHaveBeenCalled();
+      center.close();
+    });
+
+    it('asks nothing more after a sign-out', async () => {
+      const center = openCenter([row]);
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+      center.emit(TASK_PULL_REQUESTS_CHANGED_EVENT, CHANGED);
+      center.unsubscribe();
+      expect(center.count()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(center.queryFn.mock.calls.length).toBeLessThanOrEqual(1);
+      center.close();
+    });
+  });
 
   it('leaves the task of a project with the same key in another workspace', async () => {
     const task = (id: string, workspaceSlug: string) =>

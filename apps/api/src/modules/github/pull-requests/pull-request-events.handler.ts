@@ -23,10 +23,11 @@ import { withoutValues } from './without-values.js';
 
 /**
  * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
- * a review (UL-323) current, moves the tasks (UL-326, UL-327, UL-328), tells who is asked
- * for a review (UL-346) and keeps its message current (UL-330, UL-331). The route has checked the signature; the event is ours when its repository and its installation
- * are those of one connection. Safe to run again for one delivery: the same event leaves the same
- * record, moves a task once, tells the open boards again and leaves one message.
+ * a review (UL-323) current, moves the tasks (UL-326, UL-327, UL-328), tells who is asked for a
+ * review (UL-346) and keeps its message current (UL-330, UL-331). The route has checked the
+ * signature; the event is ours when its repository and its installation are those of one
+ * connection. Safe to run again for one delivery: the same event leaves the same record, moves a
+ * task once, tells the open boards again and leaves one notification and one message.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */

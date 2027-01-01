@@ -11,7 +11,7 @@ import {
 } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
-import { type AppSocket } from '@/shared/api';
+import { type AppSocket, getNotificationListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -524,6 +524,20 @@ describe('NotificationCenter (UL-341)', () => {
       taskItem('task_assigned', { id: '00000000-0000-7000-8000-00000000010c' }),
       'Ann assigned you WEB-7: Fix {login}',
     ],
+    [
+      'a pull request by a channel',
+      CHANNEL_REMOVED_EVENT,
+      { channelIds: [CHANNEL] },
+      reviewItem(),
+      'Ann asked for your review of acme/web#1346: Fix {login}',
+    ],
+    [
+      'a pull request by a project',
+      PROJECT_REMOVED_EVENT,
+      { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      reviewItem(),
+      'Ann asked for your review of acme/web#1346: Fix {login}',
+    ],
   ])(
     'keeps the names of %s hidden when the reread fails and a read event follows (UL-1043)',
     async (_case, event, payload, visible, visibleText) => {
@@ -549,6 +563,36 @@ describe('NotificationCenter (UL-341)', () => {
       }
     },
   );
+
+  it('opens without the names of a lost pull request while the reread is slow (UL-346)', async () => {
+    serve({ items: [reviewItem()], nextCursor: null });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText(/^Ann asked for your review/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    const access = accessEvents(queryClient);
+    try {
+      const held = holdAnswer(() => HttpResponse.json({ items: [], nextCursor: null }));
+      server.use(http.get('*/api/notifications', held.handler));
+      access.emit(PROJECT_REMOVED_EVENT, {
+        workspaceSlug: 'team',
+        projectKey: 'WEB',
+        removedAt: '2026-12-28T10:00:00.000Z',
+      });
+      await held.asked;
+      await user.click(screen.getByRole('button', { name: 'Notifications' }));
+
+      const row = await screen.findByRole('menuitem', {
+        name: /^A pull request you can no longer see/,
+      });
+      expect(row).not.toHaveAttribute('href');
+      expect(document.body).not.toHaveTextContent(/acme|1346/);
+      held.answer();
+    } finally {
+      access.stop();
+    }
+  });
 
   it('reads the older page after a reread that is still running (UL-1043)', async () => {
     const visible = mention('00000000-0000-7000-8000-00000000010d');
@@ -691,15 +735,24 @@ describe('NotificationCenter (UL-341)', () => {
       // JSON leaves an undefined field out.
       ...item,
       task: undefined,
+      pullRequest: undefined,
       id: `00000000-0000-7000-8000-0000000000f${String(index)}`,
     }));
     serve({ items: old as unknown as NotificationItem[], nextCursor: null });
-    await openCenter();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
 
     const rows = await screen.findAllByRole('menuitem', { name: /^A task you can no longer see/ });
     expect(rows).toHaveLength(3);
     for (const row of rows) expect(row).not.toHaveAttribute('href');
     expect(screen.getByRole('menuitem', { name: /^Ann mentioned you/ })).toHaveAttribute('href');
+    const data = queryClient.getQueryData<{ pages: { items: unknown[] }[] }>(
+      getNotificationListQueryKey(),
+    );
+    expect(data?.pages[0]?.items).toEqual(
+      old.map(() => expect.objectContaining({ task: null, pullRequest: null }) as unknown),
+    );
   });
 
   it('keeps the link of a deadline row whose payload it cannot read (UL-345)', async () => {

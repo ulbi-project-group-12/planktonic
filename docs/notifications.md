@@ -331,7 +331,9 @@ standup page: a member, or a workspace owner or admin) is emptied the same way: 
 and read mark, and is full again with the access.
 
 So is a `review_requested` of a repository the person does not see now (`canSeeRepo`, never in a
-support session), and its `pullRequest` is `null` (UL-346). In Telegram it names the repository, the
+support session), and its `pullRequest` is `null` (UL-346). The row does not say what decides who sees
+the repository. So a client empties every loaded row of this kind at once on `channel:removed`,
+`project:removed` and `task:pull-requests:changed` with `taskKeys: null`, then reads the list again. In Telegram it names the repository, the
 number, the title and the address of the pull request, also of a private repository: it goes only to
 a person who sees the repository at that moment.
 
