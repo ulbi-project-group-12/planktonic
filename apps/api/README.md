@@ -1019,7 +1019,7 @@ handler that makes several model calls must keep what it already has.
 a spent day: besides the pause itself the gate notes the key as used up until midnight UTC
 (`ai:gate:<key>:out:<day>`). Until then a new interactive request is refused with 429
 `ai.quota_exhausted`, one that already waits ends with `ai.queue_timeout` after its 10 minutes, and
-user actions and background jobs sleep on, in steps of at most 10 minutes.
+user actions, background jobs and index jobs sleep on, in steps of at most 10 minutes.
 
 - **Turns.** Requests refused for the minute do not all wake when the next one opens: each wakes in the
   window its place in the line gives it (with 20 a minute the 25th wakes one window after the 5th), a
@@ -1028,19 +1028,22 @@ user actions and background jobs sleep on, in steps of at most 10 minutes.
   once. Standup summaries and index jobs keep the plain wake-up with jitter.
 - **Release.** When the provider's pause was a mistake, a platform admin in Admin Mode sends
   `POST /admin/ai/gate/release` with `{ key, reason }`, `key` being `chat:shared` or `embed:shared`. It
-  ends the pause and the spent day the provider named and wakes the jobs that sleep for that key. The
-  counters stay: a day we spent ourselves is opened by a higher limit only. In a real outage the jobs
-  ask again and the first 429 pauses the key once more.
+  ends the pause and the spent day the provider named and wakes the jobs that sleep for that key: a
+  request notes in its job which gate it waits for. The counters stay: a day we spent ourselves is
+  opened by a higher limit only. In a real outage the jobs ask again and the first 429 pauses the key
+  once more. The journal has the request before Redis is touched, and then what came of it
+  (`docs/platform-admin.md`).
 - **Limits.** Raising anything in `ai.shared_limits` wakes the jobs that wait for the chat key at once;
   lowering wakes nobody. It does not end a pause of the provider. Limits that come from the
-  environment (`SETTING_AI__SHARED_LIMITS`, `AI_SHARED_EMBED_*`) need a restart; a request asleep for
-  a day then asks at its next step, within 10 minutes.
+  environment (`SETTING_AI__SHARED_LIMITS`, `AI_SHARED_EMBED_*`) need a restart; a job asleep for
+  a day then asks at its next step, within 10 minutes. Only a request that waits for the embeddings
+  (a question) sleeps until the day or the pause ends, unless the key is released.
 - **Cancels.** A cancelled request leaves its place to those behind it: 10 seconds later, once for all
   cancels of that time in one api process, the waiting requests wake and get new places. Not during a
   pause or on a spent day, when places decide nothing.
-- **No lost wake-up.** All three add 1 to `ai:gate:epoch` before they look for sleeping jobs. A job reads it
-  before it asks the gate and again once it sleeps, and wakes itself when it changed: use
-  `sleepAtGate` for any new job that waits for the gate.
+- **No lost wake-up.** All three add 1 to `ai:gate:<key>:epoch` before they look for sleeping
+  jobs. A job reads it before it asks the gate and again once it sleeps, and wakes itself when it
+  changed: use `sleepAtGate` for any new job that waits for the gate.
 
 **Token budgets and the ceiling of a prompt (UL-386).** `ai.token_budgets` limits the tokens of one
 user (300,000) and of one workspace (3,000,000) per UTC day; `null` is no limit, and the variable

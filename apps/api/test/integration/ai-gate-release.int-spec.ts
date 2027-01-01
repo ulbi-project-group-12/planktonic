@@ -11,6 +11,7 @@ import { DelayedError, type Job, type Queue, Worker } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiGateKey } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
+import { AuditService } from '../../src/core/audit/audit.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { type QueueName, QUEUES } from '../../src/core/queue/queue-names.js';
@@ -53,17 +54,20 @@ const REASON = 'The provider named a wrong Retry-After';
 /** A window no real minute boundary can cross. */
 const WINDOW_MS = 10_000_000_000_000;
 const WINDOW_KEY = `ai:gate:${AI_CHAT_GATE_KEY}:m:0`;
-const EPOCH_KEY = 'ai:gate:epoch';
+const EPOCH_KEY = `ai:gate:${AI_CHAT_GATE_KEY}:epoch`;
 const { BACKGROUND, USER_ACTION } = AI_PRIORITY;
 
 /** The requests the provider of this file was asked for, and how many of the next ones it refuses. */
 const calls: string[] = [];
 let throttle = 0;
+/** The requests that embed their text first, as a question does. */
+const embedding = new Set<string>();
 const cleanups: (() => unknown)[] = [];
 
 beforeEach(async () => {
   calls.length = 0;
   throttle = 0;
+  embedding.clear();
   await Promise.all(stand.apps.map((app) => app.get(SettingsService).reload()));
   // The gate forgets a spent day at midnight UTC: a test must not start right before it.
   const leftMs = DAY - (Date.now() % DAY);
@@ -110,6 +114,10 @@ function startWorker(gate: ProviderGate): void {
       {
         kind: 'CATCHUP',
         run: async ({ request }) => {
+          if (embedding.has(request.id)) {
+            const first = await gate.acquire(AI_EMBED_GATE_KEY, request.priority as AiPriority);
+            if (!first.allowed) throw new ProviderGateBusyError(first, AI_EMBED_GATE_KEY);
+          }
           const slot = await gate.acquire(AI_CHAT_GATE_KEY, request.priority as AiPriority);
           if (!slot.allowed) throw new ProviderGateBusyError(slot);
           calls.push(request.id);
@@ -222,8 +230,22 @@ async function admin(inMode = true) {
   return { id, header };
 }
 
-const journal = () =>
-  stand.prisma.auditLog.findMany({ where: { action: 'admin.ai_gate.release' } });
+const journal = (action = 'admin.ai_gate.release') =>
+  stand.prisma.auditLog.findMany({ where: { action } });
+
+/** Every record about a release, in the order they were written. */
+const journaled = async () => {
+  const where = { action: { startsWith: 'admin.ai_gate.' } };
+  const records = await stand.prisma.auditLog.findMany({ where, orderBy: { id: 'asc' } });
+  return records.map(({ action }) => action.slice('admin.ai_gate.'.length));
+};
+
+/** Both keys a long pause leaves. */
+async function isPaused(key: AiGateKey): Promise<boolean> {
+  const today = String(Math.floor(Date.now() / DAY));
+  const keys = [`ai:gate:${key}:cooldown`, `ai:gate:${key}:out:${today}`];
+  return (await stand.redis.exists(keys)) === keys.length;
+}
 
 describe('POST /api/admin/ai/gate/release', () => {
   it('ends the pause of its key only, keeps the counters and is journaled', async () => {
@@ -242,7 +264,7 @@ describe('POST /api/admin/ai/gate/release', () => {
     });
     expect(answer.body.pauseMs).toBeGreaterThan(DAY);
     expect(await gate.peek(AI_CHAT_GATE_KEY, USER_ACTION)).toMatchObject({ allowed: true });
-    expect(await gate.pause(AI_EMBED_GATE_KEY)).toMatchObject({ daySpent: true });
+    expect(await isPaused(AI_EMBED_GATE_KEY)).toBe(true);
     expect(await stand.redis.get(WINDOW_KEY)).toBe('1');
     const day = `ai:gate:${AI_CHAT_GATE_KEY}:d:${String(Math.floor(Date.now() / DAY))}`;
     expect(await stand.redis.get(day)).toBe('1');
@@ -254,6 +276,20 @@ describe('POST /api/admin/ai/gate/release', () => {
       before: { daySpent: true },
       after: { pauseMs: 0, daySpent: false },
     });
+    const [request] = await journal('admin.ai_gate.release_requested');
+    expect(request).toMatchObject({ actorUserId: id, targetId: AI_CHAT_GATE_KEY, reason: REASON });
+    expect(records[0]!.meta).toMatchObject({ requestAuditId: request!.id });
+    expect(await journaled()).toEqual(['release_requested', 'release']);
+  });
+
+  it('ends nothing when its request cannot be recorded', async () => {
+    await gateOf().cooldown(AI_CHAT_GATE_KEY, HOUR);
+    const { header } = await admin();
+    vi.spyOn(stand.apps[0]!.get(AuditService), 'record').mockRejectedValueOnce(new Error('away'));
+
+    expect((await release(header)).status).toBe(500);
+    expect(await isPaused(AI_CHAT_GATE_KEY)).toBe(true);
+    expect(await journaled()).toEqual([]);
   });
 
   it('is for a platform admin in Admin Mode only, with a known key and a reason', async () => {
@@ -278,12 +314,12 @@ describe('POST /api/admin/ai/gate/release', () => {
       expect((await release(header, body)).status).toBe(400);
     }
 
-    expect(await gate.pause(AI_CHAT_GATE_KEY)).toMatchObject({ daySpent: true });
+    expect(await isPaused(AI_CHAT_GATE_KEY)).toBe(true);
     expect(await stand.redis.get(EPOCH_KEY)).toBeNull();
-    expect(await journal()).toEqual([]);
+    expect(await journaled()).toEqual([]);
   });
 
-  it('answers 503 without Redis and changes nothing', async () => {
+  it('answers 503 without Redis, and the journal says that it failed', async () => {
     const gate = gateOf();
     await gate.cooldown(AI_CHAT_GATE_KEY, HOUR);
     const { header } = await admin();
@@ -295,8 +331,8 @@ describe('POST /api/admin/ai/gate/release', () => {
       status: 503,
       body: { code: 'service.unavailable' },
     });
-    expect(await journal()).toEqual([]);
-    expect(await gate.pause(AI_CHAT_GATE_KEY)).toMatchObject({ daySpent: true });
+    expect(await journaled()).toEqual(['release_requested', 'release_failed']);
+    expect(await isPaused(AI_CHAT_GATE_KEY)).toBe(true);
   });
 });
 
@@ -338,7 +374,7 @@ describe('the jobs that sleep for a pause', () => {
 
       await expect.poll(() => calls, WAIT).toEqual([id]);
       await expect.poll(() => delayed(), WAIT).toBe(1);
-      expect(await gate.pause(AI_CHAT_GATE_KEY)).toMatchObject({ daySpent: true });
+      expect(await isPaused(AI_CHAT_GATE_KEY)).toBe(true);
       // Woken without a release: a step of its long sleep.
       const job = (await queue().getJob(id))!;
       const started = job.attemptsStarted;
@@ -398,11 +434,42 @@ describe('the jobs that sleep for a pause', () => {
     caseTimeout(2),
   );
 
+  it(
+    'wake only when their own gate is released',
+    async () => {
+      const { request } = await team();
+      const gate = gateOf();
+      await gate.cooldown(AI_EMBED_GATE_KEY, 6 * HOUR);
+      const question = await request();
+      embedding.add(question);
+      startWorker(gate);
+      await expect.poll(() => delayed(), WAIT).toBe(1);
+      await gate.cooldown(AI_CHAT_GATE_KEY, 6 * HOUR);
+      const other = await request();
+      await expect.poll(() => delayed(), WAIT).toBe(2);
+      const starts = async (id: string) => (await queue().getJob(id))?.attemptsStarted;
+      const { header } = await admin();
+
+      const embed = await release(header, { key: AI_EMBED_GATE_KEY, reason: REASON });
+
+      expect(embed.body).toMatchObject({ woken: 1 });
+      // The question goes on to the gate of the chat, and sleeps there.
+      await expect.poll(() => starts(question), WAIT).toBe(2);
+      await expect.poll(() => delayed(), WAIT).toBe(2);
+      expect(await starts(other)).toBe(1);
+
+      expect((await release(header)).body).toMatchObject({ woken: 2 });
+      await expect.poll(statuses, WAIT).toEqual({ DONE: 2 });
+      expect([...calls].sort()).toEqual([question, other].sort());
+    },
+    caseTimeout(5),
+  );
+
   it.each<[QueueName, AiGateKey]>([
     [QUEUES.standupSummarize, AI_CHAT_GATE_KEY],
     [QUEUES.aiIndex, AI_EMBED_GATE_KEY],
   ])(
-    'wake in the queue %s as well',
+    'wake in the queue %s as well, its processor replaced by a probe for the summaries',
     async (name, key) => {
       const gate = gateOf();
       await gate.cooldown(key, 6 * HOUR);
@@ -422,11 +489,11 @@ describe('the jobs that sleep for a pause', () => {
       work(name, async (job, token) => {
         if (name === QUEUES.aiIndex)
           return index.process(job as Job<Record<string, string>>, token);
-        const epoch = await gate.epoch();
+        const epoch = await gate.epoch(key);
         try {
           await ask();
         } catch {
-          await sleepAtGate(job, token, Date.now() + HOUR, gate, epoch);
+          await sleepAtGate(job, token, HOUR, gate, { key, epoch });
           throw new DelayedError();
         }
       });

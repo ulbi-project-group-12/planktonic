@@ -175,7 +175,7 @@ export class AiProvider {
     const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
     // The cost of any call without one; named, so that the slot says which day it was taken from.
     const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
-    if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    if (!slot.allowed) throw new ProviderGateBusyError(slot, this.gateKey);
     let params: ChatCompletionCreateParamsNonStreaming;
     try {
       await request.beforeSend?.();
@@ -232,7 +232,7 @@ export class AiProvider {
         throw withTokens(new AiModelUnavailableError(model, throttle.retryAfterMs));
       }
       const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
-      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }));
+      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, this.gateKey));
     } finally {
       clearTimeout(timer);
     }

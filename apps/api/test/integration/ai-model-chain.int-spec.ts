@@ -350,8 +350,6 @@ describe('an upstream refusal with no other model left', () => {
       expect(await stand.redis.exists(`ai:gate:${AI_CHAT_GATE_KEY}:cooldown`)).toBe(0);
 
       await elapse(ONE);
-      // A wait for overloaded models keeps its end in the data; without it the job asks at once.
-      await waiting.updateData({ requestId: id });
       await waiting.promote();
       await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
       expect(shared.asked).toEqual([ONE, ONE]);
@@ -397,10 +395,7 @@ describe('tokens of a run that goes back to the queue', () => {
       });
 
       await elapse(ONE);
-      const waiting = (await queue().getJob(id))!;
-      // A wait for overloaded models keeps its end in the data; without it the job asks at once.
-      await waiting.updateData({ requestId: id });
-      await waiting.promote();
+      await (await queue().getJob(id))!.promote();
       await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
       expect((await stored(id)).tokensIn).toBe(2 * FAKE_USAGE.prompt_tokens);
     },

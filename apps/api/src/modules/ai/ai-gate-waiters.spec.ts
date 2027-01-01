@@ -50,7 +50,7 @@ function setup(jobs: { requests?: Job[]; summaries?: Job[]; index?: Job[] } = {}
     return stop;
   });
   const gate = {
-    askAgain: vi.fn(() => Promise.resolve()),
+    askAgain: vi.fn<(key: string) => Promise<void>>().mockResolvedValue(),
     release: vi.fn(),
     peek: vi.fn(() => Promise.resolve<object>({ allowed: true })),
   };
@@ -86,7 +86,7 @@ describe('AiGateWaiters.wake', () => {
     index: [sleeper('index')],
   });
 
-  it('wakes what waits for the gate named, a question for the one of the embeddings too', async () => {
+  it('wakes the queues of the gate named, and a request of an older worker for both', async () => {
     const chat = setup(jobs());
     await expect(chat.waiters.wake('chat:shared')).resolves.toBe(2);
     expect(chat.woken).toEqual(['request', 'summary']);
@@ -110,8 +110,10 @@ describe('AiGateWaiters.wake', () => {
   it('leaves jobs that wait for something else', async () => {
     const { waiters, woken } = setup({
       requests: [
-        sleeper('models', { data: { requestId: 'models', notBefore: NOW + 1, gate: null } }),
-        sleeper('models-long-ago', { data: { requestId: 'x', notBefore: NOW, gate: null } }),
+        sleeper('models', { data: { requestId: 'models', gate: { key: null } } }),
+        sleeper('chat', { data: { requestId: 'chat', gate: { key: 'chat:shared' } } }),
+        sleeper('own', { data: { requestId: 'own', gate: { key: 'chat:ws:1' } } }),
+        sleeper('embed', { data: { requestId: 'embed', gate: { key: 'embed:shared' } } }),
       ],
       index: [
         sleeper('more-changes', { attemptsStarted: 0 }),
@@ -119,8 +121,10 @@ describe('AiGateWaiters.wake', () => {
       ],
     });
 
-    await waiters.wake('embed:shared');
-    expect(woken).toEqual(['models-long-ago']);
+    await expect(waiters.wake('embed:shared')).resolves.toBe(1);
+    expect(woken).toEqual(['embed']);
+    await expect(waiters.wake('chat:shared')).resolves.toBe(1);
+    expect(woken).toEqual(['embed', 'chat']);
   });
 
   it('goes on past a job that woke or went away meanwhile, and no other error', async () => {
@@ -143,7 +147,7 @@ describe('AiGateWaiters and the setting ai.shared_limits', () => {
       await change(limits);
 
       expect(woken).toEqual(['request']);
-      expect(gate.askAgain).toHaveBeenCalledTimes(1);
+      expect(gate.askAgain).toHaveBeenCalledExactlyOnceWith('chat:shared');
       // First the epoch, then the list: `sleepAtGate` counts on it.
       expect(gate.askAgain.mock.invocationCallOrder[0]).toBeLessThan(
         queues[0].getRanges.mock.invocationCallOrder[0]!,
@@ -228,5 +232,13 @@ describe('AiGateWaiters.lineShortened', () => {
     waiters.lineShortened();
     await vi.advanceTimersByTimeAsync(2 * AI_LINE_WAKE_MS);
     expect(gate.askAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no timer once the process stops', async () => {
+    const { waiters, gate } = setup(jobs());
+    waiters.onApplicationShutdown();
+    waiters.lineShortened();
+    await vi.advanceTimersByTimeAsync(2 * AI_LINE_WAKE_MS);
+    expect(gate.peek).not.toHaveBeenCalled();
   });
 });

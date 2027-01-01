@@ -32,9 +32,6 @@ const TURN_SPREAD_MS = 250;
 /** How long a job sleeps that may take no slot at all: only an admin's change can help it. */
 const NO_SHARE_WINDOWS = 10;
 
-/** Counts the releases of every key; a sleeping job compares it with the one it fell asleep under. */
-const EPOCH_KEY = 'ai:gate:epoch';
-
 export type ProviderGateReason = 'minute' | 'day' | 'cooldown';
 
 export type ProviderGateDecision =
@@ -244,17 +241,14 @@ const BACKOFF_SCRIPT = `
   return step
 `;
 
-// KEYS[1] cooldown; ARGV: prefix.
-const PAUSE_SCRIPT = `
-  local day = math.floor(redis.call('TIME')[1] * 1000 / ${String(DAY_MS)})
-  return { math.max(0, redis.call('PTTL', KEYS[1])), redis.call('EXISTS', ARGV[1] .. ':out:' .. day) }
-`;
-
-// KEYS[1] cooldown, KEYS[2] backoff, KEYS[3] epoch; ARGV: prefix. The counters stay: the limits hold.
+// KEYS[1] cooldown, KEYS[2] backoff, KEYS[3] epoch; ARGV: prefix. Answers what it ended. The counters
+// stay: the limits hold.
 const RELEASE_SCRIPT = `
-  local day = math.floor(redis.call('TIME')[1] * 1000 / ${String(DAY_MS)})
-  redis.call('DEL', KEYS[1], KEYS[2], ARGV[1] .. ':out:' .. day)
-  return redis.call('INCR', KEYS[3])
+  local out = ARGV[1] .. ':out:' .. math.floor(redis.call('TIME')[1] * 1000 / ${String(DAY_MS)})
+  local pause = { math.max(0, redis.call('PTTL', KEYS[1])), redis.call('EXISTS', out) }
+  redis.call('DEL', KEYS[1], KEYS[2], out)
+  redis.call('INCR', KEYS[3])
+  return pause
 `;
 
 const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1])`;
@@ -361,43 +355,37 @@ export class ProviderGate implements OnApplicationShutdown {
   }
 
   /**
-   * Changes with every release; null when Redis does not say. Read before the gate is asked and again
-   * once the job sleeps (`sleepAtGate`), it shows a release that came between the two.
+   * Changes whenever those who wait for `key` are to ask again; null when Redis does not say. Read
+   * before the gate is asked and again once the job sleeps (`sleepAtGate`), it shows a release that
+   * came between the two.
    */
-  async epoch(): Promise<string | null> {
+  async epoch(key: string): Promise<string | null> {
     try {
-      return (await this.run((client) => client.get(EPOCH_KEY))) ?? '0';
+      return (await this.run((client) => client.get(epochKey(key)))) ?? '0';
     } catch {
       return null;
     }
   }
 
-  /** The pause of `key` as it is now. */
-  async pause(key: string): Promise<ProviderPause> {
+  /**
+   * Ends the provider's pause of `key` in one step, with the spent day it stands for. What was
+   * counted stays counted, and the provider's next 429 pauses again. Sleeping jobs do not wake by
+   * it: see `AiGateWaiters`. Returns the pause it ended.
+   */
+  async release(key: string): Promise<ProviderPause> {
     const reply = await this.run((client) =>
-      client.eval(PAUSE_SCRIPT, { keys: [`${prefix(key)}:cooldown`], arguments: [prefix(key)] }),
+      client.eval(RELEASE_SCRIPT, {
+        keys: [`${prefix(key)}:cooldown`, `${prefix(key)}:backoff`, epochKey(key)],
+        arguments: [prefix(key)],
+      }),
     );
     const [pauseMs, out] = reply as [number, number];
     return { pauseMs, daySpent: out === 1 };
   }
 
-  /**
-   * Ends the provider's pause of `key` in one step, with the spent day it stands for. What was
-   * counted stays counted, and the provider's next 429 pauses again. Sleeping jobs do not wake by
-   * it: see `AiGateWaiters`.
-   */
-  async release(key: string): Promise<void> {
-    await this.run((client) =>
-      client.eval(RELEASE_SCRIPT, {
-        keys: [`${prefix(key)}:cooldown`, `${prefix(key)}:backoff`, EPOCH_KEY],
-        arguments: [prefix(key)],
-      }),
-    );
-  }
-
-  /** Tells the sleeping jobs to ask again, and changes nothing else: the limits were raised. */
-  async askAgain(): Promise<void> {
-    await this.run((client) => client.incr(EPOCH_KEY));
+  /** Tells those who wait for `key` to ask again, and changes nothing else. */
+  async askAgain(key: string): Promise<void> {
+    await this.run((client) => client.incr(epochKey(key)));
   }
 
   /** Stops every call of `key` for `ms`; a long pause also spends the day. */
@@ -540,6 +528,11 @@ export class ProviderGate implements OnApplicationShutdown {
 
 function prefix(key: string): string {
   return `ai:gate:${key}`;
+}
+
+/** A sleeping job compares it with the one it fell asleep under. */
+function epochKey(key: string): string {
+  return `${prefix(key)}:epoch`;
 }
 
 function destroy(client: RedisClientType): void {

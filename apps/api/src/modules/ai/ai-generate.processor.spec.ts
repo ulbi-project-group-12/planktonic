@@ -8,7 +8,8 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
-import { AI_MAX_SLEEP_MS, AiGenerateProcessor } from './ai-generate.processor.js';
+import { AiGenerateProcessor } from './ai-generate.processor.js';
+import { AI_MAX_SLEEP_MS } from './gate-sleep.js';
 import {
   AiAccessLostError,
   AiEmbedFailedError,
@@ -190,7 +191,7 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     expect(background.updateData).toHaveBeenCalledWith({
       requestId: 'request-1',
       notBefore: NOW + 40_000_000,
-      gate: '0 true',
+      gate: { key: 'chat:shared', mark: '0 true' },
     });
   });
 
@@ -1351,18 +1352,62 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
     expect(t.gate.peek).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a wait for overloaded models through a release, a short one too', async () => {
-    const busy = new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 30_000 }, null);
+  it('keeps a wait for overloaded models through a release', async () => {
+    const retryInMs = 2 * AI_MAX_SLEEP_MS;
+    const busy = new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, null);
     const t = setup(row({ priority: 5 }), rejecting(busy));
+    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValueOnce('0').mockResolvedValue('1');
     await sleeps(t);
-    expect(t.job().data).toEqual({ requestId: 'request-1', notBefore: NOW + 30_000, gate: null });
-    t.gate.epoch.mockResolvedValue('1');
-    vi.setSystemTime(NOW + 1_000);
+    expect(t.job().data).toEqual({
+      ...{ requestId: 'request-1', notBefore: NOW + retryInMs, gate: { key: null } },
+    });
+    expect(t.promote).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + AI_MAX_SLEEP_MS);
 
     await sleeps(t);
-
     expect(t.gate.peek).toHaveBeenCalledTimes(1);
-    expect(t.moveToDelayed).toHaveBeenLastCalledWith(NOW + 30_000, 't');
+  });
+
+  it.each([
+    ['its own gate', 'embed:shared', 2],
+    ['the other gate', 'chat:shared', 1],
+  ])('a long sleep for the embeddings after a release of %s', async (_name, released, peeks) => {
+    const t = setup(
+      row({ priority: 5 }),
+      rejecting(new ProviderGateBusyError(DAY, 'embed:shared')),
+    );
+    await sleeps(t);
+    expect(t.job().data.gate).toEqual({ key: 'embed:shared', mark: '0' });
+    t.gate.epoch.mockImplementation((key: string) => Promise.resolve(key === released ? '1' : '0'));
+    // Changed limits of the chat say nothing about it either.
+    vi.spyOn(t.settings, 'get').mockImplementation(() => 1 as never);
+
+    await sleeps(t);
+
+    expect(t.gate.peek).toHaveBeenCalledTimes(peeks);
+  });
+
+  it('a release of the other gate does not wake a job that is falling asleep', async () => {
+    const t = setup(row({ priority: 5 }));
+    t.gate.peek.mockResolvedValue(DAY);
+    let embed = 0;
+    t.gate.epoch.mockImplementation((key: string) =>
+      Promise.resolve(key === 'chat:shared' ? '0' : String((embed += 1))),
+    );
+    await sleeps(t);
+    expect(t.promote).not.toHaveBeenCalled();
+  });
+
+  it('a workspace key waits for its own window, and never becomes a label', async () => {
+    const key = 'chat:ws:0198c1a2-0000-7000-8000-000000000001';
+    const t = setup(row({ priority: 5 }), rejecting(new ProviderGateBusyError(MINUTE, key)));
+    await sleeps(t);
+
+    expect(t.gate.turnMs).not.toHaveBeenCalled();
+    expect(t.job().data.gate).toEqual({ key });
+    const metrics = await t.metrics.metrics();
+    expect(metrics).toContain('ai_gate_delayed_total{key="chat:own",reason="minute"} 1');
+    expect(metrics).not.toContain('chat:ws');
   });
 
   it('forgets the end of a long sleep that a release has ended', async () => {
@@ -1371,7 +1416,10 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
     await sleeps(t);
     t.gate.epoch.mockResolvedValue('1');
     await sleeps(t);
-    expect(t.job().data).toEqual({ requestId: 'request-1' });
+    expect(t.job().data).toEqual({
+      requestId: 'request-1',
+      gate: { key: 'chat:shared', mark: '1 true' },
+    });
 
     vi.setSystemTime(NOW + 20_000);
     await expect(t.processor.process(t.job(), 't')).resolves.toBe('DONE');
@@ -1383,7 +1431,7 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
   ])('wakes itself when the gate was released before it slept, %s', async (_name, late) => {
     const t = setup(row({ priority: 5 }), rejecting(new ProviderGateBusyError(DAY)));
     if (!late) t.gate.peek.mockResolvedValue(DAY);
-    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValue('1');
+    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValueOnce('0').mockResolvedValue('1');
 
     await sleeps(t);
 
@@ -1396,7 +1444,7 @@ describe('AiGenerateProcessor, turns and releases of the gate (UL-848)', () => {
   it('sleeps as ever when it cannot wake itself', async () => {
     const t = setup(row({ priority: 5 }));
     t.gate.peek.mockResolvedValue(DAY);
-    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValue('1');
+    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValueOnce('0').mockResolvedValue('1');
     t.promote.mockRejectedValue(new Error('Job request-1 is not in the delayed state'));
 
     // The last attempt: its request must not end for it.

@@ -165,7 +165,7 @@ export class StandupSummarizeProcessor
     }
     const { projectId, project } = row.run.config;
     const work: Work = {
-      epoch: await this.gate.epoch(),
+      epoch: await this.gate.epoch(AI_CHAT_GATE_KEY),
       row,
       requestedById: row.requestedById,
       place: { workspaceId: project.workspaceId, projectId, channelId },
@@ -224,8 +224,12 @@ export class StandupSummarizeProcessor
     { row, epoch }: Work,
     waitMs: number,
   ): Promise<never> {
-    const wakeAt = Date.now() + waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
-    await sleepAtGate(job, token, Math.min(wakeAt, lastStartOf(row) + 1), this.gate, epoch);
+    const ms = waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
+    const leftMs = lastStartOf(row) + 1 - Date.now();
+    await sleepAtGate(job, token, Math.min(ms, leftMs), this.gate, {
+      key: AI_CHAT_GATE_KEY,
+      epoch,
+    });
     throw new DelayedError();
   }
 

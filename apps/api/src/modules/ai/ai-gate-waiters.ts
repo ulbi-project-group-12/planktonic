@@ -5,11 +5,12 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
-import { ErrorCode, type Job, type Queue } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import type { AiGateKey } from '@app/contracts';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AI_PRIORITY, type AiGenerateJob } from './ai-priority.js';
+import { wakeJob } from './gate-sleep.js';
 import { AI_CHAT_GATE_KEY, type AiSharedLimits, isRaised, ProviderGate } from './provider-gate.js';
 
 /** Jobs read or woken at once. */
@@ -84,10 +85,10 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
    */
   async wake(key: AiGateKey): Promise<number> {
     let woken = 0;
-    // A question embeds its text first, so a request may wait for the other gate as well.
+    // A question embeds its text first, so a request may wait for either gate; its job says which.
     const queues =
       key === 'chat:shared' ? [this.requests, this.summaries] : [this.requests, this.index];
-    for (const queue of queues) woken += await wakeQueue(queue);
+    for (const queue of queues) woken += await wakeQueue(queue, key);
     return woken;
   }
 
@@ -96,8 +97,8 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
       const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE);
       // Places decide nothing during a pause or on a spent day.
       if (!gate.allowed && gate.reason !== 'minute') return;
-      await this.gate.askAgain();
-      await wakeQueue(this.requests);
+      await this.gate.askAgain(AI_CHAT_GATE_KEY);
+      await wakeQueue(this.requests, AI_CHAT_GATE_KEY);
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI requests cancelled, but the line was not woken (${why})`);
@@ -108,8 +109,8 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
   private async wakeForLimits(): Promise<void> {
     clearTimeout(this.retry);
     try {
-      await this.gate.askAgain();
-      const woken = await this.wake('chat:shared');
+      await this.gate.askAgain(AI_CHAT_GATE_KEY);
+      const woken = await this.wake(AI_CHAT_GATE_KEY);
       this.logger.log(`AI limits raised, jobs woken: ${String(woken)}`);
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
@@ -122,7 +123,7 @@ export class AiGateWaiters implements OnApplicationBootstrap, OnApplicationShutd
   }
 }
 
-async function wakeQueue(queue: Queue): Promise<number> {
+async function wakeQueue(queue: Queue, key: AiGateKey): Promise<number> {
   // All ids in one step: pages would shift while jobs leave the set, and skip some.
   const ids = await queue.getRanges(['delayed'], 0, -1, true);
   const asleep: Job[] = [];
@@ -130,7 +131,7 @@ async function wakeQueue(queue: Queue): Promise<number> {
     const jobs = await Promise.all(
       ids.slice(from, from + BATCH).map((id) => queue.getJob(id) as Promise<Job | undefined>),
     );
-    asleep.push(...jobs.filter((job) => job !== undefined).filter(mayWaitForGate));
+    asleep.push(...jobs.filter((job) => job !== undefined).filter((job) => mayWaitFor(job, key)));
   }
   // BullMQ runs jobs of one priority in the order they are woken.
   asleep.sort((a, b) => a.timestamp - b.timestamp);
@@ -146,22 +147,12 @@ async function wakeQueue(queue: Queue): Promise<number> {
  * A job that went back to sleep has started more often than it has spent attempts. That leaves out
  * the sweeps, changes that wait for more changes (`ai.index`) and a first retry. A retry of a job that
  * has slept before looks the same and comes early, once.
+ *
+ * A request says in its data what it waits for; one that an older worker put to sleep does not, and
+ * is woken by either gate. Jobs of the other queues wait for one gate only.
  */
-function mayWaitForGate({ attemptsStarted, attemptsMade, data }: Job): boolean {
+function mayWaitFor({ attemptsStarted, attemptsMade, data }: Job, key: AiGateKey): boolean {
   if (attemptsStarted <= attemptsMade) return false;
-  // It waits for overloaded models.
-  const { gate, notBefore } = data as Partial<AiGenerateJob>;
-  return !(gate === null && notBefore !== undefined && notBefore > Date.now());
-}
-
-/** False when it is no longer asleep. */
-async function wakeJob(job: Job): Promise<boolean> {
-  try {
-    await job.promote();
-    return true;
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    if (code === ErrorCode.JobNotInState || code === ErrorCode.JobNotExist) return false;
-    throw error;
-  }
+  const { gate } = data as Partial<AiGenerateJob>;
+  return gate === undefined || gate.key === key;
 }

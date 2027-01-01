@@ -21,20 +21,21 @@ const inMode: LockedCaller = {
 let steps: string[];
 beforeEach(() => {
   steps = [];
-  for (const level of ['log', 'warn'] as const) {
+  for (const level of ['log', 'warn', 'error'] as const) {
     vi.spyOn(Logger.prototype, level).mockReset().mockReturnValue(undefined);
   }
 });
 
-function setup(admin: LockedCaller | null = inMode) {
+/** `failingCommit`: which transaction, from 1, does not commit. */
+function setup(admin: LockedCaller | null = inMode, failingCommit = 0) {
+  let commits = 0;
   const step = <T>(name: string, value: T) =>
     vi.fn<(...args: unknown[]) => Promise<T>>(() => {
       steps.push(name);
       return Promise.resolve(value);
     });
   const mocks = {
-    pause: step('pause', { pauseMs: 3_600_000, daySpent: true }),
-    release: step('release', undefined),
+    release: step('release', { pauseMs: 3_600_000, daySpent: true }),
     record: step('audit', { id: 'audit' }),
     wake: step('wake', 7),
   };
@@ -42,12 +43,14 @@ function setup(admin: LockedCaller | null = inMode) {
     {
       transaction: async (work: (tx: unknown) => Promise<unknown>) => {
         const value = await work(TX);
+        commits += 1;
+        if (commits === failingCommit) throw new Error('commit failed');
         steps.push('commit');
         return value;
       },
       lockCaller: step('lock admin', admin),
     } as never,
-    { pause: mocks.pause, release: mocks.release } as never,
+    { release: mocks.release } as never,
     { wake: mocks.wake } as never,
     { record: mocks.record } as never,
   );
@@ -62,26 +65,36 @@ async function refusal(promise: Promise<unknown>) {
 }
 
 describe('AdminAiGateService.release', () => {
-  it('journals the pause, ends it in the same transaction and wakes the jobs after it', async () => {
+  const entry = {
+    actor: { kind: 'user', userId: caller.userId, sessionId: caller.sessionId },
+    target: { type: 'ai_gate', id: 'embed:shared' },
+    reason: REASON,
+    request: caller.request,
+  };
+  const actions = (record: ReturnType<typeof setup>['record']) =>
+    record.mock.calls.map(([, entry]) => (entry as { action: string }).action);
+
+  it('stores who asked, then ends the pause, then stores what was ended', async () => {
     const { run, record, release, wake } = setup();
 
     await expect(run()).resolves.toEqual({
-      key: 'embed:shared',
-      pauseMs: 3_600_000,
-      daySpent: true,
-      woken: 7,
+      ...{ key: 'embed:shared', pauseMs: 3_600_000, daySpent: true, woken: 7 },
     });
 
-    expect(steps).toEqual(['lock admin', 'pause', 'audit', 'release', 'commit', 'wake']);
-    expect(record).toHaveBeenCalledExactlyOnceWith(TX, {
-      actor: { kind: 'user', userId: caller.userId, sessionId: caller.sessionId },
-      action: 'admin.ai_gate.release',
-      target: { type: 'ai_gate', id: 'embed:shared' },
-      reason: REASON,
-      request: caller.request,
-      before: { pauseMs: 3_600_000, daySpent: true },
-      after: { pauseMs: 0, daySpent: false },
-    });
+    expect(steps).toEqual(['lock admin', 'audit', 'commit', 'release', 'audit', 'commit', 'wake']);
+    expect(record.mock.calls).toEqual([
+      [TX, { ...entry, action: 'admin.ai_gate.release_requested' }],
+      [
+        TX,
+        {
+          ...entry,
+          action: 'admin.ai_gate.release',
+          before: { pauseMs: 3_600_000, daySpent: true },
+          after: { pauseMs: 0, daySpent: false },
+          meta: { requestAuditId: 'audit' },
+        },
+      ],
+    ]);
     expect(release).toHaveBeenCalledExactlyOnceWith('embed:shared');
     expect(wake).toHaveBeenCalledExactlyOnceWith('embed:shared');
   });
@@ -112,16 +125,32 @@ describe('AdminAiGateService.release', () => {
     expect(wake).not.toHaveBeenCalled();
   });
 
-  it('answers 503 without Redis, and nothing is committed', async () => {
-    for (const broken of ['pause', 'release'] as const) {
-      const t = setup();
-      t[broken].mockRejectedValue(new ProviderGateUnavailableError());
+  it('releases nothing when the commit of the request fails', async () => {
+    const t = setup(inMode, 1);
+    await expect(t.run()).rejects.toThrow('commit failed');
+    expect(t.release).not.toHaveBeenCalled();
+  });
 
-      expect(await refusal(t.run())).toEqual([503, 'service.unavailable']);
-      expect(steps).not.toContain('commit');
-      expect(t.wake).not.toHaveBeenCalled();
-      steps = [];
-    }
+  it('answers 503 without Redis, and says in the journal that it was not confirmed', async () => {
+    const t = setup();
+    t.release.mockRejectedValue(new ProviderGateUnavailableError());
+
+    expect(await refusal(t.run())).toEqual([503, 'service.unavailable']);
+    expect(actions(t.record)).toEqual([
+      'admin.ai_gate.release_requested',
+      'admin.ai_gate.release_failed',
+    ]);
+    expect(t.record).toHaveBeenLastCalledWith(
+      TX,
+      expect.objectContaining({ meta: { requestAuditId: 'audit' } }),
+    );
+    expect(t.wake).not.toHaveBeenCalled();
+  });
+
+  it('wakes the jobs also when the outcome cannot be stored', async () => {
+    const t = setup(inMode, 2);
+    await expect(t.run()).resolves.toMatchObject({ pauseMs: 3_600_000, woken: 7 });
+    expect(actions(t.record)[0]).toBe('admin.ai_gate.release_requested');
   });
 
   it('answers 503 when Redis fails only while the jobs wake, and a repeat ends it', async () => {

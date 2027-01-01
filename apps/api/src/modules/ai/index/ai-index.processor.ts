@@ -73,7 +73,7 @@ export class AiIndexProcessor extends QueueProcessor {
     if (!handler) throw new UnrecoverableError(`AI index: no handler for the job ${job.name}`);
 
     // Before the gate is asked: a release after this is then seen once the job sleeps.
-    const epoch = await this.gate.epoch();
+    const epoch = await this.gate.epoch(AI_EMBED_GATE_KEY);
     let result: AiIndexResult;
     try {
       result = await handler.run({
@@ -115,7 +115,8 @@ export class AiIndexProcessor extends QueueProcessor {
     ms: number,
     closed?: { reason: ProviderGateReason; epoch: string | null },
   ): Promise<never> {
-    await sleepAtGate(job, token, Date.now() + ms, this.gate, closed?.epoch ?? null);
+    const asked = closed ? { key: AI_EMBED_GATE_KEY, epoch: closed.epoch } : null;
+    await sleepAtGate(job, token, ms, this.gate, asked);
     if (closed) {
       this.metrics.aiGateDelayed.inc({ key: AI_EMBED_GATE_KEY, reason: closed.reason });
     }

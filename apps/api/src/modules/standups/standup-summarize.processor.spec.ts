@@ -233,7 +233,12 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     const t = setup();
     t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
     await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
-    const until = t.moveToDelayed.mock.calls[0]![0];
+    // In steps of at most ten minutes (UL-848).
+    const step = t.moveToDelayed.mock.calls[0]![0];
+    expect(step).toBe(NOW.getTime() + 600_000);
+    vi.setSystemTime(step);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    const until = t.moveToDelayed.mock.calls[1]![0];
     expect(until).toBe(NOW.getTime() + STANDUP_SUMMARY_LAST_START_MS + 1);
 
     vi.setSystemTime(until);
