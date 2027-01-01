@@ -48,13 +48,15 @@ function setup() {
   const access = { can: vi.fn(() => Promise.resolve(true)) };
   const sent: string[] = [];
   /** What the provider does with a request that was let through. */
-  const provider = vi.fn((): Promise<unknown> => Promise.resolve(good));
+  const provider = vi.fn<(request: AiChainRequest<unknown>) => Promise<unknown>>(() =>
+    Promise.resolve(good),
+  );
   const chain = {
     chat: vi.fn(async (request: AiChainRequest<unknown>) => {
       await request.beforeSend();
       const { messages } = request;
       sent.push(JSON.stringify(typeof messages === 'function' ? messages() : messages));
-      return provider();
+      return provider(request);
     }),
   };
   const gate = { peek: vi.fn(() => Promise.resolve<object>({ allowed: true })) };
@@ -212,6 +214,63 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
     expect(t.repository.putBack).toHaveBeenCalledTimes(1);
     expect(t.sent).toEqual([]);
+  });
+
+  it('waits for free in its second attempt too, when nothing was sent in it', async () => {
+    const t = setup();
+    Object.assign(t.row, { tokensIn: 5, tokensOut: 2 });
+    t.access.can.mockImplementation(() => {
+      t.settings.fresh = false;
+      return Promise.resolve(true);
+    });
+    await expect(t.run(1)).rejects.toBeInstanceOf(DelayedError);
+    expect(t.sent).toEqual([]);
+  });
+
+  /** The chain asks for leave to send to its next model, and the switch is not known any more. */
+  const nextModel = async (t: Setup, request: AiChainRequest<unknown>) => {
+    t.settings.fresh = false;
+    return request.beforeSend().then(
+      () => new Error('was let through'),
+      (error: unknown) => error,
+    );
+  };
+  const unmetered = (cause: unknown, final = false) =>
+    new AiTokensSpentError('m', 0, 0, { cause, final, unmetered: true });
+  const busy = () => new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 1_000 });
+
+  it.each<[string, (t: Setup, request: AiChainRequest<unknown>) => Promise<unknown>]>([
+    [
+      'the first model timed out, then nobody knew the switch',
+      async (t, request) => unmetered(await nextModel(t, request)),
+    ],
+    ['the first model was down, then nobody knew the switch', nextModel],
+    [
+      'the first model timed out, then our key was paused',
+      () => Promise.resolve(unmetered(busy())),
+    ],
+  ])('spends an attempt once a model was called: %s', async (_what, failure) => {
+    const t = setup();
+    t.provider.mockImplementation(async (request) => {
+      throw await failure(t, request);
+    });
+    await expect(t.run(0)).rejects.toThrow('retrying');
+    t.settings.fresh = true;
+    await expect(t.run(1)).resolves.toBe('ERROR');
+    expect(t.moveToDelayed).not.toHaveBeenCalled();
+    expect(t.ended()).toEqual(['ai.generation_failed']);
+    expect(t.sent).toHaveLength(2);
+  });
+
+  it('does not ask again after a bad answer without usage, when nobody knows the switch', async () => {
+    const t = setup();
+    t.provider.mockImplementation(async (request) => {
+      throw unmetered(await nextModel(t, request), true);
+    });
+    await expect(t.run(0)).resolves.toBe('ERROR');
+    expect(t.moveToDelayed).not.toHaveBeenCalled();
+    expect(t.repository.putBack).not.toHaveBeenCalled();
+    expect(t.sent).toHaveLength(1);
   });
 
   it('sends nothing once the switch went off, the right was lost or the row was taken', async () => {

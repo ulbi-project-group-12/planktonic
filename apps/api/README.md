@@ -1419,7 +1419,8 @@ written from.
   the channel `FOR SHARE`, as the writer of `ai_chunks` does.
 - **Who reads it:** who reads the thread's channel now. Everybody else in the project gets the body of a day
   without a summary, whether there is one or not. Its one way out is `StandupSummaryService.view`.
-- **What it costs.** A start counts in `rate_limits.ai_request`. The daily token budgets and numbers of
+- **What it costs.** A start counts in `rate_limits.ai_request`, and so does a press at the same moment
+  that then joins it: the limit is asked before the channel row is locked (UL-1114). The daily token budgets and numbers of
   requests (`ai.token_budgets`, `ai.user_limits`) do not count it yet.
 
 **When the assistant says it does not know (UL-398).** There is one result for it: the sentence "not

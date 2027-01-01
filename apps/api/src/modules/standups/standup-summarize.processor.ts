@@ -12,7 +12,13 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai/ai-context-budget.js';
 import { AiAccessLostError, AiRunLostError } from '../ai/ai-errors.js';
-import { type AiFailure, classifyAiFailure, rootOf, spentTokens } from '../ai/ai-failure.js';
+import {
+  type AiFailure,
+  AiTokensSpentError,
+  classifyAiFailure,
+  rootOf,
+  spentTokens,
+} from '../ai/ai-failure.js';
 import { AiModelChain } from '../ai/ai-model-chain.js';
 import { AI_GENERATION_TIMEOUT_MS, AI_KIND_PRIORITY } from '../ai/ai-priority.js';
 import type { AiTokens } from '../ai/ai-requests.repository.js';
@@ -63,7 +69,8 @@ interface Work {
  * - The answers are read right before each model is asked, and then the rights of who pressed, the
  *   token and the switch `ai.enabled`. They are compared again when the result is stored.
  * - While the provider gate is closed, or nobody knows the switch, the job sleeps without spending an
- *   attempt, until the last moment a start may begin: `ai.queue_timeout`.
+ *   attempt, until the last moment a start may begin: `ai.queue_timeout`. Once a model was called, the
+ *   same spends the attempt.
  * - The last failure is always stored. A dead worker's start counts as failed after its time.
  * - No text of an answer, and nothing the model said, goes to the log, the job or an error.
  */
@@ -161,6 +168,8 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     let prompt: StandupSummaryPrompt | undefined;
     // Remembered here: the model chain may wrap the error, which then says nothing by its class.
     let stopped = null as 'off' | 'unknown' | null;
+    // A model of the chain was let through: what follows may be a failure after a paid call.
+    let sent = false;
     const prepare = async () => {
       answers = await this.repository.listAnswers(row.runId);
       prompt = buildStandupSummaryPrompt(answers);
@@ -171,7 +180,10 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       if (prompt.used.length === 0) throw new NoAnswersError();
       // From memory and last: nothing waits between it and the send.
       const now = aiSwitchNow(this.settings);
-      if (now === 'on') return;
+      if (now === 'on') {
+        sent = true;
+        return;
+      }
       stopped = now;
       throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
     };
@@ -203,6 +215,7 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       return await this.failed(job, token, work, {
         error,
         stopped,
+        sent,
         answered,
         timedOut: signal.aborted,
       });
@@ -236,6 +249,7 @@ export class StandupSummarizeProcessor extends QueueProcessor {
     how: {
       error: unknown;
       stopped: 'off' | 'unknown' | null;
+      sent: boolean;
       answered: boolean;
       timedOut: boolean;
     },
@@ -253,16 +267,18 @@ export class StandupSummarizeProcessor extends QueueProcessor {
       return dropped ? 'NONE' : 'SKIPPED';
     }
     if (how.stopped === 'off') return this.fail(row, channelId, 'ai.disabled', spent);
-    const waitMs =
-      cause instanceof ProviderGateBusyError
-        ? cause.retryInMs
-        : // Something was paid for already: going back for free could pay for it without end.
-          how.stopped === 'unknown' && spent.tokensIn + spent.tokensOut === 0
-          ? SETTINGS_WAIT_MS
-          : null;
+    // Free only when this run has cost nothing: going back after a paid call could pay for it without
+    // end. The tokens do not tell, as an answer without `usage` counts none.
+    const paid = how.error instanceof AiTokensSpentError ? how.error : null;
+    const busy = cause instanceof ProviderGateBusyError ? cause : null;
+    const unknown = how.stopped === 'unknown';
+    const waitMs = busy && !paid ? busy.retryInMs : unknown && !how.sent ? SETTINGS_WAIT_MS : null;
     const failure: AiFailure = how.answered
       ? { code: 'ai.generation_failed', retryable: false }
-      : classifyAiFailure(how.error);
+      : busy || unknown
+        ? // The attempt is spent, and a bad answer is not bought twice.
+          { code: 'ai.generation_failed', retryable: paid?.final !== true }
+        : classifyAiFailure(how.error);
     if (waitMs === null && (!failure.retryable || isLastAttempt(job))) {
       return this.fail(row, channelId, failure.code, spent);
     }

@@ -284,7 +284,33 @@ describe('a standup summary (UL-407)', () => {
     expect(jobs.map(({ id, data }) => ({ id, data }))).toEqual([
       { id: `sum-${job.runToken}`, data: job },
     ]);
-    expect(await Promise.all([work(job), work(job)])).toContain('READY');
+    expect(await work(job)).toBe('READY');
+    // The same job delivered again after its end.
+    expect(await work(job)).toBe('SKIPPED');
+    expect(model.bodies).toHaveLength(1);
+  });
+
+  it('two copies of a job that both read the row before it was claimed: one call', async () => {
+    await answer(f.ada, 'Login page is done');
+    await press();
+    const job = await currentJob();
+    const both = Promise.withResolvers<undefined>();
+    let reads = 0;
+    const find = StandupSummaryRepository.prototype.find;
+    vi.spyOn(StandupSummaryRepository.prototype, 'find').mockImplementation(async function (
+      this: StandupSummaryRepository,
+      runId,
+    ) {
+      const found = await find.call(this, runId);
+      reads += 1;
+      if (reads === 2) both.resolve(undefined);
+      await both.promise;
+      return found;
+    });
+
+    const ended = await Promise.all([work(job), work(job)]);
+
+    expect(ended.sort()).toEqual(['READY', 'SKIPPED']);
     expect(model.bodies).toHaveLength(1);
   });
 
