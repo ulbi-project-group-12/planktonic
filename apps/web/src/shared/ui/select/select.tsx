@@ -7,6 +7,7 @@ import { Check, ChevronDown, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 import { Chip } from '@/shared/ui/chip';
+import { useIsConcealed } from '@/shared/ui/conceal';
 import { Input } from '@/shared/ui/input';
 
 interface SelectOption {
@@ -106,6 +107,8 @@ function Select({
   const t = useTranslations('ui.select');
   const placeholder = placeholderProp ?? t('placeholder');
   const [open, setOpen] = useState(false);
+  // The list is outside what is concealed, and names the same things.
+  if (useIsConcealed() && open) setOpen(false);
   const [query, setQuery] = useState('');
   const chipsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);

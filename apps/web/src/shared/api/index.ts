@@ -17,8 +17,10 @@ export {
   keepUnconfirmedDataOut,
   PAGE_CONFIRM_LIMIT_MS,
   type UnconfirmedState,
+  unconfirmedState,
 } from './unconfirmed-data';
 export { useUnconfirmedState } from './use-unconfirmed-state';
+export { rereadUnconfirmed, type Unconfirmed, useUnconfirmed } from './use-unconfirmed';
 export { ensureSocketSession, getSocket, resetSocket, type AppSocket } from './socket';
 export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export {

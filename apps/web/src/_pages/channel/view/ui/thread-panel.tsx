@@ -20,6 +20,7 @@ import {
   Spinner,
   Textarea,
   Typography,
+  UnconfirmedNotice,
   type MentionDirectory,
   MentionsProvider,
   WaitingNote,
@@ -59,7 +60,6 @@ import { useUnconfirmed } from '../model/unconfirmed';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { leftEditClass, leftEditFieldsClass } from './message-editor';
-import { UnconfirmedNotice } from './unconfirmed-notice';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
 
@@ -111,6 +111,7 @@ export function ThreadPanel({
   const t = useTranslations('chat.thread');
   const tFeed = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const me = useAuthMe();
   const currentUserId = me.data?.id;
@@ -551,7 +552,9 @@ export function ThreadPanel({
             unconfirmed={unconfirmed}
             loading={t('loading')}
             failed={t('loadFailed')}
-            holdsSending={!isArchived}
+            // A wide composer says it itself, and to a screen reader at any width.
+            waits={!isArchived ? tComposer('sendWaitsForPage') : undefined}
+            waitsClassName="desktop-s:hidden"
             className="bg-surface"
             onFocusLost={focusPanel}
           />

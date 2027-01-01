@@ -53,6 +53,7 @@ import {
   Separator,
   Spinner,
   Typography,
+  UnconfirmedNotice,
   type MentionDirectory,
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -91,7 +92,6 @@ import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { LinkedMessageNotice } from './linked-message-notice';
-import { UnconfirmedNotice } from './unconfirmed-notice';
 import { showStartOfTallRow } from './tall-row';
 import { createFeedFollow, isAtBottom, scrollToEnd, showsEndOf } from '../model/feed-follow';
 import { type JumpRequest, useFeedTarget } from '../model/feed-target';
@@ -218,6 +218,7 @@ export function ChannelMessages({
   const t = useTranslations('chat.feed');
   const tPullRequest = useTranslations('chat.pullRequest');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const tTask = useTranslations('task');
   const tDecision = useTranslations('project.decisions');
   const tPins = useTranslations('chat.pins');
@@ -1925,7 +1926,9 @@ export function ChannelMessages({
             unconfirmed={unconfirmed}
             loading={t('loading')}
             failed={t('loadFailed')}
-            holdsSending={hasComposer}
+            // A wide composer says it itself, and to a screen reader at any width.
+            waits={hasComposer ? tComposer('sendWaitsForPage') : undefined}
+            waitsClassName="desktop-s:hidden"
             className="bg-app"
             onFocusLost={() => {
               (windowScroller ?? scrollerElement)?.focus({ preventScroll: true });
