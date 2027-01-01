@@ -1636,6 +1636,34 @@ How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
   moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,
   `ai.provider_timeout`.
 
+**Check of the connection** (UL-1125): `POST /workspaces/:slug/ai-settings/test` sends one small request to
+the stored provider and answers `{ error }`: `null` when it works, else `ai.provider_unauthorized`,
+`ai.provider_unreachable`, `ai.provider_model_not_found`, `ai.provider_timeout` or `ai.provider_refused`. The
+rights are those of a save; 5 a minute and 30 an hour for each person; the journal says who asked.
+
+- **What it tests:** the settings as stored, switched on or not, so an owner can save, check and then
+  switch on. The call is that of a real request (same connection rules, a JSON schema, no fallback), with a
+  fixed text, nothing of the workspace and at most 128 tokens of output. A 429, or an answer that is not the
+  JSON asked for, is `ai.provider_refused`; a 5xx is `ai.provider_unreachable`. An answer cut off by the 128
+  tokens counts as working. A long answer may still fail later: the check proves the connection only.
+- **How:** the key is opened in the worker only, so the api adds a job to a queue of its own
+  (`ai.provider_check`, 10 at a time in each worker) and looks at the job every 250 ms. It waits for no
+  long request and takes no place of one. One check of a workspace runs at a time, whichever api was asked;
+  who asks meanwhile gets the same outcome. After a save during a check the new settings are checked.
+- **At most 15 s**, then `ai.provider_timeout`, also when no worker runs. The job holds the time the owner
+  stops waiting: with less than 6.5 s left nothing is sent, so a late job never asks the provider. Api and
+  worker compare their clocks here. After a crash of the worker during a check, checks of that workspace
+  may time out for about a minute.
+- **The gate and the budget** of the workspace are neither asked nor changed: a check goes through during a
+  pause or a spent day, a good one does not end the pause, and its tokens are not counted. So "works" may
+  stand beside requests that still wait.
+- **`lastCheckedAt` and `lastCheckError`** in `GET` are of the call that was asked last, a check or a real
+  request (which stores a good answer and a rejected key only). `version` stays. A check that sent nothing
+  stores nothing, except for a key that cannot be opened or an address that is no longer allowed.
+- **When it cannot be made:** `409 request.conflict` without stored settings, `503 ai.own_provider_unavailable`
+  without a ring or with `ai.byok_enabled` off, `503 ai.disabled` with `ai.enabled` off, `503
+service.unavailable` when Redis or the worker's database fails.
+
 **First rollout:** a worker older than UL-950 ignores the settings. Set `AI_KEYS_ENCRYPTION_KEYS` only
 when every api and worker runs this version, and before a rollback to an older one switch
 `ai.enabled` off or remove the settings. Api and worker need the same ring.
