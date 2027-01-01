@@ -1,4 +1,13 @@
 export { dropUnconfirmedAnswer } from './model/access-loss';
+export { quotaReset } from './model/quota-reset';
+export {
+  type RateLimitWait,
+  rateLimitWait,
+  retryAfterMs,
+  remainingWaitMs,
+  startRateLimitWait,
+  useSecondsLeft,
+} from './model/rate-limit-wait';
 export {
   askCatchUp,
   type CatchUpIntent,
@@ -6,3 +15,6 @@ export {
   useCatchUpIntent,
 } from './model/catch-up-intent';
 export { AiAnswer } from './ui/ai-answer';
+export { AiCitationMark, AiCitationRow } from './ui/ai-citation';
+export { type CitationView, citationView } from './model/citation-view';
+export { useSendFailure } from './ui/use-send-failure';

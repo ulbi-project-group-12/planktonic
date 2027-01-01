@@ -334,3 +334,38 @@ test.describe('the source of a decision', () => {
     });
   }
 });
+
+// UL-408: no picture either. The button that asks for a summary must be the same size in every state
+// (UL-836), and nothing of the block may scroll sideways with large text on a narrow screen.
+test.describe('standup summary', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  const STATES = ['no-summary-yet', 'preparing', 'ready', 'preparing-again', 'read-only'];
+  const OVERFLOW = 'document.documentElement.scrollWidth - document.documentElement.clientWidth';
+
+  for (const locale of ['en', 'ru']) {
+    for (const percent of [100, 200]) {
+      test(`fits and keeps its button, ${locale} at ${String(percent)}% text`, async ({ page }) => {
+        const boxes: unknown[] = [];
+        for (const state of [...STATES, 'ready-out-of-date', 'failed', 'not-loaded']) {
+          await open(page, `pages-standupsummary--${state}`, 'light', locale);
+          const heading = page.getByRole('heading', { level: 2 });
+          await expect(heading).toBeVisible();
+          await page.addStyleTag({ content: `html { font-size: ${String(percent)}% !important }` });
+          await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+          expect(await page.evaluate<number>(OVERFLOW), state).toBe(0);
+          if (!STATES.includes(state)) continue;
+          // Where the button sits under its heading, also when it is not shown.
+          const button = page.locator('section button').first();
+          const box = await button.boundingBox();
+          const top = (await heading.boundingBox())?.y ?? 0;
+          // The status line under it holds two lines, said or not: what follows does not move.
+          const line = (await page.locator('section [role="status"]').first().boundingBox())
+            ?.height;
+          boxes.push({ width: box?.width, height: box?.height, under: (box?.y ?? 0) - top, line });
+        }
+        expect(boxes).toEqual(boxes.map(() => boxes[0]));
+      });
+    }
+  }
+});

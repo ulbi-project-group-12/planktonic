@@ -10,15 +10,22 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
-import { dropUnconfirmedAnswer, takeCatchUp, useCatchUpIntent } from '@/entities/ai-request';
+import { isAiTerminalStatus } from '@app/contracts';
+import {
+  dropUnconfirmedAnswer,
+  takeCatchUp,
+  useCatchUpIntent,
+  type RateLimitWait,
+  rateLimitWait,
+  remainingWaitMs,
+  retryAfterMs,
+  startRateLimitWait,
+} from '@/entities/ai-request';
 import {
   aiRequestGet,
-  getApiErrorCode,
   getAiRequestGetQueryKey,
   getSessionStamp,
   hasApiStatus,
-  isApiError,
   useAiRequestCancel,
   useAiRequestCreate,
   useAiRequestGet,
@@ -35,7 +42,6 @@ import {
   useAskDraft,
 } from './ask-drafts';
 import { useAiLiveRequest } from './live-request';
-import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import { isRetryable } from './retryable';
 import {
   clearStoredRequestId,
@@ -82,20 +88,6 @@ function isLost(error: unknown): boolean {
 /** It has ended without an answer: a press of "Catch me up" asks anew. */
 function hasFailed(request: AiRequest | undefined): boolean {
   return request?.status === 'ERROR' || request?.status === 'CANCELLED';
-}
-
-/** How long a `429` asks to wait; `0` for any other failure. */
-function retryAfterMs(error: unknown): number {
-  if (!isApiError(error) || error.status !== 429) return 0;
-  const wait = (error.body as { retryAfterMs?: unknown } | null | undefined)?.retryAfterMs;
-  return typeof wait === 'number' && wait > 0 ? wait : 0;
-}
-
-/** When the per-user limit lets the next question through; the daily quota has its own text. */
-function rateLimitWait(error: unknown): RateLimitWait | null {
-  const wait = retryAfterMs(error);
-  if (wait === 0 || getApiErrorCode(error)?.code !== RATE_LIMITED_CODE) return null;
-  return startRateLimitWait(wait);
 }
 
 /** The reads of one question so far, for the pause before the next one. */

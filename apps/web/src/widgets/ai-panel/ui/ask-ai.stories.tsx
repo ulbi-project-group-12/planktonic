@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { startRateLimitWait } from '@/entities/ai-request';
 import { ApiError } from '@/shared/api';
 import {
   AI_REQUEST_MOCK_ID,
@@ -9,7 +10,6 @@ import {
 import type { AiRequestMockScenario } from '@/shared/api-mocks';
 import { addAnswerPiece, FOLLOWED_LIMITS } from '../model/answer-preview';
 import { updateAskDraft } from '../model/ask-drafts';
-import { startRateLimitWait } from '../model/rate-limit-wait';
 import { clearStoredRequestId, storeRequestId } from '../model/stored-request';
 import { AskAi } from './ask-ai';
 

@@ -14,6 +14,7 @@ export {
   type AiRequestMockScenario,
 } from './ai-requests';
 export { mockMoveTask, mockPositionBetween } from './board';
+export { noStandupSummaryMock, standupSummaryMock } from './standup-summary';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
 export {
   createApiHandlers,
