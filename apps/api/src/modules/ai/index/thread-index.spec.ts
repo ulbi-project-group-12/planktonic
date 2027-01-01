@@ -212,6 +212,7 @@ const tx = () => database(true) as unknown as Prisma.TransactionClient;
 
 const fake = new FakeEmbeddings();
 const gate = {
+  epoch: () => Promise.resolve('0'),
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
@@ -259,6 +260,7 @@ function run(
     embedder,
     settings,
     new MetricsService(),
+    gate as unknown as ProviderGate,
   );
   const job = {
     name: OUTBOX_EVENTS[type].job,

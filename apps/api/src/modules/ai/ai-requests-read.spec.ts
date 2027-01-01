@@ -85,6 +85,7 @@ function setup(count: number, status = 'DONE') {
     ...Array.from({ length: 6 }, () => undefined),
     new AiCitationAccess(new AiSourcesRepository(prisma)),
     undefined,
+    undefined,
   ] as unknown as ConstructorParameters<typeof AiRequestsService>;
   const service = new AiRequestsService(...parts);
   return {

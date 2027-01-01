@@ -33,7 +33,7 @@ import {
   AiProvider,
   aiProviderConfigFromEnv,
 } from './ai-provider.js';
-import { type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
+import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
 // Unique and long, so a leak cannot hide behind a common word.
 const PROMPT = 'unit-prompt-text-ul382-7c1e: summarise the channel';
@@ -417,10 +417,22 @@ describe('AiProvider.chat on a 429 of the model’s upstream (UL-548)', () => {
     expect(loggedText()).not.toContain(PROMPT);
   });
 
+  it('names its own key in both refusals', async () => {
+    const config = { baseURL: openaiUrl, apiKey: 'unit-key', defaultModel: 'm' };
+    const own = new AiProvider(config, gate as unknown as ProviderGate, 'chat:ws:1');
+    gate.acquire.mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 5 });
+    await expect(ask(own)).rejects.toMatchObject({ key: 'chat:ws:1', reason: 'minute' });
+
+    openai.reply = () => ({ status: 429, json: { error: { message: 'rate limited' } } });
+    await expect(ask(own)).rejects.toMatchObject({ key: 'chat:ws:1', reason: 'cooldown' });
+  });
+
   it('pauses the key as before when the caller has none', async () => {
     openai.reply = upstream429;
 
-    await expect(ask(provider())).rejects.toBeInstanceOf(ProviderGateBusyError);
+    await expect(ask(provider())).rejects.toMatchObject({
+      ...{ name: 'ProviderGateBusyError', key: AI_CHAT_GATE_KEY },
+    });
     expect(gate.throttled).toHaveBeenCalledTimes(1);
   });
 

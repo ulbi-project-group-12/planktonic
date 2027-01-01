@@ -7,6 +7,7 @@ import { AI_PRIORITY } from './ai-priority.js';
 import {
   backoffMs,
   gateLimits,
+  isRaised,
   parseRetryAfter,
   ProviderGate,
   ProviderGateUnavailableError,
@@ -37,6 +38,58 @@ describe('gateLimits', () => {
       backgroundRpd: 1,
     });
     expect(gateLimits({ ...DEFAULTS, backgroundShare: 0 }, AI_PRIORITY.BULK).backgroundRpm).toBe(0);
+  });
+});
+
+describe('isRaised', () => {
+  it.each([
+    ['more per minute', { rpm: 21 }, true],
+    ['more per day', { rpd: 1001 }, true],
+    ['a larger background share', { backgroundShare: 0.5 }, true],
+    ['one up and one down', { rpm: 10, rpd: 2000 }, true],
+    ['the same', {}, false],
+    ['less of everything', { rpm: 19, rpd: 999, backgroundShare: 0.1 }, false],
+  ])('%s', (_name, change, raised) => {
+    expect(isRaised(DEFAULTS, { ...DEFAULTS, ...change })).toBe(raised);
+  });
+});
+
+describe('ProviderGate.turnMs', () => {
+  const gate = new ProviderGate(
+    'redis://127.0.0.1:1',
+    settingsStub({ 'ai.shared_limits': { rpm: 20, rpd: 1000, backgroundShare: 0.3 } }),
+  );
+  const { INTERACTIVE, BACKGROUND } = AI_PRIORITY;
+
+  it.each([
+    [INTERACTIVE, 1, 0],
+    [INTERACTIVE, 5, 0],
+    [INTERACTIVE, 20, 0],
+    [INTERACTIVE, 21, 1],
+    [INTERACTIVE, 25, 1],
+    [INTERACTIVE, 200, 9],
+    // 6 of the 20.
+    [BACKGROUND, 6, 0],
+    [BACKGROUND, 7, 1],
+    // The calls left now are more than those before it.
+    [INTERACTIVE, -3, 0],
+  ])('priority %i at place %i waits %i windows more', (priority, place, windows) => {
+    const ms = gate.turnMs(priority, place);
+    expect(Math.floor(ms / 60_000)).toBe(windows);
+    expect(ms % 60_000).toBeLessThan(250);
+  });
+
+  it('wakes those of one window in their order', () => {
+    const times = Array.from({ length: 40 }, (_, i) => gate.turnMs(INTERACTIVE, i + 1));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it('lets a job without any share sleep long', () => {
+    const none = new ProviderGate(
+      'redis://127.0.0.1:1',
+      settingsStub({ 'ai.shared_limits': { ...DEFAULTS, backgroundShare: 0 } }),
+    );
+    expect(none.turnMs(BACKGROUND, 1)).toBe(600_000);
   });
 });
 

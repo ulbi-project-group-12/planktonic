@@ -191,7 +191,7 @@ export class AiModelChain {
     const freeInMs = models ? await this.breaker.nextFreeIn(models) : PROBE_WAIT_MS;
     if (freeInMs === undefined) return undefined;
     const retryInMs = Math.min(Math.max(freeInMs, MIN_WAIT_MS), leftMs);
-    return new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+    return new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, null);
   }
 
   /**

@@ -32,10 +32,8 @@ import type { RealtimePublisher } from '../../src/core/realtime/realtime-publish
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
-import {
-  AI_MAX_SLEEP_MS,
-  AiGenerateProcessor,
-} from '../../src/modules/ai/ai-generate.processor.js';
+import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
+import { AI_MAX_SLEEP_MS } from '../../src/modules/ai/gate-sleep.js';
 import { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
 import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
 import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';

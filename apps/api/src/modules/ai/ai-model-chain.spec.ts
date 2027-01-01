@@ -280,7 +280,11 @@ describe('AiModelChain: tokens already spent', () => {
       paid(new AiModelUnavailableError('two')),
     ]);
     expect(error).toMatchObject({ model: 'two', tokensIn: 4, tokensOut: 2 });
-    expect(rootOf(error)).toMatchObject({ name: 'ProviderGateBusyError', retryInMs: 45_000 });
+    expect(rootOf(error)).toMatchObject({
+      name: 'ProviderGateBusyError',
+      key: null,
+      retryInMs: 45_000,
+    });
   });
 });
 
@@ -350,7 +354,7 @@ describe('AiModelChain: every model is overloaded upstream', () => {
       const error = await ask().catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(ProviderGateBusyError);
-      expect(error).toMatchObject({ reason: 'cooldown', retryInMs: 45_000 });
+      expect(error).toMatchObject({ key: null, reason: 'cooldown', retryInMs: 45_000 });
       expect(asked()).toEqual(models);
     }
   });
@@ -498,7 +502,7 @@ describe('AiModelChain: a model the provider no longer has', () => {
       const error = await setup(['one', 'two'], script)
         .ask()
         .catch((caught: unknown) => caught);
-      expect(error).toMatchObject({ reason: 'cooldown', retryInMs: 45_000 });
+      expect(error).toMatchObject({ key: null, reason: 'cooldown', retryInMs: 45_000 });
     }
   });
 

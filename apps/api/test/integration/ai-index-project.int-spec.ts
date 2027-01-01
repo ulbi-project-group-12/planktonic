@@ -92,6 +92,7 @@ async function job(data: Data = { projectId: f.projectId }): Promise<AiIndexResu
     embedder,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
   let saved = data;
   for (;;) {

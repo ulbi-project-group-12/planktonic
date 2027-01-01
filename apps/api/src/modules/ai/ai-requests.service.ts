@@ -15,6 +15,7 @@ import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiCitationAccess } from './ai-citation-access.js';
 import {
   AI_GENERATE_JOB,
@@ -57,6 +58,7 @@ export class AiRequestsService {
     private readonly gate: ProviderGate,
     private readonly citations: AiCitationAccess,
     private readonly budget: AiTokenBudget,
+    private readonly waiters: AiGateWaiters,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
@@ -136,6 +138,7 @@ export class AiRequestsService {
       await this.queue.remove(requestId).catch((error: unknown) => {
         this.logger.warn(`AI job ${requestId} was not removed: ${String(error)}`);
       });
+      this.waiters.lineShortened();
     } else {
       await this.cancelBus.publish(requestId);
     }

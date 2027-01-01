@@ -31,6 +31,7 @@ import {
   AiSwitchUnknownError,
 } from '../ai/ai-switch.js';
 import { AiTokenBudget, reserveTokensOf } from '../ai/ai-token-budget.js';
+import { sleepAtGate } from '../ai/gate-sleep.js';
 import { AI_CHAT_GATE_KEY, ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
 import { untilAborted } from '../ai/until-aborted.js';
 import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
@@ -73,6 +74,8 @@ interface Work {
   claimedAt: Date | null;
   /** The claim is certain: then only this run knows what the start costs. */
   owned: boolean;
+  /** The releases of the gate before it was asked: one after that wakes the job. */
+  epoch: string | null;
 }
 
 /**
@@ -85,7 +88,7 @@ interface Work {
  *   token and the switch `ai.enabled`. They are compared again when the result is stored.
  * - While the provider gate is closed, or nobody knows the switch, the job sleeps without spending an
  *   attempt, until the last moment a start may begin: `ai.queue_timeout`. Once a model was called, the
- *   same spends the attempt.
+ *   same spends the attempt. A release of the gate ends the sleep early (`AiGateWaiters`).
  * - The last failure is always stored. A dead worker's start counts as failed after its time.
  * - The daily limits (UL-1114): the reservation of the press is settled once the start has ended, by
  *   its run if it had one, also when the row was taken from it, and otherwise by whoever ended it.
@@ -162,6 +165,7 @@ export class StandupSummarizeProcessor
     }
     const { projectId, project } = row.run.config;
     const work: Work = {
+      epoch: await this.gate.epoch(AI_CHAT_GATE_KEY),
       row,
       requestedById: row.requestedById,
       place: { workspaceId: project.workspaceId, projectId, channelId },
@@ -193,10 +197,10 @@ export class StandupSummarizeProcessor
     if (Date.now() > lastStartOf(row)) {
       return this.fail(work, place.channelId, 'ai.queue_timeout');
     }
-    if (aiSwitch === 'unknown') return this.sleep(job, token, row, SETTINGS_WAIT_MS);
+    if (aiSwitch === 'unknown') return this.sleep(job, token, work, SETTINGS_WAIT_MS);
     // Asked before the claim: a job that cannot run now reads no answers.
     const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_KIND_PRIORITY.STANDUP);
-    if (!gate.allowed) return this.sleep(job, token, row, gate.retryInMs);
+    if (!gate.allowed) return this.sleep(job, token, work, gate.retryInMs);
 
     const startedAt = new Date();
     // Before the claim: should only its answer be lost, the failure still finds the row.
@@ -217,11 +221,15 @@ export class StandupSummarizeProcessor
   private async sleep(
     job: Job<StandupSummaryJob>,
     token: string | undefined,
-    row: StandupSummaryRow,
+    { row, epoch }: Work,
     waitMs: number,
   ): Promise<never> {
-    const wakeAt = Date.now() + waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
-    await job.moveToDelayed(Math.min(wakeAt, lastStartOf(row) + 1), token);
+    const ms = waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
+    const leftMs = lastStartOf(row) + 1 - Date.now();
+    await sleepAtGate(job, token, Math.min(ms, leftMs), this.gate, {
+      key: AI_CHAT_GATE_KEY,
+      epoch,
+    });
     throw new DelayedError();
   }
 
@@ -365,7 +373,7 @@ export class StandupSummarizeProcessor
     }
     work.claimedAt = null;
     work.owned = false;
-    if (waitMs !== null) return this.sleep(job, token, row, waitMs);
+    if (waitMs !== null) return this.sleep(job, token, work, waitMs);
     // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
     throw new Error(`Standup summary of ${row.runId} failed (${failure.code}), retrying`);
   }

@@ -65,6 +65,7 @@ const database = {
 };
 
 const gate = {
+  epoch: () => Promise.resolve('0'),
   acquire: () => Promise.resolve({ allowed: true, day: 1 }),
   settle: () => Promise.resolve(),
   succeeded: () => Promise.resolve(),
@@ -118,6 +119,7 @@ function run(name: string, data: Record<string, string>) {
     embedder,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
   const job = { name, data, updateData: () => Promise.resolve() };
   return processor.process(job as unknown as Job<Record<string, string>>);

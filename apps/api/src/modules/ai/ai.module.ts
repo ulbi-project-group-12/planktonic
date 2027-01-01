@@ -10,6 +10,7 @@ import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiCitationAccess } from './ai-citation-access.js';
 import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
+import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import { AiModelBreaker } from './ai-model-breaker.js';
@@ -54,12 +55,19 @@ const providerGate = {
     new ProviderGate(config.get('REDIS_URL', { infer: true }), settings),
 };
 
+/** Every queue whose jobs may sleep at the gate (`AiGateWaiters`). */
+const gateQueues = QueueModule.forFeature(
+  QUEUES.aiGenerate,
+  QUEUES.standupSummarize,
+  QUEUES.aiIndex,
+);
+
 /**
  * The AI assistant's REST surface (phase 13): stores requests and enqueues `ai.generate`, and stores
  * the own provider of a workspace (UL-537). The worker side is `AiWorkerModule` below.
  */
 @Module({
-  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
+  imports: [AccessModule, gateQueues, RateLimitModule],
   controllers: [AiRequestsController, WorkspaceAiSettingsController],
   providers: [
     AiRequestsService,
@@ -71,10 +79,12 @@ const providerGate = {
     WorkspaceAiSettingsRepository,
     AiCancelBus,
     providerGate,
+    AiGateWaiters,
     aiTokenBudgetProvider,
   ],
-  // All but the first for the standup summary (UL-407), which has a table and routes of its own.
-  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate],
+  // All but the first and the last for the standup summary (UL-407), which has a table and routes of
+  // its own; the gate and its waiters for the admin's release of a pause (UL-848).
+  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate, AiGateWaiters],
 })
 export class AiModule {}
 
@@ -176,8 +186,8 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
  * join `AI_HANDLERS` as they land.
  */
 @Module({
-  imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
-  providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor],
+  imports: [AccessModule, MetricsModule, gateQueues],
+  providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor, AiGateWaiters],
   // The last three for the standup summary (UL-407), whose processor is a provider of WorkerModule.
   exports: [AiProvider, AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
 })

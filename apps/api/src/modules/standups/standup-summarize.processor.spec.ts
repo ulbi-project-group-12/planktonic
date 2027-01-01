@@ -68,7 +68,11 @@ function setup() {
       return provider(request);
     }),
   };
-  const gate = { peek: vi.fn(() => Promise.resolve<object>({ allowed: true })) };
+  const gate = {
+    peek: vi.fn(() => Promise.resolve<object>({ allowed: true })),
+    epoch: vi.fn<(key: string) => Promise<string>>().mockResolvedValue('0'),
+  };
+  const promote = vi.fn(() => Promise.resolve());
   const settings = { enabled: true, fresh: true };
   const publishToPeople = vi.fn(() => Promise.resolve());
   const budget = new AiTokenBudgetStub();
@@ -100,6 +104,7 @@ function setup() {
         attemptsMade,
         opts: { attempts: 2 },
         moveToDelayed,
+        promote,
       } as unknown as Job<StandupSummaryJob>,
       'lock',
     );
@@ -109,7 +114,18 @@ function setup() {
     publishToPeople.mock.calls.map((call: unknown[]) => (call[2] as { status: string }).status);
   return {
     ...{ row, repository, access, provider, sent, gate, settings, publishToPeople },
-    ...{ logged, moveToDelayed, run, sweep, ended, events, budget, processor, upsertJobScheduler },
+    ...{
+      promote,
+      logged,
+      moveToDelayed,
+      run,
+      sweep,
+      ended,
+      events,
+      budget,
+      processor,
+      upsertJobScheduler,
+    },
   };
 }
 
@@ -201,11 +217,30 @@ describe('StandupSummarizeProcessor (UL-407)', () => {
     expect(t.repository.putBack).toHaveBeenCalledTimes(late ? 1 : 0);
   });
 
+  it('wakes itself when the gate was released before it slept (UL-848)', async () => {
+    const t = setup();
+    t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).not.toHaveBeenCalled();
+
+    t.gate.epoch.mockResolvedValueOnce('0').mockResolvedValue('1');
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    expect(t.promote).toHaveBeenCalledTimes(1);
+    expect(t.moveToDelayed).toHaveBeenCalledTimes(2);
+    // In each run before the gate is asked, and once the job sleeps.
+    expect(t.gate.epoch.mock.calls).toEqual(Array.from({ length: 4 }, () => ['chat:shared']));
+  });
+
   it('wakes no later than its start may begin, and then ends', async () => {
     const t = setup();
     t.gate.peek.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 9e6 });
     await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
-    const until = t.moveToDelayed.mock.calls[0]![0];
+    // In steps of at most ten minutes (UL-848).
+    const step = t.moveToDelayed.mock.calls[0]![0];
+    expect(step).toBe(NOW.getTime() + 600_000);
+    vi.setSystemTime(step);
+    await expect(t.run()).rejects.toBeInstanceOf(DelayedError);
+    const until = t.moveToDelayed.mock.calls[1]![0];
     expect(until).toBe(NOW.getTime() + STANDUP_SUMMARY_LAST_START_MS + 1);
 
     vi.setSystemTime(until);
