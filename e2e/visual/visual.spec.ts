@@ -359,7 +359,10 @@ test.describe('standup summary', () => {
           const button = page.locator('section button').first();
           const box = await button.boundingBox();
           const top = (await heading.boundingBox())?.y ?? 0;
-          boxes.push({ width: box?.width, height: box?.height, under: (box?.y ?? 0) - top });
+          // The status line under it holds two lines, said or not: what follows does not move.
+          const line = (await page.locator('section [role="status"]').first().boundingBox())
+            ?.height;
+          boxes.push({ width: box?.width, height: box?.height, under: (box?.y ?? 0) - top, line });
         }
         expect(boxes).toEqual(boxes.map(() => boxes[0]));
       });

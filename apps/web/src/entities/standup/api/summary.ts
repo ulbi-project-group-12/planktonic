@@ -8,6 +8,7 @@ import {
   hasApiStatus,
   isApiError,
   keepRefusedDataOut,
+  type StandupSummary,
   useStandupGenerateSummary,
   useStandupGetSummary,
 } from '@/shared/api';
@@ -92,8 +93,8 @@ export function dropStandupSummary(queryClient: QueryClient, queryKey: QueryKey)
 
 /**
  * Asks for a summary. The body of the answer is not cached: it may be older than a read made
- * meanwhile, and bring back text that is gone. The summary is read again instead, and the mutation
- * stays pending until that read ends.
+ * meanwhile, and bring back text that is gone. Only its `PENDING` is taken, and the summary is read
+ * again.
  */
 export function useGenerateStandupSummary() {
   const queryClient = useQueryClient();
@@ -102,9 +103,20 @@ export function useGenerateStandupSummary() {
       // Offline the request must fail and say so, not wait in silence for the network.
       networkMode: 'always',
       onMutate: () => ({ session: getSessionStamp() }),
-      onSuccess: (_started, { slug, key, localDate }, sent) => {
+      onSuccess: async (started, { slug, key, localDate }, sent) => {
         if (sent.session !== getSessionStamp()) return;
-        return rereadStandupSummary(queryClient, standupSummaryKey(slug, key, localDate));
+        const queryKey = standupSummaryKey(slug, key, localDate);
+        // A read asked before this answer may not know of the start: it must not land.
+        await queryClient.cancelQueries({ queryKey, exact: true });
+        if (sent.session !== getSessionStamp()) return;
+        // Only the status is taken: the text is the last one read, never the answer's.
+        if (started.status === 'PENDING') {
+          queryClient.setQueryData<StandupSummary>(
+            queryKey,
+            (read) => read && { ...read, status: 'PENDING', error: null, canGenerate: false },
+          );
+        }
+        await rereadStandupSummary(queryClient, queryKey);
       },
       onError: (error, { slug, key, localDate }, sent) => {
         if (sent?.session !== getSessionStamp()) return;

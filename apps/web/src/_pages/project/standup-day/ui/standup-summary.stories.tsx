@@ -19,6 +19,7 @@ const meta = {
     projectKey: 'WEB',
     localDate: '2026-12-10',
     onGone: fn(),
+    onSupportSession: fn(),
   },
   decorators: [
     (Story) => (
@@ -101,3 +102,27 @@ export const NotLoaded: Story = state('2026-12-07', 'failed');
 
 /** For a reader who may not ask: no button, and its place is kept. */
 export const ReadOnly: Story = state('2026-12-08', standupSummaryMock({ canGenerate: false }));
+
+/** Press the button: the assistant has been switched off since, and the block says so. */
+export const PressRefused: Story = {
+  args: { localDate: '2026-12-09' },
+  loaders: [
+    async () => {
+      let refused = false;
+      await startApiMocks({
+        workerUrl: workerUrl(),
+        handlers: [
+          getStandupGetSummaryMockHandler(() => noStandupSummaryMock({ canGenerate: !refused })),
+          http.post('*/standup/runs/:localDate/summary', () => {
+            refused = true;
+            return HttpResponse.json(
+              { statusCode: 503, code: 'ai.disabled', message: 'Switched off' },
+              { status: 503 },
+            );
+          }),
+        ],
+      });
+      return {};
+    },
+  ],
+};

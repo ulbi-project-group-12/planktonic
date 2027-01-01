@@ -17,7 +17,13 @@ import {
   useGenerateStandupSummary,
   useStandupSummary,
 } from '@/entities/standup';
-import { getApiErrorCode, getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
+import {
+  getApiErrorCode,
+  getSessionStamp,
+  hasApiStatus,
+  isApiError,
+  useApiErrorText,
+} from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { Alert, Button, Typography } from '@/shared/ui';
 
@@ -27,6 +33,8 @@ interface StandupSummaryBlockProps {
   localDate: string;
   /** The block went away with the focus in it. */
   onGone: () => void;
+  /** The api refuses this session the summary: it is not to be asked again. */
+  onSupportSession: () => void;
 }
 
 const SECTIONS = ['progress', 'blockers', 'helpNeeded'] as const;
@@ -71,6 +79,7 @@ export function StandupSummaryBlock({
   projectKey,
   localDate,
   onGone,
+  onSupportSession,
 }: StandupSummaryBlockProps) {
   const t = useTranslations('project.standupDay.summary');
   const headingId = useId();
@@ -94,16 +103,38 @@ export function StandupSummaryBlock({
   const failure: unknown = data ? null : (summary.error ?? lastError);
   const { waiting } = useSendFailure(generate.error, wait);
 
+  const isSupportSession = getApiErrorCode(failure)?.code === 'impersonation.forbidden';
+  useEffect(() => {
+    if (isSupportSession) onSupportSession();
+  }, [isSupportSession, onSupportSession]);
+
   // A lost answer is no news once the summary is seen being made: the start did arrive.
   const { error: sendError, reset } = generate;
   useEffect(() => {
     if (status === 'PENDING' && sendError && !isApiError(sendError)) reset();
   }, [status, sendError, reset]);
+  // No refusal of a start stands above a summary that has been made since.
+  const madeAt = status === 'READY' ? data?.generatedAt : null;
+  const madeAtRef = useRef(madeAt);
+  useEffect(() => {
+    if (madeAt === madeAtRef.current) return;
+    madeAtRef.current = madeAt;
+    if (madeAt && sendError) reset();
+  }, [madeAt, sendError, reset]);
+
+  // Why a press was refused stays to be read, also when the day now has nothing to show or to ask.
+  // A 403 or 404 with a code says that the day is not the reader's: nothing of it stays.
+  const explains =
+    sendError !== null &&
+    !(
+      (hasApiStatus(sendError, 403) || hasApiStatus(sendError, 404)) &&
+      getApiErrorCode(sendError) !== undefined
+    );
 
   if (isStandupRunRefused(failure)) return null;
   if (!data && !failure) return null;
   // Nothing to show and nothing to ask: nothing is said, of the channel or of the day.
-  if (data?.status === 'NONE' && !data.canGenerate) return null;
+  if (data?.status === 'NONE' && !data.canGenerate && !explains) return null;
 
   // The start was stored and not queued: only another press queues it (the api's 503).
   const unqueued =
@@ -119,8 +150,11 @@ export function StandupSummaryBlock({
           ? 'regenerate'
           : 'summarize';
   // An invisible button keeps its place when there is nothing to press.
-  const offered = !data || preparing || unqueued || data.canGenerate;
-  const disabled = data ? preparing || waiting : summary.isFetching;
+  // It stays after a refused press too: a button that is hidden drops the focus.
+  const offered = !data || preparing || unqueued || explains || data.canGenerate;
+  const disabled = data
+    ? preparing || waiting || !(unqueued || data.canGenerate)
+    : summary.isFetching;
 
   const press = () => {
     if (disabled) return;
@@ -166,7 +200,7 @@ export function StandupSummaryBlock({
           )}
         >
           {/* All the labels in one cell: the button is as wide as the widest, in every state. */}
-          <span className="grid">
+          <span className="grid items-center">
             {LABELS.map((key) => (
               <span
                 key={key}
@@ -179,7 +213,7 @@ export function StandupSummaryBlock({
             ))}
           </span>
         </Button>
-        <Typography color="text-secondary" role="status" className="min-h-5">
+        <Typography color="text-secondary" role="status" className="min-h-[2lh]">
           {statusText}
         </Typography>
       </div>

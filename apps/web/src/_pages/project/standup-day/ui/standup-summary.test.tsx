@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -8,6 +9,7 @@ import { noStandupSummaryMock, standupSummaryMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
+  holdCancelQueries,
   leaveFromAnotherTab,
   renderWithApi,
   startTestSession,
@@ -209,9 +211,13 @@ describe('what is shown', () => {
     expect(state.reads).toBe(0);
   });
 
-  it('has no block and asks nothing when the thread is closed to the reader', async () => {
+  it.each([
+    [404, 'channel.not_found'],
+    [403, 'access.forbidden'],
+    [404, 'message.not_found'],
+  ])('has no block and asks nothing when the thread is refused: %s %s', async (status, code) => {
     const state = serve();
-    state.thread = () => refusal(404, 'channel.not_found');
+    state.thread = () => refusal(status, code);
     show();
 
     await screen.findByText('Couldn’t load the answers');
@@ -219,12 +225,27 @@ describe('what is shown', () => {
     expect(state.reads).toBe(0);
   });
 
-  it('says nothing in a support session', async () => {
+  it('says nothing in a support session, and never asks again', async () => {
     const state = serve();
     state.summary = () => refusal(403, 'impersonation.forbidden');
     const { queryClient } = show();
-
     await settled(queryClient);
+    // The page has taken the refusal in.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      receive('thread:reply:updated', replyEvent);
+      receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'NONE' });
+      receive('connect');
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        await queryClient.invalidateQueries();
+      });
+      await settled(queryClient);
+    }
+    focusManager.setFocused(undefined);
+
     expect(state.reads).toBe(1);
     expect(heading()).not.toBeInTheDocument();
   });
@@ -294,12 +315,88 @@ describe('asking for one', () => {
       }),
     );
 
+    // As the api reads once the assistant is off.
+    state.summary = answer(noStandupSummaryMock({ canGenerate: false }));
     await userEvent.dblClick(button);
     await held.asked;
     held.answer();
 
     expect(await screen.findByText(/The AI assistant is switched off/)).toBeInTheDocument();
     expect(state.posts).toBe(1);
+  });
+
+  it.each([
+    [503, 'ai.disabled', /The AI assistant is switched off/],
+    [409, 'standup.summary_no_answers', /no answers on this day to summarize/],
+    [409, 'standup.summary_unavailable', /channel is archived/],
+  ])('keeps saying why a press was refused: %s %s', async (status, code, text) => {
+    const state = serve(noStandupSummaryMock());
+    state.post = () => refusal(status, code);
+    const { queryClient } = show();
+    const button = await findButton('Summarize');
+    state.summary = answer(noStandupSummaryMock({ canGenerate: false }));
+
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(heading()).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // A browser drops the focus of a hidden button; jsdom does not.
+    expect(button).not.toHaveClass('invisible');
+    await userEvent.click(button);
+    expect(state.posts).toBe(1);
+  });
+
+  it('keeps a refusal above the summary it did not replace, and drops it for a new one', async () => {
+    const state = serve();
+    state.post = () => refusal(503, 'service.unavailable');
+    show();
+    await userEvent.click(await findButton('Regenerate'));
+    expect(await screen.findByText(/service is temporarily unavailable/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(state.reads).toBe(2);
+    });
+    expect(screen.getByText(/service is temporarily unavailable/)).toBeInTheDocument();
+
+    state.summary = answer(standupSummaryMock({ generatedAt: '2026-12-10T10:00:00.000Z' }));
+    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'READY' });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/service is temporarily unavailable/)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(progress)).toBeInTheDocument();
+  });
+
+  it('stays preparing when an event replaces the read after the press', async () => {
+    const state = serve();
+    const { queryClient } = show();
+    const button = await findButton('Regenerate');
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    const held = holdAnswer(() =>
+      HttpResponse.json(standupSummaryMock({ status: 'PENDING', canGenerate: false })),
+    );
+    server.use(http.get(summaryUrl, held.handler));
+
+    await userEvent.click(button);
+    await held.asked;
+    receive('standup:summary', { projectId: run.id, localDate: '2026-12-10', status: 'PENDING' });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(button).toHaveAccessibleName('Preparing…');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(state.posts).toBe(1);
+    held.answer();
   });
 
   it('stops polling a summary that stays preparing', async () => {
@@ -487,6 +584,50 @@ describe('asking for one', () => {
 });
 
 describe('what must go', () => {
+  it('shows no text of the last visit while the day is read again', async () => {
+    const state = serve();
+    const first = show();
+    await screen.findByText(progress);
+    first.unmount();
+    const held = holdAnswer(() => state.summary());
+    server.use(http.get(summaryUrl, held.handler));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    renderWithApi(
+      <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" aiAssistant />,
+      { queryClient: first.queryClient },
+    );
+    await held.asked;
+
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.queryByText(progress)).not.toBeInTheDocument();
+    held.answer();
+    expect(await screen.findByText(progress)).toBeInTheDocument();
+  });
+
+  it('keeps one form for the day shown, when both days come from the cache', async () => {
+    const errors = vi.spyOn(console, 'error');
+    const other = { ...run, id: '019a8f00-0000-7000-8000-000000000311', localDate: '2026-12-11' };
+    serve(noStandupSummaryMock());
+    server.use(
+      http.get(`${runs}/2026-12-11`, () => HttpResponse.json(other)),
+      http.get(`${runs}/2026-12-11/summary`, () => HttpResponse.json(noStandupSummaryMock())),
+    );
+    const { queryClient, rerender } = show();
+    await userEvent.type(await screen.findByRole('textbox'), 'day ten');
+    await findButton('Summarize');
+    queryClient.setQueryData(getStandupGetRunQueryKey(slug, key, other.localDate), other);
+
+    rerender(
+      <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-11" aiAssistant />,
+    );
+    await findButton('Summarize');
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(errors).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a deleted answer', 'thread:reply:deleted', replyEvent],
     ['an edited answer', 'thread:reply:updated', replyEvent],
@@ -669,6 +810,48 @@ describe('what must go', () => {
     expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
     expect(screen.queryByText('You have asked too many questions.')).not.toBeInTheDocument();
     expect(state.posts).toBe(0);
+  });
+
+  it('writes and reads nothing for a start answered after the session ended', async () => {
+    const state = serve(noStandupSummaryMock());
+    const held = holdAnswer(() =>
+      HttpResponse.json(noStandupSummaryMock({ status: 'PENDING' }), { status: 202 }),
+    );
+    const { queryClient } = show();
+    const button = await findButton('Summarize');
+    server.use(http.post(summaryUrl, held.handler));
+    await userEvent.click(button);
+    await held.asked;
+    const reads = state.reads;
+
+    await act(() => leaveFromAnotherTab());
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(state.reads).toBe(reads);
+    expect(screen.queryByText('The summary is being prepared.')).not.toBeInTheDocument();
+  });
+
+  it('writes nothing when the session ends while the older read is cancelled', async () => {
+    serve(noStandupSummaryMock());
+    const { queryClient } = show();
+    const button = await findButton('Summarize');
+    const written = vi.spyOn(queryClient, 'setQueryData');
+    const { cancel, release } = holdCancelQueries(queryClient);
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    await act(() => leaveFromAnotherTab());
+    release();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(written).not.toHaveBeenCalled();
   });
 
   it('reads nothing again for a press whose session has ended', async () => {

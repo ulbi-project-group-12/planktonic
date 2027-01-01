@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { MessageRow } from '@/entities/message';
 import {
   formatStandupDate,
@@ -11,7 +11,13 @@ import {
   useStandupThread,
 } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, type StandupRun, useAuthMe } from '@/shared/api';
+import {
+  getApiErrorCode,
+  getSessionStamp,
+  hasApiStatus,
+  type StandupRun,
+  useAuthMe,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } from '@/shared/ui';
 import { useLiveStandupDay } from '../model/live-day';
@@ -55,6 +61,10 @@ export function StandupDay({
   const focusHeading = () => {
     headingRef.current?.focus();
   };
+  // The day whose summary a support session was refused, and in whose session: the api writes an
+  // audit record for each refusal, so nothing asks again while this page is open.
+  const [refusedSummary, setRefusedSummary] = useState<string | null>(null);
+  const summaryKeyNow = `${localDate} ${getSessionStamp()}`;
 
   if (run.isPending) {
     return (
@@ -134,13 +144,18 @@ export function StandupDay({
         run.data.threadRootId !== null &&
         !isChannelClosed &&
         !thread.isPending &&
-        !isStandupRunRefused(thread.error) && (
+        !isStandupRunRefused(thread.error) &&
+        refusedSummary !== summaryKeyNow && (
           <StandupSummaryBlock
-            key={run.data.id}
+            // Not the bare id: the form above has that key, and they are siblings.
+            key={`summary-${run.data.id}`}
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
             localDate={run.data.localDate}
             onGone={focusHeading}
+            onSupportSession={() => {
+              setRefusedSummary(summaryKeyNow);
+            }}
           />
         )}
     </main>
