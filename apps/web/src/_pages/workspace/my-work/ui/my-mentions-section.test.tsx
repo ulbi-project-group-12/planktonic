@@ -230,7 +230,8 @@ describe('MyMentionsSection (UL-311)', () => {
         act(() => queryClient.invalidateQueries({ queryKey: getMentionListMineQueryKey(SLUG) }));
       await refresh();
       await waitFor(() => {
-        expect(container).toBeEmptyDOMElement();
+        // Only the place of the section is left; `empty:hidden` takes it out of the layout.
+        expect(container.firstElementChild).toBeEmptyDOMElement();
       });
 
       server.use(http.get(URL_PATTERN, () => HttpResponse.error()));

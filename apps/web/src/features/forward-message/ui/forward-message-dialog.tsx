@@ -68,6 +68,9 @@ export function ForwardMessageDialog({
   );
 
   const available = targets.filter((target) => target.unavailable === undefined);
+  // The lists may leave while the dialog is open (UL-1115). The choice is kept, but nothing is sent
+  // to a channel whose name is not on screen.
+  const isTargetKnown = available.some(({ channelId }) => channelId === targetId);
   const hidesPublic = targets.some((target) => target.unavailable === 'closedToPublic');
   const tooLong = note.length > MESSAGE_BODY_MAX_LENGTH;
   // The copy shows the original's text, never the note of a copy that was forwarded on.
@@ -89,7 +92,7 @@ export function ForwardMessageDialog({
 
   const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!targetId || tooLong || forward.isPending) return;
+    if (!targetId || !isTargetKnown || tooLong || forward.isPending) return;
     setError(undefined);
     // Nothing leaves the browser, so nothing new is in doubt.
     if (!navigator.onLine) {
@@ -156,7 +159,7 @@ export function ForwardMessageDialog({
             aria-label={t('target')}
             searchable
             options={available.map((target) => ({ value: target.channelId, label: target.label }))}
-            value={targetId ? [targetId] : []}
+            value={targetId && isTargetKnown ? [targetId] : []}
             onValueChange={(value) => {
               // A list opened before the request can still be picked from.
               if (forward.isPending) return;
@@ -207,7 +210,7 @@ export function ForwardMessageDialog({
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={forward.isPending} disabled={!targetId || tooLong}>
+          <Button type="submit" loading={forward.isPending} disabled={!isTargetKnown || tooLong}>
             {t('submit')}
           </Button>
         </div>
