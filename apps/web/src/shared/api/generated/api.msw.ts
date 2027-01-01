@@ -38,6 +38,13 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminReleaseAiGate200,
+  AdminReleaseAiGate400,
+  AdminReleaseAiGate401,
+  AdminReleaseAiGate403,
+  AdminReleaseAiGate404,
+  AdminReleaseAiGate503,
+  AdminReleaseAiGateBody,
   AdminRestoreSetting200,
   AdminRestoreSetting400,
   AdminRestoreSetting401,
@@ -5318,6 +5325,125 @@ export const getAuthUnlinkGithubResponseMock409 = (
 ): AuthUnlinkGithub409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
   code: faker.helpers.arrayElement(['auth.github_unlink_locked_out'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate200, object>> = {},
+): AdminReleaseAiGate200 => ({
+  key: faker.helpers.arrayElement(['chat:shared', 'embed:shared'] as const),
+  pauseMs: faker.number.int({ min: 0, max: 9007199254740991 }),
+  daySpent: faker.datatype.boolean(),
+  woken: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate200, object>> = {},
+): AdminReleaseAiGate200 => ({
+  key: faker.helpers.arrayElement(['chat:shared', 'embed:shared'] as const),
+  pauseMs: faker.number.int({ min: 0, max: 9007199254740991 }),
+  daySpent: faker.datatype.boolean(),
+  woken: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate400, object>> = {},
+): AdminReleaseAiGate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate401, object>> = {},
+): AdminReleaseAiGate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate403, object>> = {},
+): AdminReleaseAiGate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate404, object>> = {},
+): AdminReleaseAiGate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReleaseAiGateResponseMock503 = (
+  overrideResponse: Partial<Extract<AdminReleaseAiGate503, object>> = {},
+): AdminReleaseAiGate503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
     {
       ...{
@@ -32887,6 +33013,174 @@ export const getAuthUnlinkGithubMockHandler409 = (
   );
 };
 
+export const getAdminReleaseAiGateMockHandler = (
+  overrideResponse?:
+    | AdminReleaseAiGate200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate200> | AdminReleaseAiGate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler200 = (
+  overrideResponse?:
+    | AdminReleaseAiGate200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate200> | AdminReleaseAiGate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler400 = (
+  overrideResponse?:
+    | AdminReleaseAiGate400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate400> | AdminReleaseAiGate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler401 = (
+  overrideResponse?:
+    | AdminReleaseAiGate401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate401> | AdminReleaseAiGate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler403 = (
+  overrideResponse?:
+    | AdminReleaseAiGate403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate403> | AdminReleaseAiGate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler404 = (
+  overrideResponse?:
+    | AdminReleaseAiGate404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate404> | AdminReleaseAiGate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReleaseAiGateMockHandler503 = (
+  overrideResponse?:
+    | AdminReleaseAiGate503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0],
+      ) => Promise<AdminReleaseAiGate503> | AdminReleaseAiGate503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminReleaseAiGateBody>(
+    '*/api/admin/ai/gate/release',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReleaseAiGateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReleaseAiGateResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAdminModeMockHandler = (
   overrideResponse?:
     | AdminMode200
@@ -57530,6 +57824,7 @@ export const getApiMock = () => [
   getAuthWebProvidersMockHandler(),
   getAuthListLinkedAccountsMockHandler(),
   getAuthUnlinkGithubMockHandler(),
+  getAdminReleaseAiGateMockHandler(),
   getAdminModeMockHandler(),
   getAdminEnterModeMockHandler(),
   getAdminExitModeMockHandler(),

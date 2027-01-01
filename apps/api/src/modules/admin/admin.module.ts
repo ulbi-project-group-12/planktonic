@@ -7,6 +7,8 @@ import { AuthModule } from '../auth/auth.module.js';
 import { ImpersonationModule } from '../impersonation/impersonation.module.js';
 import { VoiceModule } from '../voice/voice.module.js';
 import { WorkspaceModule } from '../workspace/workspace.module.js';
+import { AdminAiGateController } from './admin-ai-gate.controller.js';
+import { AdminAiGateService } from './admin-ai-gate.service.js';
 import { AdminModeController } from './admin-mode.controller.js';
 import { AdminOverviewController } from './admin-overview.controller.js';
 import { AdminOverviewRepository } from './admin-overview.repository.js';
@@ -28,8 +30,9 @@ import { AuditLogRepository } from './audit-log.repository.js';
 import { AuditLogService } from './audit-log.service.js';
 
 /** The platform admin API (ADR-0007): Admin Mode (UL-544), the audit journal (UL-542)
- * system settings (UL-545), the overview of users and workspaces (UL-564), the ban (UL-565) and the
- * transfer of a workspace whose owner is blocked (UL-1097). */
+ * system settings (UL-545), the overview of users and workspaces (UL-564), the ban (UL-565), the
+ * transfer of a workspace whose owner is blocked (UL-1097) and the release of an AI provider's pause
+ * (UL-848). */
 @Module({
   imports: [
     AccessModule,
@@ -42,6 +45,7 @@ import { AuditLogService } from './audit-log.service.js';
     WorkspaceModule,
   ],
   controllers: [
+    AdminAiGateController,
     AdminModeController,
     AdminOverviewController,
     AdminUserActionsController,
@@ -51,6 +55,7 @@ import { AuditLogService } from './audit-log.service.js';
     AdminSettingsController,
   ],
   providers: [
+    AdminAiGateService,
     AdminModeRepository,
     AdminModeService,
     AdminOverviewRepository,

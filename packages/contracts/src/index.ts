@@ -1111,6 +1111,13 @@ export {
   AdminUserActionRequestSchema,
 } from './admin-users.js';
 export {
+  type AdminAiGateRelease,
+  type AdminAiGateReleaseRequest,
+  AdminAiGateReleaseRequestSchema,
+  AdminAiGateReleaseSchema,
+  AiGateKey,
+} from './admin-ai-gate.js';
+export {
   type AdminTransferWorkspaceRequest,
   AdminTransferWorkspaceRequestSchema,
   ADMIN_WORKSPACES_CURSOR_MAX_LENGTH,
