@@ -45,8 +45,8 @@ export type ProjectTexts = UpdateProjectRequest;
 export interface ProjectTextsChange {
   /** Only the texts the person has changed. */
   changes: Partial<ProjectTexts>;
-  /** What each of them was when the person began to change it. */
-  base: Partial<ProjectTexts>;
+  /** The stored texts that the person has seen or sent for each of them: these are replaced unasked. */
+  known: Partial<Record<keyof ProjectTexts, readonly string[]>>;
 }
 
 /** Somebody else has changed the same text meanwhile. Nothing was sent, and the cache has theirs. */
@@ -82,7 +82,7 @@ export function useUpdateProject(slug: string, key: string) {
     );
   };
   return useMutation({
-    mutationFn: async ({ changes, base }: ProjectTextsChange): Promise<ProjectTexts> => {
+    mutationFn: async ({ changes, known }: ProjectTextsChange): Promise<ProjectTexts> => {
       const session = getSessionStamp();
       const stored = await projectGetByKey(slug, key);
       assertSessionStamp(session);
@@ -91,7 +91,7 @@ export function useUpdateProject(slug: string, key: string) {
       );
       // Nothing is left to change: the answer of an earlier save was lost.
       if (changed.length === 0) return stored;
-      if (changed.some((text) => stored[text] !== base[text])) {
+      if (changed.some((text) => !known[text]?.includes(stored[text]))) {
         show(stored);
         throw new ProjectTextsConflictError();
       }

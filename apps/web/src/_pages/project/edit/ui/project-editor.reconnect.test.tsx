@@ -348,6 +348,25 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     expect(sent).toHaveLength(1);
   });
 
+  it.each([
+    ['changed further', 'Old name, mine too'],
+    ['taken back', 'Old name'],
+  ])('a text whose save lost its answer is not a colleague’s when it is %s', async (_how, text) => {
+    const page = await open();
+    await page.user.type(field('Name'), ', mine');
+    saves = 'lost';
+    await page.user.click(save());
+    await screen.findByText('Couldn’t save the project');
+    saves = 'good';
+    await page.user.clear(field('Name'));
+    await page.user.type(field('Name'), text);
+    await page.user.click(save());
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledOnce();
+    });
+    expect(project.name).toBe(text);
+  });
+
   it('is not sent when the project cannot be read first', async () => {
     const page = await open();
     await page.user.type(field('Name'), ' of mine');

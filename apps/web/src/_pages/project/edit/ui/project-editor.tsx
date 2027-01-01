@@ -13,7 +13,7 @@ import {
   useProject,
   useUpdateProject,
 } from '@/entities/project';
-import { hasApiStatus, useUnconfirmed } from '@/shared/api';
+import { hasApiStatus, isApiError, useUnconfirmed } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import {
@@ -80,10 +80,13 @@ export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps)
   );
 }
 
-/** What the person has typed in a field, and the stored text they began to change. */
 interface Draft {
   text: string;
-  base: string;
+  /**
+   * The stored text the person began to change, then those they have sent or agreed to replace. A
+   * save whose answer was lost may have been stored, and is not a colleague's.
+   */
+  known: readonly string[];
 }
 
 type TextKey = keyof ProjectTexts;
@@ -93,7 +96,7 @@ type Drafts = Partial<Record<TextKey, Draft>>;
 function changedTexts(drafts: Drafts): TextKey[] {
   return TEXTS.filter((key) => {
     const draft = drafts[key];
-    return draft !== undefined && draft.text.trim() !== draft.base;
+    return draft !== undefined && (draft.known.length > 1 || draft.text.trim() !== draft.known[0]);
   });
 }
 
@@ -140,7 +143,7 @@ function ProjectEditForm({
   const conflicts = changedTexts(drafts).flatMap((key) => {
     const draft = drafts[key];
     const mine = draft?.text.trim() ?? '';
-    return stored[key] === draft?.base || stored[key] === mine
+    return draft?.known.includes(stored[key]) || stored[key] === mine
       ? []
       : [{ key, mine, theirs: stored[key] }];
   });
@@ -148,7 +151,7 @@ function ProjectEditForm({
   if (isAsking && conflicts.length === 0) setIsAsking(false);
 
   const type = (key: TextKey, text: string) => {
-    setDrafts((now) => ({ ...now, [key]: { text, base: now[key]?.base ?? stored[key] } }));
+    setDrafts((now) => ({ ...now, [key]: { text, known: now[key]?.known ?? [stored[key]] } }));
     // A failed save's message belongs to the values that were sent: editing a field clears it.
     if (update.isError) update.reset();
   };
@@ -166,16 +169,32 @@ function ProjectEditForm({
       router.replace(back);
       return;
     }
-    const pick = (read: (draft: Draft) => string) =>
+    const pick = <T,>(read: (draft: Draft) => T) =>
       Object.fromEntries(changed.flatMap((key) => (from[key] ? [[key, read(from[key])]] : [])));
+    const changes: Partial<ProjectTexts> = pick(({ text }) => text.trim());
+    const rememberSent = () => {
+      setDrafts((now) => {
+        const next = { ...now };
+        for (const key of changed) {
+          const [draft, text] = [now[key], changes[key]];
+          if (draft && text !== undefined) next[key] = { ...draft, known: [...draft.known, text] };
+        }
+        return next;
+      });
+    };
     update.mutate(
-      { changes: pick(({ text }) => text.trim()), base: pick(({ base }) => base) },
+      { changes, known: pick(({ known }) => known) },
       {
         onSuccess: () => {
+          rememberSent();
           router.replace(back);
         },
         onError: (error) => {
-          if (!(error instanceof ProjectTextsConflictError)) return;
+          if (!(error instanceof ProjectTextsConflictError)) {
+            // A refusal has stored nothing.
+            if (!isApiError(error) || error.status >= 500) rememberSent();
+            return;
+          }
           // In the queue by which the query client tells this form of their text: it is here by then.
           notifyManager.schedule(() => {
             setIsAsking(true);
@@ -187,7 +206,9 @@ function ProjectEditForm({
 
   const saveMine = () => {
     const seen = { ...drafts };
-    for (const { key, mine, theirs } of conflicts) seen[key] = { text: mine, base: theirs };
+    for (const { key, mine, theirs } of conflicts) {
+      seen[key] = { text: mine, known: [...(drafts[key]?.known ?? []), theirs] };
+    }
     setDrafts(seen);
     setIsAsking(false);
     save(seen);
