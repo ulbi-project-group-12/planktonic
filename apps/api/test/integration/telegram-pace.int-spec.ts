@@ -42,8 +42,11 @@ const CHAT = 777_000_000_357n;
 const HOUR_MS = 60 * 60_000;
 /** Only a pause counts higher than the limiter itself (`Queue.rateLimit`). */
 const PAUSED = 2;
-/** Between a turn and the call there is a query: that much two calls may come closer. */
-const TOLERANCE_MS = 150;
+/**
+ * Between a turn and the call there are queries: that much two calls may come closer on a slow machine.
+ * Without the pace they would be some 40 ms apart, so less than half a step is enough to tell.
+ */
+const TOLERANCE_MS = 500;
 
 interface Call {
   at: number;
@@ -227,11 +230,17 @@ describe('TelegramPace on one Redis (UL-357)', () => {
 
   it('a pause ends by itself', async () => {
     const one = pace();
-    await one.pause(300);
+    const from = Date.now();
+    await one.pause(1_500);
     await expect(one.take(1n)).resolves.toEqual({ kind: 'paused' });
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await expect(one.take(1n)).resolves.toMatchObject({ kind: 'free' });
-    expect(await sends.getRateLimitTtl(PAUSED)).toBe(0);
+    await waitFor(async () => {
+      await expect(one.take(1n)).resolves.toMatchObject({ kind: 'free' });
+    });
+    // Not before its time, give or take the rounding of two clocks.
+    expect(Date.now() - from).toBeGreaterThanOrEqual(1_490);
+    await waitFor(async () => {
+      expect(await sends.getRateLimitTtl(PAUSED)).toBe(0);
+    });
   });
 });
 
@@ -265,13 +274,14 @@ describe('two workers with one bot (UL-357)', () => {
     async () => {
       const person = await project();
       const people: Awaited<ReturnType<typeof person>>[] = [];
-      for (let n = 0; n < 12; n += 1) people.push(await person());
+      // So many that the pace takes much longer than the tolerance.
+      for (let n = 0; n < 40; n += 1) people.push(await person());
       await twoWorkers();
       const ids = await Promise.all(people.map(({ notified }) => notified()));
       await allSent(ids);
-      expect(calls).toHaveLength(12);
+      expect(calls).toHaveLength(40);
       const took = calls.at(-1)!.at - calls[0]!.at;
-      expect(took).toBeGreaterThanOrEqual(11 * TELEGRAM_LIMITER.duration - TOLERANCE_MS);
+      expect(took).toBeGreaterThanOrEqual(39 * TELEGRAM_LIMITER.duration - TOLERANCE_MS);
     },
     caseTimeout(1),
   );

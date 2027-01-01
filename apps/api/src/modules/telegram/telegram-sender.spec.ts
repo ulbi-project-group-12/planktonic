@@ -82,7 +82,9 @@ describe('TelegramSender (UL-356)', () => {
 
   it.each([
     [{ retry_after: 37 }, 37_000],
-    [{ retry_after: 86_400 }, 86_400_000],
+    [{ retry_after: 3_600 }, 3_600_000],
+    // No longer than an hour at a time: the next call learns the rest.
+    [{ retry_after: 86_400 }, 3_600_000],
     // Telegram always names one; without it, or with one that is no wait, a short pause.
     [{ retry_after: 0 }, 5_000],
     [undefined, 5_000],

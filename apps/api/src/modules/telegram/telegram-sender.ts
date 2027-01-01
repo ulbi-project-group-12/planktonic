@@ -29,6 +29,11 @@ const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
 
 /** Telegram names the seconds with every 429; this is for one that does not. */
 const DEFAULT_PAUSE_SECONDS = 5;
+/**
+ * The longest pause taken from one answer. The pause outlives a restart, so an absurd `retry_after` would
+ * silence the bot for days. If Telegram means it, the next call is refused too and learns the rest.
+ */
+export const MAX_PAUSE_MS = 60 * 60_000;
 
 /**
  * Sends the worker's messages (UL-356). Only `sendMessage`: the webhook, the commands and linking stay
@@ -74,7 +79,8 @@ function answerOf({ error_code, description, parameters }: GrammyError) {
   if (error_code >= 500) return { kind: 'unknown' as const };
   if (error_code === 429) {
     const seconds = parameters.retry_after ?? 0;
-    return { kind: 'paused' as const, ms: (seconds > 0 ? seconds : DEFAULT_PAUSE_SECONDS) * 1000 };
+    const ms = (seconds > 0 ? seconds : DEFAULT_PAUSE_SECONDS) * 1000;
+    return { kind: 'paused' as const, ms: Math.min(ms, MAX_PAUSE_MS) };
   }
   if (error_code === 403) return { kind: 'gone' as const };
   if (error_code !== 400) return { kind: 'refused' as const };

@@ -14,7 +14,11 @@ import { Logger } from '@nestjs/common';
 import { DelayedError, type Job, type Queue, RateLimitError } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelegramLinkService } from '../../telegram/telegram-link.service.js';
-import type { TelegramSendOutcome, TelegramSender } from '../../telegram/telegram-sender.js';
+import {
+  MAX_PAUSE_MS,
+  type TelegramSendOutcome,
+  type TelegramSender,
+} from '../../telegram/telegram-sender.js';
 import type { DeliveryPlan } from '../quiet-time.js';
 import { DeliveryScheduleService } from './delivery-schedule.service.js';
 import {
@@ -115,8 +119,16 @@ class World {
   queueLimitedUntil = 0;
   chatFreeAt = 0;
   lastClaim = -Infinity;
-  /** When Redis lost its jobs, with the turns it had given. */
-  forgotAt = 0;
+  /** The order of turns, pauses and losses of Redis: several happen within one millisecond. */
+  private order = 0;
+  /** When each run last asked for a turn. */
+  private readonly askedAt = new Map<Actor, number>();
+  private lastClaimAskedAt = 0;
+  /** When the pause was set, and when the call that learned of it had asked for its turn. */
+  private pauseSetAt = 0;
+  private pauseAskedAt = 0;
+  /** When Redis lost its jobs, with the turns and the pause it knew. */
+  private lostAt = 0;
   floods = 0;
   longFlood = false;
   waitedInChat = 0;
@@ -131,6 +143,35 @@ class World {
 
   say(line: string): void {
     this.story.push(`${new Date().toISOString().slice(5, 23)} ${line}`);
+  }
+
+  /** Redis loses what it holds; a run that has its turn already goes on with it. */
+  loseRedis(): void {
+    this.say('Redis lost its jobs');
+    for (const [id, job] of this.jobs) if (job.state !== 'active') this.jobs.delete(id);
+    Object.assign(this, { pausedUntil: 0, queueLimitedUntil: 0, chatFreeAt: 0 });
+    this.lostAt = this.order += 1;
+  }
+
+  /**
+   * Judges a claim by the pace. A turn given before a loss of Redis says nothing about one given after
+   * it, so two claims are compared only when both turns are younger than the loss. For the same reason
+   * a pause may come between a turn and its claim, when one of the two calls had its turn before the
+   * loss. Whoever asked after the pause was set is always judged.
+   */
+  private judgePace(actor: Actor, id: string): void {
+    const now = Date.now();
+    const asked = this.askedAt.get(actor) ?? 0;
+    const crossed = Math.min(asked, this.pauseAskedAt) < this.lostAt && asked < this.pauseSetAt;
+    if (now < this.pausedUntil && !crossed) {
+      this.problems.push(`${id.slice(-2)} left during a pause`);
+    }
+    const comparable = Math.min(asked, this.lastClaimAskedAt) >= this.lostAt;
+    if (comparable && now - this.lastClaim < CHAT_STEP_MS) {
+      this.problems.push(`${id.slice(-2)} too close`);
+    }
+    this.lastClaim = now;
+    this.lastClaimAskedAt = asked;
   }
 
   /** What an actor does to the world happens at once, at a moment the story picks. */
@@ -257,13 +298,8 @@ class World {
           const row = waiting(id);
           if (row === undefined || row.read || !sameSettings(quiet, this.settings)) return false;
           if (this.linkedAt === null) return false;
-          const now = Date.now();
-          const knows = now > this.forgotAt;
-          if (now < this.pausedUntil) this.problems.push(`${id.slice(-2)} left during a pause`);
-          if (knows && now - this.lastClaim < CHAT_STEP_MS)
-            this.problems.push(`${id.slice(-2)} too close`);
+          this.judgePace(actor, id);
           if (past(row, DELIVERY_MAX_AGE_MS)) this.problems.push(`${id.slice(-2)} left a day late`);
-          this.lastClaim = now;
           return end(id, () => true, 'SENDING', null);
         }),
       skip: (id: string, reason: string) =>
@@ -389,7 +425,7 @@ class World {
         }
         this.calls.set(id, [...calls, kind]);
         this.callTimes.push(Date.now());
-        return { kind, reason: 'model', ms: this.floodUntil - Date.now() };
+        return { kind, reason: 'model', ms: Math.min(this.floodUntil - Date.now(), MAX_PAUSE_MS) };
       });
     };
     return { enabled: true, send } as unknown as TelegramSender;
@@ -401,6 +437,7 @@ class World {
       take: () =>
         this.step(actor, (): TelegramTurn => {
           const now = Date.now();
+          this.askedAt.set(actor, (this.order += 1));
           if (now < this.pausedUntil) {
             this.queueLimitedUntil = this.pausedUntil;
             return { kind: 'paused' };
@@ -412,6 +449,8 @@ class World {
       pause: (ms: number) =>
         this.step(actor, () => {
           this.pausedUntil = Math.max(this.pausedUntil, Date.now() + ms);
+          this.pauseSetAt = this.order += 1;
+          this.pauseAskedAt = this.askedAt.get(actor) ?? 0;
           this.queueLimitedUntil = this.pausedUntil;
         }),
     };
@@ -684,10 +723,7 @@ async function story(seed: number, faults: boolean): Promise<World> {
     else if (dice < 0.28 && world.rows.size > 0) world.pick([...world.rows.values()]).read = true;
     else if (dice < 0.3 && faults) world.die();
     else if (dice < 0.305 && faults) {
-      world.say('Redis lost its jobs');
-      for (const [id, job] of world.jobs) if (job.state !== 'active') world.jobs.delete(id);
-      Object.assign(world, { pausedUntil: 0, queueLimitedUntil: 0, chatFreeAt: 0 });
-      world.forgotAt = Date.now();
+      world.loseRedis();
     } else if (dice < 0.31) world.block();
     else if (dice < 0.36 && !world.busy()) {
       // Time passes between runs; within one it is milliseconds, and the clock is read once more.
@@ -793,7 +829,9 @@ describe('quiet time in a random order (UL-358)', () => {
 
   it('with dying workers and a Redis that forgets: late at most, never lost or twice', async () => {
     let deaths = 0;
-    for (let seed = 10_001; seed <= 11_500; seed += 1) {
+    const seeds = Array.from({ length: 1_500 }, (_, n) => 10_001 + n);
+    // In the last one Redis loses its data between a turn and its claim.
+    for (const seed of [...seeds, 2_019_525]) {
       const world = await story(seed, true);
       await wait(world);
       check(world, seed);
@@ -1002,5 +1040,26 @@ describe('the pace of the bot (UL-357)', () => {
       expect(during.length, context).toBeLessThanOrEqual(1);
       expect([...world.jobs.values()]).toEqual([]);
     }
+  });
+
+  it('a pause longer than the cap costs one call an hour, no try, and ends without a burst', async () => {
+    const world = await backlog(1, 20);
+    const from = Date.now();
+    world.floodUntil = from + 5 * HOUR + 30 * MINUTE;
+    await world.pass(5 * HOUR + MINUTE);
+    // One call each time the cap runs out, and nothing in between.
+    expect(world.callTimes.map((time) => time - from)).toEqual(
+      Array.from({ length: 6 }, (_, n) => n * MAX_PAUSE_MS),
+    );
+    expect([...world.jobs.values()].map(({ attemptsMade }) => attemptsMade)).toEqual(
+      Array.from({ length: 20 }, () => 0),
+    );
+    await world.pass(HOUR);
+    check(world, 1);
+    expect([...world.rows.values()].every(({ state }) => state === 'SENT')).toBe(true);
+    const sent = world.callTimes.slice(6);
+    expect(sent).toHaveLength(20);
+    const steps = sent.slice(1).map((time, n) => time - sent[n]!);
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(CHAT_STEP_MS);
   });
 });

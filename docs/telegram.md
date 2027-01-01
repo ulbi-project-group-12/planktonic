@@ -82,14 +82,14 @@ happens after a failure is in [notifications.md](notifications.md#delivery-outsi
 
 ### Answers of Telegram (UL-357)
 
-| Telegram says                                            | What the worker does                                                                                                                                  |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200                                                      | Sent                                                                                                                                                  |
-| 429                                                      | No worker calls Telegram for `retry_after` seconds (5 when it names none), however long that is. Then the message is sent. It costs none of its tries |
-| 403 (blocked, deactivated), 400 `chat not found`         | The link is removed, unless it was made after the send began. Never repeated; what else waits for the person is skipped                               |
-| any other 400                                            | Our message is wrong: an error in the log, never repeated, the link stays                                                                             |
-| any other 4xx (401: a wrong token), no connection made   | Tried 5 times, with pauses of 5, 10, 20 and 40 seconds                                                                                                |
-| 5xx, a timeout, a cut connection, an answer without JSON | It may have been sent, so it is not repeated ([at most one message](notifications.md#delivery-outside-the-app))                                       |
+| Telegram says                                            | What the worker does                                                                                                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200                                                      | Sent                                                                                                                                              |
+| 429                                                      | No worker calls Telegram for `retry_after` seconds (5 when it names none, one hour at most). Then the message is sent. It costs none of its tries |
+| 403 (blocked, deactivated), 400 `chat not found`         | The link is removed, unless it was made after the send began. Never repeated; what else waits for the person is skipped                           |
+| any other 400                                            | Our message is wrong: an error in the log, never repeated, the link stays                                                                         |
+| any other 4xx (401: a wrong token), no connection made   | Tried 5 times, with pauses of 5, 10, 20 and 40 seconds                                                                                            |
+| 5xx, a timeout, a cut connection, an answer without JSON | It may have been sent, so it is not repeated ([at most one message](notifications.md#delivery-outside-the-app))                                   |
 
 BullMQ alone repeats a message. grammY's `auto-retry` is not used: it would wait inside the job, and
 repeat calls that may have been delivered.
@@ -107,7 +107,12 @@ pause are kept in Redis, one for all workers:
 - two messages to one chat are at least 1.1 seconds apart (`TelegramPace`). The next ones sleep for a
   place of their own, the oldest first, and the queue goes on with other people;
 - a pause stops the queue. A message that waited is checked again from the start before it is sent: quiet
-  time, access, read or not, and its age.
+  time, access, read or not, and its age;
+- one answer pauses the bot for an hour at most. If `retry_after` was longer, the next call gets a 429
+  again and learns the rest. It costs no try, and no more than the few jobs already started call at once.
+
+The pause is the Redis key `telegram:pace:pause`; its time to live is what is left. It survives a restart
+of the workers. BullMQ holds the queue for the same time with a key of its own, `bull:telegram.send:limiter`.
 
 The replies of the bot in the api (`/start`, `/stop`, the confirmation of Unlink) do not go through this.
 
