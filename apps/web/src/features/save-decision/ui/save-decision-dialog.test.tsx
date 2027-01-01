@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
@@ -321,6 +321,97 @@ describe('SaveDecisionDialog', () => {
         });
       },
     );
+
+    it.each([
+      ['lost', () => HttpResponse.error(), 'The decision may already be saved'],
+      ['refused', () => denied(), 'Couldn’t save the decision'],
+    ] as const)(
+      'is offered once when another opening was taken away during the save: %s',
+      async (_what, respond, title) => {
+        const user = userEvent.setup();
+        const message = source();
+        const held = holdAnswer(respond);
+        server.use(http.post(url, held.handler));
+        const first = renderDialog(message, { isThread: true });
+        await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+        await save(user);
+        await held.asked;
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        first.unmount();
+        renderDialog(message, { isThread: true }).unmount();
+        held.answer();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(calls()).toHaveLength(1);
+        expect(calls()[0]).toMatchObject({ title, action: { label: 'Copy my text' } });
+        calls()[0]?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(TYPED);
+      },
+    );
+
+    it('is not offered when the thread could be opened again: the text is kept there', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      const held = holdAnswer(() => HttpResponse.error());
+      server.use(http.post(url, held.handler));
+      renderDialog(message, { isThread: true });
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await held.asked;
+      cleanup();
+      const again = renderDialog(message, { isThread: true });
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      again.unmount();
+      held.answer();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      expect(calls()[0]?.description).toContain('your text is kept there');
+      expect(calls()[0]).not.toHaveProperty('action');
+    });
+
+    it.each([
+      [403, ', version 18', TYPED],
+      [404, ', version 18', TYPED],
+      [403, '', null],
+    ] as const)(
+      'closes the form of a thread when its save answers %i, typed "%s"',
+      async (status, typed, copied) => {
+        const user = userEvent.setup();
+        server.use(http.post(url, () => denied(status)));
+        const { onClose, unmount } = renderDialog(source(), { isThread: true });
+        if (typed !== '') await user.type(screen.getByLabelText(/^Decision/), typed);
+        await save(user);
+        await waitFor(() => {
+          expect(onClose).toHaveBeenCalledOnce();
+        });
+        unmount();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(calls()).toHaveLength(1);
+        expect(calls()[0]).toMatchObject({ title: 'Couldn’t save the decision' });
+        if (copied === null) {
+          expect(calls()[0]).not.toHaveProperty('action');
+          return;
+        }
+        calls()[0]?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(copied);
+      },
+    );
+
+    it('keeps the form of a message open when its save is refused', async () => {
+      const user = userEvent.setup();
+      server.use(http.post(url, () => denied()));
+      const { onClose } = renderDialog(source());
+      await save(user);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(calls()).toEqual([]);
+    });
 
     it.each([
       ['taken away', 'refused', () => denied(), 'Couldn’t save the decision'],

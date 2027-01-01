@@ -287,3 +287,50 @@ test.describe('thread header', () => {
     });
   }
 });
+
+// UL-378: the list of decisions is read again while it is open, and "Replace" must not move when a
+// source is deleted or closed. The story has every state of a message and of a thread, and the cards
+// differ in nothing else, so one height means one place of the button.
+test.describe('the source of a decision', () => {
+  for (const locale of ['en', 'ru'] as const) {
+    test(`every state is as tall, ${locale}`, async ({ page }) => {
+      await open(page, 'pages-project-decisions--sources', 'light', locale);
+      const words = translator(locale);
+      const replace = page.getByRole('button', {
+        name: words('project.decisions.replace.action'),
+      });
+      await expect(replace).toHaveCount(6);
+      for (const width of [320, 375, 1280]) {
+        for (const percent of [100, 150, 200]) {
+          await page.setViewportSize({ width, height: 800 });
+          await page.evaluate(`document.documentElement.style.fontSize = '${String(percent)}%'`);
+          await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+          // From the top of its card. By kind: the words of the two links may wrap differently.
+          const tops = await page
+            .getByRole('main')
+            .getByRole('listitem')
+            .evaluateAll(
+              (
+                cards: {
+                  getBoundingClientRect(): { y: number };
+                  querySelector(of: string): { getBoundingClientRect(): { y: number } } | null;
+                }[],
+              ) =>
+                cards.map((card) =>
+                  Math.round(
+                    (card.querySelector('button')?.getBoundingClientRect().y ?? 0) -
+                      card.getBoundingClientRect().y,
+                  ),
+                ),
+            );
+          const at = `${String(width)} px at ${String(percent)}%`;
+          expect(tops, at).toHaveLength(6);
+          for (const kind of [0, 1]) {
+            const own = tops.filter((_, index) => index % 2 === kind);
+            expect(own, at).toEqual([own[0], own[0], own[0]]);
+          }
+        }
+      }
+    });
+  }
+});

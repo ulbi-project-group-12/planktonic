@@ -8,6 +8,12 @@ import { saveAttempts } from './save-attempts';
 /** Long enough for somebody who was not looking at the screen: the text is nowhere else. */
 const OFFER_MS = 10 * 60_000;
 
+/**
+ * The saves whose window was taken away, by `attemptId`, until one is opened again. Not a matter of
+ * one window: the save under way may have been sent from an earlier one, which the person closed.
+ */
+const taken = new Set<string>();
+
 interface Notice {
   palette: 'warning' | 'danger';
   title: string;
@@ -24,10 +30,11 @@ interface Notice {
 export function useLostText(attemptId: string, isShown: boolean, typed: () => string) {
   const t = useTranslations('project.decisions.save.lost');
   const isClosedRef = useRef(!isShown);
-  const isMountedRef = useRef(false);
   useEffect(() => {
-    if (isShown) isClosedRef.current = false;
-  }, [isShown]);
+    if (!isShown) return;
+    isClosedRef.current = false;
+    taken.delete(attemptId);
+  }, [isShown, attemptId]);
 
   /** Without a text it only tells. The notice goes with the session, as the text would. */
   const offer = (text: string, notice: Notice, stamp = getSessionStamp()) => {
@@ -61,14 +68,16 @@ export function useLostText(attemptId: string, isShown: boolean, typed: () => st
     });
   };
 
-  const isWindowTaken = () => !isMountedRef.current && !isClosedRef.current;
+  const isWindowTaken = () => taken.has(attemptId);
 
   const leave = (stamp: string) => {
-    if (isClosedRef.current || saveAttempts.get(attemptId)?.sending) return;
+    if (isClosedRef.current) return;
+    taken.add(attemptId);
+    if (saveAttempts.get(attemptId)?.sending) return;
     const text = typed();
     // Not at once: React's strict mode takes the window away and puts it back.
     queueMicrotask(() => {
-      if (isMountedRef.current || text === '' || stamp !== getSessionStamp()) return;
+      if (!taken.has(attemptId) || text === '' || stamp !== getSessionStamp()) return;
       offer(text, { palette: 'warning', title: t('title') }, stamp);
     });
   };
@@ -77,10 +86,8 @@ export function useLostText(attemptId: string, isShown: boolean, typed: () => st
     leaveRef.current = leave;
   });
   useEffect(() => {
-    isMountedRef.current = true;
     const stamp = getSessionStamp();
     return () => {
-      isMountedRef.current = false;
       leaveRef.current(stamp);
     };
   }, []);

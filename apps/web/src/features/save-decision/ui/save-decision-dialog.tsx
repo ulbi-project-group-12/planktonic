@@ -7,7 +7,13 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'r
 import { useForm, useWatch, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
-import { type FormPress, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
+import {
+  type CreateFailure,
+  type FormPress,
+  hasApiStatus,
+  isApiError,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, ignoreHeldEnter } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
@@ -40,6 +46,11 @@ interface SaveDecisionDialogProps {
   shownTo?: string | null;
   isShown: boolean;
   onClose: () => void;
+}
+
+/** The save was refused for good: the source or the project is closed to the person, or is gone. */
+function isSourceRefused({ status, error }: Pick<CreateFailure, 'status' | 'error'>): boolean {
+  return status === 'refused' && (hasApiStatus(error, 403) || hasApiStatus(error, 404));
 }
 
 /**
@@ -117,18 +128,33 @@ export function SaveDecisionDialog({
   };
 
   const { noteClosed } = lostText;
-  // Saved: the window that shows this save closes, also one opened after the save had been sent.
+  // Saved, or a thread refused: the window that shows this save closes, also one opened after the save had been sent.
   const wasSubmittingRef = useRef(false);
   useEffect(() => {
-    const isSaved = wasSubmittingRef.current && attempt === undefined;
+    const wasSubmitting = wasSubmittingRef.current;
     wasSubmittingRef.current = submitting;
-    if (!isSaved) return;
+    if (!wasSubmitting || submitting) return;
+    // A thread may not be read any more, and its text not stay on screen. `send` offers what was typed.
+    const isThreadRefused = isThread && failure !== null && isSourceRefused(failure);
+    if (attempt !== undefined && !isThreadRefused) return;
     noteClosed();
+    if (isThreadRefused) saveAttempts.close(attemptId);
     const draft = decisionDraftFromMessage(sourceMessage.body);
     reset(draft);
     prefillRef.current = draft;
     if (isShown) onClose();
-  }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body, noteClosed]);
+  }, [
+    attempt,
+    attemptId,
+    failure,
+    isThread,
+    submitting,
+    isShown,
+    onClose,
+    reset,
+    sourceMessage.body,
+    noteClosed,
+  ]);
 
   // A message must not move the buttons (UL-836): from the first save on the form keeps its height,
   // and the message takes its room from the fields, which then scroll.
@@ -181,11 +207,10 @@ export function SaveDecisionDialog({
       });
       return;
     }
-    if (outcome.isShown) return;
     // The discussion cannot be opened again: the text is offered here, not "kept there".
-    const isRefused =
-      outcome.status === 'refused' &&
-      (hasApiStatus(outcome.error, 403) || hasApiStatus(outcome.error, 404));
+    const isRefused = isSourceRefused(outcome);
+    // The window shows the failure itself, but the one of a refused thread closes.
+    if (outcome.isShown && !(isThread && isRefused)) return;
     if (lostText.isWindowTaken() || isRefused) {
       lostText.offer(typedText(values, prefill), {
         ...(outcome.status === 'refused'

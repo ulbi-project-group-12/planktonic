@@ -95,7 +95,12 @@ describe('ProjectDecisions', () => {
 
     it.each([
       ['a message', message(open), null, ['Open the discussion', `?message=${MESSAGE_ID}`]],
-      ['a deleted message', message({ ...open, deleted: true }), DELETED, null],
+      [
+        'a deleted message: its replies are still there',
+        message({ ...open, deleted: true }),
+        DELETED,
+        ['Open the discussion', `?message=${MESSAGE_ID}`],
+      ],
       ['a hidden message', { sourceMessage: HIDDEN_SOURCE }, NO_ACCESS, null],
       ['a thread', thread(open), null, ['Open the thread', `?thread=${MESSAGE_ID}`]],
       [

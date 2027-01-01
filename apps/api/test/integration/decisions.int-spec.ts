@@ -619,6 +619,11 @@ describe('decisions (UL-377)', () => {
         }),
       ).rejects.toThrow('decisions_one_source_check');
       expect(await stand.prisma.decision.count()).toBe(1);
+      // Added as NOT VALID and validated by the next migration.
+      const unchecked = await stand.prisma.$queryRaw`
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'decisions'::regclass AND NOT convalidated`;
+      expect(unchecked).toEqual([]);
     });
 
     it('makes one decision of a repeat, and not the same of the message and of its thread', async () => {

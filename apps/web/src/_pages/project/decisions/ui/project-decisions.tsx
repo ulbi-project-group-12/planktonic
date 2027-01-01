@@ -2,11 +2,12 @@
 
 import { useFormatter, useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { DecisionResponse } from '@app/contracts';
 import { useDecisions } from '@/entities/decision';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
+import { cn } from '@/shared/lib';
 import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
 import { useLiveDecisionSources } from '../model/live-sources';
 import { buildDecisionChains, type DecisionChain, type ReplacedDecision } from '../model/chains';
@@ -19,12 +20,32 @@ interface ProjectDecisionsProps {
 
 const columnClass = 'mx-auto flex w-full max-w-3xl flex-col gap-6 p-8';
 
+const sourceRowClass =
+  'flex flex-wrap content-start items-baseline gap-x-3 col-start-1 row-start-1';
+const sourceTextClass = 'text-caption';
+const sourceLinkClass = 'w-fit text-body-s';
+const roomClass = 'before:content-[attr(data-text)]';
+
 /**
- * As tall as the tallest state (two lines on a narrow screen): the list is read again while it is
- * open, and the "Replace" button below must not move when a source is deleted or closed (UL-836).
+ * As tall as the tallest state, whatever the width and the size of the text: the list is read again
+ * while it is open, and the "Replace" button below must not move when a source is deleted or closed
+ * (UL-836). The unseen texts that hold the room are generated content, so that nothing finds them.
  */
-const sourceClass =
-  'flex min-h-5 flex-wrap content-start items-baseline gap-x-3 max-desktop-s:min-h-10';
+function SourceRoom({ link, children }: { link: string; children: ReactNode }) {
+  const t = useTranslations('project.decisions');
+  return (
+    <div className="grid grid-cols-1">
+      <div aria-hidden className={cn(sourceRowClass, 'invisible')}>
+        <span data-text={t('source.noAccess')} className={cn(sourceTextClass, roomClass)} />
+      </div>
+      <div aria-hidden className={cn(sourceRowClass, 'invisible')}>
+        <span data-text={t('source.deleted')} className={cn(sourceTextClass, roomClass)} />
+        <span data-text={link} className={cn(sourceLinkClass, roomClass)} />
+      </div>
+      <div className={sourceRowClass}>{children}</div>
+    </div>
+  );
+}
 
 /** The discussion a decision was saved from, as far as this reader may follow it. */
 function DecisionSource({
@@ -37,39 +58,38 @@ function DecisionSource({
   const t = useTranslations('project.decisions');
   const source = sourceThread ?? sourceMessage;
   if (!source) return null;
+  const link = sourceThread ? t('source.openThread') : t('source.open');
   const id = sourceThread ? sourceThread.rootId : sourceMessage?.messageId;
   // The link is only worth following when the reader may read the channel: a project member
   // outside a private channel sees the decision, not the discussion.
   if (!source.channelReadable || source.channelId === null || id == null) {
     return (
-      <div className={sourceClass}>
+      <SourceRoom link={link}>
         <Typography size="caption" color="text-secondary">
           {t('source.noAccess')}
         </Typography>
-      </div>
+      </SourceRoom>
     );
   }
   return (
-    <div className={sourceClass}>
+    <SourceRoom link={link}>
       {source.deleted ? (
         <Typography size="caption" color="text-secondary">
           {t('source.deleted')}
         </Typography>
       ) : null}
-      {/* The replies of a thread outlive its first message; of a deleted message nothing is left. */}
-      {sourceThread || !source.deleted ? (
-        <Link
-          href={routes.channel(
-            workspaceSlug,
-            source.channelId,
-            sourceThread ? { thread: id } : { message: id },
-          )}
-          className="w-fit text-body-s text-brand-text hover:underline"
-        >
-          {sourceThread ? t('source.openThread') : t('source.open')}
-        </Link>
-      ) : null}
-    </div>
+      {/* Also for a deleted one: the replies to a message outlive it. */}
+      <Link
+        href={routes.channel(
+          workspaceSlug,
+          source.channelId,
+          sourceThread ? { thread: id } : { message: id },
+        )}
+        className={cn(sourceLinkClass, 'text-brand-text hover:underline')}
+      >
+        {link}
+      </Link>
+    </SourceRoom>
   );
 }
 
