@@ -266,6 +266,7 @@ export const AI_REQUEST_ERROR_CODES = [
   'ai.provider_unreachable',
   'ai.provider_model_not_found',
   'ai.provider_timeout',
+  'ai.provider_refused',
 ] as const satisfies readonly ErrorCode[];
 
 export type AiRequestErrorCode = (typeof AI_REQUEST_ERROR_CODES)[number];

@@ -279,6 +279,7 @@ export const ErrorCode = {
   aiprovider_unreachable: 'ai.provider_unreachable',
   aiprovider_model_not_found: 'ai.provider_model_not_found',
   aiprovider_timeout: 'ai.provider_timeout',
+  aiprovider_refused: 'ai.provider_refused',
   aiown_provider_unavailable: 'ai.own_provider_unavailable',
   aiprovider_url_not_allowed: 'ai.provider_url_not_allowed',
   aiprovider_key_required: 'ai.provider_key_required',

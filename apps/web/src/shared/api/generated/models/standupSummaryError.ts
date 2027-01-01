@@ -19,4 +19,5 @@ export const StandupSummaryError = {
   aiprovider_unreachable: 'ai.provider_unreachable',
   aiprovider_model_not_found: 'ai.provider_model_not_found',
   aiprovider_timeout: 'ai.provider_timeout',
+  aiprovider_refused: 'ai.provider_refused',
 } as const;

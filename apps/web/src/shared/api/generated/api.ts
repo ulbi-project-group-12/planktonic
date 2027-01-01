@@ -9196,7 +9196,7 @@ export const getWorkspaceAiSettingsGetUrl = (slug: string) => {
 };
 
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
  * @summary Get the own AI provider of a workspace, without its access key
  */
 export const workspaceAiSettingsGet = async (
@@ -9258,7 +9258,7 @@ export type WorkspaceAiSettingsGetQueryError = ErrorType<
 >;
 
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
  * @summary Get the own AI provider of a workspace, without its access key
  */
 export function useWorkspaceAiSettingsGet<
@@ -9288,7 +9288,7 @@ export function useWorkspaceAiSettingsGet<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
  * @summary Get the own AI provider of a workspace, without its access key
  */
 export function useWorkspaceAiSettingsGet<
@@ -9318,7 +9318,7 @@ export function useWorkspaceAiSettingsGet<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
  * @summary Get the own AI provider of a workspace, without its access key
  */
 export function useWorkspaceAiSettingsGet<
@@ -9340,7 +9340,7 @@ export function useWorkspaceAiSettingsGet<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
  * @summary Get the own AI provider of a workspace, without its access key
  */
 export function useWorkspaceAiSettingsGet<
@@ -9375,7 +9375,7 @@ export const getWorkspaceAiSettingsSaveUrl = (slug: string) => {
 };
 
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model. Without `apiKey` the stored key stays, for the same `baseUrl` only.
  * @summary Save the own AI provider of a workspace
  */
 export const workspaceAiSettingsSave = async (
@@ -9473,7 +9473,7 @@ export type WorkspaceAiSettingsSaveMutationVariables = {
 };
 
 /**
- * Only stored for now: AI requests of the workspace still go to the shared provider of the server. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model. Without `apiKey` the stored key stays, for the same `baseUrl` only.
  * @summary Save the own AI provider of a workspace
  */
 export const useWorkspaceAiSettingsSave = <
