@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   type CreateDecisionRequest,
@@ -7,13 +7,19 @@ import {
   DecisionIdParamsSchema,
   type DecisionResponse,
   DecisionResponseSchema,
+  type DecisionTaskParams,
+  DecisionTaskParamsSchema,
   HttpErrorResponse,
   type ListDecisionsResponse,
   ListDecisionsResponseSchema,
+  type ListTaskDecisionsResponse,
+  ListTaskDecisionsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type SupersedeDecisionRequest,
   SupersedeDecisionRequestSchema,
+  type TaskKeyParams,
+  TaskKeyParamsSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -118,5 +124,70 @@ export class DecisionsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<DecisionResponse> {
     return this.decisionsService.supersedeDecision(slug, key, decisionId, body, user.id);
+  }
+
+  @Put('projects/:key/decisions/:decisionId/tasks/:taskKey')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Link a task of the project to a decision',
+    operationId: 'Decision_linkTask',
+  })
+  @ApiZodResponse(200, 'The decision with its tasks', DecisionResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key, decision id or task key',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Changing decisions or reading tasks is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project, decision or task not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'The decision is linked to as many tasks as it can be', HttpErrorResponse)
+  linkTask(
+    @Param({ schema: DecisionTaskParamsSchema })
+    { slug, key, decisionId, taskKey }: DecisionTaskParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DecisionResponse> {
+    return this.decisionsService.linkTask(slug, key, decisionId, taskKey, user.id);
+  }
+
+  @Delete('projects/:key/decisions/:decisionId/tasks/:taskKey')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Unlink a task from a decision',
+    operationId: 'Decision_unlinkTask',
+  })
+  @ApiZodResponse(200, 'The decision with its tasks', DecisionResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key, decision id or task key',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Changing decisions or reading tasks is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project, decision or task not found', HttpErrorResponse)
+  unlinkTask(
+    @Param({ schema: DecisionTaskParamsSchema })
+    { slug, key, decisionId, taskKey }: DecisionTaskParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DecisionResponse> {
+    return this.decisionsService.unlinkTask(slug, key, decisionId, taskKey, user.id);
+  }
+
+  @Get('projects/:key/tasks/:taskKey/decisions')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the decisions linked to a task',
+    operationId: 'Task_listDecisions',
+  })
+  @ApiZodResponse(200, 'Decisions, newest first', ListTaskDecisionsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or task key', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Reading tasks or decisions is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or task not found', HttpErrorResponse)
+  listTaskDecisions(
+    @Param({ schema: TaskKeyParamsSchema }) { slug, key, taskKey }: TaskKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListTaskDecisionsResponse> {
+    return this.decisionsService.listTaskDecisions(slug, key, taskKey, user.id);
   }
 }

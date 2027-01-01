@@ -1,6 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { HttpResponse, http } from 'msw';
+import { useEffect } from 'react';
 import type { DecisionResponse } from '@app/contracts';
+import { decisionKeys, doubtDecisionLinks } from '@/entities/decision';
 import { startApiMocks } from '@/shared/api-mocks';
 import { ProjectDecisions } from './project-decisions';
 
@@ -14,6 +17,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const TASKS: DecisionResponse['tasks'] = [
+  { key: 'WEB-7', title: 'Move the data to the new base', status: 'IN_PROGRESS' },
+  { key: 'WEB-12', title: 'Supercalifragilistic'.repeat(4), status: 'DONE' },
+  { key: 'WEB-1024', title: 'Write down how to restore a backup', status: 'TODO' },
+];
+
 const withDecisions = (decisions: DecisionResponse[]): NonNullable<Story['loaders']> => [
   async () => {
     await startApiMocks({
@@ -22,6 +31,8 @@ const withDecisions = (decisions: DecisionResponse[]): NonNullable<Story['loader
         http.get('*/api/workspaces/:slug/projects/:key/decisions', () =>
           HttpResponse.json(decisions),
         ),
+        // The field that links a task offers these (UL-380).
+        http.get('*/api/workspaces/:slug/projects/:key/tasks', () => HttpResponse.json([])),
       ],
     });
     return {};
@@ -50,6 +61,7 @@ function decision(n: number, title: string, body: string): DecisionResponse {
     supersedes: null,
     supersedeReason: null,
     supersededBy: null,
+    tasks: [],
   };
 }
 
@@ -128,3 +140,54 @@ function longTexts() {
 
 /** Texts near their limits, one of them without a single space. */
 export const LongTexts: Story = { loaders: withDecisions(longTexts()) };
+
+function withTasks() {
+  const older = { ...decision(1, 'Use MySQL', 'The hosting offers it.'), tasks: TASKS.slice(0, 1) };
+  const newer = { ...decision(2, 'Use PostgreSQL', 'Transactions and JSON.'), tasks: TASKS };
+  replace(older, newer, 'We need transactions.');
+  return [newer, older];
+}
+
+/** Linked tasks (UL-380): of the current decision with the field, of a replaced one without it. */
+export const LinkedTasks: Story = { loaders: withDecisions(withTasks()) };
+
+export const LinkedTasksRussian: Story = { ...LinkedTasks, globals: { locale: 'ru' } };
+
+/** After a reconnect whose read failed the titles are out, with a way to ask again. */
+function UncheckedTasks(args: { workspaceSlug: string; projectKey: string }) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const queryKey = decisionKeys.list(args.workspaceSlug, args.projectKey);
+      if (queryClient.getQueryData(queryKey) === undefined) return;
+      clearInterval(timer);
+      doubtDecisionLinks(queryClient);
+      void queryClient.refetchQueries({ queryKey });
+    }, 50);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [queryClient, args.workspaceSlug, args.projectKey]);
+  return <ProjectDecisions {...args} />;
+}
+
+export const LinkedTasksUnchecked: Story = {
+  render: (args) => <UncheckedTasks {...args} />,
+  loaders: [
+    async () => {
+      let reads = 0;
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          http.get('*/api/workspaces/:slug/projects/:key/decisions', () => {
+            reads += 1;
+            return reads === 1
+              ? HttpResponse.json(withTasks())
+              : new HttpResponse(null, { status: 500 });
+          }),
+        ],
+      });
+      return {};
+    },
+  ],
+};

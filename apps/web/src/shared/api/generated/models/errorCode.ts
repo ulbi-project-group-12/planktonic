@@ -184,6 +184,7 @@ export const ErrorCode = {
   decisionwrite_forbidden: 'decision.write_forbidden',
   decisionsource_message_forbidden: 'decision.source_message_forbidden',
   decisionalready_superseded: 'decision.already_superseded',
+  decisiontoo_many_tasks: 'decision.too_many_tasks',
   decisionclient_request_id_reused: 'decision.client_request_id_reused',
   ticketkey_invalid: 'ticket.key_invalid',
   githubmanage_forbidden: 'github.manage_forbidden',

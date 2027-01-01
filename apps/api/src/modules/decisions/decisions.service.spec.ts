@@ -26,6 +26,7 @@ const row = (n: number, sourced = true): DecisionRow => ({
   supersedes: null,
   supersedeReason: null,
   supersededBy: null,
+  taskLinks: [],
 });
 
 /** The same, saved from the thread of that message (UL-378). */
@@ -97,8 +98,8 @@ describe('the source of a decision (UL-873)', () => {
 
     expect(repository.findSourceMessages).toHaveBeenCalledTimes(1);
     expect(access.listReadableChannelIds.mock.calls).toEqual([[{ id: USER }, WORKSPACE, PROJECT]]);
-    // The two checks of the project itself, none per channel.
-    expect(access.can).toHaveBeenCalledTimes(2);
+    // The two checks of the project itself and one for its tasks (UL-380), none per channel.
+    expect(access.can).toHaveBeenCalledTimes(3);
   });
 
   it('reads no channels for decisions without a source', async () => {
@@ -294,5 +295,60 @@ describe('a repeated save (UL-1037)', () => {
     const { save, findByClientRequestId } = setupSave([], () => Promise.resolve(row(22)));
     await expect(save({ clientRequestId })).resolves.toMatchObject({ id: uuid(22) });
     expect(findByClientRequestId).not.toHaveBeenCalled();
+  });
+});
+
+describe('the linked tasks of a decision (UL-380)', () => {
+  const linked = (n: number): DecisionRow => ({
+    ...row(n, false),
+    taskLinks: [{ task: { number: 7, title: 'Move the data', column: { category: 'TODO' } } }],
+  });
+
+  it('names them to a reader of the tasks', async () => {
+    const { service } = setup([linked(31)], []);
+
+    const [decision] = await service.listDecisions('team', 'WEB', USER);
+
+    expect(decision?.tasks).toEqual([{ key: 'WEB-7', title: 'Move the data', status: 'TODO' }]);
+  });
+
+  it('says nothing of them, not even their number, without the task read right', async () => {
+    const { service, access } = setup([linked(31)], []);
+    access.can.mockImplementation((_user: unknown, permission: string) =>
+      Promise.resolve(permission !== 'project.task.read'),
+    );
+
+    const [decision] = await service.listDecisions('team', 'WEB', USER);
+
+    expect(decision?.tasks).toEqual([]);
+    expect(JSON.stringify(decision)).not.toContain('Move the data');
+  });
+
+  it('refuses a link and an unlink without the task read right', async () => {
+    const { service, access } = setup([linked(31)], []);
+    access.can.mockImplementation((_user: unknown, permission: string) =>
+      Promise.resolve(permission !== 'project.task.read'),
+    );
+
+    for (const change of [
+      service.linkTask('team', 'WEB', uuid(31), 'WEB-7', USER),
+      service.unlinkTask('team', 'WEB', uuid(31), 'WEB-7', USER),
+    ]) {
+      await expect(change).rejects.toMatchObject({ response: { code: 'task.read_forbidden' } });
+    }
+  });
+
+  it('names no decision on a task card without the decision read right', async () => {
+    const { service, repository, access } = setup([linked(31)], []);
+    const reads = vi.fn();
+    Object.assign(repository, { findTaskByNumber: () => ({ id: uuid(9) }), listByTask: reads });
+    access.can.mockImplementation((_user: unknown, permission: string) =>
+      Promise.resolve(permission !== 'project.decision.read'),
+    );
+
+    await expect(service.listTaskDecisions('team', 'WEB', 'WEB-7', USER)).rejects.toMatchObject({
+      response: { code: 'decision.read_forbidden' },
+    });
+    expect(reads).not.toHaveBeenCalled();
   });
 });

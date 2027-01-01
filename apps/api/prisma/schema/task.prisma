@@ -94,6 +94,7 @@ model Task {
   files         File[]
   dueReminders  TaskDueReminder[]
   pullRequests  TaskPullRequest[]
+  decisionLinks   DecisionTask[]
 
   @@unique([projectId, number])
   @@unique([columnId, position])

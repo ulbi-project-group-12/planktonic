@@ -200,6 +200,25 @@
       "replacedBy": "Replaced by “{title}”",
       "replaces": "Replaces “{title}”",
       "showBody": "Show the decision text"
+    },
+    "tasks": {
+      "title": "Tasks",
+      "titleFor": "Tasks of “{title}”",
+      "add": "Link a task",
+      "addFor": "Link a task to “{title}”",
+      "hint": "A task key like {key}-12",
+      "submit": "Link",
+      "submitFor": "Link the task to “{title}”",
+      "empty": "No linked tasks.",
+      "remove": "Remove",
+      "removeFor": "Remove {task} from “{title}”",
+      "linked": "{task} is linked to the decision.",
+      "unlinked": "{task} is no longer linked to the decision.",
+      "linkFailed": "Couldn’t link {task}",
+      "unlinkFailed": "Couldn’t remove {task}",
+      "unclear": "No clear answer came. The list is read again and shows what is stored.",
+      "checking": "Checking the linked tasks…",
+      "checkFailed": "Couldn’t check the linked tasks."
     }
   },
   "standupDay": {

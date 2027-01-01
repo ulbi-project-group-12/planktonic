@@ -1,8 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateDecisionRequest, SupersedeDecisionRequest } from '@app/contracts';
+import {
+  type CreateDecisionRequest,
+  DECISION_TASKS_MAX,
+  type SupersedeDecisionRequest,
+} from '@app/contracts';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
+  type ColumnCategory,
   type DecisionStatus,
   Prisma,
   type ProjectRole,
@@ -23,6 +28,7 @@ export interface DecisionRow {
   supersedes: { id: string; title: string } | null;
   supersedeReason: string | null;
   supersededBy: { id: string; title: string } | null;
+  taskLinks: { task: { number: number; title: string; column: { category: ColumnCategory } } }[];
 }
 
 const decisionInclude = {
@@ -31,7 +37,14 @@ const decisionInclude = {
   // Prisma loads a relation for all rows at once, so a list costs two more queries, not two per row.
   supersedes: { select: { id: true, title: true } },
   supersededBy: { select: { id: true, title: true } },
-} as const;
+  // Oldest link first, so that a new one is added at the end of the list and moves no other.
+  taskLinks: {
+    select: {
+      task: { select: { number: true, title: true, column: { select: { category: true } } } },
+    },
+    orderBy: [{ createdAt: 'asc' }, { task: { number: 'asc' } }],
+  },
+} satisfies Prisma.DecisionInclude;
 
 /** The write rule of AccessService, applied to the roles re-read under the row locks. */
 type CanWrite = (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
@@ -71,6 +84,32 @@ async function refuseWrite(
   `;
   if (!canWrite(workspaceRole, projectMembers[0]?.role ?? null)) return 'forbidden';
   return null;
+}
+
+export type TaskLinkResult =
+  DecisionRow | WriteRefusal | 'decision_not_found' | 'task_not_found' | 'too_many_tasks';
+
+/**
+ * The gates of a change to the tasks of a decision, in the lock order of every decision write: the
+ * author's memberships, then the decision row, here FOR NO KEY UPDATE so that two links cannot
+ * both take the last free place. `null` means the change may go on.
+ */
+async function refuseTaskLink(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  projectId: string,
+  decisionId: string,
+  userId: string,
+  canWrite: CanWrite,
+): Promise<WriteRefusal | 'decision_not_found' | null> {
+  const refusal = await refuseWrite(tx, workspaceId, projectId, userId, canWrite);
+  if (refusal !== null) return refusal;
+  const decisions = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM decisions
+    WHERE id = ${decisionId}::uuid AND project_id = ${projectId}::uuid
+    FOR NO KEY UPDATE
+  `;
+  return decisions.length === 0 ? 'decision_not_found' : null;
 }
 
 /** The unique index that lets a decision be replaced only once. */
@@ -271,5 +310,103 @@ export class DecisionsRepository {
       if (isAlreadyReplaced(error)) return 'already_superseded';
       throw error;
     }
+  }
+
+  /** The decisions linked to a task of the project, newest first (UL-380). */
+  listByTask(projectId: string, number: number) {
+    return this.prisma.decision.findMany({
+      where: { projectId, taskLinks: { some: { task: { projectId, number } } } },
+      select: { id: true, title: true, status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  findTaskByNumber(projectId: string, number: number) {
+    return this.prisma.task.findUnique({
+      where: { projectId_number: { projectId, number } },
+      select: { id: true },
+    });
+  }
+
+  /**
+   * Links a task of the project to a decision of the same project (UL-380). Linking a linked task
+   * again changes nothing, also when the decision is full. The index of the decision (UL-392) holds
+   * no tasks, so nothing goes to the outbox.
+   */
+  linkTask(
+    workspaceId: string,
+    projectId: string,
+    decisionId: string,
+    number: number,
+    userId: string,
+    canWrite: CanWrite,
+  ): Promise<TaskLinkResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const refusal = await refuseTaskLink(
+        tx,
+        workspaceId,
+        projectId,
+        decisionId,
+        userId,
+        canWrite,
+      );
+      if (refusal !== null) return refusal;
+      const task = await tx.task.findUnique({
+        where: { projectId_number: { projectId, number } },
+        select: { id: true },
+      });
+      if (task === null) return 'task_not_found';
+
+      const pair = { decisionId, taskId: task.id };
+      const linked = await tx.decisionTask.findUnique({
+        where: { decisionId_taskId: pair },
+        select: { taskId: true },
+      });
+      if (linked === null) {
+        const count = await tx.decisionTask.count({ where: { decisionId } });
+        if (count >= DECISION_TASKS_MAX) return 'too_many_tasks';
+        // A task deleted meanwhile would fail the foreign key; tasks have no delete today.
+        await tx.decisionTask.createMany({
+          data: [{ ...pair, createdById: userId }],
+          skipDuplicates: true,
+        });
+      }
+      return tx.decision.findUniqueOrThrow({
+        where: { id: decisionId },
+        include: decisionInclude,
+      });
+    });
+  }
+
+  /** Takes the link away; a task that is not linked, or does not exist, is already unlinked. */
+  unlinkTask(
+    workspaceId: string,
+    projectId: string,
+    decisionId: string,
+    number: number,
+    userId: string,
+    canWrite: CanWrite,
+  ): Promise<TaskLinkResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const refusal = await refuseTaskLink(
+        tx,
+        workspaceId,
+        projectId,
+        decisionId,
+        userId,
+        canWrite,
+      );
+      if (refusal !== null) return refusal;
+      const task = await tx.task.findUnique({
+        where: { projectId_number: { projectId, number } },
+        select: { id: true },
+      });
+      if (task === null) return 'task_not_found';
+      await tx.decisionTask.deleteMany({ where: { decisionId, taskId: task.id } });
+      return tx.decision.findUniqueOrThrow({
+        where: { id: decisionId },
+        include: decisionInclude,
+      });
+    });
   }
 }

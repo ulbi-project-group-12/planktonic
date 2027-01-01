@@ -1,0 +1,326 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { doubtDecisionLinks } from '@/entities/decision';
+import { server } from '@/shared/api-mocks-node';
+import { createQueryClient, getDecisionListQueryKey, sessionStore } from '@/shared/api';
+import {
+  holdAnswer,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
+import { type ToastInput } from '@/shared/ui/toast';
+import { ProjectDecisions } from './project-decisions';
+
+(Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
+
+const SLUG = 'team';
+const KEY = 'WEB';
+const project = `/api/workspaces/${SLUG}/projects/${KEY}`;
+const url = `${project}/decisions`;
+const ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
+const linkUrl = `${url}/${ID}/tasks/:taskKey`;
+
+const ref = (key: string, title: string) => ({ key, title, status: 'IN_PROGRESS' });
+const FIRST = ref('WEB-1', 'Move the data');
+const SECOND = ref('WEB-2', 'Drop the old base');
+
+const decision = (overrides: Record<string, unknown> = {}) => ({
+  id: ID,
+  projectKey: KEY,
+  title: 'Use PostgreSQL',
+  body: 'Transactions.',
+  status: 'ACCEPTED',
+  author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
+  createdAt: '2026-12-10T09:00:00.000Z',
+  sourceMessage: null,
+  sourceThread: null,
+  supersedes: null,
+  supersedeReason: null,
+  supersededBy: null,
+  tasks: [],
+  ...overrides,
+});
+
+const failure = (status: number, code: string) =>
+  HttpResponse.json({ statusCode: status, code, message: code }, { status });
+
+/** The log as the server holds it: `tasks` of the one decision. */
+function serve(tasks: unknown[]) {
+  const state = { tasks, reads: 0, writes: [] as string[] };
+  server.use(
+    http.get(url, () => {
+      state.reads += 1;
+      return HttpResponse.json([decision({ tasks: state.tasks })]);
+    }),
+    http.get(`${project}/tasks`, () => HttpResponse.json([FIRST, SECOND])),
+    http.put(linkUrl, ({ params }) => {
+      state.writes.push(`put ${String(params.taskKey)}`);
+      state.tasks = [...state.tasks, params.taskKey === 'WEB-2' ? SECOND : FIRST];
+      return HttpResponse.json(decision({ tasks: state.tasks }));
+    }),
+    http.delete(linkUrl, ({ params }) => {
+      state.writes.push(`delete ${String(params.taskKey)}`);
+      state.tasks = state.tasks.filter((task) => (task as typeof FIRST).key !== params.taskKey);
+      return HttpResponse.json(decision({ tasks: state.tasks }));
+    }),
+  );
+  return state;
+}
+
+function open() {
+  const queryClient = createQueryClient({ retry: false });
+  renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, {
+    locale: 'en',
+    queryClient,
+  });
+  return { queryClient, user: userEvent.setup() };
+}
+
+const field = () => screen.findByRole('combobox', { name: 'Link a task to “Use PostgreSQL”' });
+const linkButton = () => screen.getByRole('button', { name: 'Link the task to “Use PostgreSQL”' });
+const row = (name: string) => screen.queryByRole('link', { name });
+
+const toasts = vi.hoisted((): ToastInput[] => []);
+vi.mock('@/shared/ui/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/ui/toast')>()),
+  toast: (input: ToastInput) => {
+    toasts.push(input);
+  },
+}));
+
+describe('the tasks of a decision (UL-380)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+    toasts.length = 0;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows each linked task with its status and a link to it', async () => {
+    serve([FIRST]);
+    open();
+
+    const link = await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    expect(link).toHaveAttribute('href', `/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-1`);
+    expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(screen.queryByText('No linked tasks.')).not.toBeInTheDocument();
+  });
+
+  it('links a suggested task at once and clears the field after the answer', async () => {
+    serve([]);
+    const held = holdAnswer(() => HttpResponse.json(decision({ tasks: [SECOND] })));
+    server.use(http.put(linkUrl, held.handler));
+    const { user } = open();
+
+    expect(await screen.findByText('No linked tasks.')).toBeInTheDocument();
+    await user.click(await field());
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2);
+    });
+    await user.type(await field(), 'web-2{Enter}');
+
+    // Before the answer, and one request for two submits.
+    expect(await screen.findByRole('link', { name: 'WEB-2 Drop the old base' })).toBeVisible();
+    expect(linkButton()).toBeDisabled();
+    expect(await field()).toHaveValue('web-2');
+    server.use(http.get(url, () => HttpResponse.json([decision({ tasks: [SECOND] })])));
+    held.answer();
+    await waitFor(async () => {
+      expect(await field()).toHaveValue('');
+    });
+    expect(toasts).toEqual([{ title: 'WEB-2 is linked to the decision.' }]);
+  });
+
+  it('sends one request for a double press', async () => {
+    const state = serve([]);
+    open();
+    const input = await field();
+    await userEvent.type(input, 'WEB-1');
+
+    const form = input.closest('form')!;
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+
+    expect(await screen.findByRole('link', { name: 'WEB-1 Move the data' })).toBeVisible();
+    await waitFor(() => {
+      expect(state.writes).toEqual(['put WEB-1']);
+    });
+  });
+
+  it('offers nothing to send until the text is a task key', async () => {
+    const state = serve([]);
+    const { user } = open();
+
+    await user.type(await field(), 'data{Enter}');
+
+    expect(linkButton()).toBeDisabled();
+    expect(state.writes).toEqual([]);
+  });
+
+  it('takes the row back and keeps the text when the link fails, and says why', async () => {
+    serve([]);
+    const held = holdAnswer(() => failure(409, 'decision.too_many_tasks'));
+    server.use(http.put(linkUrl, held.handler));
+    const { user } = open();
+    await user.click(await field());
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2);
+    });
+    await user.type(await field(), 'WEB-1{Enter}');
+    expect(await screen.findByRole('link', { name: 'WEB-1 Move the data' })).toBeVisible();
+
+    // The read that follows fails too: only the rollback can put things right.
+    server.use(http.get(url, () => HttpResponse.error()));
+    held.answer();
+
+    await waitFor(() => {
+      expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+    });
+    expect(await field()).toHaveValue('WEB-1');
+    expect(toasts).toEqual([
+      {
+        title: 'Couldn’t link WEB-1',
+        description: 'This decision already has as many linked tasks as it can have.',
+        palette: 'danger',
+      },
+    ]);
+  });
+
+  it('removes a row at once, moves the focus to the heading and puts the row back on a failure', async () => {
+    serve([FIRST, SECOND]);
+    const held = holdAnswer(() => failure(500, 'server.internal'));
+    server.use(http.delete(linkUrl, held.handler));
+    const { user } = open();
+    const remove = await screen.findByRole('button', {
+      name: 'Remove WEB-1 from “Use PostgreSQL”',
+    });
+
+    remove.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('heading', { name: 'Tasks' })).toHaveFocus();
+    // One change of a decision at a time.
+    expect(
+      screen.getByRole('button', { name: 'Remove WEB-2 from “Use PostgreSQL”' }),
+    ).toBeDisabled();
+
+    server.use(http.get(url, () => HttpResponse.error()));
+    held.answer();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    const rows = within(screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' }))
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(rows).toEqual(['WEB-1 Move the data', 'WEB-2 Drop the old base']);
+    // A server fault says nothing of what was stored.
+    expect(toasts[0]?.description).toBe(
+      'No clear answer came. The list is read again and shows what is stored.',
+    );
+  });
+
+  it('takes every title out on a refusal of access, and brings none back', async () => {
+    serve([FIRST]);
+    const { user } = open();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    server.use(
+      http.delete(linkUrl, () => failure(404, 'project.not_found')),
+      http.get(url, () => failure(500, 'server.internal')),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }));
+
+    expect(await screen.findByText('Couldn’t load decisions')).toBeInTheDocument();
+    expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+  });
+
+  it('drops the answer that comes after the session has ended', async () => {
+    startTestSession();
+    serve([]);
+    const held = holdAnswer(() => HttpResponse.json(decision({ tasks: [FIRST] })));
+    server.use(http.put(linkUrl, held.handler));
+    const { user, queryClient } = open();
+    await user.type(await field(), 'WEB-1{Enter}');
+    await held.asked;
+
+    await act(() => leaveFromAnotherTab());
+    const write = vi.spyOn(queryClient, 'setQueryData');
+    held.answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(write).not.toHaveBeenCalled();
+    expect(toasts).toEqual([]);
+  });
+
+  it('hides the block with a retry while the titles may not be shown', async () => {
+    const state = serve([FIRST]);
+    const { user, queryClient } = open();
+    await screen.findByRole('link', { name: 'WEB-1 Move the data' });
+    server.use(http.get(url, () => failure(500, 'server.internal'), { once: true }));
+
+    // What a reconnect does.
+    await act(async () => {
+      doubtDecisionLinks(queryClient);
+      await queryClient.refetchQueries({ queryKey: getDecisionListQueryKey(SLUG, KEY) });
+    });
+
+    expect(row('WEB-1 Move the data')).not.toBeInTheDocument();
+    expect(
+      JSON.stringify(queryClient.getQueryData(getDecisionListQueryKey(SLUG, KEY))),
+    ).not.toContain('Move the data');
+    expect(await screen.findByText('Couldn’t check the linked tasks.')).toBeInTheDocument();
+    expect(state.reads).toBeGreaterThan(0);
+    const block = screen.getByRole('region', { name: 'Tasks of “Use PostgreSQL”' });
+    await user.click(within(block).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'WEB-1 Move the data' })).toBeInTheDocument();
+  });
+
+  it('lets a task be removed from a replaced decision, and none be added to it', async () => {
+    const old = decision({
+      status: 'SUPERSEDED',
+      tasks: [FIRST],
+      supersededBy: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec9', title: 'Use SQLite' },
+    });
+    const current = decision({
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec9',
+      title: 'Use SQLite',
+      supersedes: { id: ID, title: 'Use PostgreSQL' },
+      supersedeReason: 'Smaller.',
+    });
+    server.use(http.get(url, () => HttpResponse.json([current, old])));
+    open();
+
+    expect(
+      await screen.findByRole('button', { name: 'Remove WEB-1 from “Use PostgreSQL”' }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole('combobox', { name: 'Link a task to “Use PostgreSQL”' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('combobox', { name: 'Link a task to “Use SQLite”' }),
+    ).toBeInTheDocument();
+  });
+
+  it('scrolls to the decision named in the address once the log is read', async () => {
+    serve([]);
+    const scrolled: string[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+    });
+    window.location.hash = `#decision-${ID}`;
+    open();
+
+    await waitFor(() => {
+      expect(scrolled).toEqual([`decision-${ID}`]);
+    });
+    window.location.hash = '';
+  });
+});

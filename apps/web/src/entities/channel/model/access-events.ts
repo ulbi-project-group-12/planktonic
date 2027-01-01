@@ -43,6 +43,7 @@ import {
   type StandupRunDetail,
 } from '@/shared/api';
 import { dropAiAnswers, isAiAnswerRead, isAiRequest } from '@/entities/ai-request/@x/channel';
+import { doubtDecisionLinks, dropDecisionLinksOfProject } from '@/entities/decision/@x/channel';
 import {
   dropNotificationsOfChannels,
   dropNotificationsOfProject,
@@ -757,6 +758,8 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
     listener({ workspaceSlug, projectKey });
   }
   const aiAnswers = dropAiAnswers(queryClient);
+  // Also while an open page of the project asks first: the linked titles wait for the answer.
+  dropDecisionLinksOfProject(queryClient, parsed.data);
   const asked = new Set(
     ended === 'unknown'
       ? queryClient
@@ -865,6 +868,7 @@ function invalidateChannelAccessQueries(
         isProtected(query))
     );
   };
+  doubtDecisionLinks(queryClient);
   return recheckAccess(queryClient, isStale, isProtected);
 }
 
