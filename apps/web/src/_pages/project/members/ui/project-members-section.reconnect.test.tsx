@@ -249,9 +249,13 @@ describe('the people to add after a reconnect (UL-1127)', () => {
     const page = await open();
     await openAdding(page);
     await page.user.click(screen.getByRole('option', { name: 'Carol New' }));
+    const chosen = dialog().getByRole('button', { name: 'Workspace member: Carol New' });
+    chosen.focus();
     page.api.modes.candidates = 'broken';
     page.reconnect();
     await page.settled();
+    // The same field, so its focus can come back.
+    expect(chosen).toBeInTheDocument();
     expect(page.notices()).toHaveLength(1);
     expect(noticeIn(dialogBox())).toBeDefined();
     expect(dialog().getByRole('button', { name: 'Add' })).toBeDisabled();

@@ -155,8 +155,10 @@ describe('the project settings after a reconnect (UL-1127)', () => {
     expect(isInView(field('Description'))).toBe(false);
     expect(sees('You can save once the page has loaded again')).toBe(true);
     await page.user.keyboard('{Enter}');
+    const { project: reads } = page.api.reads;
     fireEvent.submit(name.closest('form')!);
     await wait(100);
+    expect(page.api.reads.project).toBe(reads);
     expect(sent).toEqual([]);
 
     project = { ...project, description: 'Their description' };
@@ -285,7 +287,40 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(field('Description')).toHaveValue('Old description and mine');
+    // It opens again on a press of Save only.
+    project = { ...project, description: 'Their next description' };
+    await page.bringBack('reconnect');
+    expect(field('Name')).toHaveValue('Their name');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   }, 15_000);
+
+  it('their text is not replaced by a read that was asked before it', async () => {
+    const page = await open();
+    await page.user.type(field('Description'), ' and mine');
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const before = project;
+    server.use(
+      http.get(
+        `*${URL}`,
+        async () => {
+          await held;
+          return HttpResponse.json(before);
+        },
+        { once: true },
+      ),
+    );
+    page.hear(PROJECT_CHANGED_EVENT, changed);
+    await wait(50);
+    project = { ...project, description: 'Their description' };
+    await page.user.click(save());
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Their description');
+    answer();
+    await page.settled();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Their description');
+  });
 
   it('the same text from both is no conflict', async () => {
     const page = await open();
@@ -351,7 +386,7 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('its late answer writes nothing for the next person', async () => {
+  it.each([200, 403])('its late answer (%i) does nothing for the next person', async (status) => {
     const page = await open();
     let answer!: () => void;
     const held = new Promise<void>((resolve) => {
@@ -361,7 +396,9 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
       http.patch(`*${URL}`, async () => {
         sent.push({ name: '', description: '' });
         await held;
-        return HttpResponse.json({ ...project, name: 'Saved by the first' });
+        return status === 200
+          ? HttpResponse.json({ ...project, name: 'Saved by the first' })
+          : HttpResponse.json({ code: 'project.forbidden', message: 'no' }, { status });
       }),
     );
     await page.user.type(field('Name'), ' of mine');
@@ -374,11 +411,15 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
       sessionStore.setState({ accessToken: 'next' });
     });
     page.queryClient.setQueryData(getProjectGetByKeyQueryKey('team', 'WEB'), project);
+    const { project: reads } = page.api.reads;
+    // A read would hide what the answer has written.
+    page.setAll('held');
     answer();
     await wait(100);
     expect(page.queryClient.getQueryData(getProjectGetByKeyQueryKey('team', 'WEB'))).toMatchObject({
       name: 'Old name',
     });
+    expect(page.api.reads.project).toBe(reads);
   });
 });
 

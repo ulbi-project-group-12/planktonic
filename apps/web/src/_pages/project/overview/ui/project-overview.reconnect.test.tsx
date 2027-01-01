@@ -172,6 +172,26 @@ describe('the project page after a reconnect (UL-1127)', () => {
     expect(sees('Old name')).toBe(true);
   }, 20_000);
 
+  it('the count and the level go alone when only they have no answer', async () => {
+    const page = await open();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    page.api.modes.members = 'held';
+    page.api.modes.level = 'held';
+    page.reconnect();
+    await act(() => vi.advanceTimersByTimeAsync(PAGE_CONFIRM_LIMIT_MS + 100));
+    expect(sees('Old name')).toBe(true);
+    expect(sees('7')).toBe(false);
+    expect(sees('Mentions only')).toBe(false);
+    // It is being read: nothing has failed.
+    expect(levelButton()).not.toHaveTextContent('Couldn’t load');
+    vi.useRealTimers();
+    page.setAll('good');
+    page.release();
+    await page.settled();
+    expect(sees('7')).toBe(true);
+    expect(sees('Mentions only')).toBe(true);
+  }, 20_000);
+
   it('a refusal stays one, and a later failure brings nothing back', async () => {
     const page = await open();
     await page.lose();
@@ -217,7 +237,11 @@ describe('the notification level after a reconnect (UL-1127)', () => {
     const page = await open();
     await page.user.click(levelButton());
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await page.lose();
+    // The level itself is confirmed.
+    page.api.modes.project = 'broken';
+    page.reconnect();
+    await page.settled();
+    expect(page.api.confirmed).toMatchObject({ project: false, level: true });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     await page.bringBack();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
