@@ -100,7 +100,7 @@ export const Default: Story = { loaders: answering(saved) };
 /** From a thread of a private channel: the form says who will read the text (UL-378). */
 export const PrivateThread: Story = {
   loaders: answering(saved),
-  args: { isThread: true, isPrivate: true },
+  args: { isThread: true, shownTo: 'Website' },
 };
 
 export const PrivateThreadRussian: Story = { ...PrivateThread, globals: { locale: 'ru' } };

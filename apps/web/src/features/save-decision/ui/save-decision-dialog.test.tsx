@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
@@ -74,7 +74,7 @@ function useApi(status = 201) {
 
 function renderDialog(
   sourceMessage = MESSAGE,
-  props: { isThread?: boolean; isPrivate?: boolean } = {},
+  props: { isThread?: boolean; shownTo?: string } = {},
 ) {
   const onClose = vi.fn();
   const { unmount } = renderWithApi(
@@ -150,13 +150,16 @@ describe('SaveDecisionDialog', () => {
     expect(sent[1]?.clientRequestId).not.toBe(sent[0]?.clientRequestId);
   });
 
-  it.each([true, false])('says who will read the text: private channel %s', (isPrivate) => {
-    renderDialog(MESSAGE, { isPrivate });
-    const body = screen.getByLabelText(/^Context and reasons/);
-    const warning = /everyone in project WEB will see this text/;
-    if (isPrivate) expect(body).toHaveAccessibleDescription(warning);
-    else expect(body).not.toHaveAccessibleDescription(warning);
-  });
+  it.each(['Website', undefined])(
+    'says who will read the text: private channel of %s',
+    (shownTo) => {
+      renderDialog(MESSAGE, { shownTo });
+      const body = screen.getByLabelText(/^Context and reasons/);
+      const warning = /everyone in project Website will see this text/;
+      if (shownTo) expect(body).toHaveAccessibleDescription(warning);
+      else expect(body).not.toHaveAccessibleDescription(warning);
+    },
+  );
 
   describe('a window that goes without being closed (UL-378)', () => {
     const offered = () =>
@@ -175,7 +178,9 @@ describe('SaveDecisionDialog', () => {
       await user.type(screen.getByLabelText(/^Decision/), ', version 18');
       unmount();
 
-      expect(offered()).toHaveLength(1);
+      await waitFor(() => {
+        expect(offered()).toHaveLength(1);
+      });
       offered()[0]?.[0].action?.onClick();
       await waitFor(() => {
         expect(offered()).toHaveLength(2);
@@ -196,7 +201,9 @@ describe('SaveDecisionDialog', () => {
       const { unmount } = renderDialog();
       await user.type(screen.getByLabelText(/^Decision/), ', version 18');
       unmount();
-      expect(offered()).toHaveLength(1);
+      await waitFor(() => {
+        expect(offered()).toHaveLength(1);
+      });
       await leaveFromAnotherTab();
       expect(dismissToast).toHaveBeenCalledWith('toast-id');
       offered()[0]?.[0].action?.onClick();
@@ -220,7 +227,114 @@ describe('SaveDecisionDialog', () => {
         expect(saved.onClose).toHaveBeenCalled();
       });
       saved.unmount();
+      await Promise.resolve();
       expect(offered()).toHaveLength(0);
+    });
+  });
+
+  describe('the typed text when the discussion cannot be opened again (UL-378)', () => {
+    const TYPED = 'Use PostgreSQL for the main DB, version 18';
+    const url = `/api/workspaces/${SLUG}/projects/WEB/decisions`;
+    const calls = () => vi.mocked(toast).mock.calls.map(([input]) => input);
+    const denied = (status = 403) =>
+      HttpResponse.json(
+        { statusCode: status, code: 'decision.source_message_forbidden', message: 'x', error: 'x' },
+        { status },
+      );
+    let writeText: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      vi.mocked(toast).mockClear();
+      writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    });
+    const source = () => ({ ...MESSAGE, id: uuidv7() });
+    const save = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole('button', { name: 'Save decision' }));
+
+    it('is offered after a lost answer and a new opening', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      server.use(http.post(url, () => HttpResponse.error()));
+      renderDialog(message);
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      const again = renderDialog(message);
+      expect(screen.getAllByLabelText(/^Decision/).at(-1)).toHaveValue(TYPED);
+      again.unmount();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      calls()[0]?.action?.onClick();
+      expect(writeText).toHaveBeenLastCalledWith(TYPED);
+    });
+
+    it.each([
+      ['taken away', 'refused', () => denied(), 'Couldn’t save the decision'],
+      ['taken away', 'lost', () => HttpResponse.error(), 'The decision may already be saved'],
+      ['closed', 'refused', () => denied(), 'Couldn’t save the decision'],
+      ['closed', 'not found', () => denied(404), 'Couldn’t save the decision'],
+    ] as const)(
+      'is offered when the window was %s during a save: %s',
+      async (how, _what, respond, title) => {
+        const user = userEvent.setup();
+        const held = holdAnswer(respond);
+        server.use(http.post(url, held.handler));
+        const { unmount } = renderDialog(source());
+        await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+        await save(user);
+        await held.asked;
+        if (how === 'closed') await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        unmount();
+        await Promise.resolve();
+        expect(calls()).toEqual([]);
+
+        held.answer();
+        await waitFor(() => {
+          expect(calls()).toHaveLength(1);
+        });
+        const [notice] = calls();
+        expect(notice).toMatchObject({ title, action: { label: 'Copy my text' } });
+        expect(notice?.description ?? '').not.toContain('kept');
+        notice?.action?.onClick();
+        expect(writeText).toHaveBeenLastCalledWith(TYPED);
+      },
+    );
+
+    it('is not offered when strict mode mounts the window twice', async () => {
+      const user = userEvent.setup();
+      const message = source();
+      server.use(http.post(url, () => HttpResponse.error()));
+      renderDialog(message);
+      await user.type(screen.getByLabelText(/^Decision/), ', version 18');
+      await save(user);
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      configure({ reactStrictMode: true });
+      onTestFinished(() => {
+        configure({ reactStrictMode: false });
+      });
+      renderDialog(message);
+      await Promise.resolve();
+      expect(calls()).toEqual([]);
+    });
+
+    it('is not the message itself: nothing to copy when nothing was typed', async () => {
+      const user = userEvent.setup();
+      const held = holdAnswer(() => denied());
+      server.use(http.post(url, held.handler));
+      const { unmount } = renderDialog(source());
+      await save(user);
+      await held.asked;
+      unmount();
+      held.answer();
+      await waitFor(() => {
+        expect(calls()).toHaveLength(1);
+      });
+      expect(calls()[0]).toMatchObject({ title: 'Couldn’t save the decision' });
+      expect(calls()[0]).not.toHaveProperty('action');
     });
   });
 

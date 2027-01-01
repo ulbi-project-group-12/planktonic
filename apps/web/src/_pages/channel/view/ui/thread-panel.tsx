@@ -347,15 +347,20 @@ export function ThreadPanel({
   // As in "Task from message": the flag marks project membership, the same people who may create
   // tasks and decisions. A reader of the channel would spend an AI request on drafts the api then
   // refuses.
-  const project = useLoadedProjects(workspaceSlug)?.find(({ key }) => key === projectKey);
+  const projects = useLoadedProjects(workspaceSlug);
+  const project = projects?.find(({ key }) => key === projectKey);
   const isProjectMember = project?.canCreateChannel === true;
+  // Who will see a task or a decision of a private channel.
+  const shownTo = isPrivate && projectKey !== null ? (project?.name ?? projectKey) : null;
 
   const root = thread.data?.root;
   // As "Create task" and "Save as decision" in the feed: not for a deleted message or an archived
-  // channel. Nor once the thread is refused. The same for both buttons: they come together, to the
-  // left of "Close", which stays where it is.
+  // channel. Nor once the thread is refused. The same for both buttons: they come together.
   const isActionOffered =
     isProjectMember && root?.deletedAt === null && !isArchived && !unavailable;
+  // With large text they have a row of their own, and the replies must not move when it is filled or
+  // emptied (UL-836). No empty row for those who will never have them.
+  const isActionPlaceKept = !isArchived && (projects === undefined || isProjectMember);
   const focusPanel = () => panelRef.current?.focus({ preventScroll: true });
 
   return (
@@ -370,18 +375,37 @@ export function ThreadPanel({
         'fixed inset-0 z-20 desktop-s:static desktop-s:z-auto desktop-s:w-[400px] desktop-s:shrink-0 desktop-s:border-l desktop-s:border-line',
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2">
-        <Typography as="h2" size="h4">
+      {/* Floats: the actions go below the title when they do not fit beside it (large text), at the
+          full width, and "Close" keeps the corner. It comes first, or it would go below them. */}
+      <header className="-mb-2 flow-root shrink-0">
+        <Button
+          type="button"
+          variant="subtle"
+          size="icon"
+          className="float-right mb-2 ml-2 max-desktop-s:size-11"
+          aria-label={t('close')}
+          onClick={() => {
+            closeThread();
+          }}
+        >
+          <X className="size-4" aria-hidden />
+        </Button>
+        <Typography
+          as="h2"
+          size="h4"
+          className="float-left mb-2 flex min-h-10 items-center max-desktop-s:min-h-11"
+        >
           {t('title')}
         </Typography>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="float-right mb-2 flex max-w-full flex-wrap items-center justify-end gap-2">
           {projectKey !== null ? (
             <SaveThreadDecision
               workspaceSlug={workspaceSlug}
               projectKey={projectKey}
               root={root}
-              isPrivate={isPrivate}
+              shownTo={shownTo}
               isOffered={isActionOffered}
+              isPlaceKept={isActionPlaceKept}
               isRefused={unavailable}
               onClosed={focusPanel}
             />
@@ -392,9 +416,10 @@ export function ThreadPanel({
               channelId={channelId}
               rootId={rootId}
               projectKey={suggestTasksIn}
-              shownTo={isPrivate ? (project?.name ?? suggestTasksIn) : null}
+              shownTo={shownTo}
               isRefused={unavailable}
               isOffered={isActionOffered}
+              isPlaceKept={isActionPlaceKept}
               onCreated={(task) => {
                 void appendTaskToMessage(queryClient, channelId, rootId, task);
               }}
@@ -402,18 +427,6 @@ export function ThreadPanel({
             />
           ) : null}
         </div>
-        <Button
-          type="button"
-          variant="subtle"
-          size="icon"
-          className="max-desktop-s:size-11"
-          aria-label={t('close')}
-          onClick={() => {
-            closeThread();
-          }}
-        >
-          <X className="size-4" aria-hidden />
-        </Button>
       </header>
       <div className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>
         <div

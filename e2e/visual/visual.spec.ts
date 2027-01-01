@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { t } from '../support/messages.js';
+import { t, translator } from '../support/messages.js';
 
 // Baselines are made on Linux only (the CI image): other systems draw fonts differently.
 test.skip(
@@ -178,5 +178,112 @@ test.describe('narrow', () => {
         expect((await text.boundingBox())?.width).toBeGreaterThan(150);
       });
     }
+  }
+});
+
+// UL-378: no picture either. A second action in the thread's header pushed "Close" out of the panel
+// with larger text. All sizes in one test: the page is the same, and a failure names its size.
+test.describe('thread header', () => {
+  const WIDTHS = [320, 375, 1280];
+  const PERCENTS = [100, 125, 150, 200];
+  const PAINTED = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+
+  async function resize(page: Page, width: number, percent: number) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(`document.documentElement.style.fontSize = '${String(percent)}%'`);
+    await expect.poll(() => page.evaluate(FONT_STATE)).toBe('loaded');
+    await page.evaluate(PAINTED);
+  }
+
+  for (const locale of ['en', 'ru'] as const) {
+    const words = translator(locale);
+    for (const hasAssistant of [true, false]) {
+      test(`every button stays inside, ${locale}, assistant ${String(hasAssistant)}`, async ({
+        page,
+      }) => {
+        const names = [
+          words('chat.thread.close'),
+          words('project.decisions.save.action'),
+          ...(hasAssistant ? [words('task.aiDrafts.open')] : []),
+        ];
+        const panel = page.getByRole('complementary');
+        const close = panel.getByRole('button', { name: names[0] });
+        const log = panel.getByRole('log');
+        const sizes = WIDTHS.flatMap((width) => PERCENTS.map((percent) => ({ width, percent })));
+        // Where the replies begin; the composer below comes with the thread.
+        const measure = async () => [await close.boundingBox(), (await log.boundingBox())?.y];
+
+        // Before the thread has come: there are no actions yet (UL-836).
+        await open(
+          page,
+          `pages-threadpanel--loading${hasAssistant ? '' : '-without-assistant'}`,
+          'light',
+          locale,
+        );
+        await expect(close).toBeVisible();
+        const early = [];
+        for (const { width, percent } of sizes) {
+          await resize(page, width, percent);
+          early.push(await measure());
+        }
+
+        await open(
+          page,
+          `pages-threadpanel--${hasAssistant ? 'default' : 'without-assistant'}`,
+          'light',
+          locale,
+        );
+        for (const name of names) await expect(panel.getByRole('button', { name })).toBeVisible();
+        for (const [index, { width, percent }] of sizes.entries()) {
+          const at = `${String(width)} px at ${String(percent)}%`;
+          await resize(page, width, percent);
+          const edges = await panel.boundingBox();
+          if (!edges) throw new Error('The panel has no box');
+          // Inside the panel's padding (1rem), and "Close" in its corner.
+          const padding = 0.16 * percent;
+          const right = edges.x + edges.width - padding;
+          const corner = await close.boundingBox();
+          expect((corner?.x ?? 0) + (corner?.width ?? 0), `the corner, ${at}`).toBeCloseTo(
+            right,
+            0,
+          );
+          for (const name of names) {
+            const button = panel.getByRole('button', { name });
+            // `ratio: 1`: all of it, not cut off by the screen.
+            await expect(button, `${name}, ${at}`).toBeInViewport({ ratio: 1 });
+            const box = await button.boundingBox();
+            expect(box?.x, `${name}, ${at}`).toBeGreaterThanOrEqual(edges.x + padding);
+            // The words inside their button.
+            expect(
+              await button.evaluate(
+                (node: { scrollWidth: number; clientWidth: number }) =>
+                  node.scrollWidth <= node.clientWidth,
+              ),
+              `${name}, ${at}`,
+            ).toBe(true);
+          }
+          expect(await measure(), `nothing moves, ${at}`).toEqual(early[index]);
+        }
+      });
+    }
+
+    test(`the buttons of the decision form stay inside, ${locale}`, async ({ page }) => {
+      await open(page, 'features-savedecision-savedecisiondialog--private-thread', 'light', locale);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      for (const width of WIDTHS) {
+        for (const percent of PERCENTS) {
+          await resize(page, width, percent);
+          for (const key of ['common.actions.cancel', 'project.decisions.save.submit'] as const) {
+            const button = dialog.getByRole('button', { name: words(key) });
+            await button.scrollIntoViewIfNeeded();
+            await expect(
+              button,
+              `${key}, ${String(width)} px at ${String(percent)}%`,
+            ).toBeInViewport({ ratio: 1 });
+          }
+        }
+      }
+    });
   }
 });

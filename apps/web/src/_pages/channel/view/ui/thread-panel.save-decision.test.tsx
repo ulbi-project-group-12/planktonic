@@ -97,7 +97,7 @@ describe('ThreadPanel: "Save as decision" (UL-378)', () => {
     const { user, title } = await openWindow();
     expect(title).toHaveValue('We take PostgreSQL');
     expect(screen.getByLabelText(/^Context and reasons/)).toHaveAccessibleDescription(
-      /everyone in project WEB will see this text/,
+      /everyone in project Website will see this text/,
     );
     await user.click(screen.getByRole('button', { name: 'Save decision' }));
 
@@ -125,6 +125,17 @@ describe('ThreadPanel: "Save as decision" (UL-378)', () => {
     renderPanel(options);
     await screen.findByText('No replies yet');
     expect(button()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['none for a reader outside the project', { canCreateChannel: false }, 0],
+    ['none in an archived channel', { isArchived: true }, 0],
+    ['its own while there is nothing to save', { thread: DELETED }, 1],
+  ])('has a place in the header: %s', async (_name, options, count) => {
+    renderPanel(options);
+    await screen.findByText('No replies yet');
+    // By the attribute: a hidden button has no accessible name.
+    expect(document.querySelectorAll(`[aria-label="${ACTION}"]`)).toHaveLength(count);
   });
 
   it('keeps an open window with its text when the first message is deleted', async () => {

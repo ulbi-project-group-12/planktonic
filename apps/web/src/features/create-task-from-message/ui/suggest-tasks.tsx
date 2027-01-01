@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { MessageTask } from '@app/contracts';
+import { cn } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import { readmitDrafts, threadDraftsKey, useIsWithheld } from '../model/task-drafts-store';
 import { useLostDrafts } from '../model/lost-drafts';
@@ -21,6 +22,8 @@ interface SuggestTasksProps {
    * when this changes, with what the person has typed in it, as long as the thread can be read.
    */
   isOffered: boolean;
+  /** Keeps the button's room while it is not offered, so that nothing moves when it comes. */
+  isPlaceKept?: boolean;
   /** The api refuses the thread: its drafts go at once (UL-1075). */
   isRefused: boolean;
   onCreated?: (task: MessageTask) => void;
@@ -32,7 +35,13 @@ interface SuggestTasksProps {
 }
 
 /** The "Suggest tasks" button of a thread and the window it opens (UL-410). */
-export function SuggestTasks({ isOffered, isRefused, onClosed, ...drafts }: SuggestTasksProps) {
+export function SuggestTasks({
+  isOffered,
+  isPlaceKept = false,
+  isRefused,
+  onClosed,
+  ...drafts
+}: SuggestTasksProps) {
   const t = useTranslations('task.aiDrafts');
   const [isOpen, setIsOpen] = useState(false);
   const key = threadDraftsKey(drafts.workspaceSlug, drafts.rootId);
@@ -53,15 +62,21 @@ export function SuggestTasks({ isOffered, isRefused, onClosed, ...drafts }: Sugg
 
   return (
     <>
-      {isOffered ? (
+      {isOffered || isPlaceKept ? (
         <Button
           type="button"
           variant="secondary"
           size="s"
           aria-haspopup="dialog"
           aria-label={t('open')}
-          // Only the icon on narrow screens: the thread's header has no room for the words there.
-          className="max-desktop-s:size-11 max-desktop-s:px-0"
+          disabled={!isOffered}
+          aria-hidden={!isOffered}
+          // Only the icon on narrow screens: the thread's header has no room for the words there. With
+          // large text the words take two lines.
+          className={cn(
+            'min-w-0 max-w-full shrink max-desktop-s:size-11 max-desktop-s:px-0 desktop-s:h-auto desktop-s:min-h-9 desktop-s:py-1 desktop-s:whitespace-normal',
+            !isOffered && 'invisible',
+          )}
           onClick={() => {
             readmitDrafts(key);
             setIsOpen(true);

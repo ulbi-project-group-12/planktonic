@@ -7,7 +7,7 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'r
 import { useForm, useWatch, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
-import { type FormPress, isApiError, useApiErrorText } from '@/shared/api';
+import { type FormPress, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, ignoreHeldEnter } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
@@ -18,8 +18,12 @@ import {
   type DecisionFormValues,
   type DecisionValidationKey,
 } from '../model/form-schema';
-import { useOfferLostText } from '../model/lost-text';
+import { useLostText } from '../model/lost-text';
 import { isSameDecision, saveAttempts } from '../model/save-attempts';
+
+/** With large text a caption takes two lines on a narrow screen instead of leaving it. */
+const WRAPS =
+  'h-auto min-h-9 max-w-full shrink py-1 whitespace-normal desktop-s:h-auto desktop-s:min-h-10';
 
 interface SaveDecisionDialogProps {
   workspaceSlug: string;
@@ -32,8 +36,8 @@ interface SaveDecisionDialogProps {
   sourceMessage: { id: string; body: string };
   /** The decision refers to the whole thread of that message (UL-378). */
   isThread?: boolean;
-  /** The channel is private: the form says that the whole project will read the text. */
-  isPrivate?: boolean;
+  /** The project's name when the channel is private: the form says who will read the text. */
+  shownTo?: string | null;
   isShown: boolean;
   onClose: () => void;
 }
@@ -50,7 +54,7 @@ export function SaveDecisionDialog({
   projectKey,
   sourceMessage,
   isThread = false,
-  isPrivate = false,
+  shownTo = null,
   isShown,
   onClose,
 }: SaveDecisionDialogProps) {
@@ -81,22 +85,26 @@ export function SaveDecisionDialog({
   // Something other than these fields may be stored.
   const isEdited = unanswered.some((sent) => !isSameDecision({ title, body }, sent));
 
-  const noteClosed = useOfferLostText(attemptId, isShown, () => {
-    const { defaultValues } = formState;
-    const fields = getValues();
+  // What the person wrote, and not the message: they may not read its channel any more. Not by the
+  // form's defaults, which after a lost answer are the text that was sent.
+  const typedText = (fields: DecisionFormValues) => {
+    const draft = decisionDraftFromMessage(sourceMessage.body);
     return (['title', 'body'] as const)
-      .filter((name) => fields[name] !== defaultValues?.[name])
+      .filter((name) => fields[name].trim() !== draft[name].trim())
       .map((name) => fields[name].trim())
-      .filter((text) => text !== '');
-  });
+      .filter((text) => text !== '')
+      .join('\n\n');
+  };
+  const lostText = useLostText(attemptId, isShown, () => typedText(getValues()));
 
   const close = () => {
-    noteClosed();
+    lostText.noteClosed();
     saveAttempts.close(attemptId);
     reset(initialValues());
     onClose();
   };
 
+  const { noteClosed } = lostText;
   // Saved: the window that shows this save closes, also one opened after the save had been sent.
   const wasSubmittingRef = useRef(false);
   useEffect(() => {
@@ -159,6 +167,25 @@ export function SaveDecisionDialog({
       return;
     }
     if (outcome.isShown) return;
+    // The discussion cannot be opened again: the text is offered here, not "kept there".
+    const isRefused =
+      outcome.status === 'refused' &&
+      (hasApiStatus(outcome.error, 403) || hasApiStatus(outcome.error, 404));
+    if (lostText.isWindowTaken() || isRefused) {
+      lostText.offer(typedText(values), {
+        ...(outcome.status === 'refused'
+          ? {
+              palette: 'danger',
+              title: t('save.failed'),
+              description: reasonText(outcome.error),
+            }
+          : {
+              palette: 'warning',
+              title: t(outcome.status === 'lost' ? 'save.unclearTitle' : 'save.earlierSavedTitle'),
+            }),
+      });
+      return;
+    }
     switch (outcome.status) {
       case 'lost':
         toast({
@@ -189,9 +216,10 @@ export function SaveDecisionDialog({
     void handleSubmit((values) => send(press, values))(event);
   };
 
-  const bodyHint = isPrivate
-    ? `${t('form.bodyHint')} ${t('form.privateHint', { project: projectKey })}`
-    : t('form.bodyHint');
+  const bodyHint =
+    shownTo === null
+      ? t('form.bodyHint')
+      : `${t('form.bodyHint')} ${t('form.privateHint', { project: shownTo })}`;
 
   const reasonText = (error: unknown) =>
     isApiError(error) ? errorText(error) : tCommon('errors.network');
@@ -288,12 +316,12 @@ export function SaveDecisionDialog({
             ) : null}
           </div>
         )}
-        <div ref={actionsRef} className="flex justify-end gap-3 pt-1">
-          <Button type="button" variant="secondary" onClick={close}>
+        <div ref={actionsRef} className="flex flex-wrap justify-end gap-3 pt-1">
+          <Button type="button" variant="secondary" className={WRAPS} onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
           {/* A closed window stays for its animation: a press in it must not save another decision. */}
-          <Button type="submit" loading={submitting} disabled={!isShown}>
+          <Button type="submit" className={WRAPS} loading={submitting} disabled={!isShown}>
             {t('save.submit')}
           </Button>
         </div>

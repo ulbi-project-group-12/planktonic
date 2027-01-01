@@ -13,6 +13,7 @@ import {
   DIRECT_MESSAGES_CHANGED_EVENT,
 } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
+import { projectKeys } from '@/entities/project';
 import {
   type AppSocket,
   closeOutboxStorage,
@@ -4292,6 +4293,25 @@ describe('ChannelView', () => {
       expect(await screen.findByRole('dialog', { name: 'Task from message' })).toBeInTheDocument();
       expect(screen.getByLabelText(/^Title/)).toHaveValue('login fails on mobile');
       expect(screen.getByLabelText(/^Description/)).toHaveValue('login fails on mobile');
+    });
+
+    it('names the project that will read a decision from a private channel (UL-378)', async () => {
+      const channel = await postChannel({ name: 'decision-action', type: 'PRIVATE' });
+      await createOwnMessage(channel.id, 'we take PostgreSQL');
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+      const item = (await screen.findByText('we take PostgreSQL')).closest('article')!;
+      act(() => {
+        queryClient.setQueryData(projectKeys.list(SLUG), [
+          { id: 'p1', key: 'WEB', name: 'Website', description: '', canCreateChannel: true },
+        ]);
+      });
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Save as decision' }));
+
+      expect(await screen.findByLabelText(/^Context and reasons/)).toHaveAccessibleDescription(
+        /everyone in project Website will see this text/,
+      );
     });
 
     it('opens the editor with the original text and cancels without sending', async () => {

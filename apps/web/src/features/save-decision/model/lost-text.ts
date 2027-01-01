@@ -8,29 +8,35 @@ import { saveAttempts } from './save-attempts';
 /** Long enough for somebody who was not looking at the screen: the text is nowhere else. */
 const OFFER_MS = 10 * 60_000;
 
+interface Notice {
+  palette: 'warning' | 'danger';
+  title: string;
+  description?: string;
+}
+
 /**
  * The window can go without the person closing it: the thread or the channel is refused, and its text
- * may not stay on screen. What they typed is then offered to copy (`typed`: the changed fields). A
- * save under way keeps its text and tells of its outcome by itself.
+ * may not stay on screen. What they typed (`typed`) is then offered to copy. A save under way tells
+ * of its outcome by itself: `isWindowTaken` says to offer the text there.
  *
- * Call the returned function when the window closes as it should.
+ * Call `noteClosed` when the window closes as it should.
  */
-export function useOfferLostText(
-  attemptId: string,
-  isShown: boolean,
-  typed: () => string[],
-): () => void {
+export function useLostText(attemptId: string, isShown: boolean, typed: () => string) {
   const t = useTranslations('project.decisions.save.lost');
-  const isClosedRef = useRef(false);
+  const isClosedRef = useRef(!isShown);
+  const isMountedRef = useRef(false);
   useEffect(() => {
     if (isShown) isClosedRef.current = false;
   }, [isShown]);
 
-  /** The notice goes with the session, as the text would. */
-  const offer = (text: string, title: string, stamp: string) => {
+  /** Without a text it only tells. The notice goes with the session, as the text would. */
+  const offer = (text: string, notice: Notice, stamp = getSessionStamp()) => {
+    if (text === '') {
+      toast(notice);
+      return;
+    }
     const id = toast({
-      palette: 'warning',
-      title,
+      ...notice,
       // One Escape too many, meant for the window that has just gone, must not take the text.
       keepOnEscape: true,
       duration: OFFER_MS,
@@ -45,7 +51,7 @@ export function useOfferLostText(
             if (stamp !== getSessionStamp()) return;
             if (isCopied) toast({ palette: 'success', title: t('copied') });
             // The button has closed its notice, and the text is nowhere else.
-            else offer(text, t('copyFailed'), stamp);
+            else offer(text, { palette: 'warning', title: t('copyFailed') }, stamp);
           });
         },
       },
@@ -55,24 +61,32 @@ export function useOfferLostText(
     });
   };
 
+  const isWindowTaken = () => !isMountedRef.current && !isClosedRef.current;
+
   const leave = (stamp: string) => {
-    if (isClosedRef.current || stamp !== getSessionStamp()) return;
-    if (saveAttempts.get(attemptId)?.sending) return;
-    const text = typed().join('\n\n');
-    if (text !== '') offer(text, t('title'), stamp);
+    if (isClosedRef.current || saveAttempts.get(attemptId)?.sending) return;
+    const text = typed();
+    // Not at once: React's strict mode takes the window away and puts it back.
+    queueMicrotask(() => {
+      if (isMountedRef.current || text === '' || stamp !== getSessionStamp()) return;
+      offer(text, { palette: 'warning', title: t('title') }, stamp);
+    });
   };
   const leaveRef = useRef(leave);
   useEffect(() => {
     leaveRef.current = leave;
   });
   useEffect(() => {
+    isMountedRef.current = true;
     const stamp = getSessionStamp();
     return () => {
+      isMountedRef.current = false;
       leaveRef.current(stamp);
     };
   }, []);
 
-  return useCallback(() => {
+  const noteClosed = useCallback(() => {
     isClosedRef.current = true;
   }, []);
+  return { offer, isWindowTaken, noteClosed };
 }

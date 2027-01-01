@@ -3,6 +3,7 @@
 import { Landmark } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import { cn } from '@/shared/lib';
 import { Button, Tooltip } from '@/shared/ui';
 import { SaveDecisionDialog } from './save-decision-dialog';
 
@@ -11,12 +12,15 @@ interface SaveThreadDecisionProps {
   projectKey: string;
   /** The first message of the thread; its text prefills the form. */
   root: { id: string; body: string } | undefined;
-  isPrivate: boolean;
+  /** The project's name when the channel is private: who will see the decision. */
+  shownTo: string | null;
   /**
    * Whether the button is there. An open window stays when this changes, with what the person has
    * typed in it, as long as the thread can be read.
    */
   isOffered: boolean;
+  /** Keeps the button's room while it is not offered, so that nothing moves when it comes. */
+  isPlaceKept: boolean;
   /** The api refuses the thread: the window goes at once, and does not come back with the thread. */
   isRefused: boolean;
   /**
@@ -30,6 +34,7 @@ interface SaveThreadDecisionProps {
 export function SaveThreadDecision({
   root,
   isOffered,
+  isPlaceKept,
   isRefused,
   onClosed,
   ...target
@@ -53,7 +58,7 @@ export function SaveThreadDecision({
 
   return (
     <>
-      {isOffered && root ? (
+      {isOffered || isPlaceKept ? (
         <Tooltip content={t('save.action')} side="bottom">
           <Button
             type="button"
@@ -61,9 +66,11 @@ export function SaveThreadDecision({
             size="icon"
             aria-haspopup="dialog"
             aria-label={t('save.action')}
-            className="max-desktop-s:size-11"
+            disabled={!isOffered}
+            aria-hidden={!isOffered}
+            className={cn('max-desktop-s:size-11', !isOffered && 'invisible')}
             onClick={() => {
-              setSource({ id: root.id, body: root.body });
+              if (root) setSource({ id: root.id, body: root.body });
             }}
           >
             <Landmark className="size-4" aria-hidden />
