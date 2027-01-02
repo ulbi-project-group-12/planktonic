@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { ScheduledMessageQueue } from './scheduled-message-queue.js';
 import { ScheduledMessageSender } from './scheduled-message-sender.js';
 import {
@@ -59,6 +60,7 @@ export class ScheduledMessagesService {
     private readonly queue: ScheduledMessageQueue,
     private readonly sender: ScheduledMessageSender,
     private readonly access: AccessService,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /**
@@ -83,6 +85,9 @@ export class ScheduledMessagesService {
     const stored = await this.repository.findByKey(authorId, input.clientMsgId);
     if (stored !== null) return this.retried(stored, channelId);
     const sendAt = this.validSendAt(input.sendAt, now);
+    // Only a new one counts (UL-920): a retry of a stored one is answered above, and a request
+    // refused for its time costs nothing (the web asks about a lost answer that way, UL-1039).
+    await this.limits.enforce('schedule', authorId);
     const { row, created } = await this.repository.create({
       channelId,
       authorId,

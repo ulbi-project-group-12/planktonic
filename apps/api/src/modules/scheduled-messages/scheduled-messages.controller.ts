@@ -12,8 +12,10 @@ import {
   ScheduledMessageResponse,
   UpdateScheduledMessageBody,
   ValidationErrorResponse,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -27,6 +29,7 @@ export class ScheduledMessagesController {
 
   /** `201` with the stored scheduled message, both for a new one and for a retry. */
   @Post('channels/:channelId/scheduled-messages')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @HttpCode(201)
   @ApiZodResponse(201, 'The stored scheduled message, new or retried', ScheduledMessageResponse)
   @ApiZodResponse(
@@ -59,6 +62,8 @@ export class ScheduledMessagesController {
 
   /** New text and/or time. Moving a failed one queues it again. */
   @Patch('scheduled-messages/:scheduledMessageId')
+  @RateLimit('schedule')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, 'The changed scheduled message', ScheduledMessageResponse)
   @ApiZodResponse(
     400,

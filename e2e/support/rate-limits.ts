@@ -23,6 +23,16 @@ export function resetMessageSendQuota(): Promise<void> {
 }
 
 /**
+ * Resets every user's limit on new workspaces (UL-920: 3 per hour) and on new channels, groups and
+ * projects (20 per 10 minutes). The suite creates them as the seeded owner far faster than a person
+ * does; call it before a helper creates one.
+ */
+export async function resetCreateQuota(): Promise<void> {
+  await deleteCounters('ratelimit:user:workspace.create:*');
+  await deleteCounters('ratelimit:user:create:*');
+}
+
+/**
  * Resets the password-reset quota (letters per address and per client, confirm attempts per
  * client). Every e2e request comes from the loopback address, so one run shares one quota: a
  * suite that resets several passwords would otherwise hit the per-client letter limit and wait

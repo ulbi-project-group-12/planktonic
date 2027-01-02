@@ -7,8 +7,10 @@ import {
   HttpErrorResponse,
   PinResponse,
   ValidationErrorResponse,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -33,6 +35,8 @@ export class PinsController {
 
   /** Idempotent: pinning a pinned message returns the existing pin. */
   @Put(':messageId')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, 'The pin, new or existing', PinResponse)
   @ApiZodResponse(400, 'The channel id or message id failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Pinning in this channel is forbidden', HttpErrorResponse)
@@ -46,6 +50,8 @@ export class PinsController {
 
   /** Idempotent: unpinning a message that is not pinned also answers `204`. */
   @Delete(':messageId')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @HttpCode(204)
   @ApiNoContentResponse({ description: 'The message is not pinned (any more)' })
   @ApiZodResponse(400, 'The channel id or message id failed its contract', ValidationErrorResponse)

@@ -137,7 +137,8 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
         if (isApiError(error)) {
           if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
           // The api answered, so the connection is fine: do not send the user to check it.
-          setSubmitError(errorText({ code: 'server.internal' }));
+          // Over a frequency limit (UL-920) it is no server fault either: say to wait.
+          setSubmitError(errorText(hasApiStatus(error, 429) ? error : { code: 'server.internal' }));
           return;
         }
         setSubmitError(tCommon('errors.network'));

@@ -6,6 +6,7 @@ import {
   test,
 } from '@playwright/test';
 import { newClientMsgId } from '../support/client-msg-id.js';
+import { resetCreateQuota } from '../support/rate-limits.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
 
 /**
@@ -66,6 +67,7 @@ async function signIn(baseURL: string, user: { email: string; password: string }
 }
 
 async function createPrivateChannel(owner: Client): Promise<string> {
+  await resetCreateQuota();
   const response = await owner.post(
     `/api/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/channels`,
     { type: 'PRIVATE', name: `files-${randomUUID().slice(0, 8)}`, description: '' },

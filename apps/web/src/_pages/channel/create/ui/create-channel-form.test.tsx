@@ -253,6 +253,30 @@ describe('CreateChannelForm', () => {
     ).toBeInTheDocument();
   });
 
+  it('says to wait, not that the server failed, over the frequency limit (UL-920)', async () => {
+    server.use(
+      http.post(createUrl, () =>
+        HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'request.rate_limited',
+            message: 'Too many requests, retry later',
+            retryAfterMs: 1000,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
+
+    await user.type(nameField(), 'общий');
+    await user.click(submitButton());
+    expect(
+      await screen.findByText('Слишком много действий подряд. Попробуйте через несколько секунд.'),
+    ).toBeInTheDocument();
+  });
+
   it('does not navigate when the answer arrives after Отмена', async () => {
     let answered = false;
     let release!: () => void;
