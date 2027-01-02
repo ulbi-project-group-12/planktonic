@@ -492,7 +492,7 @@ describe('the stand-in author (UL-330)', () => {
 describe('who gets the message of a private repository (UL-330)', () => {
   /**
    * Publishes what the worker published the way it does: over Redis, to both replicas. Resolves
-   * when `recipients` have it and a stray event would have reached the others.
+   * when `recipients` have one more and a stray event would have reached the others.
    */
   async function relay(...recipients: EventRecorder<MessageNewEvent>[]) {
     const config = new ConfigService({ REDIS_URL: process.env.REDIS_URL });
@@ -501,6 +501,7 @@ describe('who gets the message of a private repository (UL-330)', () => {
       'test-worker-1',
       defaultRelayClientFactory,
     );
+    const before = recipients.map(({ events }) => events.length);
     try {
       await expect.poll(() => publisher.ready, WAIT).toBe(true);
       for (const { scope, event, payload } of announced()) {
@@ -510,7 +511,7 @@ describe('who gets the message of a private repository (UL-330)', () => {
           payload as MessageNewEvent & MessageUpdatedEvent,
         );
       }
-      await Promise.all(recipients.map((recipient) => recipient.waitForCount(1)));
+      await Promise.all(recipients.map((recipient, i) => recipient.waitForCount(before[i]! + 1)));
       await new Promise((resolve) => setTimeout(resolve, 500));
     } finally {
       await publisher.onApplicationShutdown();
@@ -597,7 +598,6 @@ describe('who gets the message of a private repository (UL-330)', () => {
       announced().length = 0;
       await review('approved', { at: 3, user: REVIEWER });
       await relay(reader);
-      await reader.waitForCount(2);
       expect(reader.events).toEqual([first, announced()[0]!.payload]);
       expect(reader.events[1]!.message.pullRequest).toMatchObject({
         ciState: 'FAILURE',
