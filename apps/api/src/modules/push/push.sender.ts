@@ -7,6 +7,8 @@ export interface PushReport {
   sent: number;
   failed: number;
   removed: number;
+  /** The users of whom at least one device accepted it. */
+  reached: string[];
 }
 
 /**
@@ -28,7 +30,7 @@ export class PushSender implements OnApplicationShutdown {
   }
 
   async sendToUsers(userIds: string[], payload: PushPayload): Promise<PushReport> {
-    const report: PushReport = { sent: 0, failed: 0, removed: 0 };
+    const report: PushReport = { sent: 0, failed: 0, removed: 0, reached: [] };
     if (!this.enabled || userIds.length === 0) return report;
     const devices = await this.repository.findDeliverableDevices(userIds, new Date());
     const outcomes = await Promise.all(
@@ -38,13 +40,17 @@ export class PushSender implements OnApplicationShutdown {
       }),
     );
     const dead: DeliverableDevice[] = [];
+    const reached = new Set<string>();
     for (const entry of outcomes) {
       if (!entry) continue;
       const [device, outcome] = entry;
-      if (outcome === 'sent') report.sent += 1;
-      else if (outcome === 'dead') dead.push(device);
+      if (outcome === 'sent') {
+        report.sent += 1;
+        reached.add(device.userId);
+      } else if (outcome === 'dead') dead.push(device);
       else report.failed += 1;
     }
+    report.reached = [...reached];
     report.removed = await this.repository.deleteDead(dead);
     if (report.removed > 0) {
       this.logger.log(`Removed ${String(report.removed)} dead push token(s)`);

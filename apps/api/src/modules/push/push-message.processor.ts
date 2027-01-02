@@ -1,13 +1,17 @@
 import { Processor } from '@nestjs/bullmq';
-import { Inject } from '@nestjs/common';
+import { DEFAULT_NOTIFICATION_LEVEL } from '@app/contracts';
 import type { Job } from 'bullmq';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
+import { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
+import { PushMarks } from './push-marks.js';
 import { PUSH_BODY_MAX_LENGTH, type PushPayload, truncate } from './push-provider.js';
-import { PUSH_SUPPRESSION, type PushSuppression } from './push-suppression.js';
-import type { PushMessageJob } from './push.producer.js';
+import { PUSH_ONLINE_DELAY_MS, type PushMessageJob, PushProducer } from './push.producer.js';
 import { type PushMessage, PushRepository } from './push.repository.js';
 import { type PushReport, PushSender } from './push.sender.js';
+import { type PushSkipReason, shouldPush } from './should-push.js';
 
 /** What the phone shows for a message: who wrote, where, and the start of the text. */
 export function messagePayload(message: PushMessage): PushPayload {
@@ -28,43 +32,79 @@ export function messagePayload(message: PushMessage): PushPayload {
   };
 }
 
-/**
- * Worker side of the push queue (UL-497): a new message in a direct conversation (DM or group)
- * goes to every other member's devices. Mentions in channels join once mentions exist (UL-234).
- * Recipients who already read the message or have the channel open are dropped through
- * PUSH_SUPPRESSION.
- *
- * One attempt per job: a retry would push again to the devices that already got it.
- */
 /** A push older than this is news nobody wants: after a worker outage the backlog is dropped. */
 export const PUSH_MAX_AGE_MS = 10 * 60 * 1000;
 
-@Processor(QUEUES.pushMessage, { concurrency: 10 })
+/**
+ * Worker side of the push queue (UL-497): a new message in a direct conversation (DM or group)
+ * goes to the devices of every other member whom `shouldPush` lets through (UL-724). Somebody who
+ * is online gets a job of their own instead, `PUSH_ONLINE_DELAY_MS` later. It asks everything again,
+ * so a message read meanwhile is not pushed: that is why nothing has to remove the job on a read.
+ * Messages in channels push nobody: a mention there is a notification of its own.
+ *
+ * A job runs once. It has one attempt, and with `maxStalledCount: 0` BullMQ fails a job whose worker
+ * was lost instead of running it again: either would push again to the devices that already got it.
+ */
+@Processor(QUEUES.pushMessage, { concurrency: 10, maxStalledCount: 0 })
 export class PushMessageProcessor extends QueueProcessor {
   constructor(
     private readonly repository: PushRepository,
+    private readonly levels: NotificationLevelRepository,
+    private readonly presence: PresenceConnection,
+    private readonly producer: PushProducer,
     private readonly sender: PushSender,
-    @Inject(PUSH_SUPPRESSION) private readonly suppression: PushSuppression,
+    private readonly marks: PushMarks,
+    private readonly metrics: MetricsService,
   ) {
     super();
   }
 
   async process(job: Job<PushMessageJob>): Promise<PushReport | null> {
     if (!this.sender.enabled) return null;
-    const message = await this.repository.findMessage(job.data.messageId);
+    const { messageId, userId: lateFor } = job.data;
+    const message = await this.repository.findMessage(messageId);
     if (!message || message.channel.archived) return null;
-    if (Date.now() - message.createdAt.getTime() > PUSH_MAX_AGE_MS) return null;
-    const recipients = await this.recipients(message);
+    // The wait for somebody online is ours, not lateness.
+    const maxAge = PUSH_MAX_AGE_MS + (lateFor === undefined ? 0 : PUSH_ONLINE_DELAY_MS);
+    if (Date.now() - message.createdAt.getTime() > maxAge) return null;
+    const recipients = lateFor === undefined ? await this.recipients(message) : [lateFor];
     if (recipients.length === 0) return null;
-    const suppressed = await this.suppression.suppressed(
-      message.channelId,
-      message.seq,
-      recipients,
+
+    // Before the facts: a slow Redis must not make them old.
+    const online = lateFor === undefined ? await this.online(recipients) : new Set<string>();
+    const [facts, levels] = await Promise.all([
+      this.repository.findFacts(message, recipients),
+      this.levels.findMany(recipients, message.channelId),
+    ]);
+    const now = new Date();
+    const sendNow: string[] = [];
+    const sendLater: string[] = [];
+    for (const userId of recipients) {
+      const known = facts.get(userId);
+      const level = levels.get(userId) ?? DEFAULT_NOTIFICATION_LEVEL;
+      const decision = shouldPush(known ? { ...known, level } : null, now);
+      if (!decision.send) {
+        this.count(message, userId, 'skip', decision.reason);
+      } else if (online.has(userId)) {
+        sendLater.push(userId);
+        this.count(message, userId, 'delay', 'online');
+      } else {
+        sendNow.push(userId);
+        this.count(message, userId, 'send', lateFor === undefined ? 'offline' : 'still_unread');
+      }
+    }
+
+    // Side by side: neither a slow push service nor a failed send costs the others their job.
+    const queued = Promise.all(
+      sendLater.map((userId) => this.producer.recipientOnline(message.id, userId)),
     );
-    return this.sender.sendToUsers(
-      recipients.filter((userId) => !suppressed.has(userId)),
-      messagePayload(message),
-    );
+    try {
+      const report = await this.sender.sendToUsers(sendNow, messagePayload(message));
+      await this.marks.pushed(report.reached, message.channelId, new Date());
+      return report;
+    } finally {
+      await queued;
+    }
   }
 
   private recipients(message: PushMessage): Promise<string[]> {
@@ -76,5 +116,27 @@ export class PushMessageProcessor extends QueueProcessor {
       );
     }
     return Promise.resolve([]);
+  }
+
+  /** Who of them is online. Unknown counts as offline: a push at once is better than none. */
+  private async online(userIds: string[]): Promise<Set<string>> {
+    try {
+      return new Set(await this.presence.run((store) => store.online(userIds)));
+    } catch (error) {
+      this.logger.warn(
+        `Presence unknown, pushing at once: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+      return new Set();
+    }
+  }
+
+  private count(
+    message: PushMessage,
+    userId: string,
+    decision: 'send' | 'delay' | 'skip',
+    reason: PushSkipReason | 'offline' | 'online' | 'still_unread',
+  ): void {
+    this.metrics.pushDecisions.inc({ decision, reason });
+    this.logger.debug(`Push of message ${message.id} to user ${userId}: ${decision} (${reason})`);
   }
 }

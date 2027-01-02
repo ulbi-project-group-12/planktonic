@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { ChannelType, PushPlatform } from '../../generated/prisma/client.js';
+import type { ChannelType, Prisma, PushPlatform } from '../../generated/prisma/client.js';
+import { toWorkHours } from '../notifications/work-hours.service.js';
+import type { PushFacts } from './should-push.js';
 
 export interface DeliverableDevice {
   id: string;
@@ -18,6 +20,19 @@ export interface PushMessage {
   bodyText: string;
   createdAt: Date;
   channel: { type: ChannelType; name: string | null; workspaceId: string; archived: boolean };
+}
+
+/**
+ * Members of a channel who may still read it: an active account that is still a member of the
+ * workspace. Leaving a workspace keeps the DM and group rows (only private channel memberships are
+ * removed), so the workspace check is what stops a removed member's pushes, as it stops their HTTP
+ * and socket reads (AccessRepository).
+ */
+function readers(channelId: string, workspaceId: string) {
+  return {
+    channelId,
+    user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+  } satisfies Prisma.ChannelMemberWhereInput;
 }
 
 @Injectable()
@@ -60,26 +75,58 @@ export class PushRepository {
     };
   }
 
-  /**
-   * Members of the channel other than `exceptUserId` who may still read it: an active account
-   * that is still a member of the workspace. Leaving a workspace keeps the DM and group rows
-   * (only private channel memberships are removed), so the workspace check is what stops a
-   * removed member's pushes, as it stops their HTTP and socket reads (AccessRepository).
-   */
+  /** The members of the channel other than `exceptUserId` who may still read it. */
   async findChannelRecipients(
     channelId: string,
     workspaceId: string,
     exceptUserId: string,
   ): Promise<string[]> {
     const rows = await this.prisma.channelMember.findMany({
-      where: {
-        channelId,
-        userId: { not: exceptUserId },
-        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
-      },
+      where: { ...readers(channelId, workspaceId), userId: { not: exceptUserId } },
       select: { userId: true },
     });
     return rows.map((row) => row.userId);
+  }
+
+  /**
+   * What `shouldPush` decides on for each of these people, as it is now (UL-724): their quiet time,
+   * read pointer and mention, all but the level. Who can no longer read the channel is not in the map.
+   */
+  async findFacts(
+    message: PushMessage,
+    userIds: string[],
+  ): Promise<Map<string, Omit<PushFacts, 'level'>>> {
+    const { id: messageId, channelId, seq, authorId, channel } = message;
+    const rows = await this.prisma.channelMember.findMany({
+      where: { ...readers(channelId, channel.workspaceId), userId: { in: userIds } },
+      select: {
+        userId: true,
+        channel: { select: { archivedAt: true } },
+        user: {
+          select: {
+            dndUntil: true,
+            tz: true,
+            workHours: true,
+            channelReadStates: { where: { channelId }, select: { lastReadSeq: true } },
+            mentions: { where: { messageId }, select: { id: true } },
+          },
+        },
+      },
+    });
+    return new Map(
+      rows.map(({ userId, channel: { archivedAt }, user }) => [
+        userId,
+        {
+          isAuthor: userId === authorId,
+          archived: archivedAt !== null,
+          mentioned: user.mentions.length > 0,
+          read: (user.channelReadStates[0]?.lastReadSeq ?? 0n) >= seq,
+          dndUntil: user.dndUntil,
+          tz: user.tz,
+          workHours: toWorkHours(user.workHours),
+        },
+      ]),
+    );
   }
 
   /**

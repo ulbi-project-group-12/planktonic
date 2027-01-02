@@ -49,6 +49,7 @@ describe('PushSender', () => {
       sent: 2,
       failed: 1,
       removed: 1,
+      reached: ['u1', 'u2'],
     });
     expect(repository.findDeliverableDevices).toHaveBeenCalledWith(['u1', 'u2'], expect.any(Date));
     expect(repository.deleteDead).toHaveBeenCalledExactlyOnceWith([ios('d2', 'dead')]);
@@ -63,8 +64,19 @@ describe('PushSender', () => {
       sent: 1,
       failed: 0,
       removed: 0,
+      reached: ['u1'],
     });
     expect(repository.deleteDead).toHaveBeenCalledWith([]);
+  });
+
+  it('reaches only the users of whom a device accepted it', async () => {
+    const { sender } = setup([ios('d1', 'flaky'), android('d2', 'ok'), android('d3', 'dead')], {
+      IOS: provider('IOS', { flaky: 'failed' }),
+      ANDROID: provider('ANDROID', { dead: 'dead' }),
+    });
+
+    const { reached } = await sender.sendToUsers(['u1', 'u2'], payload);
+    expect(reached).toEqual(['u2']);
   });
 
   it('does nothing at all without any keys', async () => {
@@ -75,6 +87,7 @@ describe('PushSender', () => {
       sent: 0,
       failed: 0,
       removed: 0,
+      reached: [],
     });
     expect(repository.findDeliverableDevices).not.toHaveBeenCalled();
   });
