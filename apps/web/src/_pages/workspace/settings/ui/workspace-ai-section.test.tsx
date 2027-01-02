@@ -904,6 +904,8 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(await screen.findByText(/address changed since you typed the key/)).toBeVisible();
     expect(keyField()).toHaveValue('');
     expect(save()).toBeDisabled();
+    // Save has nothing to do now: the focus goes on to the next button, not to the page.
+    expect(check()).toHaveFocus();
     expect(state.saves).toHaveLength(0);
     // Typed again under the new address, it belongs to the settings read now.
     await user.type(keyField(), TYPED_KEY);
@@ -980,6 +982,29 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(screen.getByText(/Reading the settings/)).toBeVisible();
     held.answer();
     expect(await screen.findByText(/They were read again/)).toBeVisible();
+  });
+
+  it('says nothing of an older conflict once the settings are disconnected', async () => {
+    const state = serve({ own: aiProviderMock() });
+    held409(state);
+    const { user } = show();
+    await shown();
+    await user.click(enable());
+    state.own = aiProviderMock({ version: NEXT_VERSION });
+    const held = holdAnswer(() => HttpResponse.json(aiSettingsMock(state.own)));
+    server.use(http.get(SETTINGS_URL, held.handler));
+    await user.click(save());
+    await held.asked;
+    await user.click(disconnect());
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    held.answer();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(/Not saved|changed meanwhile/)).not.toBeInTheDocument();
   });
 
   it('keeps the label, and so the width, of Save while it saves', async () => {

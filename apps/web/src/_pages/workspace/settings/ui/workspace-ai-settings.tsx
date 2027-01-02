@@ -264,6 +264,8 @@ export function WorkspaceAiSettings({
     // A read has changed the address under the key: it is not sent where the person did not see.
     if (typedKey !== '' && keyAddressRef.current !== values.baseUrl) {
       clearKey();
+      // Save is disabled now unless something else was edited.
+      focusBackRef.current = 'save';
       setNotice({ palette: 'warning', title: t('keyCleared') });
       return;
     }
