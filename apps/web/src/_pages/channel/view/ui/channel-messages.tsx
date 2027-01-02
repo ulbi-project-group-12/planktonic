@@ -1783,8 +1783,8 @@ export function ChannelMessages({
 
   // The dialogs live outside the feed branches: a transient load or access error swaps the feed
   // for its error screen, and a dialog rendered inside the feed would unmount with it — the
-  // task draft would lose the user's edits when the retry succeeds. When access is gone for
-  // good, the submit itself answers 403 and the dialog explains that.
+  // task draft would lose the user's edits when the retry succeeds. When access is gone, a dialog
+  // shows only what the person has typed and waits, as on a hidden feed (UL-1128).
   const dialogs = (
     <>
       <MessageDeleteDialog
@@ -1945,7 +1945,7 @@ export function ChannelMessages({
         </div>
       ) : null}
       {/* They stay, with what was typed there; what they quote goes with the feed. */}
-      <Conceal isConcealed={isHidden} className="contents">
+      <Conceal isConcealed={isHidden || accessDenied} className="contents">
         {dialogs}
       </Conceal>
     </MentionsProvider>

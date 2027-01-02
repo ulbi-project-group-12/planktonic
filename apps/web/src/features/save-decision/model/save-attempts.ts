@@ -8,7 +8,11 @@ interface DecisionContent extends DecisionFormValues {
    * what differs from this was typed by the person.
    */
   prefill: DecisionFormValues;
+  /** The fields the person has changed: they stay in view when the page is hidden (UL-1128). */
+  typed: TypedFields;
 }
+
+export type TypedFields = Partial<Record<keyof DecisionFormValues, true>>;
 
 /** The decisions being saved, by source: the id of the message, `thread:` before it for its thread. */
 export const saveAttempts = createAttemptStore<DecisionContent>(

@@ -14,6 +14,11 @@ function isUnderWay({ state }: Query): boolean {
   return request !== undefined && !isAiTerminalStatus(request.status);
 }
 
+/** A request whose answer is cached: text written from messages the person may no longer see. */
+export function isAiAnswer(query: Query): boolean {
+  return isAiRequest(query) && Boolean((query.state.data as AiRequest | undefined)?.result);
+}
+
 /** The api asks to wait: the next poll of the page reads, once the wait is over. */
 function mustWait({ state }: Query): boolean {
   return state.fetchStatus === 'idle' && hasApiStatus(state.error, 429);

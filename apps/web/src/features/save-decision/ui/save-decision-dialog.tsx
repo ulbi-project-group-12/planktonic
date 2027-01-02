@@ -16,7 +16,17 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, ignoreHeldEnter } from '@/shared/lib';
-import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Conceal,
+  Field,
+  Input,
+  Modal,
+  Textarea,
+  useIsConcealed,
+  WaitingNote,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { decisionDraftFromMessage } from '../model/draft';
 import {
@@ -25,7 +35,7 @@ import {
   type DecisionValidationKey,
 } from '../model/form-schema';
 import { useLostText } from '../model/lost-text';
-import { isSameDecision, saveAttempts } from '../model/save-attempts';
+import { isSameDecision, saveAttempts, type TypedFields } from '../model/save-attempts';
 
 /** With large text a caption takes two lines on a narrow screen instead of leaving it. */
 const WRAPS =
@@ -71,6 +81,9 @@ function typedText(fields: DecisionFormValues, prefill: DecisionFormValues): str
  *
  * Saving again after a lost answer makes no second decision (UL-1037): `saveAttempts` keeps the key
  * of the save, and the text that went with it, until it is known what was stored.
+ *
+ * Over a concealed page (UL-1128) the text taken from the message is hidden too, and the save waits.
+ * What the person has changed stays in view.
  */
 export function SaveDecisionDialog({
   workspaceSlug,
@@ -103,6 +116,15 @@ export function SaveDecisionDialog({
   const initialPrefill = () =>
     saveAttempts.get(attemptId)?.content.prefill ?? decisionDraftFromMessage(sourceMessage.body);
   const prefillRef = useRef(initialPrefill());
+  const isWaiting = useIsConcealed();
+  // Not by comparing the texts: a field that was cleared, or typed back, is the person's too.
+  const initialTyped = (): TypedFields => saveAttempts.get(attemptId)?.content.typed ?? {};
+  const [typed, setTyped] = useState(initialTyped);
+  const noteTyped = (name: keyof DecisionFormValues) => ({
+    onChange: () => {
+      setTyped((current) => (current[name] ? current : { ...current, [name]: true }));
+    },
+  });
   const { register, handleSubmit, reset, control, getValues, formState } =
     useForm<DecisionFormValues>({
       resolver: zodResolver(decisionFormSchema),
@@ -124,6 +146,7 @@ export function SaveDecisionDialog({
     saveAttempts.close(attemptId);
     reset(initialValues());
     prefillRef.current = initialPrefill();
+    setTyped(initialTyped());
     onClose();
   };
 
@@ -142,6 +165,7 @@ export function SaveDecisionDialog({
     const draft = decisionDraftFromMessage(sourceMessage.body);
     reset(draft);
     prefillRef.current = draft;
+    setTyped({});
     if (isShown) onClose();
   }, [
     attempt,
@@ -179,18 +203,21 @@ export function SaveDecisionDialog({
     // Not the rectangle: the opening animation scales it.
     setFormHeight((height) => height ?? formRef.current?.offsetHeight);
     const prefill = prefillRef.current;
-    const outcome = await saveAttempts.run(press, { ...values, prefill }, (clientRequestId) =>
-      saveDecision.mutateAsync({
-        slug: workspaceSlug,
-        key: projectKey,
-        data: {
-          ...values,
-          ...(isThread
-            ? { sourceThreadRootId: sourceMessage.id }
-            : { sourceMessageId: sourceMessage.id }),
-          clientRequestId,
-        },
-      }),
+    const outcome = await saveAttempts.run(
+      press,
+      { ...values, prefill, typed },
+      (clientRequestId) =>
+        saveDecision.mutateAsync({
+          slug: workspaceSlug,
+          key: projectKey,
+          data: {
+            ...values,
+            ...(isThread
+              ? { sourceThreadRootId: sourceMessage.id }
+              : { sourceMessageId: sourceMessage.id }),
+            clientRequestId,
+          },
+        }),
     );
     if (outcome === null) return;
     if (outcome.status === 'created') {
@@ -251,6 +278,10 @@ export function SaveDecisionDialog({
   };
 
   const onSubmit = (event: SyntheticEvent) => {
+    if (isWaiting) {
+      event.preventDefault();
+      return;
+    }
     // Now: after the validation the window may be another one.
     const press = saveAttempts.press(attemptId);
     void handleSubmit((values) => send(press, values))(event);
@@ -303,22 +334,33 @@ export function SaveDecisionDialog({
       >
         {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
         <div className="-m-1 flex min-h-28 flex-auto shrink-[9999] flex-col gap-5 overflow-y-auto p-1">
-          <Field label={t('form.title')} error={fieldError(errors.title)}>
-            <Input
-              placeholder={t('form.titlePlaceholder')}
-              autoFocus
-              readOnly={submitting}
-              {...register('title')}
-            />
-          </Field>
-          <Field label={t('form.body')} hint={bodyHint} error={fieldError(errors.body)}>
-            <Textarea
-              placeholder={t('form.bodyPlaceholder')}
-              rows={6}
-              readOnly={submitting}
-              {...register('body')}
-            />
-          </Field>
+          <Conceal isConcealed={isWaiting && !typed.title}>
+            <Field
+              label={<span className="visible">{t('form.title')}</span>}
+              error={fieldError(errors.title)}
+            >
+              <Input
+                placeholder={t('form.titlePlaceholder')}
+                autoFocus
+                readOnly={submitting}
+                {...register('title', noteTyped('title'))}
+              />
+            </Field>
+          </Conceal>
+          <Conceal isConcealed={isWaiting && !typed.body}>
+            <Field
+              label={<span className="visible">{t('form.body')}</span>}
+              hint={bodyHint}
+              error={fieldError(errors.body)}
+            >
+              <Textarea
+                placeholder={t('form.bodyPlaceholder')}
+                rows={6}
+                readOnly={submitting}
+                {...register('body', noteTyped('body'))}
+              />
+            </Field>
+          </Conceal>
         </div>
         {messageTitle === undefined ? null : (
           // The fields give way first. A message too long for the rest scrolls by itself, so that it
@@ -356,12 +398,18 @@ export function SaveDecisionDialog({
             ) : null}
           </div>
         )}
+        <WaitingNote isShown={isWaiting}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
         <div ref={actionsRef} className="flex flex-wrap justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" className={WRAPS} onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
           {/* A closed window stays for its animation: a press in it must not save another decision. */}
-          <Button type="submit" className={WRAPS} loading={submitting} disabled={!isShown}>
+          <Button
+            type="submit"
+            className={WRAPS}
+            loading={submitting}
+            disabled={!isShown || isWaiting}
+          >
             {t('save.submit')}
           </Button>
         </div>

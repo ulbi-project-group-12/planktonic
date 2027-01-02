@@ -15,6 +15,7 @@ import {
   startTestSession,
 } from '@/shared/lib/testing';
 import { toast } from '@/shared/ui/toast';
+import { Conceal } from '@/shared/ui';
 import { CreateTaskWindow } from './create-task-window';
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
@@ -578,4 +579,17 @@ describe('the window of a message', () => {
     await second.closed();
     expect(api.sent[1]?.clientRequestId).not.toBe(api.sent[0]?.clientRequestId);
   });
+});
+
+// Its text was taken from no message, so no page has to confirm it.
+it('works over a concealed page when it is no window of a message (UL-1128)', () => {
+  renderWithApi(
+    <Conceal isConcealed>
+      <Page isUnmounted={false} />
+    </Conceal>,
+    { locale: 'en' },
+  );
+  expect(screen.getByLabelText(/^Title/).closest('.invisible')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Create task' })).toBeEnabled();
+  expect(screen.queryByText(/once the page has loaded again/)).not.toBeInTheDocument();
 });

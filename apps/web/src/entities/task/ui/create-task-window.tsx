@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type ReactElement, type SyntheticEvent, useEffect, useRef } from 'react';
+import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { type FieldError, useForm, useWatch } from 'react-hook-form';
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -13,10 +13,26 @@ import {
 import { type FormPress, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, ignoreHeldEnter } from '@/shared/lib';
-import { Alert, Button, Field, Input, Modal, Spinner, Textarea } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Conceal,
+  Field,
+  Input,
+  Modal,
+  Spinner,
+  Textarea,
+  useIsConcealed,
+  WaitingNote,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useCreateTask } from '../api/tasks';
-import { createTaskAttempts, earlierTask, isSameNewTask } from '../model/create-attempts';
+import {
+  createTaskAttempts,
+  earlierTask,
+  isSameNewTask,
+  type TypedTaskFields,
+} from '../model/create-attempts';
 import {
   newTaskFormSchema,
   type NewTaskFormValues,
@@ -57,6 +73,9 @@ interface CreateTaskWindowProps {
  * key of the request, and the text that went with it, until it is known what was created. The
  * request outlives the window: closed, it goes on, and a toast or the next opening tells what came
  * of it.
+ *
+ * From a message of a concealed page (UL-1128) it hides what it took from there, and creating waits.
+ * What the person has changed stays in view.
  */
 export function CreateTaskWindow({
   workspaceSlug,
@@ -80,7 +99,21 @@ export function CreateTaskWindow({
   const submitting = attempt?.sending ?? false;
   const failure = attempt?.failure ?? null;
 
-  const initialValues = () => createTaskAttempts.get(attemptId)?.content ?? draft;
+  const initialValues = (): NewTaskFormValues => {
+    const kept = createTaskAttempts.get(attemptId)?.content;
+    return kept
+      ? { title: kept.title, description: kept.description, projectKey: kept.projectKey }
+      : draft;
+  };
+  const isConcealed = useIsConcealed();
+  const isWaiting = isConcealed && sourceMessageId !== undefined;
+  // Not by comparing the texts: a field that was cleared, or typed back, is the person's too.
+  const initialTyped = (): TypedTaskFields =>
+    createTaskAttempts.get(attemptId)?.content.typed ?? {};
+  const [typed, setTyped] = useState(initialTyped);
+  const noteTyped = (name: keyof NewTaskFormValues) => {
+    setTyped((current) => (current[name] ? current : { ...current, [name]: true }));
+  };
   const {
     register,
     handleSubmit,
@@ -106,6 +139,7 @@ export function CreateTaskWindow({
   const close = () => {
     createTaskAttempts.close(attemptId);
     reset(initialValues());
+    setTyped(initialTyped());
     onClose();
   };
 
@@ -116,6 +150,7 @@ export function CreateTaskWindow({
     wasSubmittingRef.current = submitting;
     if (!isCreated) return;
     reset(draft);
+    setTyped({});
     if (isShown) onClose();
   }, [attempt, submitting, isShown, onClose, reset, draft]);
 
@@ -137,7 +172,7 @@ export function CreateTaskWindow({
 
   const fieldsRef = useRef<HTMLDivElement>(null);
   const send = async (press: FormPress | null, values: NewTaskFormValues) => {
-    const outcome = await createTaskAttempts.run(press, values, (clientRequestId) =>
+    const outcome = await createTaskAttempts.run(press, { ...values, typed }, (clientRequestId) =>
       createTask.mutateAsync({
         slug: workspaceSlug,
         key: values.projectKey,
@@ -191,6 +226,10 @@ export function CreateTaskWindow({
   };
 
   const onSubmit = (event: SyntheticEvent) => {
+    if (isWaiting) {
+      event.preventDefault();
+      return;
+    }
     // Now: after the validation the window may be another one.
     const press = createTaskAttempts.press(attemptId);
     void handleSubmit(
@@ -239,7 +278,7 @@ export function CreateTaskWindow({
         onSubmit={onSubmit}
         onKeyDown={ignoreHeldEnter}
         noValidate
-        className={cn('flex flex-col gap-5', projectSelect ? 'h-[27rem]' : 'h-[22rem]')}
+        className={cn('flex flex-col gap-5', projectSelect ? 'h-[29rem]' : 'h-[22rem]')}
       >
         {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
         <div
@@ -249,33 +288,57 @@ export function CreateTaskWindow({
           {projectSelect ? (
             <>
               {projectSelect.notice}
-              <Field label={t('fromMessage.project')} error={fieldError(errors.projectKey)}>
-                {projectSelect.render({
-                  value: projectKey,
-                  onChange: (value) => {
-                    setValue('projectKey', value, { shouldValidate: true });
-                  },
-                  isDisabled: submitting,
-                })}
-              </Field>
+              <Conceal isConcealed={isWaiting && !typed.projectKey}>
+                <Field
+                  label={<span className="visible">{t('fromMessage.project')}</span>}
+                  error={fieldError(errors.projectKey)}
+                >
+                  {projectSelect.render({
+                    value: projectKey,
+                    onChange: (value) => {
+                      noteTyped('projectKey');
+                      setValue('projectKey', value, { shouldValidate: true });
+                    },
+                    isDisabled: submitting,
+                  })}
+                </Field>
+              </Conceal>
             </>
           ) : null}
-          <Field label={t('form.title')} error={fieldError(errors.title)}>
-            <Input
-              placeholder={t('create.titlePlaceholder')}
-              autoFocus
-              readOnly={submitting}
-              {...register('title')}
-            />
-          </Field>
-          <Field label={t('form.description')} error={fieldError(errors.description)}>
-            <Textarea
-              placeholder={t('create.descriptionPlaceholder')}
-              rows={7}
-              readOnly={submitting}
-              {...register('description')}
-            />
-          </Field>
+          <Conceal isConcealed={isWaiting && !typed.title}>
+            <Field
+              label={<span className="visible">{t('form.title')}</span>}
+              error={fieldError(errors.title)}
+            >
+              <Input
+                placeholder={t('create.titlePlaceholder')}
+                autoFocus
+                readOnly={submitting}
+                {...register('title', {
+                  onChange: () => {
+                    noteTyped('title');
+                  },
+                })}
+              />
+            </Field>
+          </Conceal>
+          <Conceal isConcealed={isWaiting && !typed.description}>
+            <Field
+              label={<span className="visible">{t('form.description')}</span>}
+              error={fieldError(errors.description)}
+            >
+              <Textarea
+                placeholder={t('create.descriptionPlaceholder')}
+                rows={7}
+                readOnly={submitting}
+                {...register('description', {
+                  onChange: () => {
+                    noteTyped('description');
+                  },
+                })}
+              />
+            </Field>
+          </Conceal>
         </div>
         {messageTitle === undefined ? null : (
           // The fields give way first. A message too long for the rest scrolls by itself, so that it
@@ -337,6 +400,9 @@ export function CreateTaskWindow({
             )}
           </div>
         )}
+        {sourceMessageId === undefined ? null : (
+          <WaitingNote isShown={isWaiting}>{t('create.waitsForPage')}</WaitingNote>
+        )}
         <div ref={actionsRef} className="flex shrink-0 items-center justify-end gap-3 pt-1">
           {/* Not in the button: it would grow, and move Cancel. */}
           <div role="status" className="mr-auto">
@@ -348,7 +414,7 @@ export function CreateTaskWindow({
           {/* A closed window stays for its animation: a press in it must not make another task. */}
           <Button
             type="submit"
-            disabled={!isShown || submitting || projectSelect?.isBlocked === true}
+            disabled={!isShown || isWaiting || submitting || projectSelect?.isBlocked === true}
           >
             {t('create.submit')}
           </Button>
