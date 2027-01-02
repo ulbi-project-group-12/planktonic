@@ -441,6 +441,8 @@ export function WorkspaceAiSettings({
         ? t('apiKeyKeepHint', { last4: own.apiKeyLast4 })
         : t('apiKeyKeepShortHint');
   const isSaving = pending === 'save';
+  // Also during a disconnect, whose window can be closed: its success empties the form.
+  const isLocked = pending !== null;
   // Of the settings on the screen: other ones may have been stored since.
   const shownOutcome =
     outcome && 'version' in outcome && outcome.version !== own?.version ? null : outcome;
@@ -482,7 +484,7 @@ export function WorkspaceAiSettings({
         inputMode={optional ? 'numeric' : undefined}
         autoComplete="off"
         spellCheck={false}
-        readOnly={isSaving}
+        readOnly={isLocked}
         onChange={(event) => {
           edit(field, event.target.value);
         }}
@@ -557,7 +559,7 @@ export function WorkspaceAiSettings({
               // Not "off": browsers ignore that here and would fill in the password of this site.
               autoComplete="new-password"
               spellCheck={false}
-              readOnly={isSaving}
+              readOnly={isLocked}
               onChange={(event) => {
                 typeKey(event.target.value);
               }}

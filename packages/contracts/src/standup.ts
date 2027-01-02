@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AI_REQUEST_ERROR_CODES, AiCitation } from './ai.js';
 import { ChannelId } from './channel.js';
+import { HttpErrorResponse } from './errors.js';
 import { ProjectKeyParamsSchema } from './project.js';
 import { TimeZone } from './user.js';
 
@@ -110,30 +111,107 @@ export const StandupSettingsResponseSchema = z.object({
 
 export type StandupSettingsResponse = z.infer<typeof StandupSettingsResponseSchema>;
 
+/** How many values `expected` takes for one part of the settings. */
+export const STANDUP_EXPECTED_VALUES_MAX = 10;
+
 /**
- * The whole configuration, replaced at once. A question without `id` is new; an `id` the saved
- * configuration does not have is treated as new too, so a client cannot pick ids.
+ * Compared with what is stored as they are, so not limited like new values. No value: the person has
+ * seen none, as nothing was saved yet or the channel is hidden from them.
  */
-export const UpdateStandupConfigRequestSchema = z.strictObject({
-  channelId: ChannelId,
-  questions: z
-    .array(z.strictObject({ id: z.uuid().optional(), text: StandupQuestionText }))
-    .min(1)
-    .max(STANDUP_QUESTIONS_MAX),
-  localTime: StandupLocalTime,
-  days: z
-    .array(StandupWeekday)
-    .min(1)
-    .max(7)
-    .refine((days) => new Set(days).size === days.length, {
-      error: 'Days must not repeat',
-      params: { code: 'standup.days_duplicate' },
-    }),
-  tz: TimeZone.meta({ description: 'IANA time zone id.', example: 'Europe/Berlin' }),
-  enabled: z.boolean(),
-});
+const expectedValues = <Value extends z.ZodType>(value: Value) =>
+  z.array(value).max(STANDUP_EXPECTED_VALUES_MAX).optional();
+
+/**
+ * Only the fields sent are changed (UL-1042); the first save of a project needs them all. A save with
+ * none only makes the caller the one who saved last, in whose name the day is posted. A question
+ * without `id` is new; an `id` the saved configuration does not have is treated as new too, so a
+ * client cannot pick ids.
+ *
+ * `expected` names, for a part that is sent, the stored values the person agrees to replace: the one
+ * they have seen, and those of their own earlier saves whose answer was lost. When the part holds
+ * neither one of them nor already the new value, nothing is saved and the answer is a `409`. A part
+ * without `expected` is replaced whatever it holds, as older clients do.
+ *
+ * The parts: the switch, the channel, the schedule and the list of questions. Days, time and time
+ * zone are one: 09:00 that one admin chose for Berlin is another time in the zone that a second one
+ * has just set. So are the questions: their order is a part of what is asked.
+ */
+export const UpdateStandupConfigRequestSchema = z
+  .strictObject({
+    channelId: ChannelId.optional(),
+    questions: z
+      .array(z.strictObject({ id: z.uuid().optional(), text: StandupQuestionText }))
+      .min(1)
+      .max(STANDUP_QUESTIONS_MAX)
+      .optional(),
+    localTime: StandupLocalTime.optional(),
+    days: z
+      .array(StandupWeekday)
+      .min(1)
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, {
+        error: 'Days must not repeat',
+        params: { code: 'standup.days_duplicate' },
+      })
+      .optional(),
+    tz: TimeZone.optional().meta({ description: 'IANA time zone id.', example: 'Europe/Berlin' }),
+    enabled: z.boolean().optional(),
+    expected: z
+      .strictObject({
+        enabled: expectedValues(z.boolean()),
+        channelId: expectedValues(ChannelId),
+        schedule: expectedValues(
+          z.strictObject({ localTime: z.string(), days: z.array(z.int()), tz: z.string() }),
+        ),
+        /** The texts alone, in their order. */
+        questions: expectedValues(z.array(z.string())),
+      })
+      .optional(),
+  })
+  .superRefine(({ expected, ...fields }, context) => {
+    const schedule = [fields.localTime, fields.days, fields.tz].filter(isSent).length;
+    if (schedule !== 0 && schedule !== 3) {
+      for (const path of ['localTime', 'days', 'tz'] as const) {
+        if (isSent(fields[path])) continue;
+        context.addIssue({
+          code: 'custom',
+          path: [path],
+          message: 'Required',
+          params: { code: 'validation.required' },
+        });
+      }
+    }
+    for (const part of ['enabled', 'channelId', 'schedule', 'questions'] as const) {
+      const sent = part === 'schedule' ? schedule > 0 : isSent(fields[part]);
+      if (sent || expected?.[part] === undefined) continue;
+      context.addIssue({
+        code: 'custom',
+        path: ['expected', part],
+        message: 'Only for a part that is sent',
+      });
+    }
+  });
+
+function isSent(value: unknown): boolean {
+  return value !== undefined;
+}
 
 export type UpdateStandupConfigRequest = z.infer<typeof UpdateStandupConfigRequestSchema>;
+
+export type StandupConfigExpected = NonNullable<UpdateStandupConfigRequest['expected']>;
+
+/**
+ * `409` of the settings `PUT` when a part holds a value the request did not expect: the error
+ * envelope plus the settings as they are stored, as the caller may see them (UL-1042). Nothing was
+ * saved.
+ */
+export const StandupVersionConflictResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('standup.version_conflict'),
+  settings: StandupSettingsResponseSchema,
+});
+
+export type StandupVersionConflictResponse = z.infer<typeof StandupVersionConflictResponseSchema>;
 
 /**
  * The cron expression of a schedule (minute hour day-of-month month day-of-week), to be run in

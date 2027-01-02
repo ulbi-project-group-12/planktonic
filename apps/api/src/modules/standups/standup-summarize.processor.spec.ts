@@ -569,6 +569,15 @@ describe('the reservation of a start in the daily limits (UL-1114)', () => {
     expect(t.budget.calls).toEqual(settled(7));
   });
 
+  it('is settled by the run whose row was ended by somebody else before its failure', async () => {
+    const t = setup();
+    t.provider.mockRejectedValue(new AiTokensSpentError('m', 5, 2, { cause: down() }));
+    t.repository.fail.mockResolvedValue(false);
+    await expect(t.run(1)).resolves.toBe('SKIPPED');
+    // Nobody else knows what the call has cost.
+    expect(t.budget.calls).toEqual(settled(7));
+  });
+
   it.each([
     ['an answer without usage', () => Promise.resolve({ ...good, tokensIn: 0, tokensOut: 0 }), 0],
     [

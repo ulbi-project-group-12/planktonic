@@ -101,8 +101,9 @@ function open({ loaded = true } = {}) {
     handlers,
     stop,
     emit: (event: string, payload: unknown) => handlers.get(event)?.(payload),
-    answer: async () => {
-      for (const respond of waiting.splice(0)) respond();
+    /** All the reads on their way, or the first `count` of them. */
+    answer: async (count = Infinity) => {
+      for (const respond of waiting.splice(0, count)) respond();
       await flush();
     },
     shown: () => queryClient.getQueryData<{ answered: number }>(queryKey)?.answered,
@@ -309,25 +310,46 @@ it('starts no second read while a slow one is on its way', async () => {
   expect(shown()).toBe(1);
 });
 
-it('settles a reconnect during the first load only after the read that follows it', async () => {
+it('a reconnect gives up the first load, which may hang, and settles after its own read', async () => {
   const { server, answer, shown } = open({ loaded: false });
   await flush();
   const settled = vi.fn();
   void vi.mocked(registerCatchUp).mock.lastCall![0]().then(settled);
-  await vi.advanceTimersByTimeAsync(1_000);
   server.answered = 1;
-  // The first load, which the catch-up joined: it saw the database before the reconnect.
-  await answer();
-  expect(shown()).toBe(0);
-  expect(settled).not.toHaveBeenCalled();
-
-  // At once, without the pause between reads: the "syncing" state lasts until this read ends.
+  await vi.advanceTimersByTimeAsync(1_000);
   expect(server.reads).toBe(2);
+  // The first load: it saw the database before the reconnect, and shows nothing any more.
+  await answer(1);
+  expect(shown()).toBeUndefined();
   expect(settled).not.toHaveBeenCalled();
   await answer();
 
   expect(shown()).toBe(1);
   expect(settled).toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(server.reads).toBe(2);
+});
+
+it('does not wait for a read from before the reconnect, which may hang (UL-1126)', async () => {
+  const { server, emit, answer, shown } = open();
+  emit('thread:reply:new', replyIn());
+  await flush();
+  expect(server.reads).toBe(1);
+  const settled = vi.fn();
+  const catchUp = vi.mocked(registerCatchUp).mock.lastCall![0];
+  void catchUp().then(settled);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(server.reads).toBe(2);
+  // One more connect before the answer: one more read, and both wait for it.
+  void catchUp().then(settled);
+  server.answered = 1;
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(server.reads).toBe(3);
+  await answer(2);
+  expect(settled).not.toHaveBeenCalled();
+  await answer();
+  expect(settled).toHaveBeenCalledTimes(2);
+  expect(shown()).toBe(1);
 });
 
 it('settles a reconnect during the first load when the page is closed meanwhile', async () => {
@@ -342,7 +364,7 @@ it('settles a reconnect during the first load when the page is closed meanwhile'
   await vi.advanceTimersByTimeAsync(10_000);
 
   expect(settled).toHaveBeenCalled();
-  expect(server.reads).toBe(1);
+  expect(server.reads).toBe(2);
 });
 
 it('does not make a lost channel wait for the pause between reads', async () => {

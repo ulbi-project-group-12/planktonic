@@ -1280,6 +1280,54 @@ describe('WorkspaceAiSection (UL-538)', () => {
     held.answer();
   });
 
+  it.each([
+    ['success', () => new HttpResponse(null, { status: 204 }), 'Disconnected'],
+    ['an unclear answer', () => new HttpResponse('Bad gateway', { status: 502 }), null],
+    ['a lost answer', () => HttpResponse.error(), null],
+    ['a refused try', () => coded(429, 'request.rate_limited'), null],
+  ])('takes no text while a disconnect runs, until %s', async (_, answer, said) => {
+    serve({ own: aiProviderMock() });
+    const held = holdAnswer(answer);
+    server.use(http.delete(SETTINGS_URL, held.handler));
+    const { user } = show();
+    await shown();
+    await user.clear(model());
+    await user.type(model(), 'typed-before');
+    await user.click(disconnect());
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+    );
+    await held.asked;
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    // The success empties the form: what is typed now would go with it, unseen.
+    for (const field of [address(), model(), keyField()]) {
+      const before = (field as HTMLInputElement).value;
+      await user.type(field, 'x');
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue(before);
+    }
+
+    held.answer();
+    if (said) {
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalledExactlyOnceWith({ palette: 'success', title: said });
+      });
+    } else {
+      await screen.findByRole('alert');
+      expect(model()).toHaveValue('typed-before');
+    }
+    await waitFor(() => {
+      expect(model()).not.toHaveAttribute('readonly');
+    });
+    // The focus stays where the person put it, and the field takes text again.
+    expect(keyField()).toHaveFocus();
+    await user.type(model(), '-more');
+    expect(model()).toHaveValue(said ? '-more' : 'typed-before-more');
+  });
+
   it('keeps room under each field for its longest hint or error', async () => {
     serve();
     const { user } = show();

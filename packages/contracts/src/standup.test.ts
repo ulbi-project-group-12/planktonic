@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isDaylightSavingRiskTime,
   ListStandupRunsQuerySchema,
+  STANDUP_EXPECTED_VALUES_MAX,
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
   STANDUP_RUNS_PAGE_LIMIT,
@@ -13,6 +14,7 @@ import {
   StandupRunDetailSchema,
   StandupSummarySchema,
   StandupSettingsResponseSchema,
+  StandupVersionConflictResponseSchema,
   SubmitStandupAnswerRequestSchema,
 } from './standup.js';
 import { toValidationIssue } from './validation-issue.js';
@@ -89,13 +91,54 @@ describe('UpdateStandupConfigRequestSchema', () => {
     ]);
   });
 
-  it('rejects unknown fields and a missing switch', () => {
+  it('rejects unknown fields', () => {
     expect(UpdateStandupConfigRequestSchema.safeParse({ ...valid, projectId: 'x' }).success).toBe(
       false,
     );
-    expect(
-      UpdateStandupConfigRequestSchema.safeParse({ ...valid, enabled: undefined }).success,
-    ).toBe(false);
+  });
+
+  const schedule = { localTime: '09:30', days: [1], tz: 'UTC' };
+
+  it.each([
+    {},
+    { enabled: false },
+    { channelId: valid.channelId },
+    { questions: [{ text: 'Q?' }] },
+    schedule,
+    { enabled: true, expected: {} },
+    { enabled: true, expected: { enabled: [] } },
+    { ...schedule, expected: { schedule: [schedule] } },
+    { questions: [{ text: 'Q?' }], expected: { questions: [[' As  stored '], []] } },
+  ])(
+    'takes any part of the settings, with or without the values expected: %j (UL-1042)',
+    (body) => {
+      expect(UpdateStandupConfigRequestSchema.parse(body)).toEqual(body);
+    },
+  );
+
+  it.each([
+    [{ localTime: '09:30' }, ['days', 'tz']],
+    [{ days: [1], tz: 'UTC' }, ['localTime']],
+  ])('wants the whole schedule or nothing of it: %j', (body, missing) => {
+    const { error } = UpdateStandupConfigRequestSchema.safeParse(body);
+    expect(error?.issues.map(({ path }) => path.join('.'))).toEqual(missing);
+    expect(issueCodes(body)).toEqual(missing.map(() => 'validation.required'));
+  });
+
+  it.each([
+    ['a part that is not sent', { enabled: true, expected: { questions: [['Q?']] } }, 'questions'],
+    ['a schedule that is not sent', { enabled: true, expected: { schedule: [] } }, 'schedule'],
+    [
+      'too many values',
+      {
+        enabled: true,
+        expected: { enabled: Array.from({ length: STANDUP_EXPECTED_VALUES_MAX + 1 }, () => true) },
+      },
+      'enabled',
+    ],
+  ])('takes no expected values of %s', (_what, body, part) => {
+    const { error } = UpdateStandupConfigRequestSchema.safeParse(body);
+    expect(error?.issues.map(({ path }) => path.join('.'))).toEqual([`expected.${part}`]);
   });
 });
 
@@ -111,7 +154,22 @@ describe('StandupSettingsResponseSchema', () => {
     expect(StandupSettingsResponseSchema.parse(hidden)).toEqual(hidden);
   });
 
-  it('still needs a channel to save', () => {
+  it('comes with a conflict, whose code is its own (UL-1042)', () => {
+    const conflict = {
+      statusCode: 409,
+      code: 'standup.version_conflict',
+      message: 'Changed',
+      error: 'Conflict',
+      settings: { config: null, channels: [], canManage: true },
+    };
+    expect(StandupVersionConflictResponseSchema.parse(conflict)).toEqual(conflict);
+    for (const other of [{ settings: undefined }, { code: 'project.version_conflict' }]) {
+      const { success } = StandupVersionConflictResponseSchema.safeParse({ ...conflict, ...other });
+      expect(success).toBe(false);
+    }
+  });
+
+  it('is saved with a channel only', () => {
     expect(UpdateStandupConfigRequestSchema.safeParse({ ...valid, channelId: null }).success).toBe(
       false,
     );

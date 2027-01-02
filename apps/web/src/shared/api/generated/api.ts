@@ -843,6 +843,7 @@ import type {
   StandupUpdateSettings401,
   StandupUpdateSettings403,
   StandupUpdateSettings404,
+  StandupUpdateSettings409,
   StandupUpdateSettingsBody,
   TaskChecklistAdd201,
   TaskChecklistAdd400,
@@ -24602,7 +24603,7 @@ export const getStandupUpdateSettingsUrl = (slug: string, key: string) => {
 };
 
 /**
- * @summary Create or replace the standup settings of a project
+ * @summary Create the standup settings of a project, or change what is sent of them
  */
 export const standupUpdateSettings = async (
   slug: string,
@@ -24645,6 +24646,7 @@ export const getStandupUpdateSettingsMutationOptions = <
     | StandupUpdateSettings401
     | StandupUpdateSettings403
     | StandupUpdateSettings404
+    | StandupUpdateSettings409
   >,
   TContext = unknown,
 >(options?: {
@@ -24689,6 +24691,7 @@ export type StandupUpdateSettingsMutationError = ErrorType<
   | StandupUpdateSettings401
   | StandupUpdateSettings403
   | StandupUpdateSettings404
+  | StandupUpdateSettings409
 >;
 export type StandupUpdateSettingsMutationVariables = {
   slug: string;
@@ -24696,13 +24699,14 @@ export type StandupUpdateSettingsMutationVariables = {
   data: StandupUpdateSettingsBody;
 };
 
-/** @summary Create or replace the standup settings of a project */
+/** @summary Create the standup settings of a project, or change what is sent of them */
 export const useStandupUpdateSettings = <
   TError = ErrorType<
     | StandupUpdateSettings400
     | StandupUpdateSettings401
     | StandupUpdateSettings403
     | StandupUpdateSettings404
+    | StandupUpdateSettings409
   >,
   TContext = unknown,
 >(

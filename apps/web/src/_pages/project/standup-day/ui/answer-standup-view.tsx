@@ -3,7 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { useId, useRef, type SyntheticEvent } from 'react';
 import { STANDUP_ANSWER_MAX_LENGTH } from '@app/contracts';
-import { Alert, Button, Field, Textarea, Typography } from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { Alert, Button, Field, Textarea, Typography, WaitingNote } from '@/shared/ui';
 
 /** The answer saved meanwhile, when the typed text was started from an older one. */
 export interface AnswerConflict {
@@ -29,6 +30,10 @@ interface AnswerStandupViewProps {
   tooLongIds?: readonly string[];
   /** Why the last send failed, or why nothing was sent. */
   error?: string;
+  /** The day is not in view (`Conceal`), and nothing is sent until it is. */
+  isWaiting?: boolean;
+  /** The fields that stay in view then: what the person has typed. */
+  typedIds?: readonly string[];
 }
 
 /** The standup answer form in each of its states (UL-373); `AnswerStandupForm` drives it. */
@@ -45,8 +50,11 @@ export function AnswerStandupView({
   sending = false,
   tooLongIds = [],
   error,
+  isWaiting = false,
+  typedIds = [],
 }: AnswerStandupViewProps) {
   const t = useTranslations('project.standupDay.answerForm');
+  const tComposer = useTranslations('chat.composer');
   const headingId = useId();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -116,7 +124,7 @@ export function AnswerStandupView({
         <Alert palette="warning" role="status" title={t('editedInThread')} />
       ) : null}
       <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
-        {questions.map((question) => (
+        {questions.map((question, index) => (
           <Field
             key={question.id}
             label={<span className="wrap-anywhere">{question.text}</span>}
@@ -131,6 +139,9 @@ export function AnswerStandupView({
               rows={3}
               value={texts[question.id] ?? ''}
               readOnly={closed}
+              className={cn(typedIds.includes(question.id) && 'visible')}
+              // Its label, the question, is hidden with the day.
+              aria-label={isWaiting ? t('unsentLabel', { number: index + 1 }) : undefined}
               onChange={(event) => {
                 onChange(question.id, event.target.value);
               }}
@@ -149,11 +160,21 @@ export function AnswerStandupView({
             </Button>
           ) : null}
           {closed ? null : (
-            <Button type="submit" loading={sending} disabled={conflict !== undefined}>
+            <Button
+              type="submit"
+              loading={sending}
+              disabled={sending || isWaiting || conflict !== undefined}
+              className="visible"
+            >
               {t(editedInThread ? 'replace' : hasAnswer ? 'save' : 'send')}
             </Button>
           )}
         </div>
+        {closed ? null : (
+          <div className={cn('text-right', isWaiting && 'visible')}>
+            <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
+          </div>
+        )}
       </form>
     </section>
   );
