@@ -42,6 +42,7 @@ describe('GET /workspaces/:slug/search/messages', () => {
         {
           id: message.id,
           seq: '1',
+          threadRootId: null,
           channel: {
             id: f.publicChannelId,
             name: expect.any(String) as string,

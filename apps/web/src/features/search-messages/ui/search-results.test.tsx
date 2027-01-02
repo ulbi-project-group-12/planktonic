@@ -107,7 +107,7 @@ describe('SearchResults', () => {
     const reply = { ...hit(7), seq: null, threadRootId: root };
     server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [reply] }))));
     renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
-    expect(await screen.findByRole('link', { name: 'Open in channel' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Open thread' })).toHaveAttribute(
       'href',
       `/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00?message=${reply.id}&thread=${root}`,
     );

@@ -79,7 +79,7 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
           prefetch={false}
           className="self-start text-caption text-brand-text underline-offset-2 hover:underline"
         >
-          {t('open')}
+          {t(hit.seq === null ? 'openThread' : 'open')}
         </NextLink>
       </div>
     </li>
