@@ -3,6 +3,7 @@ import {
   ExternalAccountTakenError,
   type ExternalAccountRepository,
 } from '../github/github.repository.js';
+import type { AcceptedVersions } from '../registration-consent.repository.js';
 
 /**
  * The shared layer of every external sign-in (UL-526): GitHub (UL-160, UL-495), Google (UL-526)
@@ -14,6 +15,9 @@ import {
  * 2. otherwise a verified provider address that matches exactly one verified local account links
  *    to it (insert-only, respecting tombstones and a different deliberate link);
  * 3. otherwise a new account is created with the link.
+ *
+ * The consent of the request (UL-759) is used by rule 3 alone: it belongs to the account it creates.
+ * Without one the account is created all the same, because installed apps do not send it yet.
  *
  * Refusals are values, not exceptions: each provider maps them to its own error codes.
  */
@@ -73,6 +77,7 @@ export async function resolveExternalLogin(
   repository: ExternalAccountRepository,
   identity: ExternalIdentity,
   locale: Locale,
+  consent?: AcceptedVersions,
 ): Promise<ExternalLoginResolution> {
   const { providerAccountId } = identity;
   const refuse = (reason: ExternalLoginRefusal): ExternalLoginResolution => ({
@@ -140,6 +145,7 @@ export async function resolveExternalLogin(
       locale,
       providerAccountId,
       providerLogin: identity.login,
+      consent,
     });
   } catch (error) {
     // The user row itself uses ON CONFLICT, so the unique race that can still escape is the

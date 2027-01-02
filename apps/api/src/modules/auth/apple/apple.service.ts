@@ -28,6 +28,7 @@ import { type ExternalLoginRefusal, resolveExternalLogin } from '../external/ext
 import { GithubOAuthConnection } from '../github/github.connection.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
 import type { SessionClient } from '../session/session-client.js';
+import type { AcceptedVersions } from '../registration-consent.repository.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { type AppleIdentity, AppleIdentityTokenVerifier } from './apple-identity-token.verifier.js';
 import { type AppleCodeExchange, AppleAuthClient } from './apple.client.js';
@@ -187,7 +188,7 @@ export class AppleSignInService {
    * nothing), then the nonce, spent whatever happens next, so a token is good for one attempt.
    */
   async signIn(
-    request: AppleSignInRequest,
+    request: Omit<AppleSignInRequest, 'consent'> & { consent?: AcceptedVersions },
     userAgent: string | undefined,
     locale: Locale,
     ip: string,
@@ -231,6 +232,7 @@ export class AppleSignInService {
           ),
       },
       locale,
+      request.consent,
     );
     if (!resolution.ok) throw apiError(403, REFUSAL_CODES[resolution.reason]);
 
@@ -290,7 +292,7 @@ export class AppleSignInService {
       );
       await store.saveAppleAndroidState(
         state,
-        { codeChallenge: request.codeChallenge },
+        { codeChallenge: request.codeChallenge, consent: request.consent },
         ANDROID_FLOW_TTL_MS,
       );
     });
@@ -354,6 +356,7 @@ export class AppleSignInService {
             identityToken,
             authorizationCode,
             ...(name ? { name } : {}),
+            consent: flow.consent,
           },
           ANDROID_EXCHANGE_TTL_MS,
         ),
@@ -390,6 +393,7 @@ export class AppleSignInService {
         identityToken: exchange.identityToken,
         authorizationCode: exchange.authorizationCode,
         ...(exchange.name ? { name: exchange.name } : {}),
+        consent: exchange.consent,
       },
       userAgent,
       locale,
