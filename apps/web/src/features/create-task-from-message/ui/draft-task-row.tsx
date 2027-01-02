@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { Controller, type FieldError, type UseFormReturn } from 'react-hook-form';
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -41,7 +41,10 @@ export function knownAssignee(assigneeId: string | null, assignees: DraftAssigne
   return assignees.people.some(({ id }) => id === assigneeId) ? assigneeId : null;
 }
 
-/** How long after a run a press on "Send again" is still the double tap that began the run. */
+/**
+ * How long after a run, or after a row was removed, a press on what is now under the finger is still
+ * the second tap of a double one.
+ */
 export const SETTLED_PRESS_GUARD_MS = 500;
 
 interface DraftTaskRowProps {
@@ -57,7 +60,10 @@ interface DraftTaskRowProps {
   locked: boolean;
   /** Nothing can be sent now; the window's status says why. */
   blocked: boolean;
+  /** The project takes no tasks from the person any more: another send could only be refused. */
+  isRefused: boolean;
   onSendAgain: () => void;
+  onRemove: () => void;
 }
 
 /**
@@ -74,7 +80,9 @@ export function DraftTaskRow({
   typed,
   locked,
   blocked,
+  isRefused,
   onSendAgain,
+  onRemove,
 }: DraftTaskRowProps) {
   const t = useTranslations('task');
   const number = index + 1;
@@ -109,6 +117,14 @@ export function DraftTaskRow({
     if (!locked) settledAtRef.current = performance.now();
   }, [locked, result]);
 
+  const unlessDoubleTap = (press: () => void) => (event: MouseEvent) => {
+    // `detail` is 0 for the keyboard and a screen reader: they have no double tap.
+    const isPointer = event.detail > 0;
+    if (isPointer && performance.now() - settledAtRef.current < SETTLED_PRESS_GUARD_MS) return;
+    press();
+  };
+  const removeHintId = useId();
+
   const isAssigneeUnknown = assigneeId !== null && knownAssignee(assigneeId, assignees) === null;
   const assigneeHint =
     result !== null || !isAssigneeUnknown || assignees.status === 'loading'
@@ -122,7 +138,9 @@ export function DraftTaskRow({
       <div
         role="group"
         aria-label={t('aiDrafts.row', { number })}
-        className="flex flex-col gap-3 rounded-xl border border-line p-3"
+        // Takes the focus when the row above it is removed.
+        tabIndex={-1}
+        className="flex flex-col gap-3 rounded-xl border border-line p-3 outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
       >
         <Controller
           control={control}
@@ -196,29 +214,45 @@ export function DraftTaskRow({
             {result ? (
               <DraftTaskResultText
                 result={result}
+                isRefused={isRefused}
                 workspaceSlug={workspaceSlug}
                 projectKey={projectKey}
               />
             ) : null}
           </p>
           {result?.status === 'unknown' ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="s"
-              disabled={blocked}
-              // Not on the text it answers to: a second tap on "Create" cannot reach it either.
-              className={cn('ml-auto', locked && 'invisible')}
-              onClick={(event) => {
-                // `detail` is 0 for the keyboard and a screen reader: they have no double tap.
-                const isPointer = event.detail > 0;
-                const elapsed = performance.now() - settledAtRef.current;
-                if (isPointer && elapsed < SETTLED_PRESS_GUARD_MS) return;
-                onSendAgain();
-              }}
-            >
-              {t('aiDrafts.result.sendAgain')}
-            </Button>
+            <>
+              {/* Not on the text it answers to: a second tap on "Create" cannot reach it either. */}
+              <div
+                className={cn('ml-auto flex flex-wrap justify-end gap-2', locked && 'invisible')}
+              >
+                {isRefused ? null : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="s"
+                    disabled={blocked}
+                    onClick={unlessDoubleTap(onSendAgain)}
+                  >
+                    {t('aiDrafts.result.sendAgain')}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="s"
+                  aria-describedby={removeHintId}
+                  // It sends nothing, so it does not wait for the members or for new suggestions.
+                  disabled={isConcealed || locked}
+                  onClick={unlessDoubleTap(onRemove)}
+                >
+                  {t('aiDrafts.result.checkedRemove')}
+                </Button>
+              </div>
+              <p id={removeHintId} className="basis-full wrap-anywhere">
+                {t('aiDrafts.result.removeHint')}
+              </p>
+            </>
           ) : null}
         </div>
       </div>
@@ -228,10 +262,12 @@ export function DraftTaskRow({
 
 function DraftTaskResultText({
   result,
+  isRefused,
   workspaceSlug,
   projectKey,
 }: {
   result: DraftTaskResult;
+  isRefused: boolean;
   workspaceSlug: string;
   projectKey: string;
 }) {
@@ -267,12 +303,15 @@ function DraftTaskResultText({
     case 'unknown':
       return (
         <>
-          {t('unknown')}{' '}
+          {t(isRefused ? 'unknownRefused' : 'unknown')}{' '}
           <Link href={routes.projectTasks(workspaceSlug, projectKey)} className={linkClassName}>
             {t('tasks')}
           </Link>
           {result.repeat ? ` ${repeatText(result.repeat)}` : null}
         </>
       );
+    // The row is out of the list.
+    case 'dismissed':
+      return null;
   }
 }
