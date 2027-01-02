@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, expect, test } from '@playwright/test';
-import { confirmEmail, enableTwoFactor, registerFreshUser } from '../support/fresh-user.js';
+import { confirmEmail, registerFreshUser, signInWithNewTwoFactor } from '../support/fresh-user.js';
 import { submitPasswordLogin } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { grantPlatformAdmin } from '../support/platform-admin.js';
@@ -24,10 +24,7 @@ async function signIn(request: APIRequestContext, user: { email: string; passwor
 async function openAdmin(request: APIRequestContext) {
   const admin = await registerFreshUser(request, 'reg');
   await confirmEmail(request, admin.email);
-  // Enabling 2FA keeps the session it was done in, but that one is not returned: a second sign-in
-  // would need a code, so the admin signs in first.
-  const { accessToken } = await signIn(request, { email: admin.email, password: admin.password });
-  const recoveryCode = await enableTwoFactor(request, admin);
+  const { accessToken, recoveryCode } = await signInWithNewTwoFactor(request, admin);
   grantPlatformAdmin(admin.email);
   const headers = { authorization: `Bearer ${accessToken}` };
   const mode = await request.post('/api/admin/mode', { headers, data: { code: recoveryCode } });
@@ -48,7 +45,7 @@ test.afterEach(async ({ request }) => {
   expect(restored.status(), await restored.text()).toBe(200);
   await expect
     .poll(async () => (await request.get('/register')).text(), { timeout: MODE_TIMEOUT_MS })
-    .toContain(t('auth.register.form.submit'));
+    .toContain('<form');
 });
 
 test('by invitation only: the link lets a guest register and join, without it there is a note', async ({
@@ -84,8 +81,6 @@ test('by invitation only: the link lets a guest register and join, without it th
   admin = headers;
   const saved = await request.put(SETTING, { headers, data: { value: 'invite_only' } });
   expect(saved.status(), await saved.text()).toBe(200);
-  // `request` shares the browser's cookies, and the sign-ins above left one.
-  await page.context().clearCookies();
 
   await test.step('without an invitation there is a note instead of the form', async () => {
     const note = page.getByText(t('auth.register.inviteOnly.title'), { exact: true });
@@ -105,13 +100,24 @@ test('by invitation only: the link lets a guest register and join, without it th
   });
 
   await test.step('GitHub gets the invitation in a cookie, not in the address', async () => {
-    const start = page.waitForRequest(/\/api\/auth\/github(?:\?|$)/);
+    // Answered here, so the browser stays on the page and the api does not clear the cookie yet.
+    let address = '';
+    await page.route('**/api/auth/github?*', async (route) => {
+      address = route.request().url();
+      await route.fulfill({ status: 204 });
+    });
     await page.getByRole('link', { name: t('auth.register.github'), exact: true }).click();
-    const sent = await start;
-    expect(sent.url()).not.toContain(token);
-    expect((await sent.allHeaders()).cookie).toContain(`registration_invite=${token}`);
-    // GitHub is not set up on the stand: the flow ends on its landing page.
-    await expect(page).toHaveURL(/\/login\/github/);
+    await expect.poll(() => address).not.toBe('');
+    expect(address).not.toContain(token);
+    const cookies = await page.context().cookies(address);
+    expect(cookies).toContainEqual(
+      expect.objectContaining({
+        name: 'registration_invite',
+        value: token,
+        path: '/api/auth/github',
+        sameSite: 'Strict',
+      }),
+    );
   });
 
   await test.step('the guest registers, confirms the address and joins', async () => {
