@@ -65,6 +65,10 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('parses ai attacks (UL-416)', () => {
+    expect(parseCliArgs(['ai', 'attacks'])).toEqual({ kind: 'ai.attacks' });
+  });
+
   it('parses list', () => {
     expect(parseCliArgs(['platform-admin', 'list'])).toEqual({ kind: 'platform-admin.list' });
   });
@@ -84,6 +88,7 @@ describe('parseCliArgs', () => {
     [['ai']],
     [['ai', 'reindex']],
     [['ai', 'eval', '--all']],
+    [['ai', 'attacks', '--target', 'x']],
     [['ai', 'eval', '--retrieval', '--retrieval']],
     [['ai', 'eval', '--target']],
     [['ai', 'eval', '--target', '--retrieval']],

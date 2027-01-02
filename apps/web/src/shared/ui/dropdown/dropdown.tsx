@@ -1,7 +1,18 @@
-import type { ReactElement, ReactNode } from 'react';
+'use client';
+
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  use,
+  useRef,
+  useState,
+} from 'react';
 import { DropdownMenu as DropdownPrimitive } from 'radix-ui';
 import { Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/shared/lib';
+import { useFocusFromMenu, useIsConcealed } from '@/shared/ui/conceal';
 
 interface DropdownProps {
   open?: boolean;
@@ -9,17 +20,32 @@ interface DropdownProps {
   children: ReactNode;
 }
 
-/** Controlled dropdown root. */
+const TriggerContext = createContext<RefObject<HTMLButtonElement | null>>({ current: null });
+
+/** Dropdown root. Without `open` it keeps its own state, and closes when its place is concealed. */
 function Dropdown({ open, onOpenChange, children }: DropdownProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  if (useIsConcealed() && isOpen) setIsOpen(false);
   return (
-    <DropdownPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      {children}
+    <DropdownPrimitive.Root
+      open={open ?? isOpen}
+      onOpenChange={(next) => {
+        setIsOpen(next);
+        onOpenChange?.(next);
+      }}
+    >
+      <TriggerContext value={triggerRef}>{children}</TriggerContext>
     </DropdownPrimitive.Root>
   );
 }
 
 function DropdownTrigger({ children }: { children: ReactElement }) {
-  return <DropdownPrimitive.Trigger asChild>{children}</DropdownPrimitive.Trigger>;
+  return (
+    <DropdownPrimitive.Trigger ref={use(TriggerContext)} asChild>
+      {children}
+    </DropdownPrimitive.Trigger>
+  );
 }
 
 const contentClass = cn(
@@ -31,16 +57,22 @@ function DropdownContent({
   className,
   sideOffset = 4,
   portalContainer,
+  onCloseAutoFocus,
   children,
   ...props
 }: DropdownPrimitive.DropdownMenuContentProps & {
   /** Portal container (e.g. a dark-themed story block); defaults to body. */
   portalContainer?: HTMLElement | null;
 }) {
+  const focusFromMenu = useFocusFromMenu(use(TriggerContext));
   return (
     <DropdownPrimitive.Portal container={portalContainer ?? undefined}>
       <DropdownPrimitive.Content
         sideOffset={sideOffset}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          if (!event.defaultPrevented) focusFromMenu(event);
+        }}
         className={cn(contentClass, className)}
         {...props}
       >

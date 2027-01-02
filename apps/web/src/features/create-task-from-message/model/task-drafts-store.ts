@@ -22,15 +22,23 @@ export type DraftTaskResult =
    */
   | { status: 'unknown'; repeat?: { error: unknown; isUnanswered: boolean } };
 
-/** The model's own words in a row. */
-export type DraftedText = Pick<AiTaskDraft, 'title' | 'description'>;
+/** What the model wrote in a row. */
+export type DraftedFields = Pick<AiTaskDraft, 'title' | 'description' | 'assigneeId'>;
+
+/** The fields of a row the person has changed. */
+export type TypedFields = Partial<Record<keyof DraftedFields, true>>;
 
 /** The drafts of one answer, as the person has edited them. A row is known by its index. */
 interface EditedDrafts {
   requestId: string;
   tasks: DraftTask[];
   /** The rows as the model wrote them, to tell what the person has changed. */
-  drafted: DraftedText[];
+  drafted: DraftedFields[];
+  /**
+   * What the person has changed in each row, also when it is cleared or typed back since: it stays in
+   * view while the thread is hidden (UL-1128).
+   */
+  typed: TypedFields[];
   results: (DraftTaskResult | null)[];
   /** The new drafts came unticked: one of them may be a task above that has no answer yet. */
   startedUnticked: boolean;
@@ -166,8 +174,13 @@ export function openForm(key: string, requestId: string, drafts: readonly AiTask
         ],
         drafted: [
           ...(previous?.drafted.filter(isKept) ?? []),
-          ...drafts.map(({ title, description }) => ({ title, description })),
+          ...drafts.map(({ title, description, assigneeId }) => ({
+            title,
+            description,
+            assigneeId,
+          })),
         ],
+        typed: [...(previous?.typed.filter(isKept) ?? []), ...drafts.map(() => ({}))],
         results: [...(previous?.results.filter(isKept) ?? []), ...drafts.map(() => null)],
         startedUnticked,
       },
@@ -183,14 +196,23 @@ export function returnToPreviousDrafts(key: string): void {
   );
 }
 
+/** As a text field gives it back: only a change of the person's makes another text. */
+const inField = (value: string | null | undefined) => value?.replace(/\r\n?/g, '\n') ?? null;
+
 /** Keeps what the person typed. */
 export function keepEdits(key: string, requestId: string, tasks: readonly DraftTask[]): void {
-  updateThreadDrafts(key, ({ edited }) =>
-    edited?.requestId === requestId
-      ? // Copies: the form goes on changing its own objects.
-        { edited: { ...edited, tasks: tasks.map((task) => ({ ...task })) } }
-      : {},
-  );
+  updateThreadDrafts(key, ({ edited }) => {
+    if (edited?.requestId !== requestId) return {};
+    const typed = tasks.map((task, index) => {
+      const fields: TypedFields = { ...edited.typed[index] };
+      for (const name of ['title', 'description', 'assigneeId'] as const) {
+        if (inField(task[name]) !== inField(edited.drafted[index]?.[name])) fields[name] = true;
+      }
+      return fields;
+    });
+    // Copies: the form goes on changing its own objects.
+    return { edited: { ...edited, typed, tasks: tasks.map((task) => ({ ...task })) } };
+  });
 }
 
 export function setTaskResult(key: string, index: number, result: DraftTaskResult): void {

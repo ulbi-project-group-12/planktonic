@@ -2,8 +2,15 @@ import { type ErrorCode, TaskKeyUsedResponseSchema } from '@app/contracts';
 import { createAttemptStore, isApiError } from '@/shared/api';
 import type { NewTaskFormValues } from './form-schema';
 
+export type TypedTaskFields = Partial<Record<keyof NewTaskFormValues, true>>;
+
+interface NewTaskContent extends NewTaskFormValues {
+  /** The fields the person has changed: they stay in view when the page is hidden (UL-1128). */
+  typed: TypedTaskFields;
+}
+
 /** The tasks being created, by the id of their window. */
-export const createTaskAttempts = createAttemptStore<NewTaskFormValues>(
+export const createTaskAttempts = createAttemptStore<NewTaskContent>(
   'task.client_request_id_reused' satisfies ErrorCode,
 );
 

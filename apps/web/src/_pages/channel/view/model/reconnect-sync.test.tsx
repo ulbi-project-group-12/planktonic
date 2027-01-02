@@ -634,6 +634,88 @@ describe('reconnect catch-up integration (UL-186)', () => {
     },
   );
 
+  it('reads a hidden window only whole, and counts what it missed, when it is looked at again (UL-1128)', async () => {
+    const stored = six((n) => withCount(n, 1));
+    let isDown = false;
+    const asked: string[] = [];
+    const held: (() => void)[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        if (isDown) return HttpResponse.json(null, { status: 503 });
+        const { searchParams } = new URL(request.url);
+        const limit = Number(searchParams.get('limit'));
+        const isMissed = searchParams.has('afterSeq');
+        asked.push(isMissed ? 'missed' : String(limit));
+        if (isMissed) return HttpResponse.json({ messages: [msg(7), msg(8)], hasMore: false });
+        const before = BigInt(searchParams.get('beforeSeq') ?? 100);
+        const rows = [...stored.values()].filter(({ seq }) => BigInt(seq) < before);
+        const answer = { messages: rows.slice(-limit), hasMore: rows.length > limit };
+        // The first answer about the rows by number leaves the server late, and with the count from
+        // before one more reaction, whose event is missed.
+        if (limit > 3 && held.length === 0) {
+          stored.set('2', withCount(2, 5));
+          await new Promise<void>((resolve) => held.push(resolve));
+        }
+        return HttpResponse.json(answer);
+      }),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = messagesQueryKey(CHANNEL);
+    const opened = [...stored.values()];
+    queryClient.setQueryData(queryKey, {
+      pages: [
+        { messages: opened.slice(3, 6), hasMore: true, offset: 3 },
+        { messages: opened.slice(0, 3), hasMore: false, offset: 0 },
+      ],
+      pageParams: [
+        { beforeSeq: '7', endOffset: 6, limit: 3 },
+        { beforeSeq: '4', endOffset: 3, limit: 3 },
+      ],
+    });
+    const counter = getNewMessagesStore(queryClient, CHANNEL);
+    counter.setState({ seenThrough: 6n, isReadingHistory: true });
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, getSocket());
+    renderWithApi(createElement(StateProbe), { queryClient });
+    isDown = true;
+    act(() => {
+      transport.accept();
+    });
+    await act(() => queryClient.refetchQueries({ queryKey }));
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('failed');
+    });
+    isDown = false;
+    asked.length = 0;
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    const state = () => screen.getByTestId('state').textContent;
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    // Everything else that was asked for has its answer.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(counter.getState().count).toBe(2);
+    held[0]!();
+    await waitFor(() => {
+      expect(state()).toBe('shown');
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    unsubscribeAccess();
+    focusManager.setFocused(undefined);
+    const row = queryClient
+      .getQueryData<InfiniteData<MessagesList200>>(queryKey)!
+      .pages.flatMap((page) => page.messages)
+      .find(({ seq }) => seq === '2');
+    expect(row?.reactions).toEqual([{ emoji: '👍', count: 5, mine: false }]);
+    expect(row?.thread?.replyCount).toBe(5);
+    // The missed messages are newer than the window: that answer changes none of its rows.
+    expect(asked.toSorted()).toEqual(['3', '50', '50', 'missed']);
+  });
+
   it('keeps the window it has read by number until the read has ended (UL-1120)', async () => {
     const stored = six();
     const { asked, row } = await readHiddenWindow(stored, (answer, queryClient) => {

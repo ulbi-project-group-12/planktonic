@@ -28,7 +28,16 @@
     "backToProject": "Back to project",
     "forbidden": "You can’t edit this project",
     "title": "Edit project",
-    "saveFailed": "Couldn’t save the project"
+    "saveFailed": "Couldn’t save the project",
+    "conflict": {
+      "title": "Someone else has changed the project",
+      "hint": "Your text has not been saved yet. “Save mine” replaces theirs.",
+      "theirs": "Now",
+      "mine": "Yours",
+      "empty": "Empty",
+      "saveMine": "Save mine",
+      "keepTheirs": "Keep theirs"
+    }
   },
   "overview": {
     "loading": "Loading the project",

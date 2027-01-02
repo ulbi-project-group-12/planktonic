@@ -25,11 +25,9 @@ const message = (
 async function sent(root: ThreadMessage, replies: ThreadMessage[] = [], members = [ANNA, BORIS]) {
   const chat = vi
     .fn<(request: AiChainRequest<TaskDraftsAnswer>) => ReturnType<AiModelChain['chat']>>()
-    .mockResolvedValue({
-      data: { summary: '', tasks: [] },
-      model: 'stub',
-      tokensIn: 1,
-      tokensOut: 1,
+    .mockImplementation(async ({ beforeSend }) => {
+      await beforeSend();
+      return { data: { summary: '', tasks: [] }, model: 'stub', tokensIn: 1, tokensOut: 1 };
     });
   const sources = {
     findThread: () => Promise.resolve({ root, newestReplies: replies.toReversed() }),

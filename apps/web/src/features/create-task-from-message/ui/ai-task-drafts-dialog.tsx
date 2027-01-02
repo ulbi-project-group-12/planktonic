@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode 
 import { useFieldArray, useForm } from 'react-hook-form';
 import type { MessageTask } from '@app/contracts';
 import { isApiError, useApiErrorText, useTaskListAssignees } from '@/shared/api';
-import { Button, Modal, Spinner } from '@/shared/ui';
+import { Button, Modal, Spinner, useIsConcealed, WaitingNote } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { focusIfLost } from '../model/focus-if-lost';
 import {
@@ -64,6 +64,8 @@ const bodyClass = 'flex h-[min(44rem,70dvh)] flex-col gap-3 text-body-s';
  * "Suggest tasks" (UL-410): the assistant drafts tasks from a thread, the person edits them, and
  * only the "Create" button creates anything. Opening the window asks for the drafts once; closing
  * it keeps them, with the edits, for the next time in this tab.
+ *
+ * Over a hidden thread (UL-1128) what the model wrote from it is hidden too, and nothing is sent.
  */
 export function AiTaskDraftsDialog({
   isShown,
@@ -129,6 +131,7 @@ function AiTaskDrafts({
   const isWaiting = !edited && !drafts?.sending && !drafts?.sendError && !ai.lost && !isEnded;
   const isSending = drafts?.sending ?? false;
   const isCreating = Boolean(drafts?.run);
+  const isConcealed = useIsConcealed();
 
   // A button that is disabled or goes away takes the focus with it. The focus moves to the text
   // that says what is happening and never to a button: an Enter pressed twice, or held, would press
@@ -195,7 +198,7 @@ function AiTaskDrafts({
               variant="secondary"
               size="s"
               loading={isSending}
-              disabled={isCreating}
+              disabled={isCreating || isConcealed}
               onClick={ai.suggest}
             >
               {t('again')}
@@ -229,6 +232,7 @@ function AiTaskDrafts({
               </Button>
             ) : null}
           </div>
+          <WaitingNote isShown={isConcealed}>{t('waitsForPage')}</WaitingNote>
           {/* "Cancel" is on the left and what comes after it on the right: a second tap on one
               never presses the other. */}
           <div className="flex min-h-9 shrink-0 justify-between gap-3 desktop-s:min-h-10">
@@ -238,7 +242,13 @@ function AiTaskDrafts({
               </Button>
             ) : null}
             {drafts && !isWaiting && !isSending ? (
-              <Button type="button" variant="secondary" className="ml-auto" onClick={ai.suggest}>
+              <Button
+                type="button"
+                variant="secondary"
+                className="ml-auto"
+                disabled={isConcealed}
+                onClick={ai.suggest}
+              >
                 {t('again')}
               </Button>
             ) : null}
@@ -381,9 +391,11 @@ function DraftsForm({
     });
   }, [subscribe, draftsKey, requestId]);
 
+  const isConcealed = useIsConcealed();
   const createTasks = useCreateDraftTasks({
     key: draftsKey,
     isShown,
+    isWaiting: isConcealed,
     workspaceSlug,
     projectKey,
     rootId,
@@ -408,7 +420,8 @@ function DraftsForm({
   });
 
   const isRunning = Boolean(drafts?.run);
-  const isBlocked = isRunning || drafts?.sending === true || assignees.status === 'loading';
+  const isBlocked =
+    isConcealed || isRunning || drafts?.sending === true || assignees.status === 'loading';
   const send = async (indexes: number[], isRepeat = false) => {
     const names = indexes.flatMap((index) => [
       draftField(index, 'title'),
@@ -455,6 +468,7 @@ function DraftsForm({
               projectKey={projectKey}
               assignees={assignees}
               result={edited?.results[index] ?? null}
+              typed={edited?.typed[index] ?? {}}
               locked={isRunning}
               blocked={isBlocked}
               onSendAgain={() => void send([index], true)}
@@ -466,6 +480,7 @@ function DraftsForm({
       {shownTo === null ? null : (
         <p className="shrink-0 wrap-anywhere">{t('shownTo', { project: shownTo })}</p>
       )}
+      <WaitingNote isShown={isConcealed}>{t('waitsForPage')}</WaitingNote>
       {/* No <form>: only this button creates anything, never an Enter in a field. */}
       <div className="flex shrink-0 justify-between gap-3">
         <Button type="button" variant="secondary" onClick={onClose}>
