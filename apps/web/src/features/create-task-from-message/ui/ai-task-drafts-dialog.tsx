@@ -2,7 +2,14 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useFormatter, useTranslations } from 'next-intl';
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import type { MessageTask } from '@app/contracts';
 import { isApiError, useApiErrorText, useTaskListAssignees } from '@/shared/api';
@@ -16,6 +23,7 @@ import {
   type TaskDraftsFormValues,
 } from '../model/task-drafts-schema';
 import {
+  dismissTask,
   getThreadDrafts,
   keepEdits,
   needsCheck,
@@ -28,7 +36,13 @@ import {
 } from '../model/task-drafts-store';
 import { useCreateDraftTasks, type DraftTaskToSend } from '../model/use-create-draft-tasks';
 import { useTaskDraftsRequest } from '../model/use-task-drafts-request';
-import { DraftTaskRow, knownAssignee, type DraftAssignees } from './draft-task-row';
+import {
+  DraftTaskRow,
+  knownAssignee,
+  SETTLED_PRESS_GUARD_MS,
+  wrappingButtonClass,
+  type DraftAssignees,
+} from './draft-task-row';
 
 const MINUTE_MS = 60_000;
 /** Beyond it the hour alone does not say which day. */
@@ -199,6 +213,7 @@ function AiTaskDrafts({
               type="button"
               variant="secondary"
               size="s"
+              className={wrappingButtonClass}
               loading={isSending}
               disabled={isCreating || isConcealed}
               onClick={ai.suggest}
@@ -281,6 +296,7 @@ function DraftsStatus({ ai }: { ai: ReturnType<typeof useTaskDraftsRequest> }) {
           created: count('created'),
           failed: count('failed'),
           unknown: count('unknown'),
+          removed: count('dismissed'),
           left,
         })}
       </p>
@@ -448,6 +464,32 @@ function DraftsForm({
     await createTasks(rows);
   };
 
+  const listRef = useRef<HTMLOListElement>(null);
+  const removedRef = useRef({ at: -Infinity, place: -1 });
+  const remove = (index: number) => {
+    if (requestId === undefined || !edited) return;
+    const isShownRow = (_: unknown, other: number) => edited.results[other]?.status !== 'dismissed';
+    const place = fields.slice(0, index).filter(isShownRow).length;
+    if (!dismissTask(draftsKey, requestId, index)) return;
+    removedRef.current = { at: performance.now(), place };
+  };
+  // To the row that has taken the place, and not to a control in it: a key pressed twice would press
+  // that one. After the last row the focus goes to the status, as for any button that goes away.
+  const results = edited?.results;
+  useEffect(() => {
+    const { place } = removedRef.current;
+    if (place < 0) return;
+    removedRef.current.place = -1;
+    listRef.current?.children[place]?.querySelector<HTMLElement>('[role="group"]')?.focus();
+  }, [results]);
+  /** The rows below have moved up: the second tap of a double one is not meant for them. */
+  const onClickCapture = (event: MouseEvent) => {
+    if (event.detail === 0) return;
+    if (performance.now() - removedRef.current.at >= SETTLED_PRESS_GUARD_MS) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   const toSend = edited ? rowsToSend(edited) : [];
   return (
     <>
@@ -457,25 +499,33 @@ function DraftsForm({
         // `relative`: a hidden or absolutely placed part of a control stays inside the scroll box.
         // The padding is room for the focus rings, which the box would cut.
         className="relative -m-1 min-h-0 flex-1 overflow-y-auto p-1"
+        onClickCapture={onClickCapture}
       >
         {/* For as long as the list is there, so that nothing moves. */}
         {edited?.startedUnticked ? <p className="pb-3">{t('unticked')}</p> : null}
-        <ol className="flex flex-col gap-3">
-          {fields.map((field, index) => (
-            <DraftTaskRow
-              key={field.id}
-              form={form}
-              index={index}
-              workspaceSlug={workspaceSlug}
-              projectKey={projectKey}
-              assignees={assignees}
-              result={edited?.results[index] ?? null}
-              typed={edited?.typed[index] ?? {}}
-              locked={isRunning}
-              blocked={isBlocked}
-              onSendAgain={() => void send([index], true)}
-            />
-          ))}
+        <ol ref={listRef} className="flex flex-col gap-3">
+          {/* A removed row leaves the numbers of the others as they are. */}
+          {fields.map((field, index) =>
+            edited?.results[index]?.status === 'dismissed' ? null : (
+              <DraftTaskRow
+                key={field.id}
+                form={form}
+                index={index}
+                workspaceSlug={workspaceSlug}
+                projectKey={projectKey}
+                assignees={assignees}
+                result={edited?.results[index] ?? null}
+                typed={edited?.typed[index] ?? {}}
+                locked={isRunning}
+                blocked={isBlocked}
+                isRefused={edited?.isRefused ?? false}
+                onSendAgain={() => void send([index], true)}
+                onRemove={() => {
+                  remove(index);
+                }}
+              />
+            ),
+          )}
         </ol>
         {children}
       </div>

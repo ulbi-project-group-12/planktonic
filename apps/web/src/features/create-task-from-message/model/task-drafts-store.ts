@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand';
 import type { AiTaskDraft } from '@app/contracts';
-import { getSessionStamp, sessionStore } from '@/shared/api';
+import { getSessionStamp, hasApiStatus, sessionStore } from '@/shared/api';
 import type { DraftTask } from './task-drafts-schema';
 
 /** What became of a draft row once it was sent. */
@@ -20,7 +20,12 @@ export type DraftTaskResult =
    * as in `failed`, or as it came when that one got no answer either. It says nothing about the
    * requests before it.
    */
-  | { status: 'unknown'; repeat?: { error: unknown; isUnanswered: boolean } };
+  | { status: 'unknown'; repeat?: { error: unknown; isUnanswered: boolean } }
+  /**
+   * The person has looked for a task without an answer and wants no more of its row (UL-937). The
+   * row goes out of the list but not out of the arrays: a row is known by its index.
+   */
+  | { status: 'dismissed' };
 
 /** What the model wrote in a row. */
 export type DraftedFields = Pick<AiTaskDraft, 'title' | 'description' | 'assigneeId'>;
@@ -42,6 +47,12 @@ interface EditedDrafts {
   results: (DraftTaskResult | null)[];
   /** The new drafts came unticked: one of them may be a task above that has no answer yet. */
   startedUnticked: boolean;
+  /**
+   * The last answer about a task was that the person may not create any here, or that the project is
+   * gone: a repeat could only be refused (UL-937). Until a task is created, the window is opened again
+   * or new drafts come: the refusal may have passed.
+   */
+  isRefused: boolean;
 }
 
 /** Where the thread is: access to it goes with the channel or the project. */
@@ -183,6 +194,7 @@ export function openForm(key: string, requestId: string, drafts: readonly AiTask
         typed: [...(previous?.typed.filter(isKept) ?? []), ...drafts.map(() => ({}))],
         results: [...(previous?.results.filter(isKept) ?? []), ...drafts.map(() => null)],
         startedUnticked,
+        isRefused: false,
       },
       previous: null,
       mayRepeat: false,
@@ -215,6 +227,17 @@ export function keepEdits(key: string, requestId: string, tasks: readonly DraftT
   });
 }
 
+function isRefusedBy(result: DraftTaskResult, before: boolean): boolean {
+  if (result.status === 'created') return false;
+  const error =
+    result.status === 'failed'
+      ? result.error
+      : result.status === 'unknown' && result.repeat?.isUnanswered === false
+        ? result.repeat.error
+        : null;
+  return before || hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
 export function setTaskResult(key: string, index: number, result: DraftTaskResult): void {
   updateThreadDrafts(key, ({ edited }) =>
     edited
@@ -222,10 +245,23 @@ export function setTaskResult(key: string, index: number, result: DraftTaskResul
           edited: {
             ...edited,
             results: edited.results.map((old, at) => (at === index ? result : old)),
+            isRefused: isRefusedBy(result, edited.isRefused),
           },
         }
       : {},
   );
+}
+
+/**
+ * "Checked, remove": takes a row that waits for a check out of the list. Nothing is sent and no task
+ * is touched. Does nothing while tasks are being created, or once another list has come.
+ */
+export function dismissTask(key: string, requestId: string, index: number): boolean {
+  const current = getThreadDrafts(key);
+  if (current?.edited?.requestId !== requestId || current.run) return false;
+  if (current.edited.results[index]?.status !== 'unknown') return false;
+  setTaskResult(key, index, { status: 'dismissed' });
+  return true;
 }
 
 /** Whether the person still has to look at the project: the task or its assignee is uncertain. */
@@ -236,16 +272,23 @@ export function needsCheck(result: DraftTaskResult | null | undefined): boolean 
 }
 
 /**
- * Whether every task the person kept exists: nothing is left to come back to. A task that may exist
- * is, ticked or not: nothing else remembers it. So are drafts that nobody but the form unticked.
+ * Whether every task the person kept exists or was checked and removed: nothing is left to come back
+ * to. A task that may exist is, ticked or not: nothing else remembers it. So are drafts that nobody
+ * but the form unticked, and, once a row was removed, the words typed in an unticked one: the removed
+ * row has kept them so far.
  */
-export function isFinished({ tasks, results, startedUnticked }: EditedDrafts): boolean {
+export function isFinished({ tasks, typed, results, startedUnticked }: EditedDrafts): boolean {
+  const isRemoved = results.some((result) => result?.status === 'dismissed');
+  const isDone = (status: DraftTaskResult['status'] | undefined) =>
+    status === 'created' || status === 'dismissed';
   return (
-    results.some((result) => result?.status === 'created') &&
+    results.some((result) => isDone(result?.status)) &&
     results.every((result) => result?.status !== 'unknown') &&
-    tasks.every(
-      (task, index) => (!task.create && !startedUnticked) || results[index]?.status === 'created',
-    )
+    tasks.every((task, index) => {
+      if (isDone(results[index]?.status)) return true;
+      const hasWords = Boolean(typed[index]?.title ?? typed[index]?.description);
+      return !task.create && !startedUnticked && !(isRemoved && hasWords);
+    })
   );
 }
 
@@ -258,7 +301,7 @@ export function isToBeAsked(drafts: ThreadDrafts | undefined): boolean {
 export interface WithheldDrafts {
   /** The window was open. */
   wasShown: boolean;
-  /** The fields the person has changed, of the rows not known to be created. */
+  /** The fields the person has changed, of the rows neither known to be created nor removed. */
   typed: string[];
   /** Tasks that were sent and never answered. */
   unknown: number;
@@ -271,8 +314,8 @@ const wordsOf = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 function typedIn({ tasks, drafted, results }: EditedDrafts): string[] {
   return tasks.flatMap((task, index) => {
-    // The text of a created task is in the task.
-    if (results[index]?.status === 'created') return [];
+    // The text of a created task is in the task, and a removed row was given up with its text.
+    if (['created', 'dismissed'].includes(results[index]?.status ?? '')) return [];
     const fields = [task.title, task.description];
     const own = [drafted[index]?.title, drafted[index]?.description].flatMap((model, at) => {
       const text = fields[at] ?? '';
@@ -317,9 +360,13 @@ export function withholdDrafts(key: string): WithheldDrafts | null {
   };
 }
 
-/** The window is opened again after a loss. */
+/** The window is opened again: what was lost or refused before may be allowed by now. */
 export function readmitDrafts(key: string): void {
-  if (getThreadDrafts(key)?.isWithheld) updateThreadDrafts(key, () => ({ isWithheld: false }));
+  updateThreadDrafts(key, ({ edited, previous }) => ({
+    isWithheld: false,
+    edited: edited && { ...edited, isRefused: false },
+    previous: previous && { ...previous, isRefused: false },
+  }));
 }
 
 export function useIsWithheld(key: string): boolean {
@@ -364,8 +411,8 @@ export function dropFinishedDrafts(key: string): void {
 }
 
 /**
- * The rows the "Create" button sends: ticked, and neither created nor possibly created. A refused
- * one goes again with the next press.
+ * The rows the "Create" button sends: ticked, and neither created, possibly created nor removed. A
+ * refused one goes again with the next press.
  */
 export function rowsToSend({ tasks, results }: EditedDrafts): number[] {
   return tasks.flatMap((task, index) => {

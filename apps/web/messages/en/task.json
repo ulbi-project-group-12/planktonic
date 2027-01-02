@@ -178,7 +178,7 @@
     "submit": "Create",
     "close": "Close",
     "creating": "Creating tasks: {current} of {total}",
-    "summary": "{created, plural, =0 {{unknown, plural, =0 {No tasks created.} other {No tasks confirmed yet.}}} one {# task created.} other {# tasks created.}}{failed, plural, =0 {} other { Not created: #.}}{unknown, plural, =0 {} other { No answer: #.}}{left, plural, =0 {} other { Not sent yet: #.}}",
+    "summary": "{created, plural, =0 {{unknown, plural, =0 {{removed, plural, =0 {No tasks created.} other {}}} other {No tasks confirmed yet.}}} one {# task created.} other {# tasks created.}}{failed, plural, =0 {} other { Not created: #.}}{unknown, plural, =0 {} other { No answer: #.}}{removed, plural, =0 {} other { Rows removed here: #; no task was deleted.}}{left, plural, =0 {} other { Not sent yet: #.}}",
     "stopped": "{created, plural, =0 {No tasks created} one {# task created} other {# tasks created}}",
     "stoppedLeft": "{left, plural, one {# task was} other {# tasks were}} not created. The drafts are kept until you reload the page.",
     "stoppedNoAnswer": "Not clear whether the task was created",
@@ -203,10 +203,13 @@
       "failed": "Not created. {reason}",
       "offline": "No connection, so nothing was sent.",
       "unknown": "No answer from the server: the task may have been created. Check the project’s tasks before you send it again, or it may appear twice.",
+      "unknownRefused": "No answer from the server: the task may have been created. Check the project’s tasks.",
       "repeatFailed": "The repeat didn’t go through. {reason}",
       "repeatUnanswered": "No answer to the repeat either.",
       "tasks": "Open the tasks",
-      "sendAgain": "Send again"
+      "sendAgain": "Send again",
+      "checkedRemove": "Checked, remove",
+      "removeHint": "“Checked, remove” takes only this row out of the window. If the task was created, it stays in the project."
     }
   },
   "source": {
