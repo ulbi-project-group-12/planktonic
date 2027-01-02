@@ -5,7 +5,7 @@ import {
   deliveryTime,
   InstallationLog,
   parseInstallationCreated,
-  parseRemovedRepositories,
+  checkRemovedRepositories,
 } from './installation-log.js';
 
 const MINUTE = 60_000;
@@ -103,7 +103,7 @@ describe('the payloads', () => {
     expect(() => parseInstallationCreated({ installation })).toThrow(
       'Not a installation payload: repositories',
     );
-    expect(() => parseRemovedRepositories({ repositories_removed: [{ id: 'acme' }] })).toThrow(
+    expect(() => { checkRemovedRepositories({ repositories_removed: [{ id: 'acme' }] }); }).toThrow(
       'Not a installation_repositories payload: repositories_removed.0.id',
     );
   });

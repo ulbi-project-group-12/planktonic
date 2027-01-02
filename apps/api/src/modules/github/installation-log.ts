@@ -50,12 +50,10 @@ export function parseInstallationCreated(payload: unknown): CreatedInstallation 
   };
 }
 
-/** The repositories an `installation_repositories` event takes away. */
-export function parseRemovedRepositories(payload: unknown): bigint[] {
+/** Fails an `installation_repositories` event whose list `InstallationLog` could not read. */
+export function checkRemovedRepositories(payload: unknown): void {
   const schema = z.object({ repositories_removed: RepositoriesSchema });
-  return parsePayload(schema, 'installation_repositories', payload).repositories_removed.map(
-    ({ id }) => id,
-  );
+  parsePayload(schema, 'installation_repositories', payload);
 }
 
 /** GitHub redelivers for 3 days; the rest is for clocks that differ. */

@@ -13,7 +13,7 @@ import {
   type ListViewers,
   type LostConnection,
 } from './installation-events.repository.js';
-import { parseInstallationCreated, parseRemovedRepositories } from './installation-log.js';
+import { checkRemovedRepositories, parseInstallationCreated } from './installation-log.js';
 import { withoutValues } from './pull-requests/without-values.js';
 
 /**
@@ -94,10 +94,10 @@ export class InstallationRepositoriesHandler implements GithubEventHandler {
 
   async handle({ installationId, payload }: GithubDelivery): Promise<void> {
     if (installationId === null) throw new GithubDeliveryIgnored('no installation');
-    const repoIds = parseRemovedRepositories(payload);
+    checkRemovedRepositories(payload);
     this.connections.tell(
       await withoutValues(() =>
-        this.installations.applyRemoved(installationId, repoIds, this.connections.viewers),
+        this.installations.applyRemoved(installationId, this.connections.viewers),
       ),
     );
   }

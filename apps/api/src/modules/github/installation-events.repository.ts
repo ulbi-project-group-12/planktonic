@@ -129,21 +129,17 @@ export class InstallationEventsRepository {
   }
 
   /**
-   * The installation does not have these repositories any more, unless they were given back since. A
-   * connection that is younger than the removal, or has had an event since, proves that they were:
+   * Ends the connections whose repository was taken from the installation and, by all its stored
+   * events, not given back since. One that is younger than the removal, or has had an event since,
+   * proves that it was given back:
    * `github_updated_at` is the later of the two, in whole seconds.
    */
-  applyRemoved(
-    installationId: bigint,
-    repoIds: readonly bigint[],
-    viewers: ListViewers,
-  ): Promise<LostConnection[]> {
+  applyRemoved(installationId: bigint, viewers: ListViewers): Promise<LostConnection[]> {
     return this.write(async (tx) => {
       await lockInstallations(tx, [installationId]);
       const log = await readLog(tx, installationId);
       const lost: LostConnection[] = [];
       for (const row of await lockConnections(tx, [installationId])) {
-        if (!repoIds.includes(row.repoId)) continue;
         const at = log.removedAt(row.repoId);
         if (!at || row.createdAt > at || row.githubUpdatedAt > at) continue;
         lost.push(await this.lose(tx, row, 'repository_removed', viewers));
