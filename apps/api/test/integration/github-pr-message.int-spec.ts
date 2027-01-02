@@ -83,6 +83,7 @@ const people = [
   'moderator', // another project admin
   'reader', // project member, also in the private channels
   'member', // project member, not in the private channels
+  'leaver', // another one
   'manager', // workspace admin, outside the project
 ] as const;
 type Person = (typeof people)[number];
@@ -562,17 +563,31 @@ describe('who gets the message of a private repository (UL-330)', () => {
   it(
     'only who reads the channel at that moment hears of a change (UL-331)',
     async () => {
-      const hidden = await channel('PRIVATE', ['reader', 'member']);
+      const { prisma } = stand;
+      // All of them read it at first.
+      const hidden = await channel('PRIVATE', [...people]);
+      await prisma.projectMember.create({
+        data: { projectId, userId: ids.manager, role: 'MEMBER' },
+      });
       await setRepo({ notifyChannelId: hidden });
       const support = (await impersonate(stand, ids.reader)).replace('Bearer ', '');
       const reader = await listen('reader', 1, undefined, MESSAGE_UPDATED_EVENT);
       const others = [
         await listen('member', 0, undefined, MESSAGE_UPDATED_EVENT),
-        await listen('moderator', 0, undefined, MESSAGE_UPDATED_EVENT),
+        await listen('leaver', 1, undefined, MESSAGE_UPDATED_EVENT),
+        await listen('manager', 0, undefined, MESSAGE_UPDATED_EVENT),
+        await listen('moderator', 1, undefined, MESSAGE_UPDATED_EVENT),
         await listen('reader', 0, support, MESSAGE_UPDATED_EVENT),
       ];
       await open();
-      await stand.prisma.channelMember.deleteMany({ where: { userId: ids.member } });
+      // Each loses one thing and keeps the rest, the membership of the channel among it.
+      await prisma.channelMember.deleteMany({ where: { userId: ids.member } });
+      await prisma.projectMember.deleteMany({ where: { userId: ids.leaver } });
+      await prisma.workspaceMember.deleteMany({ where: { userId: ids.manager } });
+      await prisma.user.update({
+        where: { id: ids.moderator },
+        data: { deactivatedAt: new Date() },
+      });
       await finish(SHA, 'failure', { at: 2 });
       await relay(reader);
       expect(reader.events).toEqual([announced()[1]!.payload]);
