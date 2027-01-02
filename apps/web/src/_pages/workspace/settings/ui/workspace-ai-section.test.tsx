@@ -513,6 +513,8 @@ describe('WorkspaceAiSection (UL-538)', () => {
       const { state, queryClient, cached, answer } = await heldChange(change);
       state.own = aiProviderMock({ version: VERSION(3), chatModel: 'newer' });
       await reread(queryClient);
+      // Nor is the answer written for the moment until the next read, which may fail.
+      server.use(http.get(SETTINGS_URL, () => coded(500, 'server.internal')));
       await answer();
       expect(cached()).toMatchObject({ chatModel: 'newer' });
       expect(model()).toHaveValue('newer');
@@ -669,6 +671,8 @@ describe('WorkspaceAiSection (UL-538)', () => {
     await user.click(save());
     expect(await screen.findByText(/switched off by the platform administrator/)).toBeVisible();
     expect(screen.queryByLabelText('Access key')).not.toBeInTheDocument();
+    // A refusal on purpose, not an unclear outcome.
+    expect(screen.queryByText(/may have been saved/)).not.toBeInTheDocument();
   });
 
   it('keeps a stored provider removable while own models are off, and says requests fail', async () => {

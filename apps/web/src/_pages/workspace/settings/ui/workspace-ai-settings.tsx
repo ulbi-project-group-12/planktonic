@@ -219,7 +219,7 @@ export function WorkspaceAiSettings({
   /**
    * Puts the answer of a change into the cache, unless the next account is there by now, or the
    * form has gone: the one there now reads what the server holds. Nor over what was read since the
-   * change was sent, unless that is what the change stored or what it replaced: otherwise it may be
+   * change was sent, unless that is what the change replaced: otherwise it may be
    * newer than the answer.
    */
   const write = async (
@@ -237,9 +237,7 @@ export function WorkspaceAiSettings({
     }
     const version = cachedVersion();
     const isNewest =
-      readCount() === sent.reads ||
-      version === (next.own?.version ?? null) ||
-      (sent.replaced !== null && version === sent.replaced);
+      readCount() === sent.reads || (sent.replaced !== null && version === sent.replaced);
     // Only while the section is there: nothing is put back once it has gone.
     if (isNewest) {
       queryClient.setQueryData<WorkspaceAiSettingsResponse>(queryKey, (before) => before && next);
