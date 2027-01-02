@@ -2,6 +2,7 @@
 // its locks and what people see afterwards are in test/integration/github-reinstall.int-spec.ts.
 import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deliveryIdOf } from '../../../test/fixtures/github-webhooks/delivery-id.js';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { AuditService } from '../../core/audit/audit.service.js';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
@@ -127,6 +128,7 @@ const tx = {
 };
 
 let installation: InstallationHandler;
+let repository: InstallationEventsRepository;
 let repositories: InstallationRepositoriesHandler;
 
 beforeEach(() => {
@@ -156,8 +158,12 @@ beforeEach(() => {
       return Promise.resolve(['ann', 'ben']);
     },
   } as unknown as AccessService;
-  const repository = new InstallationEventsRepository(
+  repository = new InstallationEventsRepository(
     {
+      githubInstallation: {
+        findUnique: () => Promise.resolve(installations[0] ?? null),
+      },
+      githubDelivery: { findUniqueOrThrow: () => Promise.resolve({ receivedAt: at(30) }) },
       $transaction: async (work: (client: Prisma.TransactionClient) => Promise<unknown>) => {
         const result = await work(tx as unknown as Prisma.TransactionClient);
         // Nothing is sent before the commit.
@@ -301,7 +307,7 @@ describe('the App is installed again (UL-1024)', () => {
   it('decides nothing without the list of repositories', async () => {
     const event = created(NEW, 5);
     delete event.payload.repositories;
-    await expect(run(event)).rejects.toThrow('Not a installation payload: repositories');
+    await expect(run(event)).rejects.toThrow('has no list of repositories');
     expectKept(OLD);
   });
 });
@@ -310,6 +316,7 @@ describe('the installation loses a repository (UL-1024)', () => {
   it('ends its connection', async () => {
     await run(list('removed', OLD, 5));
     expectLost('repository_removed');
+    expect(steps.slice(0, 3)).toEqual(['lock', 'lock installations', 'lock connections']);
     expect(installations).toHaveLength(1);
   });
 
@@ -370,5 +377,29 @@ describe('the App is suspended (UL-1024)', () => {
       data: { suspendedAt: null },
     });
     expectKept(OLD);
+  });
+
+  it('an event that happened after it proves that it is over', async () => {
+    installations[0]!.suspendedAt = at(5);
+    await repository.applyResumed(OLD, deliveryIdOf(at(7)));
+    expect(steps).toEqual(['lock']);
+    // Not over a suspension stored meanwhile.
+    expect(suspendWhere).toHaveBeenCalledExactlyOnceWith({
+      where: { id: OLD, suspendedAt: { lt: at(6) } },
+      data: { suspendedAt: null },
+    });
+  });
+
+  // Each of them reached us at 12:30, long after the suspension.
+  it.each([
+    ['from before it', at(5), deliveryIdOf(at(4))],
+    ['too close to it to tell', at(5), deliveryIdOf(at(6))],
+    ['of an unknown time', at(5), 'f3b5a3f0-9c1f-4bcd-8abc-4c9367dc0958'],
+    ['of an active installation', null, deliveryIdOf(at(7))],
+  ])('an event %s writes nothing', async (_label, suspendedAt, deliveryId) => {
+    installations[0]!.suspendedAt = suspendedAt;
+    await repository.applyResumed(OLD, deliveryId);
+    expect(steps).toEqual([]);
+    expect(suspendWhere).not.toHaveBeenCalled();
   });
 });

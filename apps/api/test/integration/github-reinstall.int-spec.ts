@@ -9,16 +9,30 @@ import {
 } from '@app/contracts';
 import { type Job, DelayedError } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuditRepository } from '../../src/core/audit/audit.repository.js';
+import { AuditService } from '../../src/core/audit/audit.service.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { GithubDeliveryRepository } from '../../src/modules/github/github-delivery.repository.js';
 import type { GithubWebhookJob } from '../../src/modules/github/github-delivery.service.js';
 import type { GithubEventRouter } from '../../src/modules/github/github-event-router.js';
 import { GithubWebhookProcessor } from '../../src/modules/github/github-webhook.processor.js';
+import {
+  InstallationEventsRepository,
+  type ListViewers,
+} from '../../src/modules/github/installation-events.repository.js';
+import { ProjectReposRepository } from '../../src/modules/github/project-repos.repository.js';
+import type { Prisma } from '../../src/generated/prisma/client.js';
+import { deliveryIdOf } from '../fixtures/github-webhooks/delivery-id.js';
 import { titled, useGithubBoard } from './support/github-board.js';
-import { connectRepository, useGithubDeliveries } from './support/github-deliveries.js';
+import {
+  type Change,
+  connectRepository,
+  useGithubDeliveries,
+} from './support/github-deliveries.js';
 import { authorization } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
-import { caseTimeout } from './support/wait.js';
+import { waitingOn } from './support/locks.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 // The settings answer `unavailable` on a stack without an App.
 await vi.hoisted(async () => {
@@ -38,7 +52,7 @@ await vi.hoisted(async () => {
 
 const stand = useStand({ instances: ['test-api-1'], rateLimits: NO_RATE_LIMITS });
 const github = useGithubDeliveries(stand);
-const { deliver, insert, run, overtaken, signalled } = github;
+const { deliver, insert, run, signalled } = github;
 const board = useGithubBoard(stand, github);
 
 /** The installation of the fixtures, and the one after the App was installed again. */
@@ -122,7 +136,7 @@ async function seenBy(who: Person) {
   };
 }
 
-const open = (change: object = {}) => deliver('opened', { ...titled('WEB-1 Login'), ...change });
+const open = (change: Change = {}) => deliver('opened', { ...titled('WEB-1 Login'), ...change });
 
 /** A minute after everything stored so far, as GitHub's own time of the new installation. */
 const later = () => new Date(Date.now() + MINUTE);
@@ -285,6 +299,7 @@ describe('the App is installed again (UL-1024)', () => {
     const waiting = new GithubWebhookProcessor(
       new GithubDeliveryRepository(prisma),
       {} as GithubEventRouter,
+      {} as InstallationEventsRepository,
     ).process({
       data: { deliveryId: early, event: 'pull_request' },
       moveToDelayed: () => Promise.resolve(),
@@ -314,31 +329,201 @@ describe('an old removal (UL-1024)', () => {
   });
 });
 
-describe('a connection made while the App is removed (UL-1024)', () => {
-  it('is seen by the removal, which waits for it', async () => {
-    await stand.prisma.projectRepo.deleteMany();
-    const removal = await installation('deleted');
-    const result = await overtaken(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM github_installations WHERE id = ${OLD} FOR KEY SHARE`;
-      await connectRepository(tx, board.project().id);
-    }, removal);
-    expect(result).toBe('DONE');
+/** The pid of a backend that waits for `pid`, once there is one. */
+const waiterOf = (pid: number) =>
+  waitFor(async () => {
+    const waiting = await waitingOn(stand.prisma, pid);
+    if (waiting === null) throw new Error('Nobody waits for the first transaction yet');
+    return waiting;
+  });
+
+async function pidOf(tx: Prisma.TransactionClient): Promise<number> {
+  const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+  return row!.pid;
+}
+
+/**
+ * Runs `first` up to where it calls `hold`, in its transaction; then `second` until it waits for
+ * that transaction; then lets both go on.
+ */
+async function whileHeld(
+  first: (hold: (tx: Prisma.TransactionClient) => Promise<void>) => Promise<unknown>,
+  second: () => Promise<unknown>,
+): Promise<unknown[]> {
+  const reached = Promise.withResolvers<number>();
+  const released = Promise.withResolvers<undefined>();
+  const running = [
+    first(async (tx) => {
+      reached.resolve(await pidOf(tx));
+      await released.promise;
+    }),
+  ];
+  running[0]!.then(() => {
+    reached.reject(new Error('The first ended without a hold'));
+  }, reached.reject);
+  try {
+    const pid = await reached.promise;
+    running.push(second());
+    await waiterOf(pid);
+  } finally {
+    released.resolve(undefined);
+    await Promise.allSettled(running);
+  }
+  return Promise.all(running);
+}
+
+/** The writes of the api, as its service calls them. */
+const connections = () => stand.apps[0]!.get(ProjectReposRepository, { strict: false });
+const allowed = { canManage: () => true, canReadChannel: () => true };
+async function scope() {
+  const projectId = board.project().id;
+  const { workspaceId } = await stand.prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+  });
+  return { projectId, workspaceId, userId: ids.admin };
+}
+
+/** After the connection made in the same test. */
+const ending = {
+  deleted: { reason: 'installation_deleted', store: () => installation('deleted', OLD, later()) },
+  removed: { reason: 'repository_removed', store: () => repositories('removed', OLD, later()) },
+};
+
+describe.each(['deleted', 'removed'] as const)('a person at the same time as `%s`', (action) => {
+  const { reason, store } = ending[action];
+
+  it(
+    'who connects is seen by it: it waits, and ends the new connection',
+    async () => {
+      await stand.prisma.projectRepo.deleteMany();
+      const other = await stand.prisma.project.findFirstOrThrow({ where: { key: 'APP' } });
+      const event = await store();
+      const who = await scope();
+      const running: Promise<unknown>[] = [];
+      const undo = new Error('undo');
+      try {
+        // An uncommitted connection of the same repository stops the connect at its insert, after all
+        // its locks. It goes through the other installation, so nothing else waits for it.
+        await expect(
+          stand.prisma.$transaction(
+            async (tx) => {
+              await tx.projectRepo.create({
+                data: {
+                  projectId: other.id,
+                  installationId: 2,
+                  repoId: REPO,
+                  fullName: 'acme/web',
+                  isPrivate: false,
+                },
+              });
+              const repo = {
+                installationId: String(OLD),
+                repoId: String(REPO),
+                fullName: 'acme/web',
+                isPrivate: false,
+                notifyChannelId: channelId,
+              };
+              running.push(connections().connect(who, repo, allowed));
+              const connecting = await waiterOf(await pidOf(tx));
+              running.push(run(event));
+              await waiterOf(connecting);
+              throw undo;
+            },
+            { timeout: LOCK_HOLD_TIMEOUT_MS + WAIT.timeout },
+          ),
+        ).rejects.toBe(undo);
+      } finally {
+        await Promise.allSettled(running);
+      }
+      await expect(Promise.all(running)).resolves.toEqual(['done', 'DONE']);
+      await expect(connection()).resolves.toBeNull();
+      await expect(records()).resolves.toMatchObject([{ actorKind: 'SYSTEM', reason }]);
+    },
+    caseTimeout(2),
+  );
+
+  it('who disconnects first is the only one in the audit log', async () => {
+    const event = await store();
+    const who = await scope();
+    const results = await whileHeld(
+      (hold) => connections().disconnect(who, allowed.canManage, (_id, tx) => hold(tx)),
+      () => run(event),
+    );
+    expect(results).toEqual(['done', 'DONE']);
     await expect(connection()).resolves.toBeNull();
-    await expect(records()).resolves.toHaveLength(1);
+    await expect(records()).resolves.toMatchObject([{ actorUserId: ids.admin, reason: null }]);
+    expect(signalled()).toEqual([]);
+  });
+
+  it('who disconnects second finds nothing to disconnect', async () => {
+    await store();
+    const who = await scope();
+    const events = new InstallationEventsRepository(
+      stand.apps[0]!.get(PrismaService),
+      new AuditService(new AuditRepository()),
+    );
+    const noted: string[] = [];
+    const [, result] = await whileHeld(
+      (hold) => {
+        const viewers: ListViewers = async (_id, tx) => {
+          await hold(tx);
+          return [];
+        };
+        return action === 'deleted'
+          ? events.applyDeleted(BigInt(OLD), viewers)
+          : events.applyRemoved(BigInt(OLD), viewers);
+      },
+      () =>
+        connections().disconnect(who, allowed.canManage, (id) => {
+          noted.push(id);
+          return Promise.resolve();
+        }),
+    );
+    expect(result).toBe('done');
+    expect(noted).toEqual([]);
+    await expect(records()).resolves.toMatchObject([{ actorKind: 'SYSTEM', reason }]);
   });
 });
 
 describe('the App is suspended (UL-1024)', () => {
-  it('ignores its events until it is resumed, and keeps the connection', async () => {
-    await run(await installation('suspend'));
-    await expect(open()).resolves.toBe('IGNORED');
-    await expect(stand.prisma.pullRequest.count()).resolves.toBe(0);
-    await expect(connection()).resolves.not.toBeNull();
+  const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE);
+  const suspendedAt = async () =>
+    (await stand.prisma.githubInstallation.findUniqueOrThrow({ where: { id: OLD } })).suspendedAt;
 
+  beforeEach(async () => {
+    await stand.prisma.githubInstallation.updateMany({ data: { createdAt: ago(60) } });
+  });
+
+  it('keeps the connection, and an old suspension does not come back', async () => {
+    await run(await installation('suspend'));
+    await expect(suspendedAt()).resolves.toBeInstanceOf(Date);
+    await expect(connection()).resolves.not.toBeNull();
     await run(await installation('unsuspend'));
-    await expect(open({ at: 2 })).resolves.toBe('DONE');
-    // The old suspension, sent again under another id.
-    await run(await installation('suspend', OLD, new Date(Date.now() - MINUTE)));
-    await expect(open({ at: 3, number: 3 })).resolves.toBe('DONE');
+    await expect(suspendedAt()).resolves.toBeNull();
+    // Sent again under another id.
+    await run(await installation('suspend', OLD, ago(1)));
+    await expect(suspendedAt()).resolves.toBeNull();
+  });
+
+  it('goes on with the first event after it when the one that resumed it is lost', async () => {
+    await run(await installation('suspend', OLD, ago(10)));
+    await expect(suspendedAt()).resolves.toEqual(expect.any(Date));
+
+    await expect(open({ deliveryId: deliveryIdOf(ago(5)) })).resolves.toBe('DONE');
+    await expect(suspendedAt()).resolves.toBeNull();
+    await expect(stand.prisma.pullRequest.count()).resolves.toBe(1);
+  });
+
+  it.each([
+    ['from before it, which came late', () => deliveryIdOf(ago(15))],
+    ['of an unknown time', () => randomUUID()],
+  ])('is not ended by an event %s', async (_label, deliveryId) => {
+    await run(await installation('suspend', OLD, ago(10)));
+    const before = await suspendedAt();
+    expect(before).toEqual(expect.any(Date));
+
+    await expect(open({ deliveryId: deliveryId() })).resolves.toBe('DONE');
+    await expect(suspendedAt()).resolves.toEqual(before);
+    await expect(stand.prisma.pullRequest.count()).resolves.toBe(1);
   });
 });

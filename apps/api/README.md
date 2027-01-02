@@ -573,7 +573,7 @@ imported by `WorkerModule` only):
 
 - **`IGNORED`**: the event or action is not in architecture §8 "Events"
   (`HANDLED_GITHUB_EVENTS` in `github-events.ts`), or a handler threw `GithubDeliveryIgnored`: the
-  repository is not connected to a project. So is an event from after the App was suspended;
+  repository is not connected to a project;
 - **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
   yet is `DONE` too);
 - **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
@@ -602,6 +602,10 @@ nothing is asked from GitHub for it:
   settings say "not connected". The messages in the channel stay. Both ways write
   `github.repo_disconnected` to the audit log; by the system, with the reason.
 - `suspend` and `unsuspend` set and clear `github_installations.suspended_at`; the connection stays.
+  GitHub sends no events of repositories during a suspension, so one that happened later ends it too:
+  a lost `unsuspend` does no harm. Only the time in the delivery id proves that, and by more than a
+  minute (`applyResumed`): an event from before the suspension may come after it. Such an event is
+  handled as any other, and the suspension stays stored.
 
 GitHub promises no order, and a lost event can be redelivered by hand for 3 days. So no event is
 believed alone: each transaction reads the stored deliveries of its installation in the order they

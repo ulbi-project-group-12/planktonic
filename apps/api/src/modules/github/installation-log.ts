@@ -1,5 +1,6 @@
 // The events of an App installation in the order they happened, whatever order they reached us in
 // (UL-1024). Pure: the query is in `installation-events.repository.ts`. Nothing is asked from GitHub.
+import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import { githubId, parsePayload } from './pull-requests/pull-request-payload.js';
 
@@ -22,8 +23,7 @@ const InstallationCreatedSchema = z.object({
     }),
     target_type: z.string().optional(),
   }),
-  // Without the list it is not known what the installation has, so nothing may be decided.
-  repositories: RepositoriesSchema,
+  repositories: RepositoriesSchema.optional(),
 });
 
 export interface CreatedInstallation {
@@ -40,6 +40,14 @@ export function parseInstallationCreated(payload: unknown): CreatedInstallation 
     'installation',
     payload,
   );
+  // Without the list it is not known what the installation has, so nothing may be decided.
+  if (!repositories) {
+    throw new UnrecoverableError(
+      'The event of a new installation has no list of repositories, so no connection was changed. ' +
+        'If the App was installed again, disconnect the repository in the project settings and ' +
+        'connect it again.',
+    );
+  }
   const { account, created_at: createdAt, target_type: targetType } = installation;
   return {
     createdAt,
@@ -69,12 +77,16 @@ const UUID_V1 = /^([0-9a-f]{8})-([0-9a-f]{4})-1([0-9a-f]{3})-[89ab][0-9a-f]{3}-[
  * stays the same on a redelivery and is a time-based UUID. That is not documented, so it counts only
  * when it is a time the delivery can have; otherwise the time it reached us does.
  */
-export function deliveryTime(deliveryId: string, receivedAt: Date): Date {
+export const deliveryTime = (deliveryId: string, receivedAt: Date): Date =>
+  timeOfId(deliveryId, receivedAt) ?? receivedAt;
+
+/** The time in the delivery id, or null when it has none that the delivery can have. */
+export function timeOfId(deliveryId: string, receivedAt: Date): Date | null {
   const [, low, mid, high] = UUID_V1.exec(deliveryId) ?? [];
-  if (!low || !mid || !high) return receivedAt;
+  if (!low || !mid || !high) return null;
   const at = Number(BigInt(`0x${high}${mid}${low}`) / 10_000n) - UUID_EPOCH_MS;
   const lateness = receivedAt.getTime() - at;
-  return lateness >= 0 && lateness <= MAX_LATENESS_MS ? new Date(at) : receivedAt;
+  return lateness >= 0 && lateness <= MAX_LATENESS_MS ? new Date(at) : null;
 }
 
 /** A stored delivery about an installation. */

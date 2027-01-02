@@ -65,6 +65,8 @@ export interface Change {
   number?: number;
   repoId?: number;
   installationId?: number;
+  /** A random one otherwise, which tells no time. */
+  deliveryId?: string;
   fullName?: string;
   /** Fields of `pull_request`. */
   pr?: Record<string, unknown>;
@@ -271,9 +273,11 @@ export function useGithubDeliveries(stand: Stand) {
       installation_repositories: new InstallationRepositoriesHandler(installations, connections),
     };
     deliveries = new GithubDeliveryRepository(prisma);
-    processor = new GithubWebhookProcessor(deliveries, {
-      handlersFor: (event: string) => [handlers[event]!],
-    } as unknown as GithubEventRouter);
+    processor = new GithubWebhookProcessor(
+      deliveries,
+      { handlersFor: (event: string) => [handlers[event]!] } as unknown as GithubEventRouter,
+      installations,
+    );
   });
 
   /** Stores a delivery made from the `opened` fixture and returns its id. */
@@ -299,6 +303,8 @@ export function useGithubDeliveries(stand: Stand) {
       action,
       { ...payload, ...reviewer, ...sender },
       change.installationId,
+      undefined,
+      change.deliveryId,
     );
   }
 
@@ -308,8 +314,8 @@ export function useGithubDeliveries(stand: Stand) {
     payload: object,
     installationId = INSTALLATION,
     receivedAt?: Date,
+    deliveryId: string = randomUUID(),
   ): Promise<string> {
-    const deliveryId = randomUUID();
     await stand.prisma.githubDelivery.create({
       data: {
         deliveryId,

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { GithubDeliveryStatus } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { deliveryTime } from './installation-log.js';
 
 /** A delivery as the worker reads it (UL-319). */
 export interface StoredDelivery {
@@ -19,9 +18,6 @@ export interface WaitingDelivery {
   event: string;
   receivedAt: Date;
 }
-
-/** Whether an event of a repository may be handled now (UL-1024). */
-export type InstallationGate = 'open' | 'wait' | 'suspended';
 
 // What `last_error` holds at most (its column is VARCHAR(1000)).
 const MAX_ERROR_LENGTH = 1000;
@@ -96,10 +92,10 @@ export class GithubDeliveryRepository {
   }
 
   /**
-   * `wait`: the installation was created or resumed by an event that is not handled yet, so whose
-   * events these are is not known. `suspended`: the event is from after the suspension.
+   * Whether the installation was created or resumed by an event that is not handled yet (UL-1024):
+   * whose events these are is not known before it.
    */
-  async installationGate(deliveryId: string, installationId: bigint): Promise<InstallationGate> {
+  async isInstallationPending(installationId: bigint): Promise<boolean> {
     const pending = await this.prisma.githubDelivery.findFirst({
       where: {
         status: 'PENDING',
@@ -109,17 +105,7 @@ export class GithubDeliveryRepository {
       },
       select: { deliveryId: true },
     });
-    if (pending) return 'wait';
-    const installation = await this.prisma.githubInstallation.findUnique({
-      where: { id: installationId },
-      select: { suspendedAt: true },
-    });
-    if (!installation?.suspendedAt) return 'open';
-    const { receivedAt } = await this.prisma.githubDelivery.findUniqueOrThrow({
-      where: { deliveryId },
-      select: { receivedAt: true },
-    });
-    return deliveryTime(deliveryId, receivedAt) > installation.suspendedAt ? 'suspended' : 'open';
+    return pending !== null;
   }
 
   /** PENDING deliveries received before `before`, oldest first, after the last one of a page. */

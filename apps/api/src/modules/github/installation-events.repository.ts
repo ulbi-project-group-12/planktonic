@@ -7,6 +7,7 @@ import {
   type CreatedInstallation,
   type InstallationDelivery,
   InstallationLog,
+  timeOfId,
 } from './installation-log.js';
 import { deleteConnection } from './project-repos.repository.js';
 
@@ -36,6 +37,9 @@ interface ConnectionRow {
   createdAt: Date;
   githubUpdatedAt: Date;
 }
+
+/** GitHub may make the delivery of an event a little after the event, and its clocks may differ. */
+const RESUMED_AFTER_MS = 60_000;
 
 /**
  * What the events of an App installation do to the connections (UL-1024). GitHub promises no order,
@@ -169,6 +173,36 @@ export class InstallationEventsRepository {
           }),
         },
         data: { suspendedAt },
+      });
+    });
+  }
+
+  /**
+   * An event of a repository ends a suspension that is older than it: GitHub sends none during one,
+   * so the App was resumed, whatever became of that event. Only the time in the delivery id proves
+   * it. The time it reached us does not: an event from before the suspension can come, be retried or
+   * be swept after it. Without that proof the suspension stays stored.
+   */
+  async applyResumed(installationId: bigint, deliveryId: string): Promise<void> {
+    const installation = await this.prisma.githubInstallation.findUnique({
+      where: { id: installationId },
+      select: { suspendedAt: true },
+    });
+    // Almost always: no lock for the events of an active installation.
+    if (!installation?.suspendedAt) return;
+    const { receivedAt } = await this.prisma.githubDelivery.findUniqueOrThrow({
+      where: { deliveryId },
+      select: { receivedAt: true },
+    });
+    const at = timeOfId(deliveryId, receivedAt);
+    if (!at) return;
+    const before = new Date(at.getTime() - RESUMED_AFTER_MS);
+    if (installation.suspendedAt >= before) return;
+    await this.write(async (tx) => {
+      // Compared again under the lock: it can have been suspended anew meanwhile.
+      await tx.githubInstallation.updateMany({
+        where: { id: installationId, suspendedAt: { lt: before } },
+        data: { suspendedAt: null },
       });
     });
   }

@@ -4,11 +4,7 @@
 import { Logger } from '@nestjs/common';
 import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  GithubDeliveryRepository,
-  InstallationGate,
-  StoredDelivery,
-} from './github-delivery.repository.js';
+import type { GithubDeliveryRepository, StoredDelivery } from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import type { GithubEventRouter } from './github-event-router.js';
 import {
@@ -18,6 +14,7 @@ import {
   type GithubEventHandler,
 } from './github-events.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
+import type { InstallationEventsRepository } from './installation-events.repository.js';
 
 const DELIVERY_ID = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
 
@@ -54,12 +51,10 @@ class FakeDeliveries {
     return Promise.resolve(this.rows.get(deliveryId) ?? null);
   }
 
-  gate: InstallationGate = 'open';
-  readonly gated: bigint[] = [];
+  installationPending = false;
 
-  installationGate(_deliveryId: string, installationId: bigint): Promise<InstallationGate> {
-    this.gated.push(installationId);
-    return Promise.resolve(this.gate);
+  isInstallationPending(): Promise<boolean> {
+    return Promise.resolve(this.installationPending);
   }
 
   countAttempt(deliveryId: string): Promise<void> {
@@ -96,8 +91,10 @@ class RecordingHandler implements GithubEventHandler {
 let deliveries: FakeDeliveries;
 let handler: RecordingHandler;
 let processor: GithubWebhookProcessor;
+const applyResumed = vi.fn<InstallationEventsRepository['applyResumed']>();
 
 beforeEach(() => {
+  applyResumed.mockReset().mockResolvedValue();
   deliveries = new FakeDeliveries();
   handler = new RecordingHandler();
   const router = {
@@ -107,6 +104,7 @@ beforeEach(() => {
   processor = new GithubWebhookProcessor(
     deliveries as unknown as GithubDeliveryRepository,
     router as unknown as GithubEventRouter,
+    { applyResumed } as unknown as InstallationEventsRepository,
   );
 });
 
@@ -243,19 +241,21 @@ describe('GithubWebhookProcessor (UL-319)', () => {
     },
   );
 
-  it('ignores an event of a suspended installation without running a handler (UL-1024)', async () => {
+  it('resumes the installation of an event before its handlers run (UL-1024)', async () => {
     deliveries.add('pull_request', 'opened');
-    deliveries.gate = 'suspended';
+    applyResumed.mockImplementation(() => {
+      expect(handler.seen).toEqual([]);
+      return Promise.resolve();
+    });
 
-    await expect(processor.process(job())).resolves.toBe('IGNORED');
-    expect(deliveries.gated).toEqual([31337n]);
-    expect(handler.seen).toEqual([]);
-    expect(deliveries.row()).toMatchObject({ status: 'IGNORED', attempts: 1 });
+    await expect(processor.process(job())).resolves.toBe('DONE');
+    expect(applyResumed).toHaveBeenCalledExactlyOnceWith(31337n, DELIVERY_ID);
+    expect(handler.seen).toHaveLength(1);
   });
 
   it('puts an event back, without an attempt, until its installation is known (UL-1024)', async () => {
     deliveries.add('pull_request', 'opened');
-    deliveries.gate = 'wait';
+    deliveries.installationPending = true;
     const moveToDelayed = vi.fn(() => Promise.resolve());
     const waiting = Object.assign(job(), { moveToDelayed });
 
@@ -264,7 +264,9 @@ describe('GithubWebhookProcessor (UL-319)', () => {
     expect(handler.seen).toEqual([]);
     expect(deliveries.row()).toMatchObject({ status: 'PENDING', attempts: 0 });
 
-    deliveries.gate = 'open';
+    expect(applyResumed).not.toHaveBeenCalled();
+
+    deliveries.installationPending = false;
     await expect(processor.process(waiting, 'token')).resolves.toBe('DONE');
   });
 
@@ -274,8 +276,9 @@ describe('GithubWebhookProcessor (UL-319)', () => {
     ['pull_request', 'labeled', 'IGNORED'],
   ])('never holds back %s %s (UL-1024)', async (event, action, outcome) => {
     deliveries.add(event, action);
-    deliveries.gate = 'wait';
+    deliveries.installationPending = true;
     await expect(processor.process(job())).resolves.toBe(outcome);
+    expect(applyResumed).not.toHaveBeenCalled();
   });
 
   it('skips a job whose delivery row is gone', async () => {

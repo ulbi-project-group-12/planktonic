@@ -1,6 +1,7 @@
 // UL-1024: the order of the events about an installation, whatever order they reached us in.
 import { UnrecoverableError } from 'bullmq';
 import { describe, expect, it } from 'vitest';
+import { deliveryIdOf } from '../../../test/fixtures/github-webhooks/delivery-id.js';
 import {
   deliveryTime,
   InstallationLog,
@@ -12,12 +13,6 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const NOW = new Date('2027-01-02T12:00:00.000Z');
 
-/** A delivery id made at `at`, as GitHub makes them. */
-function guid(at: Date): string {
-  const ticks = (BigInt(at.getTime()) + 12_219_292_800_000n) * 10_000n;
-  const hex = ticks.toString(16).padStart(15, '0');
-  return `${hex.slice(7)}-${hex.slice(3, 7)}-1${hex.slice(0, 3)}-81ab-4c9367dc0958`;
-}
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 
 describe('deliveryTime', () => {
@@ -26,13 +21,13 @@ describe('deliveryTime', () => {
     const received = new Date('2014-04-26T00:00:00.000Z');
     const id = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
     expect(deliveryTime(id, received).toISOString()).toMatch(/^2014-04-25T/);
-    expect(deliveryTime(guid(ago(2 * DAY)), NOW)).toEqual(ago(2 * DAY));
+    expect(deliveryTime(deliveryIdOf(ago(2 * DAY)), NOW)).toEqual(ago(2 * DAY));
   });
 
   it.each([
     ['a random id', 'f3b5a3f0-9c1f-4bcd-8abc-4c9367dc0958'],
-    ['a time longer ago than GitHub redelivers', guid(ago(5 * DAY))],
-    ['a time after the delivery came', guid(ago(-MINUTE))],
+    ['a time longer ago than GitHub redelivers', deliveryIdOf(ago(5 * DAY))],
+    ['a time after the delivery came', deliveryIdOf(ago(-MINUTE))],
     ['no UUID', 'abc'],
   ])('takes the time it reached us for %s', (_label, id) => {
     expect(deliveryTime(id, NOW)).toEqual(NOW);
@@ -41,7 +36,7 @@ describe('deliveryTime', () => {
 
 /** Happened `at` ago, reached us `received` ago. */
 const event = (action: string, at: number, received = at, lists: object = {}) => ({
-  deliveryId: guid(ago(at)),
+  deliveryId: deliveryIdOf(ago(at)),
   action,
   receivedAt: ago(received),
   added: null,
@@ -100,9 +95,7 @@ describe('the payloads', () => {
 
   it('decides nothing without the list of repositories, and quotes no value', () => {
     expect(() => parseInstallationCreated({ installation })).toThrow(UnrecoverableError);
-    expect(() => parseInstallationCreated({ installation })).toThrow(
-      'Not a installation payload: repositories',
-    );
+    expect(() => parseInstallationCreated({ installation })).toThrow('connect it again');
     expect(() => {
       checkRemovedRepositories({ repositories_removed: [{ id: 'acme' }] });
     }).toThrow('Not a installation_repositories payload: repositories_removed.0.id');
