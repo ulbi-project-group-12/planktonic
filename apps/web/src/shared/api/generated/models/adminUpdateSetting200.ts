@@ -24,6 +24,8 @@ export type AdminUpdateSetting200 = {
   lockedByEnv: boolean;
   /** ENV keys and keys locked by env. */
   readOnly: boolean;
+  /** No code reads this setting yet: it changes nothing, and saving a value is rejected (409 settings.not_applied). Restoring a record with no override before it still removes a stored value. */
+  notApplied: boolean;
   secret: boolean;
   /** For ENV keys: the variable has a value. */
   isSet: boolean;

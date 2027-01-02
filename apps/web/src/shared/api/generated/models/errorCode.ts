@@ -132,6 +132,7 @@ export const ErrorCode = {
   settingsreason_required: 'settings.reason_required',
   settingsinvalid_value: 'settings.invalid_value',
   settingsnot_restorable: 'settings.not_restorable',
+  settingsnot_applied: 'settings.not_applied',
   impersonationread_only: 'impersonation.read_only',
   impersonationforbidden: 'impersonation.forbidden',
   impersonationtarget_forbidden: 'impersonation.target_forbidden',

@@ -53,7 +53,11 @@ export class AdminSettingsController {
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
   @ApiZodResponse(403, 'Two-factor authentication or Admin Mode required', HttpErrorResponse)
   @ApiZodResponse(404, 'Unknown setting', HttpErrorResponse)
-  @ApiZodResponse(409, 'Set only in the environment, or locked by env', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'Set only in the environment, locked by env, or read by nothing yet',
+    HttpErrorResponse,
+  )
   update(
     @Param({ schema: SystemSettingKeyParamsSchema }) params: SystemSettingKeyParams,
     @Body({ schema: UpdateSystemSettingRequestSchema }) body: UpdateSystemSettingRequest,
@@ -80,7 +84,11 @@ export class AdminSettingsController {
   @ApiZodResponse(400, 'Invalid request, or a reason is required', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
   @ApiZodResponse(403, 'Two-factor authentication or Admin Mode required', HttpErrorResponse)
-  @ApiZodResponse(409, 'Not a restorable settings record, or the key is locked', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'Not a restorable settings record, the key is locked, or the record holds a value of a key read by nothing yet',
+    HttpErrorResponse,
+  )
   restore(
     @Body({ schema: RestoreSystemSettingRequestSchema }) body: RestoreSystemSettingRequest,
     @CurrentUser() user: AuthenticatedUser,

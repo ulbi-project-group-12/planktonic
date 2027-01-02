@@ -135,7 +135,7 @@ it('updates a setting, journals the change and rolls it back on restore', async 
 
   const updated = SystemSettingSchema.parse(
     await (
-      await adminFetch('/admin/settings/files.upload_enabled', {
+      await adminFetch('/admin/settings/security.password_breach_check', {
         method: 'PUT',
         body: JSON.stringify({ value: false }),
       })
@@ -147,7 +147,7 @@ it('updates a setting, journals the change and rolls it back on restore', async 
   expect(change).toMatchObject({
     action: 'settings.update',
     targetType: 'setting',
-    targetId: 'files.upload_enabled',
+    targetId: 'security.password_breach_check',
     before: { overridden: false },
     after: { overridden: true, value: false },
   });
@@ -188,9 +188,57 @@ it('refuses the change the api refuses', async () => {
     statusCode: 400,
     code: 'settings.reason_required',
   });
-  await expect((await put('files.upload_enabled', { value: 'yes' })).json()).resolves.toMatchObject(
-    { statusCode: 400, code: 'settings.invalid_value' },
+  await expect(
+    (await put('security.password_breach_check', { value: 'yes' })).json(),
+  ).resolves.toMatchObject({ statusCode: 400, code: 'settings.invalid_value' });
+  // Nothing reads the key (UL-919): the api refuses to save a value that would pretend to work.
+  await expect((await put('files.upload_enabled', { value: false })).json()).resolves.toMatchObject(
+    { statusCode: 409, code: 'settings.not_applied' },
   );
+});
+
+it('restores a not-applied key only to no override, as the api does', async () => {
+  const change = (id: string, before: unknown) => ({
+    id,
+    createdAt: '2026-12-10T10:00:00.000Z',
+    actorKind: 'USER' as const,
+    actorUserId: null,
+    subjectUserId: null,
+    impersonationId: null,
+    sessionId: null,
+    action: 'settings.update',
+    targetType: 'setting',
+    targetId: 'files.upload_enabled',
+    before,
+    after: { overridden: true, value: false },
+    reason: null,
+    requestId: null,
+    ip: null,
+    userAgent: null,
+    meta: null,
+  });
+  const removal = '019a8f00-0000-7000-8000-000000000201';
+  const value = '019a8f00-0000-7000-8000-000000000202';
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      audit: [
+        change(removal, { overridden: false }),
+        change(value, { overridden: true, value: true }),
+      ],
+    }),
+  );
+  await enterMode();
+  const restore = (auditId: string) =>
+    adminFetch('/admin/settings/restore', { method: 'POST', body: JSON.stringify({ auditId }) });
+
+  await expect((await restore(value)).json()).resolves.toMatchObject({
+    statusCode: 409,
+    code: 'settings.not_applied',
+  });
+  const removed = await restore(removal);
+  expect(removed.status).toBe(200);
+  await expect(removed.json()).resolves.toMatchObject({ source: 'default', version: null });
 });
 
 it('filters and pages the journal', async () => {

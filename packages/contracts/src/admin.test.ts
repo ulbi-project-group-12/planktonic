@@ -4,6 +4,7 @@ import {
   AdminModeEnterRequestSchema,
   AuditLogExportRequestSchema,
   AuditLogQuerySchema,
+  SystemSettingSchema,
 } from './admin.js';
 
 describe('AdminModeEnterRequestSchema', () => {
@@ -88,5 +89,43 @@ describe('AuditLogExportRequestSchema', () => {
         to: '2026-12-01T00:00:00Z',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('SystemSettingSchema', () => {
+  const setting = {
+    key: 'access.registration_mode',
+    category: 'A',
+    categoryName: 'Registration',
+    description: 'Who may create an account.',
+    storage: 'DB',
+    value: 'open',
+    defaultValue: 'open',
+    source: 'default',
+    lockedByEnv: false,
+    readOnly: false,
+    notApplied: true,
+    secret: false,
+    isSet: false,
+    env: 'SETTING_ACCESS__REGISTRATION_MODE',
+    requiresReason: false,
+    version: null,
+    updatedAt: null,
+    updatedBy: null,
+  };
+
+  it('takes a setting a reader nowhere in the code has, marked notApplied', () => {
+    expect(SystemSettingSchema.parse(setting)).toMatchObject({
+      key: 'access.registration_mode',
+      notApplied: true,
+    });
+    expect(SystemSettingSchema.parse({ ...setting, notApplied: false }).notApplied).toBe(false);
+  });
+
+  it('rejects a setting without the notApplied flag (UL-919: every client learns it)', () => {
+    const withoutFlag: Record<string, unknown> = { ...setting };
+    delete withoutFlag.notApplied;
+    expect(SystemSettingSchema.safeParse(withoutFlag).success).toBe(false);
+    expect(SystemSettingSchema.safeParse({ ...setting, notApplied: 'yes' }).success).toBe(false);
   });
 });

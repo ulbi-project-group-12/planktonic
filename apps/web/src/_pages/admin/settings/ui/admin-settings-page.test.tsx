@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { AdminHiddenContext } from '@/entities/platform-admin';
-import { getAdminSettingsQueryKey } from '@/shared/api';
+import { type AdminSettings200, getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { goOffline, renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
@@ -46,11 +46,65 @@ describe('AdminSettingsPage', () => {
     expect(await screen.findByText('Could not load settings')).toBeInTheDocument();
   });
 
-  it('renders the enum key as a translated select', async () => {
+  it('marks a setting nothing reads as not applied, shows the hint and no editor (UL-919)', async () => {
     asAdmin();
     renderPage();
+    const key = await findSetting('access.registration_mode');
+    const row = key.closest('li') as HTMLElement;
+
+    expect(within(row).getByText('Not applied yet')).toBeInTheDocument();
+    expect(
+      within(row).getByText(/Nothing in the product reads this setting yet/),
+    ).toBeInTheDocument();
+    // The shown value may not be the one in force.
+    expect(
+      within(row).getByText(/The product may use a different fixed value/),
+    ).toBeInTheDocument();
+    expect(within(row).queryByText(/A value saved earlier/)).not.toBeInTheDocument();
+    // The value renders as read-only text: no select, no input, and Save never appears.
+    expect(within(row).getByText('open')).toBeInTheDocument();
+    expect(within(row).queryByLabelText('access.registration_mode')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('tells how to remove a value stored before the setting was marked', async () => {
+    asAdmin();
+    const { queryClient } = renderPage();
     await findSetting('access.registration_mode');
-    expect(screen.getByText('Open — anyone can register')).toBeInTheDocument();
+    act(() => {
+      queryClient.setQueryData<AdminSettings200>(getAdminSettingsQueryKey(), (data) => ({
+        settings: data!.settings.map((item) =>
+          item.key === 'access.registration_mode'
+            ? { ...item, value: 'closed', source: 'db' as const, version: 1 }
+            : item,
+        ),
+      }));
+    });
+
+    expect(await screen.findByText(/A value saved earlier is still stored/)).toBeInTheDocument();
+    const row = screen.getByText('access.registration_mode').closest('li') as HTMLElement;
+    expect(within(row).getByText('closed')).toBeInTheDocument();
+    expect(within(row).getByText(/A value saved earlier is still stored/)).toBeInTheDocument();
+  });
+
+  it('marks every not-applied shape read-only: switch, json editor and checkbox group', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('push.include_message_text');
+    // A boolean row renders no switch, an object row no JSON editor, a bool-map no checkboxes.
+    expect(screen.queryByRole('switch', { name: 'push.include_message_text' })).toBeNull();
+    expect(screen.queryByLabelText('features.flags')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'github' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not applied yet').length).toBeGreaterThan(3);
+  });
+
+  it('does not mark a setting that has a reader, and keeps its editor', async () => {
+    asAdmin();
+    renderPage();
+    const key = await findSetting('access.invite_ttl_hours');
+    const row = key.closest('li') as HTMLElement;
+    expect(within(row).queryByText('Not applied yet')).not.toBeInTheDocument();
+    expect(within(row).getByLabelText('access.invite_ttl_hours')).toBeInTheDocument();
   });
 
   it('marks env-locked keys and hides their editors', async () => {
@@ -74,9 +128,9 @@ describe('AdminSettingsPage', () => {
   it('saves a boolean switch: PUT is sent and the draft clears', async () => {
     asAdmin();
     const { queryClient } = renderPage();
-    await findSetting('push.include_message_text');
+    await findSetting('security.password_breach_check');
 
-    const toggle = screen.getByRole('switch', { name: 'push.include_message_text' });
+    const toggle = screen.getByRole('switch', { name: 'security.password_breach_check' });
     expect(toggle).toHaveAttribute('data-state', 'checked');
     await userEvent.click(toggle);
 
@@ -89,28 +143,9 @@ describe('AdminSettingsPage', () => {
     const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
       getAdminSettingsQueryKey(),
     );
-    expect(data?.settings.find((s) => s.key === 'push.include_message_text')?.value).toBe(false);
-  });
-
-  it('saves a nullable number via the unset checkbox', async () => {
-    asAdmin();
-    const { queryClient } = renderPage();
-    const key = await findSetting('access.user_cap');
-    const row = key.closest('li') as HTMLElement;
-
-    const unset = within(row).getByRole('checkbox', { name: 'Not set (null)' });
-    await userEvent.click(unset);
-    const input = within(row).getByLabelText('access.user_cap');
-    await userEvent.type(input, '500');
-    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument(),
+    expect(data?.settings.find((s) => s.key === 'security.password_breach_check')?.value).toBe(
+      false,
     );
-
-    const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
-      getAdminSettingsQueryKey(),
-    );
-    expect(data?.settings.find((s) => s.key === 'access.user_cap')?.value).toBe(500);
   });
 
   it('requires a reason for requiresReason keys and writes it to the journal', async () => {
@@ -197,42 +232,39 @@ describe('AdminSettingsPage', () => {
   it('shows the reason-only modal for a non-destructive change of a requiresReason key', async () => {
     asAdmin();
     renderPage();
-    const key = await findSetting('retention.message_days');
+    const key = await findSetting('maintenance.enabled');
     const row = key.closest('li') as HTMLElement;
 
-    // First enable retention (destructive direction) so the next change relaxes it.
-    await userEvent.click(within(row).getByRole('checkbox', { name: 'Not set (null)' }));
-    await userEvent.type(within(row).getByLabelText('retention.message_days'), '90');
+    // First turn maintenance on (the destructive direction) so the next change reverts it.
+    await userEvent.click(within(row).getByRole('switch', { name: 'maintenance.enabled' }));
     await userEvent.click(within(row).getByRole('button', { name: 'Save' }));
     let dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/permanently deletes messages/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/puts the platform in maintenance mode/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Apply' })).toHaveAttribute(
       'data-palette',
       'danger',
     );
     await userEvent.type(
       within(dialog).getByPlaceholderText('Why is this change needed?'),
-      'Start retention',
+      'Datacenter maintenance window',
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // Now relax it 90 → 365: reason is still required, but there is no warning.
-    const row2 = (await findSetting('retention.message_days')).closest('li') as HTMLElement;
-    const input = within(row2).getByLabelText('retention.message_days');
-    await userEvent.clear(input);
-    await userEvent.type(input, '365');
+    // Now turn it back off: a reason is still required, but there is no warning.
+    const row2 = (await findSetting('maintenance.enabled')).closest('li') as HTMLElement;
+    await userEvent.click(within(row2).getByRole('switch', { name: 'maintenance.enabled' }));
     await userEvent.click(within(row2).getByRole('button', { name: 'Save' }));
 
     dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByText(/deletes messages/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/maintenance mode/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Apply' })).toHaveAttribute(
       'data-palette',
       'primary',
     );
     await userEvent.type(
       within(dialog).getByPlaceholderText('Why is this change needed?'),
-      'Keep messages longer',
+      'The window is over',
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -303,9 +335,9 @@ describe('AdminSettingsPage', () => {
   it('rejects broken JSON on the client — no request is sent', async () => {
     asAdmin();
     renderPage();
-    await findSetting('features.flags');
+    await findSetting('ai.shared_limits');
 
-    const editor = screen.getByLabelText('features.flags');
+    const editor = screen.getByLabelText('ai.shared_limits');
     await userEvent.clear(editor);
     await userEvent.click(editor);
     await userEvent.paste('{not json');
@@ -315,13 +347,15 @@ describe('AdminSettingsPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
-  it('edits a flat bool-map as a checkbox group', async () => {
+  it('saves a JSON object value', async () => {
     asAdmin();
     const { queryClient } = renderPage();
-    await findSetting('access.login_methods');
+    await findSetting('ai.shared_limits');
 
-    const github = screen.getByRole('checkbox', { name: 'github' });
-    await userEvent.click(github);
+    const editor = screen.getByLabelText('ai.shared_limits');
+    await userEvent.clear(editor);
+    await userEvent.click(editor);
+    await userEvent.paste('{"rpm": 30, "rpd": 2000, "backgroundShare": 0.5}');
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument(),
@@ -330,10 +364,10 @@ describe('AdminSettingsPage', () => {
     const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
       getAdminSettingsQueryKey(),
     );
-    expect(data?.settings.find((s) => s.key === 'access.login_methods')?.value).toEqual({
-      password: true,
-      emailLink: true,
-      github: false,
+    expect(data?.settings.find((s) => s.key === 'ai.shared_limits')?.value).toEqual({
+      rpm: 30,
+      rpd: 2000,
+      backgroundShare: 0.5,
     });
   });
 });
@@ -345,8 +379,8 @@ describe('AdminSettingsPage when a later read fails (UL-845)', () => {
   ])('keeps the editors after a %i only if access is not lost', async (status, kept) => {
     asAdmin();
     const { queryClient } = renderPage();
-    await findSetting('push.include_message_text');
-    const toggle = screen.getByRole('switch', { name: 'push.include_message_text' });
+    await findSetting('security.password_breach_check');
+    const toggle = screen.getByRole('switch', { name: 'security.password_breach_check' });
 
     server.use(
       http.get('*/api/admin/settings', () =>
@@ -374,7 +408,7 @@ describe('AdminSettingsPage after a refusal (UL-845)', () => {
     let status = 200;
     asAdmin();
     const { queryClient } = renderPage();
-    await findSetting('push.include_message_text');
+    await findSetting('security.password_breach_check');
     const readAs = async (next: number) => {
       status = next;
       await act(async () => {
@@ -389,7 +423,7 @@ describe('AdminSettingsPage after a refusal (UL-845)', () => {
           : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
       ),
     );
-    const toggle = () => screen.queryByRole('switch', { name: 'push.include_message_text' });
+    const toggle = () => screen.queryByRole('switch', { name: 'security.password_breach_check' });
 
     await readAs(403);
     expect(toggle()).not.toBeInTheDocument();
@@ -413,7 +447,7 @@ describe('AdminSettingsPage when a read starts as the refusal arrives (UL-845)',
     const page = renderPage();
     const { queryClient } = page;
     const queryKey = getAdminSettingsQueryKey();
-    await findSetting('push.include_message_text');
+    await findSetting('security.password_breach_check');
     server.use(
       http.get('*/api/admin/settings', async () => {
         if (hold) await new Promise(() => undefined);
@@ -445,7 +479,7 @@ describe('AdminSettingsPage when a read starts as the refusal arrives (UL-845)',
     await act(() => queryClient.refetchQueries({ queryKey, type: 'all' }));
     await wait(40);
     expect(state().data).toBeUndefined();
-    expect(screen.queryByText('push.include_message_text')).not.toBeInTheDocument();
+    expect(screen.queryByText('security.password_breach_check')).not.toBeInTheDocument();
 
     // A save answered late writes the values, also when the page is already left.
     act(() => {

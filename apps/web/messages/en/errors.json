@@ -332,7 +332,8 @@
       "locked_by_env": "This setting is set in the server environment and cannot be changed here.",
       "reason_required": "Give a reason for this change.",
       "invalid_value": "Check the value of this setting.",
-      "not_restorable": "This journal record cannot be restored."
+      "not_restorable": "This journal record cannot be restored.",
+      "not_applied": "Nothing reads this setting yet, so it cannot be changed."
     },
     "impersonation": {
       "read_only": "You are signed in as this user for support. Nothing can be changed.",
