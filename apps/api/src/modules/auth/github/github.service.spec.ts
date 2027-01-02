@@ -14,6 +14,7 @@ import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
 import type { TwoFactorService } from '../two-factor/two-factor.service.js';
+import { openRegistration } from '../registration-policy.testing.js';
 import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const APP_URL = 'http://localhost:3000';
@@ -77,7 +78,7 @@ interface Harness {
   mail: { delivers: boolean };
 }
 
-function harness(): Harness {
+function harness(registration = openRegistration()): Harness {
   const redis = fakeRedis();
   const store = new GithubOAuthStore(redis);
   const connection = {
@@ -156,6 +157,7 @@ function harness(): Harness {
     mail as never,
     settingsStub(),
     twoFactor as unknown as TwoFactorService,
+    registration,
   );
   return { service, redis, connection, client, repository, twoFactor, sessionIssuer, mail };
 }
@@ -484,7 +486,9 @@ describe('handleCallback — upstream and email proof', () => {
 
     expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'octocat@example.com' }),
+      expect.objectContaining({
+        permit: expect.objectContaining({ email: 'octocat@example.com' }) as unknown,
+      }),
     );
   });
 
@@ -722,7 +726,7 @@ describe('handleCallback — the identity matrix', () => {
     expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith({
       name: 'The Octocat'.slice(0, 15),
-      email: 'octocat@example.com',
+      permit: expect.objectContaining({ email: 'octocat@example.com' }) as unknown,
       locale: 'en',
       providerAccountId: '42',
       providerLogin: 'octocat',
@@ -1231,6 +1235,33 @@ describe('native sign-in (UL-495)', () => {
     expect(h.client.authorizeUrl).toHaveBeenCalledWith(start?.state, CHALLENGE, 'native');
     const raw = h.redis.data.get(`oauth:github:native-state:${start?.state ?? ''}`);
     expect(JSON.parse(raw ?? '{}')).toEqual({ challenge: CHALLENGE, locale: 'en' });
+  });
+
+  it('asks the registration policy with the invitation of the start, browser and app (UL-962)', async () => {
+    const registration = openRegistration();
+    const allow = vi.spyOn(registration, 'allow');
+    const h = harness(registration);
+    const email = 'octocat@example.com';
+
+    const web = await h.service.startLogin(null, LOCALE, '127.0.0.1', undefined, 'web-hash');
+    const flow = extractFlow(h, web?.nonceCookie ?? '');
+    await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+    expect(allow).toHaveBeenLastCalledWith({ email, inviteTokenHash: 'web-hash' });
+
+    const app = await h.service.startNativeLogin(
+      CHALLENGE,
+      LOCALE,
+      '127.0.0.1',
+      undefined,
+      'app-hash',
+    );
+    await h.service.completeNativeLogin(
+      { code: 'c', state: app?.state ?? '', codeVerifier: VERIFIER },
+      'App/1.0',
+      '127.0.0.1',
+      'IOS',
+    );
+    expect(allow).toHaveBeenLastCalledWith({ email, inviteTokenHash: 'app-hash' });
   });
 
   it('is null when the native flow is not configured', async () => {

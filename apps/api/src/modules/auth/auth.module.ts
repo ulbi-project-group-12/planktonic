@@ -60,6 +60,8 @@ import { TwoFactorController } from './two-factor/two-factor.controller.js';
 import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
 import { TwoFactorService } from './two-factor/two-factor.service.js';
 import { SessionsService } from './session/sessions.service.js';
+import { RegistrationPolicy } from './registration-policy.js';
+import { SignInOptionsController } from './sign-in-options/sign-in-options.controller.js';
 import { PasswordPolicyService } from './password-policy.service.js';
 import { PasswordResetController } from './password-reset/password-reset.controller.js';
 import { PasswordResetRepository } from './password-reset/password-reset.repository.js';
@@ -94,10 +96,12 @@ import { RegisterService } from './register/register.service.js';
     GoogleController,
     AppleController,
     WebProvidersController,
+    SignInOptionsController,
     LinkedAccountsController,
   ],
   providers: [
     PasswordPolicyService,
+    RegistrationPolicy,
     PasswordResetService,
     PasswordResetRepository,
     RegisterService,

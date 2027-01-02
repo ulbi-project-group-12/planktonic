@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   CHANNEL_CHANGED_EVENT,
@@ -61,6 +61,7 @@ import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { aiOffered } from '../ai/ai-switch.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { requireActiveInvite } from './invite-status.js';
+import { hashInviteToken } from './invite-token.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
@@ -69,10 +70,6 @@ import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
 const HOUR_MS = 60 * 60 * 1_000;
-
-function hashInviteToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
 
 @Injectable()
 export class WorkspaceService {

@@ -80,7 +80,7 @@ describe('AdminSettingsService isSet (UL-588)', () => {
     });
 
     it('exposes the notApplied mark of a key nothing reads, and its absence on a read key', () => {
-      expect(admin({}).view('access.registration_mode')).toMatchObject({
+      expect(admin({}).view('access.user_cap')).toMatchObject({
         notApplied: true,
         readOnly: false,
       });

@@ -1,10 +1,13 @@
-import { ConflictException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { ConflictException, type HttpException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { RegisterConflictResponseSchema, type RegisterRequest } from '@app/contracts';
 import { verify } from 'argon2';
 import { describe, expect, it, vi } from 'vitest';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 import { EmailVerificationService } from '../email-verification/email-verification.service.js';
 import { PasswordPolicyService } from '../password-policy.service.js';
+import { RegistrationPolicy, RegistrationRefusedError } from '../registration-policy.js';
 import { RegisterRepository } from './register.repository.js';
 import { RegisterService } from './register.service.js';
 
@@ -22,8 +25,13 @@ const user = {
 
 type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFirstLetter'>;
 
-async function setup(verification: Partial<VerificationMock> = {}) {
+async function setup(
+  verification: Partial<VerificationMock> = {},
+  settings: Parameters<typeof settingsStub>[0] = {},
+) {
   const create = vi.fn<RegisterRepository['create']>();
+  const hasLiveInvite = vi.fn<RegisterRepository['hasLiveInvite']>().mockResolvedValue(false);
+  const repository = { create, hasLiveInvite };
   const validate = vi.fn<PasswordPolicyService['validate']>().mockResolvedValue();
   const issueFirstLetter = vi
     .fn<EmailVerificationService['issueFirstLetter']>()
@@ -36,14 +44,19 @@ async function setup(verification: Partial<VerificationMock> = {}) {
   const moduleRef = await Test.createTestingModule({
     providers: [
       RegisterService,
-      { provide: RegisterRepository, useValue: { create } },
+      { provide: RegisterRepository, useValue: repository },
       { provide: PasswordPolicyService, useValue: { validate } },
       { provide: EmailVerificationService, useValue: verificationService },
+      {
+        provide: RegistrationPolicy,
+        useValue: new RegistrationPolicy(settingsStub(settings), repository as never),
+      },
     ],
   }).compile();
   return {
     service: moduleRef.get(RegisterService),
     create,
+    hasLiveInvite,
     validate,
     issueFirstLetter,
   };
@@ -76,10 +89,10 @@ describe('RegisterService.register', () => {
 
     await expect(service.register(request, 'ru')).resolves.toEqual(user);
     expect(create).toHaveBeenCalledTimes(1);
-    const [name, email, passwordHash, locale] = create.mock.calls[0]!;
+    const [name, permit, passwordHash, locale] = create.mock.calls[0]!;
     expect(locale).toBe('ru');
     expect(name).toBe(request.name);
-    expect(email).toBe(request.email);
+    expect(permit.email).toBe(request.email);
     expect(passwordHash).toMatch(/^\$argon2id\$/);
     await expect(verify(passwordHash, request.password)).resolves.toBe(true);
   });
@@ -134,5 +147,44 @@ describe('RegisterService.register', () => {
     create.mockRejectedValue(failure);
 
     await expect(service.register(request)).rejects.toBe(failure);
+  });
+});
+
+describe('RegisterService.register under the registration settings (UL-962)', () => {
+  const answer = async (promise: Promise<unknown>) => {
+    const error = (await promise.catch((caught: unknown) => caught)) as HttpException;
+    return { status: error.getStatus(), code: (error.getResponse() as { code: string }).code };
+  };
+
+  it('refuses before the password policy and the insert', async () => {
+    const { service, create, validate } = await setup({}, { 'access.registration_mode': 'closed' });
+    expect(await answer(service.register(request))).toEqual({
+      status: 403,
+      code: 'auth.registration_closed',
+    });
+    expect(validate).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('asks for the invitation by its hash, never by the token', async () => {
+    const { service, create, hasLiveInvite } = await setup(
+      {},
+      { 'access.registration_mode': 'invite_only' },
+    );
+    hasLiveInvite.mockResolvedValue(true);
+    create.mockResolvedValue(user);
+    await expect(service.register({ ...request, inviteToken: 'the-token' })).resolves.toEqual(user);
+    expect(hasLiveInvite).toHaveBeenCalledExactlyOnceWith(
+      createHash('sha256').update('the-token').digest('hex'),
+    );
+  });
+
+  it('answers the same when the rules change while the password is hashed', async () => {
+    const { service, create } = await setup();
+    create.mockRejectedValue(new RegistrationRefusedError('registration_closed'));
+    expect(await answer(service.register(request))).toEqual({
+      status: 403,
+      code: 'auth.registration_closed',
+    });
   });
 });

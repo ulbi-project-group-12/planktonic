@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale, RegisterResponse } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import {
   type AcceptedVersions,
   insertRegistrationConsent,
 } from '../registration-consent.repository.js';
+import type { RegistrationPermit } from '../registration-policy.js';
 
 @Injectable()
 export class RegisterRepository {
@@ -18,23 +20,48 @@ export class RegisterRepository {
    *
    * The consent (UL-759) commits with the account or not at all, and only for the account this
    * call inserts: a conflict writes nothing to the account that holds the address.
+   *
+   * The address is the permit's, the one the registration settings were asked about (UL-962).
    */
   async create(
     name: string,
-    email: string,
+    permit: RegistrationPermit,
     passwordHash: string,
     locale: Locale,
     consent?: AcceptedVersions,
   ): Promise<RegisterResponse | null> {
     return this.prisma.$transaction(async (tx) => {
+      await permit.confirm(tx);
       const [user] = await tx.$queryRaw<RegisterResponse[]>`
         INSERT INTO users (name, email, password_hash, locale)
-        VALUES (${name}, ${email}, ${passwordHash}, ${locale})
+        VALUES (${name}, ${permit.email}, ${passwordHash}, ${locale})
         ON CONFLICT (lower(email)) DO NOTHING
         RETURNING id, name, email`;
       if (!user) return null;
       if (consent) await insertRegistrationConsent(tx, user.id, consent, 'REGISTER_EMAIL', locale);
       return user;
     });
+  }
+
+  /** Whether the invitation can still be accepted: the rule of `requireActiveInvite`. */
+  async hasLiveInvite(tokenHash: string): Promise<boolean> {
+    const live = await this.prisma.invite.findFirst({
+      where: { tokenHash, revokedAt: null, consumedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    return live !== null;
+  }
+
+  /**
+   * The same inside the transaction that creates the account. The share lock makes a revocation
+   * either commit before this read, and then it is seen, or wait until the account is stored.
+   */
+  async lockLiveInvite(tx: Prisma.TransactionClient, tokenHash: string): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM invites
+      WHERE token_hash = ${tokenHash} AND revoked_at IS NULL AND consumed_at IS NULL
+        AND expires_at > now()
+      FOR SHARE`;
+    return rows.length > 0;
   }
 }

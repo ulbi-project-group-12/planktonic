@@ -49,7 +49,7 @@ describe('AdminSettingsPage', () => {
   it('marks a setting nothing reads as not applied, shows the hint and no editor (UL-919)', async () => {
     asAdmin();
     renderPage();
-    const key = await findSetting('access.registration_mode');
+    const key = await findSetting('access.user_cap');
     const row = key.closest('li') as HTMLElement;
 
     expect(within(row).getByText('Not applied yet')).toBeInTheDocument();
@@ -62,28 +62,28 @@ describe('AdminSettingsPage', () => {
     ).toBeInTheDocument();
     expect(within(row).queryByText(/A value saved earlier/)).not.toBeInTheDocument();
     // The value renders as read-only text: no select, no input, and Save never appears.
-    expect(within(row).getByText('open')).toBeInTheDocument();
-    expect(within(row).queryByLabelText('access.registration_mode')).not.toBeInTheDocument();
+    expect(within(row).getByText('—')).toBeInTheDocument();
+    expect(within(row).queryByLabelText('access.user_cap')).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
   it('tells how to remove a value stored before the setting was marked', async () => {
     asAdmin();
     const { queryClient } = renderPage();
-    await findSetting('access.registration_mode');
+    await findSetting('access.user_cap');
     act(() => {
       queryClient.setQueryData<AdminSettings200>(getAdminSettingsQueryKey(), (data) => ({
         settings: data!.settings.map((item) =>
-          item.key === 'access.registration_mode'
-            ? { ...item, value: 'closed', source: 'db' as const, version: 1 }
+          item.key === 'access.user_cap'
+            ? { ...item, value: 50, source: 'db' as const, version: 1 }
             : item,
         ),
       }));
     });
 
     expect(await screen.findByText(/A value saved earlier is still stored/)).toBeInTheDocument();
-    const row = screen.getByText('access.registration_mode').closest('li') as HTMLElement;
-    expect(within(row).getByText('closed')).toBeInTheDocument();
+    const row = screen.getByText('access.user_cap').closest('li') as HTMLElement;
+    expect(within(row).getByText('50')).toBeInTheDocument();
     expect(within(row).getByText(/A value saved earlier is still stored/)).toBeInTheDocument();
   });
 

@@ -116,8 +116,8 @@
     "descriptions": {
       "access": {
         "registration_mode": "Who may create an account: anyone, only with an invitation, or nobody.",
-        "email_domain_allowlist": "Only these email domains may register; empty allows every domain.",
-        "email_domain_denylist": "These email domains may not register.",
+        "email_domain_allowlist": "Only these email domains may register, with an invitation too; a subdomain is a domain of its own. Empty allows every domain.",
+        "email_domain_denylist": "These email domains may not register, with an invitation too; a subdomain is a domain of its own. Wins over the allowed ones.",
         "require_email_verification": "A new account must confirm its address before it can work.",
         "login_methods": "Sign-in methods that are on. OAuth keys stay in env.",
         "workspace_creation": "Who may create workspaces.",

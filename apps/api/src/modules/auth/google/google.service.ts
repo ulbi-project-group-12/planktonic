@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import { apiError } from '../../../core/errors/api-error.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
 import { type ExternalLoginRefusal, resolveExternalLogin } from '../external/external-signin.js';
 import { GithubOAuthConnection } from '../github/github.connection.js';
 import { GOOGLE_PROVIDER, GoogleAccountRepository } from './google.repository.js';
@@ -16,6 +17,7 @@ import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js'
 import type { SessionClient } from '../session/session-client.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { AcceptedVersions } from '../registration-consent.repository.js';
+import { REGISTRATION_CODES, RegistrationPolicy } from '../registration-policy.js';
 import { GoogleIdTokenVerifier } from './google-id-token.verifier.js';
 
 export { GOOGLE_PROVIDER, GoogleAccountRepository } from './google.repository.js';
@@ -38,6 +40,7 @@ const REFUSAL_CODES = {
   unlinked: 'auth.external_unlinked',
   account_taken: 'auth.external_account_taken',
   deactivated: 'auth.account_blocked',
+  ...REGISTRATION_CODES,
 } as const satisfies Record<ExternalLoginRefusal, ExternalSigninRefusedResponse['code']>;
 
 function tooManyRequests(retryAfterMs: number): HttpException {
@@ -74,6 +77,7 @@ export class GoogleSignInService {
     private readonly sessionIssuer: SessionIssuer,
     private readonly twoFactor: TwoFactorService,
     private readonly limiter: RateLimiter,
+    private readonly registration: RegistrationPolicy,
   ) {}
 
   /** `POST /api/auth/google/nonce`. */
@@ -96,6 +100,7 @@ export class GoogleSignInService {
     ip: string,
     client: SessionClient,
     consent?: AcceptedVersions,
+    inviteToken?: string,
   ): Promise<IssuedSession> {
     this.requireConfigured();
     this.sessionIssuer.secrets();
@@ -124,6 +129,11 @@ export class GoogleSignInService {
           ),
       },
       locale,
+      (email) =>
+        this.registration.allow({
+          email,
+          inviteTokenHash: inviteToken === undefined ? undefined : hashInviteToken(inviteToken),
+        }),
       consent,
     );
     if (!resolution.ok) throw apiError(403, REFUSAL_CODES[resolution.reason]);

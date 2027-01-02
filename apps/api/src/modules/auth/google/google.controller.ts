@@ -117,6 +117,7 @@ export class GoogleController {
         ip,
         client,
         body.consent,
+        body.inviteToken,
       );
       return { accessToken, ...deliverRefreshToken(response, client, refreshToken) };
     });

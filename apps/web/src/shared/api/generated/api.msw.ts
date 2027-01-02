@@ -273,7 +273,9 @@ import type {
   AuthRefreshBody,
   AuthRegister201,
   AuthRegister400,
+  AuthRegister403,
   AuthRegister409,
+  AuthRegister503,
   AuthRegisterBody,
   AuthRequestEmailLink202,
   AuthRequestEmailLink400,
@@ -295,6 +297,7 @@ import type {
   AuthRevokeSession400,
   AuthRevokeSession401,
   AuthRevokeSession404,
+  AuthSignInOptions503,
   AuthStartGithubLink200,
   AuthStartGithubLink400,
   AuthStartGithubLink429,
@@ -786,6 +789,7 @@ import type {
   SearchMessages404,
   SearchMessages422,
   SetNotificationLevelRequest,
+  SignInOptionsResponse,
   StandupAnswer,
   StandupGenerateSummary400,
   StandupGenerateSummary401,
@@ -1130,6 +1134,31 @@ export const getAuthRegisterResponseMock400 = (
   ...overrideResponse,
 });
 
+export const getAuthRegisterResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthRegister403, object>> = {},
+): AuthRegister403 => ({
+  statusCode: faker.helpers.arrayElement([403] as const),
+  code: faker.helpers.arrayElement([
+    'auth.registration_closed',
+    'auth.registration_invite_required',
+    'auth.email_domain_not_allowed',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getAuthRegisterResponseMock409 = (
   overrideResponse: Partial<Extract<AuthRegister409, object>> = {},
 ): AuthRegister409 => ({
@@ -1154,6 +1183,27 @@ export const getAuthRegisterResponseMock409 = (
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getAuthRegisterResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthRegister503, object>> = {},
+): AuthRegister503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -4054,6 +4104,9 @@ export const getAuthCompleteGithubNativeResponseMock403 = (
     'auth.github_account_taken',
     'auth.github_email_ambiguous',
     'auth.account_blocked',
+    'auth.registration_closed',
+    'auth.registration_invite_required',
+    'auth.email_domain_not_allowed',
   ] as const),
   params: faker.helpers.arrayElement([
     {
@@ -4756,6 +4809,9 @@ export const getAuthGoogleSignInResponseMock403 = (
     'auth.external_unlinked',
     'auth.external_account_taken',
     'auth.account_blocked',
+    'auth.registration_closed',
+    'auth.registration_invite_required',
+    'auth.email_domain_not_allowed',
   ] as const),
   params: faker.helpers.arrayElement([
     {
@@ -4978,6 +5034,9 @@ export const getAuthAppleSignInResponseMock403 = (
     'auth.external_unlinked',
     'auth.external_account_taken',
     'auth.account_blocked',
+    'auth.registration_closed',
+    'auth.registration_invite_required',
+    'auth.email_domain_not_allowed',
   ] as const),
   params: faker.helpers.arrayElement([
     {
@@ -5213,6 +5272,9 @@ export const getAuthAppleAndroidCompleteResponseMock403 = (
     'auth.external_unlinked',
     'auth.external_account_taken',
     'auth.account_blocked',
+    'auth.registration_closed',
+    'auth.registration_invite_required',
+    'auth.email_domain_not_allowed',
   ] as const),
   params: faker.helpers.arrayElement([
     {
@@ -5282,6 +5344,41 @@ export const getAuthWebProvidersResponseMock200 = (
     faker.string.alpha({ length: { min: 1, max: 20 } }),
     null,
   ]),
+  ...overrideResponse,
+});
+
+export const getAuthSignInOptionsResponseMock = (
+  overrideResponse: Partial<Extract<SignInOptionsResponse, object>> = {},
+): SignInOptionsResponse => ({
+  registration: faker.helpers.arrayElement(['open', 'invite_only', 'closed'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthSignInOptionsResponseMock200 = (
+  overrideResponse: Partial<Extract<SignInOptionsResponse, object>> = {},
+): SignInOptionsResponse => ({
+  registration: faker.helpers.arrayElement(['open', 'invite_only', 'closed'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthSignInOptionsResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthSignInOptions503, object>> = {},
+): AuthSignInOptions503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -27491,6 +27588,30 @@ export const getAuthRegisterMockHandler400 = (
   );
 };
 
+export const getAuthRegisterMockHandler403 = (
+  overrideResponse?:
+    | AuthRegister403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRegisterBody>>[0],
+      ) => Promise<AuthRegister403> | AuthRegister403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRegisterBody>(
+    '*/api/auth/register',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRegisterResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthRegisterMockHandler409 = (
   overrideResponse?:
     | AuthRegister409
@@ -27509,6 +27630,30 @@ export const getAuthRegisterMockHandler409 = (
             : overrideResponse
           : getAuthRegisterResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRegisterMockHandler503 = (
+  overrideResponse?:
+    | AuthRegister503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRegisterBody>>[0],
+      ) => Promise<AuthRegister503> | AuthRegister503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRegisterBody>(
+    '*/api/auth/register',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRegisterResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -33458,6 +33603,78 @@ export const getAuthWebProvidersMockHandler200 = (
             : overrideResponse
           : getAuthWebProvidersResponseMock200(),
         { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthSignInOptionsMockHandler = (
+  overrideResponse?:
+    | SignInOptionsResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<SignInOptionsResponse> | SignInOptionsResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sign-in-options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthSignInOptionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthSignInOptionsMockHandler200 = (
+  overrideResponse?:
+    | SignInOptionsResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<SignInOptionsResponse> | SignInOptionsResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sign-in-options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthSignInOptionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthSignInOptionsMockHandler503 = (
+  overrideResponse?:
+    | AuthSignInOptions503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthSignInOptions503> | AuthSignInOptions503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sign-in-options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthSignInOptionsResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -59171,6 +59388,7 @@ export const getApiMock = () => [
   getAuthAppleAndroidStartMockHandler(),
   getAuthAppleAndroidCompleteMockHandler(),
   getAuthWebProvidersMockHandler(),
+  getAuthSignInOptionsMockHandler(),
   getAuthListLinkedAccountsMockHandler(),
   getAuthUnlinkGithubMockHandler(),
   getAdminReleaseAiGateMockHandler(),

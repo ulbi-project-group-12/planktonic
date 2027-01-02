@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
+import { INVITE_START_COOKIE, PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth.request.js';
 import type { Env } from '../../../core/config/env.js';
@@ -230,7 +231,40 @@ describe('GithubController.start', () => {
       response,
     );
 
-    expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1', undefined);
+    expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1', undefined, undefined);
+  });
+
+  describe('invitation (UL-962)', () => {
+    async function start(cookie?: string) {
+      const mocks = setup(undefined);
+      await mocks.controller.start(
+        undefined,
+        '127.0.0.1',
+        { headers: { host: 'localhost:3000', ...(cookie ? { cookie } : {}) } },
+        mocks.response,
+      );
+      const [, setCookie] = mocks.response.setHeader.mock.calls[0] as [string, string | string[]];
+      return { ...mocks, setCookie };
+    }
+
+    it('takes the token from its cookie, passes the hash and clears the cookie', async () => {
+      const { startLogin, setCookie } = await start(`locale=en; ${INVITE_START_COOKIE}=the-token`);
+      const hash = createHash('sha256').update('the-token').digest('hex');
+      expect(startLogin).toHaveBeenCalledWith(null, 'en', '127.0.0.1', undefined, hash);
+      expect(setCookie).toEqual([
+        expect.stringContaining('oauth_github_nonce_'),
+        `${INVITE_START_COOKIE}=; SameSite=Strict; Path=/api/auth/github; Max-Age=0`,
+      ]);
+    });
+
+    it.each([undefined, `${INVITE_START_COOKIE}=`, `${INVITE_START_COOKIE}=${'a'.repeat(257)}`])(
+      'starts without one when the cookie holds none (%#)',
+      async (cookie) => {
+        const { startLogin, setCookie } = await start(cookie);
+        expect(startLogin).toHaveBeenCalledWith(null, 'en', '127.0.0.1', undefined, undefined);
+        expect(setCookie).toEqual(expect.stringContaining('oauth_github_nonce_'));
+      },
+    );
   });
 
   describe('consent (UL-759)', () => {
@@ -256,14 +290,26 @@ describe('GithubController.start', () => {
 
     it.each(['same-origin', 'same-site'])('takes it from a %s navigation', async (site) => {
       const { startLogin } = await start(site);
-      expect(startLogin).toHaveBeenCalledWith('/invite/abc', 'en', '127.0.0.1', versions);
+      expect(startLogin).toHaveBeenCalledWith(
+        '/invite/abc',
+        'en',
+        '127.0.0.1',
+        versions,
+        undefined,
+      );
     });
 
     it.each(['cross-site', 'none', undefined])(
       'starts without it when the navigation does not prove it is ours (%s)',
       async (site) => {
         const { startLogin } = await start(site);
-        expect(startLogin).toHaveBeenCalledWith('/invite/abc', 'en', '127.0.0.1', undefined);
+        expect(startLogin).toHaveBeenCalledWith(
+          '/invite/abc',
+          'en',
+          '127.0.0.1',
+          undefined,
+          undefined,
+        );
       },
     );
 

@@ -17,4 +17,10 @@ export type AuthStartGithubNativeBody = {
   codeChallengeMethod: AuthStartGithubNativeBodyCodeChallengeMethod;
   /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
   consent?: AuthStartGithubNativeBodyConsent;
+  /**
+   * The token of the workspace invitation the person opened. Needed for a new account when registration is by invitation only; ignored otherwise. Registering does not spend it.
+   * @minLength 1
+   * @maxLength 256
+   */
+  inviteToken?: string;
 };

@@ -83,6 +83,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/passkeys Auth_passkeyList',
       'get /api/auth/reauth Auth_reauthStatus',
       'get /api/auth/sessions Auth_listSessions',
+      'get /api/auth/sign-in-options Auth_signInOptions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/auth/web-providers Auth_webProviders',
       'get /api/channels/{channelId}/messages Messages_list',

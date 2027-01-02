@@ -9,9 +9,22 @@ import {
   type RegisterResponse,
 } from '@app/contracts';
 import { argon2id, hash } from 'argon2';
+import { apiError } from '../../../core/errors/api-error.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
 import { EmailVerificationService } from '../email-verification/email-verification.service.js';
 import { PasswordPolicyService } from '../password-policy.service.js';
+import {
+  REGISTRATION_CODES,
+  RegistrationPolicy,
+  type RegistrationRefusal,
+  RegistrationRefusedError,
+} from '../registration-policy.js';
 import { RegisterRepository } from './register.repository.js';
+
+/** The same answer for every address, registered or not. */
+function refused(reason: RegistrationRefusal) {
+  return apiError(403, REGISTRATION_CODES[reason]);
+}
 
 @Injectable()
 export class RegisterService {
@@ -21,6 +34,7 @@ export class RegisterService {
     private readonly repository: RegisterRepository,
     private readonly passwordPolicy: PasswordPolicyService,
     private readonly verification: EmailVerificationService,
+    private readonly policy: RegistrationPolicy,
   ) {}
 
   /**
@@ -28,14 +42,26 @@ export class RegisterService {
    * account's saved language.
    */
   async register(
-    { name, email, password, consent }: RegisterRequest,
+    { name, email, password, consent, inviteToken }: RegisterRequest,
     locale: Locale = DEFAULT_LOCALE,
     context: { ip: string; acceptLanguage?: string } = { ip: '' },
   ): Promise<RegisterResponse> {
+    // First: a refused registration costs no breach check and no hash (UL-962).
+    const decision = await this.policy.allow({
+      email,
+      inviteTokenHash: inviteToken === undefined ? undefined : hashInviteToken(inviteToken),
+    });
+    if (!decision.ok) throw refused(decision.reason);
+
     await this.passwordPolicy.validate(password);
 
     const passwordHash = await hash(password, { type: argon2id });
-    const user = await this.repository.create(name, email, passwordHash, locale, consent);
+    const user = await this.repository
+      .create(name, decision.permit, passwordHash, locale, consent)
+      .catch((error: unknown) => {
+        // The mode, the lists or the invitation changed while the password was hashed.
+        throw error instanceof RegistrationRefusedError ? refused(error.reason) : error;
+      });
     if (user === null) {
       const response: RegisterConflictResponse = {
         statusCode: 409,

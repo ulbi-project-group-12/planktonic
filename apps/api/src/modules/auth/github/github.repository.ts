@@ -8,6 +8,7 @@ import {
   type AcceptedVersions,
   insertRegistrationConsent,
 } from '../registration-consent.repository.js';
+import type { RegistrationPermit } from '../registration-policy.js';
 
 export const GITHUB_PROVIDER = 'github';
 
@@ -112,6 +113,13 @@ export class ExternalAccountRepository {
       ORDER BY id`;
   }
 
+  /** Whether any account, a deactivated one included, holds this address. */
+  async isEmailTaken(email: string): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM users WHERE lower(email) = lower(${email}) LIMIT 1`;
+    return rows.length > 0;
+  }
+
   /** The account only while it is active — the completion-time revalidation after a ticket. */
   async findActiveUserById(userId: string): Promise<{ id: string } | null> {
     return this.prisma.user.findFirst({
@@ -143,17 +151,20 @@ export class ExternalAccountRepository {
    */
   async createUserWithLink(input: {
     name: string;
-    email: string;
+    /** Names the address of the account, the one the registration settings allowed (UL-962). */
+    permit: RegistrationPermit;
     locale: Locale;
     providerAccountId: string;
     providerLogin: string;
     consent?: AcceptedVersions;
   }): Promise<{ id: string; linkId: string } | null> {
+    const { email } = input.permit;
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await input.permit.confirm(tx);
         const [user] = await tx.$queryRaw<{ id: string }[]>`
           INSERT INTO users (name, email, password_hash, locale, email_verified_at)
-          VALUES (${input.name}, ${input.email}, ${UNUSABLE_PASSWORD_HASH}, ${input.locale}, now())
+          VALUES (${input.name}, ${email}, ${UNUSABLE_PASSWORD_HASH}, ${input.locale}, now())
           ON CONFLICT (lower(email)) DO NOTHING
           RETURNING id`;
         if (!user) return null;
@@ -163,7 +174,7 @@ export class ExternalAccountRepository {
             provider: this.provider,
             providerAccountId: input.providerAccountId,
             providerLogin: input.providerLogin,
-            email: input.email,
+            email,
           },
           select: { id: true },
         });

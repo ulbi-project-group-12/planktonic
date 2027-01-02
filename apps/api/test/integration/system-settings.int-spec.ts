@@ -220,7 +220,7 @@ describe('what the admin cannot change', () => {
   });
 
   it.each([
-    ['access.registration_mode', 'invite_only'],
+    ['access.user_cap', 50],
     ['access.login_methods', { password: true, emailLink: true, github: false }],
     ['messages.max_length', 4000],
     ['maintenance.banner', 'Upgrade at 22:00'],
@@ -264,8 +264,8 @@ describe('what the admin cannot change', () => {
 
   it('removes an override written before the mark when its first change is restored', async () => {
     const auth = await admin();
-    const key = 'access.registration_mode';
-    await stand.prisma.systemSetting.create({ data: { key, value: 'invite_only' } });
+    const key = 'access.user_cap';
+    await stand.prisma.systemSetting.create({ data: { key, value: 50 } });
     const first = await stand.prisma.auditLog.create({
       data: {
         actorKind: 'USER',
@@ -274,13 +274,13 @@ describe('what the admin cannot change', () => {
         targetType: 'setting',
         targetId: key,
         before: { overridden: false },
-        after: { overridden: true, value: 'invite_only' },
+        after: { overridden: true, value: 50 },
       },
       select: { id: true },
     });
     await reloadAll();
     expect(await listed(stand.apps[0]!, auth, key)).toMatchObject({
-      value: 'invite_only',
+      value: 50,
       source: 'db',
       notApplied: true,
     });
@@ -290,7 +290,7 @@ describe('what the admin cannot change', () => {
     });
     expect(restored.status).toBe(200);
     expect(SystemSettingSchema.parse(await restored.json())).toMatchObject({
-      value: 'open',
+      value: null,
       source: 'default',
     });
     expect(await stand.prisma.systemSetting.count({ where: { key } })).toBe(0);
@@ -299,7 +299,7 @@ describe('what the admin cannot change', () => {
     });
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
-      before: { overridden: true, value: 'invite_only' },
+      before: { overridden: true, value: 50 },
       after: { overridden: false },
       meta: { fromAuditId: first.id },
     });
@@ -312,7 +312,7 @@ describe('what the admin cannot change', () => {
     const { settings } = SystemSettingsResponseSchema.parse(await response.json());
     const byKey = new Map(settings.map((setting) => [setting.key, setting.notApplied]));
     for (const key of [
-      'access.registration_mode',
+      'access.user_cap',
       'access.login_methods',
       'files.max_size_mb',
       'messages.max_length',
@@ -325,6 +325,9 @@ describe('what the admin cannot change', () => {
       expect(byKey.get(key), key).toBe(true);
     }
     for (const key of [
+      'access.registration_mode',
+      'access.email_domain_allowlist',
+      'access.email_domain_denylist',
       'access.invite_ttl_hours',
       'maintenance.enabled',
       'security.password_min_length',

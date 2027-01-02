@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { GithubOAuthStore } from '../github/github.store.js';
+import { openRegistration } from '../registration-policy.testing.js';
 import type { AppleIdentity } from './apple-identity-token.verifier.js';
 import { decryptAppleToken, encryptAppleToken, sha256Hex } from './apple.secrets.js';
 import {
@@ -41,7 +42,7 @@ const REQUEST = {
   name: { givenName: 'Ada', familyName: 'Lovelace' },
 };
 
-function harness(env: Record<string, string | undefined> = {}) {
+function harness(env: Record<string, string | undefined> = {}, registration = openRegistration()) {
   const data = new Map<string, string>();
   const store = new GithubOAuthStore({
     set: (key: string, value: string) => {
@@ -103,6 +104,7 @@ function harness(env: Record<string, string | undefined> = {}) {
     twoFactor as never,
     limiter as never,
     { get: (key: string) => values[key] } as never,
+    registration,
   );
   const signIn = (request: Parameters<typeof service.signIn>[0] = REQUEST) =>
     service.signIn(request, 'UA', 'en', '127.0.0.1', 'IOS');
@@ -152,7 +154,7 @@ describe('AppleSignInService', () => {
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Ada Lovelace',
-        email: 'ada@example.com',
+        permit: expect.objectContaining({ email: 'ada@example.com' }) as unknown,
         providerAccountId: IDENTITY.sub,
         providerLogin: 'ada@example.com',
       }),
@@ -165,6 +167,20 @@ describe('AppleSignInService', () => {
       'en',
       'IOS',
     );
+  });
+
+  it('asks the registration policy with the hash of the invitation (UL-962)', async () => {
+    const registration = openRegistration();
+    const allow = vi.spyOn(registration, 'allow');
+    const h = harness({}, registration);
+    h.data.set(NONCE_KEY, '1');
+
+    await h.signIn({ ...REQUEST, inviteTokenHash: 'the-hash' });
+
+    expect(allow).toHaveBeenCalledExactlyOnceWith({
+      email: 'ada@example.com',
+      inviteTokenHash: 'the-hash',
+    });
   });
 
   it('accepts the web form of the nonce (the value itself) in the token', async () => {
@@ -189,7 +205,10 @@ describe('AppleSignInService', () => {
 
     // No shared name: the relay alias names the account, never the relay domain.
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'x7k2@privaterelay.appleid.com', name: 'x7k2' }),
+      expect.objectContaining({
+        permit: expect.objectContaining({ email: 'x7k2@privaterelay.appleid.com' }) as unknown,
+        name: 'x7k2',
+      }),
     );
   });
 
@@ -514,6 +533,32 @@ describe('Sign in with Apple on Android (UL-525)', () => {
         )
       ).body,
     ).toMatchObject({ code: 'auth.external_token_invalid' });
+  });
+
+  it('keeps the hash of the invitation from the start to the policy, never the token (UL-962)', async () => {
+    const registration = openRegistration();
+    const allow = vi.spyOn(registration, 'allow');
+    const h = harness(ANDROID, registration);
+    const answer = await h.service.startAndroid(
+      { codeChallenge: CHALLENGE, inviteToken: 'the-token' },
+      'ip',
+    );
+    const stored = [...h.data.values()].join();
+    expect(stored).not.toContain('the-token');
+    expect(stored).toContain(sha256Hex('the-token'));
+    const nonce = new URL(answer.authorizeUrl).searchParams.get('nonce') ?? '';
+    h.verifier.verify.mockResolvedValue({ ...webIdentity, nonce });
+
+    const params = deepLinkParams(
+      await h.service.relayAndroid({ state: answer.state, code: 'c', id_token: 't' }),
+    );
+    const code = params.get('code') ?? '';
+    await h.service.completeAndroid({ code, codeVerifier: VERIFIER }, 'UA', 'en', 'ip', 'ANDROID');
+
+    expect(allow).toHaveBeenCalledExactlyOnceWith({
+      email: 'ada@example.com',
+      inviteTokenHash: sha256Hex('the-token'),
+    });
   });
 
   it('refuses a code presented without its verifier', async () => {

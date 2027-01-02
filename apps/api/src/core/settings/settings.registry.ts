@@ -148,7 +148,6 @@ const BOTH: readonly SettingReader[] = ['api', 'worker'];
 export const SETTINGS = {
   // A. Registration
   'access.registration_mode': db({
-    notApplied: true,
     category: 'A',
     description: 'Who may create an account: anyone, only with an invitation, or nobody.',
     readers: API,
@@ -156,17 +155,17 @@ export const SETTINGS = {
     default: () => 'open' as const,
   }),
   'access.email_domain_allowlist': db({
-    notApplied: true,
     category: 'A',
-    description: 'Only these email domains may register; empty allows every domain.',
+    description:
+      'Only these email domains may register, with an invitation too; a subdomain is a domain of its own. Empty allows every domain.',
     readers: API,
     schema: z.array(domain).max(500),
     default: (): string[] => [],
   }),
   'access.email_domain_denylist': db({
-    notApplied: true,
     category: 'A',
-    description: 'These email domains may not register.',
+    description:
+      'These email domains may not register, with an invitation too; a subdomain is a domain of its own. Wins over the allowed ones.',
     readers: API,
     schema: z.array(domain).max(500),
     default: (): string[] => [],

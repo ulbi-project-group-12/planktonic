@@ -60,7 +60,13 @@ import { refreshCookieValue } from '../session/session.cookie.js';
 import { safeNextPath } from '../email-link/next-path.js';
 import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { requestSessionClient, SessionClient } from '../session/session-client.js';
-import { clearOauthNonceCookie, parseOauthNonceCookie } from './github.secrets.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
+import {
+  clearInviteStartCookie,
+  clearOauthNonceCookie,
+  parseInviteStartCookie,
+  parseOauthNonceCookie,
+} from './github.secrets.js';
 import { GithubOAuthService } from './github.service.js';
 
 interface HeaderRequest {
@@ -169,7 +175,7 @@ export class GithubController {
   @ApiOperation({
     summary: 'Start sign-in with GitHub',
     description:
-      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.',
+      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.',
     operationId: 'Auth_startGithub',
   })
   @ApiQuery({
@@ -222,9 +228,17 @@ export class GithubController {
       response.redirect(302, this.doneRedirect('auth.github_state_invalid', safeNext));
       return;
     }
+    // The invitation comes in a cookie of this address, never in the address itself (UL-962).
+    const inviteToken = parseInviteStartCookie(request.headers.cookie);
     let flow;
     try {
-      flow = await this.service.startLogin(safeNext, locale, ip, consent);
+      flow = await this.service.startLogin(
+        safeNext,
+        locale,
+        ip,
+        consent,
+        inviteToken === undefined ? undefined : hashInviteToken(inviteToken),
+      );
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         response.redirect(302, this.doneRedirect('auth.too_many_github_requests', safeNext));
@@ -242,7 +256,12 @@ export class GithubController {
       response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
       return;
     }
-    response.setHeader('Set-Cookie', flow.nonceCookie);
+    response.setHeader(
+      'Set-Cookie',
+      inviteToken === undefined
+        ? flow.nonceCookie
+        : [flow.nonceCookie, clearInviteStartCookie(process.env.NODE_ENV === 'production')],
+    );
     response.redirect(302, flow.authorizeUrl);
   }
 
@@ -349,6 +368,7 @@ export class GithubController {
         requestLocale(request.headers['accept-language']),
         ip,
         body.consent,
+        body.inviteToken === undefined ? undefined : hashInviteToken(body.inviteToken),
       );
       if (!flow) throw apiError(503, 'auth.github_unavailable');
       return flow;
