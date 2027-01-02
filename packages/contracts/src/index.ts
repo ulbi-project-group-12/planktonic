@@ -115,6 +115,7 @@ export {
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
+  PROJECT_EXPECTED_VALUES_MAX,
   PROJECT_KEY_PATTERN,
   PROJECT_NAME_MAX_LENGTH,
   ProjectKey,
@@ -131,6 +132,8 @@ export {
   type ProjectResponse,
   ProjectResponseSchema,
   ProjectRoleSchema,
+  type ProjectVersionConflictResponse,
+  ProjectVersionConflictResponseSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
 } from './project.js';

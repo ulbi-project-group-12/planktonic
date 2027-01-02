@@ -6,6 +6,7 @@ import {
   MessageSeq,
   RegisterResponseSchema,
   TaskResponseSchema,
+  ProjectVersionConflictResponseSchema,
   TaskVersionConflictResponseSchema,
   BoardResponseSchema,
   MoveTaskResponseSchema,
@@ -2061,4 +2062,30 @@ it('moves a task on the board and keeps it there (UL-296)', async () => {
     expect(await apart.json()).toMatchObject({ code: 'task.move_neighbors_not_adjacent' });
   }
   expect(await keys()).toEqual([['WEB-2'], ['WEB-3', 'WEB-1'], [], []]);
+});
+
+it('compares the expected texts of a project like the api (UL-1129)', async () => {
+  const workspaces = 'http://api.example.invalid/api/workspaces';
+  const send = (url: string, method: string, body: unknown) =>
+    fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  await send(workspaces, 'POST', { name: 'Texts team', slug: 'texts-team' });
+  const projects = `${workspaces}/texts-team/projects`;
+  await send(projects, 'POST', { name: 'Old', key: 'WEB', description: 'Text' });
+  const patch = (body: unknown) => send(`${projects}/WEB`, 'PATCH', body);
+
+  const saved = await patch({ name: 'Theirs', expected: { name: ['Old'] } });
+  expect(await saved.json()).toMatchObject({ name: 'Theirs', description: 'Text' });
+  const refused = await patch({ name: 'Mine', expected: { name: ['Old'] } });
+  expect(refused.status).toBe(409);
+  expect(ProjectVersionConflictResponseSchema.parse(await refused.json()).project).toMatchObject({
+    name: 'Theirs',
+    description: 'Text',
+  });
+  // Already there, and a client that expects nothing.
+  expect((await patch({ name: 'Theirs', expected: { name: ['Old'] } })).status).toBe(200);
+  expect((await patch({ name: 'Mine', description: '' })).status).toBe(200);
 });

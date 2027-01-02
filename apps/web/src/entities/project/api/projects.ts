@@ -1,7 +1,8 @@
-import type {
-  ListProjectsResponse,
-  ProjectDetailsResponse,
-  UpdateProjectRequest,
+import {
+  type ListProjectsResponse,
+  type ProjectDetailsResponse,
+  type ProjectResponse,
+  ProjectVersionConflictResponseSchema,
 } from '@app/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,7 +11,7 @@ import {
   getProjectListQueryKey,
   getSessionStamp,
   hasApiStatus,
-  projectGetByKey,
+  isApiError,
   projectUpdate,
   useProjectCreate,
   useProjectGetByKey,
@@ -40,18 +41,16 @@ export function useProject(slug: string, key: string, refetchOnMount?: 'always')
 }
 
 /** The texts of a project that its settings change. */
-export type ProjectTexts = UpdateProjectRequest;
+export type ProjectTexts = Pick<ProjectResponse, 'name' | 'description'>;
 
 export interface ProjectTextsChange {
   /** Only the texts the person has changed. */
   changes: Partial<ProjectTexts>;
   /** The stored texts that the person has seen or sent for each of them: these are replaced unasked. */
-  known: Partial<Record<keyof ProjectTexts, readonly string[]>>;
-  /** Called right before the write is sent: a failure after it may have stored the texts. */
-  onSend?: () => void;
+  known: Partial<Record<keyof ProjectTexts, string[]>>;
 }
 
-/** Somebody else has changed the same text meanwhile. Nothing was sent: `stored` is what is there. */
+/** Somebody else has changed the same text meanwhile. Nothing was saved: `stored` is what is there. */
 export class ProjectTextsConflictError extends Error {
   readonly stored: ProjectTexts;
 
@@ -62,11 +61,16 @@ export class ProjectTextsConflictError extends Error {
   }
 }
 
+/** The stored project that a conflict answer carries, or `undefined` for any other failure. */
+function conflictProject(error: unknown): ProjectResponse | undefined {
+  if (!isApiError(error) || error.status !== 409) return undefined;
+  return ProjectVersionConflictResponseSchema.safeParse(error.body).data?.project;
+}
+
 /**
- * Saves the changed texts of a project (UL-1127). The api takes both texts and no version, and tells
- * nobody of a change. So the project is read right before: a text the person has not changed goes as
- * it is stored now, and one that both have changed goes only over the value the person has seen. What
- * a colleague saves between that read and the write is still replaced: only the api could tell.
+ * Saves the changed texts of a project, and only those (UL-1127). The api compares what is stored
+ * with what the person has seen and writes in one step (UL-1129), so nothing is read before. Its
+ * refusal carries the stored texts.
  */
 export function useUpdateProject(slug: string, key: string) {
   const queryClient = useQueryClient();
@@ -87,22 +91,17 @@ export function useUpdateProject(slug: string, key: string) {
     );
   };
   return useMutation({
-    mutationFn: async ({ changes, known, onSend }: ProjectTextsChange): Promise<ProjectTexts> => {
+    mutationFn: async ({ changes, known }: ProjectTextsChange): Promise<ProjectTexts> => {
       const session = getSessionStamp();
-      const stored = await projectGetByKey(slug, key);
-      assertSessionStamp(session);
-      const changed = (['name', 'description'] as const).filter(
-        (text) => changes[text] !== undefined && changes[text] !== stored[text],
-      );
-      // Nothing is left to change: the answer of an earlier save was lost.
-      if (changed.length === 0) return stored;
-      if (changed.some((text) => !known[text]?.includes(stored[text]))) {
-        show(stored);
+      try {
+        return await projectUpdate(slug, key, { ...changes, expected: known });
+      } catch (error) {
+        const stored = conflictProject(error);
+        if (!stored) throw error;
+        // The texts are not for the next person.
+        assertSessionStamp(session);
         throw new ProjectTextsConflictError(stored);
       }
-      const { name, description } = { ...stored, ...changes };
-      onSend?.();
-      return projectUpdate(slug, key, { name, description });
     },
     onMutate: () => ({ session: getSessionStamp() }),
     // Not awaited on purpose: the caller's onSuccess (navigation) must run while the edit form is
@@ -116,9 +115,13 @@ export function useUpdateProject(slug: string, key: string) {
     // cached `canEditProject` so the project page stops offering the edit action.
     onError: async (error, _variables, sent) => {
       if (sent?.session !== getSessionStamp()) return;
-      // A read on its way may have been answered before the colleague's change.
-      if (error instanceof ProjectTextsConflictError) void refresh();
-      else if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) await refresh();
+      if (error instanceof ProjectTextsConflictError) {
+        show(error.stored);
+        // A read on its way may have been answered before the colleague's change.
+        void refresh();
+      } else if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
+        await refresh();
+      }
     },
   });
 }

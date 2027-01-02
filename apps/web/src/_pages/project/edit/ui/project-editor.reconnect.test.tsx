@@ -1,7 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROJECT_CHANGED_EVENT } from '@app/contracts';
+import {
+  PROJECT_CHANGED_EVENT,
+  PROJECT_EXPECTED_VALUES_MAX,
+  type UpdateProjectRequest,
+  UpdateProjectRequestSchema,
+} from '@app/contracts';
 import { useChannelAccessEvents } from '@/entities/channel';
 import { getProjectGetByKeyQueryKey, PAGE_CONFIRM_LIMIT_MS, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
@@ -25,10 +30,52 @@ const URL = '/api/workspaces/team/projects/WEB';
 const changed = { workspaceSlug: 'team', projectKey: 'WEB' };
 
 let project: Record<string, unknown> & { name: string; description: string };
-let sent: { name: string; description: string }[];
-/** What becomes of a save: stored and answered, stored without an answer, or refused. */
+/** The saves that have reached the api, and the names and descriptions that they have replaced. */
+let sent: UpdateProjectRequest[];
+let replaced: string[];
+/** What becomes of a save: stored and answered, stored without an answer, or not even looked at. */
 let saves: 'good' | 'lost' | 'broken';
+/** While set, a save waits for it on its way to the api. */
+let onTheWay: Promise<void> | undefined;
 let removeStyles: () => void;
+
+/** The rule of the api (UL-1129): what is stored must be expected, or already the new text. */
+function receive(body: UpdateProjectRequest) {
+  sent.push(body);
+  const { expected, ...texts } = UpdateProjectRequestSchema.parse(body);
+  const changes = (['name', 'description'] as const).filter(
+    (text) => texts[text] !== undefined && texts[text] !== project[text],
+  );
+  const isConflict = changes.some((text) => expected?.[text]?.includes(project[text]) === false);
+  if (saves !== 'broken' && !isConflict) {
+    replaced.push(...changes.map((text) => project[text]));
+    project = { ...project, ...texts };
+  }
+  if (saves !== 'good') return HttpResponse.json(null, { status: 503 });
+  const { id, key, name, description, canCreateChannel } = project;
+  const answer = { id, key, name, description, canCreateChannel };
+  return isConflict
+    ? HttpResponse.json(
+        {
+          statusCode: 409,
+          code: 'project.version_conflict',
+          message: 'Changed',
+          error: 'Conflict',
+          project: answer,
+        },
+        { status: 409 },
+      )
+    : HttpResponse.json(answer);
+}
+
+/** Holds the saves on their way to the api until the returned function is called. */
+function holdSaves() {
+  let release!: () => void;
+  onTheWay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return release;
+}
 
 resetReconnectsAround();
 
@@ -49,15 +96,15 @@ beforeEach(() => {
     canLeaveProject: true,
   };
   sent = [];
+  replaced = [];
   saves = 'good';
+  onTheWay = undefined;
   server.use(
     http.get('*/api/workspaces/team/projects', () => HttpResponse.json([])),
     http.patch(`*${URL}`, async ({ request }) => {
-      const body = (await request.json()) as (typeof sent)[number];
-      sent.push(body);
-      if (saves !== 'broken') project = { ...project, ...body };
-      if (saves !== 'good') return HttpResponse.json(null, { status: 503 });
-      return HttpResponse.json(project);
+      const body = (await request.json()) as UpdateProjectRequest;
+      await onTheWay;
+      return receive(body);
     }),
   );
 });
@@ -170,7 +217,8 @@ describe('the project settings after a reconnect (UL-1127)', () => {
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([{ name: 'My own words', description: 'Their description' }]);
+    expect(sent).toEqual([{ name: 'My own words', expected: { name: ['Old name'] } }]);
+    expect(project.description).toBe('Their description');
   }, 15_000);
 
   it('a refusal stays one, and a later failure brings nothing back', async () => {
@@ -185,16 +233,54 @@ describe('the project settings after a reconnect (UL-1127)', () => {
   }, 15_000);
 });
 
-describe('a save of the project settings next to a colleague’s (UL-1127)', () => {
-  it('leaves alone what the person has not changed, also when nothing was read meanwhile', async () => {
+describe('a save of the project settings next to a colleague’s (UL-1127, UL-1129)', () => {
+  it('sends only what the person has changed, in one request', async () => {
     const page = await open();
     await page.user.type(field('Name'), ' of mine');
     project = { ...project, description: 'Their description' };
+    // Neither a read before the save nor one after it is waited for.
+    page.setAll('held');
     await page.user.click(save());
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([{ name: 'Old name of mine', description: 'Their description' }]);
+    expect(sent).toEqual([{ name: 'Old name of mine', expected: { name: ['Old name'] } }]);
+    expect(project.description).toBe('Their description');
+    // The answer has the colleague's text too.
+    expect(page.queryClient.getQueryData(getProjectGetByKeyQueryKey('team', 'WEB'))).toMatchObject({
+      name: 'Old name of mine',
+      description: 'Their description',
+    });
+  });
+
+  it('asks about a change that the colleague saves while the own save is on its way', async () => {
+    const page = await open();
+    const arrive = holdSaves();
+    await page.user.type(field('Description'), ' and mine');
+    await page.user.click(save());
+    await waitFor(() => {
+      expect(page.queryClient.isMutating()).toBe(1);
+    });
+    await page.settled();
+    project = { ...project, description: 'Their description' };
+    arrive();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Their description');
+    expect(project.description).toBe('Their description');
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Old description and mine')).toHaveAttribute(
+      'name',
+      'description',
+    );
+  });
+
+  it('a conflict whose answer cannot be read is a failed save', async () => {
+    const page = await open();
+    server.use(http.patch(`*${URL}`, () => HttpResponse.text('', { status: 409 }), { once: true }));
+    await page.user.type(field('Name'), ' of mine');
+    await page.user.click(save());
+    expect(await screen.findByText('Couldn’t save the project')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(field('Name')).toHaveValue('Old name of mine');
   });
 
   it('sends nothing when nothing has been changed', async () => {
@@ -214,8 +300,10 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     project = { ...project, name: 'Their name', description: 'Their description' };
     await page.user.click(save());
     const window = await screen.findByRole('dialog');
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
     expect(replace).not.toHaveBeenCalled();
+    // From here on, what follows the question.
+    sent = [];
     expect(window).toHaveTextContent('Their description');
     expect(window).toHaveTextContent('Old description and mine');
     // Only what both have changed.
@@ -229,7 +317,13 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([{ name: 'Their name', description: 'Old description and mine' }]);
+    expect(sent).toEqual([
+      {
+        description: 'Old description and mine',
+        expected: { description: ['Old description', 'Their description'] },
+      },
+    ]);
+    expect(project.name).toBe('Their name');
   });
 
   it('asks again when the colleague has changed it once more meanwhile', async () => {
@@ -239,7 +333,7 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toHaveTextContent('Their second description');
     });
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
   });
 
   it('keeps theirs when asked to, and drops the own text', async () => {
@@ -260,7 +354,7 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await page.user.type(field('Description'), '!');
     await page.user.click(save());
     expect(await screen.findByRole('dialog')).toHaveTextContent('Their description');
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
   });
 
   it('the window hides their text and waits when the page is not confirmed', async () => {
@@ -279,10 +373,10 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toHaveTextContent('Their newest description');
     });
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
     await page.user.click(screen.getByRole('button', { name: 'Save mine' }));
     await waitFor(() => {
-      expect(sent).toHaveLength(1);
+      expect(replaced).toEqual(['Their newest description']);
     });
   }, 15_000);
 
@@ -295,7 +389,13 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([{ name: 'Their name', description: 'Old description and mine' }]);
+    expect(sent).toEqual([
+      {
+        description: 'Old description and mine',
+        expected: { description: ['Old description', 'Their description'] },
+      },
+    ]);
+    expect(project.name).toBe('Their name');
   }, 15_000);
 
   it('“Keep theirs” takes the newest text, not the one shown', async () => {
@@ -313,21 +413,21 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     const page = await open();
     await page.user.type(field('Name'), '!');
     const name = field('Name');
-    page.setAll('held');
+    saves = 'broken';
+    const arrive = holdSaves();
     await page.user.keyboard('{Enter}');
     await waitFor(() => {
-      expect(page.api.running.project).toBe(1);
+      expect(page.queryClient.isMutating()).toBe(1);
     });
     await page.user.type(name, ' lost?');
     await page.user.type(field('Description'), ' lost?');
     expect(name).toHaveValue('Old name!');
     expect(field('Description')).toHaveValue('Old description');
-    page.setAll('broken');
-    page.release();
+    arrive();
     await screen.findByText('Couldn’t save the project');
     await page.user.type(name, '!');
     expect(name).toHaveValue('Old name!!');
-    page.setAll('good');
+    saves = 'good';
     await page.user.click(save());
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
@@ -363,6 +463,25 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     answer();
     await page.settled();
     expect(screen.getByRole('dialog')).toHaveTextContent('Their description');
+    await page.user.click(screen.getByRole('button', { name: 'Keep theirs' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(field('Description')).toHaveValue('Their description');
+  });
+
+  it('“Keep theirs” takes the text of the answer when nothing can be read after it', async () => {
+    const page = await open();
+    await page.user.type(field('Description'), ' and mine');
+    project = { ...project, description: 'Their description' };
+    page.setAll('broken');
+    await page.user.click(save());
+    await page.user.click(await screen.findByRole('button', { name: 'Keep theirs' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    await page.settled();
+    expect(field('Description')).toHaveValue('Their description');
   });
 
   it('the same text from both is no conflict', async () => {
@@ -373,10 +492,10 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
   });
 
-  it('a save whose answer was lost is not sent twice', async () => {
+  it('a save whose answer was lost can be sent again, and changes nothing more', async () => {
     const page = await open();
     await page.user.type(field('Name'), ' of mine');
     saves = 'lost';
@@ -388,7 +507,8 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toHaveLength(1);
+    expect(replaced).toEqual(['Old name']);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -410,30 +530,44 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     expect(project.name).toBe(text);
   });
 
-  it('a text that only the read before the save has failed for was not sent', async () => {
+  /** The next save is refused before the api has looked at it. */
+  const refuseNextSave = {
+    'a limit': () => {
+      server.use(
+        http.patch(`*${URL}`, () => HttpResponse.json(null, { status: 429 }), { once: true }),
+      );
+    },
+    'a session that could not be refreshed': () => {
+      server.use(
+        http.patch(`*${URL}`, () => HttpResponse.json(null, { status: 401 }), { once: true }),
+        http.post('*/api/auth/refresh', () => HttpResponse.json(null, { status: 503 })),
+      );
+    },
+  };
+  const refusals = Object.keys(refuseNextSave) as (keyof typeof refuseNextSave)[];
+
+  it.each(refusals)('a text that was refused by %s does not count as sent', async (why) => {
     const page = await open();
     await page.user.clear(field('Name'));
     await page.user.type(field('Name'), 'Same words');
-    page.setAll('broken');
+    refuseNextSave[why]();
     await page.user.click(save());
     await screen.findByText('Couldn’t save the project');
     expect(sent).toEqual([]);
-    page.setAll('good');
-    // The colleague's own, by chance the same as the one that was never sent.
+    // The colleague's own, by chance the same as the one that was never stored.
     project = { ...project, name: 'Same words' };
     await page.user.type(field('Name'), ' and more');
     await page.user.click(save());
     expect(await screen.findByRole('dialog')).toHaveTextContent('Same words');
-    expect(sent).toEqual([]);
+    expect(replaced).toEqual([]);
   });
 
-  it('a text that was not sent and is taken back is no change', async () => {
+  it.each(refusals)('a text that was refused by %s and is taken back is no change', async (why) => {
     const page = await open();
     await page.user.type(field('Name'), '!');
-    page.setAll('broken');
+    refuseNextSave[why]();
     await page.user.click(save());
     await screen.findByText('Couldn’t save the project');
-    page.setAll('good');
     project = { ...project, name: 'Their name' };
     await page.user.type(field('Name'), '{Backspace}');
     await page.user.type(field('Description'), ' and mine');
@@ -441,7 +575,77 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledOnce();
     });
-    expect(sent).toEqual([{ name: 'Their name', description: 'Old description and mine' }]);
+    expect(sent).toEqual([
+      { description: 'Old description and mine', expected: { description: ['Old description'] } },
+    ]);
+    expect(project.name).toBe('Their name');
+  });
+
+  it('after many lost answers names as many texts as the api takes, and asks about the rest', async () => {
+    await open();
+    saves = 'broken';
+    const press = async (text: string) => {
+      fireEvent.change(field('Name'), { target: { value: text } });
+      const before = sent.length;
+      fireEvent.click(save());
+      await waitFor(() => {
+        expect(sent).toHaveLength(before + 1);
+      });
+      await screen.findByText('Couldn’t save the project');
+    };
+    for (let time = 0; time < PROJECT_EXPECTED_VALUES_MAX + 2; time += 1) {
+      await press(`Name ${String(time)}`);
+    }
+    // The same one again takes no place.
+    for (let time = 0; time < 2; time += 1) {
+      await press(`Name ${String(PROJECT_EXPECTED_VALUES_MAX + 1)}`);
+    }
+    const expected = sent.at(-1)?.expected?.name;
+    expect(expected).toHaveLength(PROJECT_EXPECTED_VALUES_MAX);
+    expect(new Set(expected).size).toBe(PROJECT_EXPECTED_VALUES_MAX);
+    expect(expected?.[0]).toBe('Old name');
+    expect(expected?.at(-1)).toBe(`Name ${String(PROJECT_EXPECTED_VALUES_MAX + 1)}`);
+    saves = 'good';
+    project = { ...project, name: 'Name 0' };
+    fireEvent.change(field('Name'), { target: { value: 'The last' } });
+    fireEvent.click(save());
+    expect(await screen.findByRole('dialog')).toHaveTextContent('NowName 0');
+    expect(replaced).toEqual([]);
+  });
+
+  it('a lost text that was sent again is among the newest, and is not asked about', async () => {
+    const page = await open();
+    saves = 'broken';
+    const send = async (text: string) => {
+      const before = sent.length;
+      fireEvent.change(field('Name'), { target: { value: text } });
+      fireEvent.click(save());
+      await waitFor(() => {
+        expect(sent).toHaveLength(before + 1);
+      });
+      await waitFor(() => {
+        expect(page.queryClient.isMutating()).toBe(0);
+      });
+    };
+    // With the one the person began from, as many as the api takes.
+    for (let time = 1; time < PROJECT_EXPECTED_VALUES_MAX; time += 1) {
+      await send(`Name ${String(time)}`);
+    }
+    saves = 'lost';
+    await send('Name 1');
+    saves = 'broken';
+    await send('One more');
+    expect(project.name).toBe('Name 1');
+    saves = 'good';
+    await send('The last');
+    expect(sent.at(-1)?.expected?.name).toEqual([
+      'Old name',
+      ...Array.from({ length: PROJECT_EXPECTED_VALUES_MAX - 3 }, (_, i) => `Name ${String(i + 3)}`),
+      'Name 1',
+      'One more',
+    ]);
+    expect(project.name).toBe('The last');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('closing the window over a hidden form leaves the focus on Retry, and then on the title', async () => {
@@ -456,79 +660,78 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   }, 15_000);
 
-  it('is not sent when the project cannot be read first', async () => {
-    const page = await open();
-    await page.user.type(field('Name'), ' of mine');
-    page.setAll('broken');
-    await page.user.click(save());
-    expect(await screen.findByText('Couldn’t save the project')).toBeInTheDocument();
-    expect(sent).toEqual([]);
-    expect(field('Name')).toHaveValue('Old name of mine');
-  });
-
-  it('is not sent when the edit right has gone by then', async () => {
+  it('says so when the project has gone by then', async () => {
     const page = await open();
     await page.user.type(field('Name'), ' of mine');
     page.setAll('refused');
+    server.use(
+      http.patch(`*${URL}`, () =>
+        HttpResponse.json({ code: 'project.not_found', message: 'no' }, { status: 404 }),
+      ),
+    );
     await page.user.click(save());
     expect(await screen.findByText('Project not found')).toBeInTheDocument();
-    expect(sent).toEqual([]);
+    expect(document.body.innerHTML).not.toContain('Old ');
   });
 
-  it('is not sent for the next person', async () => {
-    const page = await open();
-    await page.user.type(field('Name'), ' of mine');
-    page.setAll('held');
-    await page.user.click(save());
-    await waitFor(() => {
-      expect(page.api.running.project).toBe(1);
-    });
-    act(() => {
-      sessionStore.setState({ accessToken: undefined });
-      sessionStore.setState({ accessToken: 'next' });
-    });
-    page.setAll('good');
-    page.release();
-    await wait(100);
-    expect(sent).toEqual([]);
-    expect(replace).not.toHaveBeenCalled();
-  });
-
-  it.each([200, 403])('its late answer (%i) does nothing for the next person', async (status) => {
-    const page = await open();
-    let answer!: () => void;
-    const held = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    server.use(
-      http.patch(`*${URL}`, async () => {
-        sent.push({ name: '', description: '' });
-        await held;
-        return status === 200
-          ? HttpResponse.json({ ...project, name: 'Saved by the first' })
-          : HttpResponse.json({ code: 'project.forbidden', message: 'no' }, { status });
-      }),
-    );
-    await page.user.type(field('Name'), ' of mine');
-    await page.user.click(save());
-    await waitFor(() => {
-      expect(sent).toHaveLength(1);
-    });
-    act(() => {
-      sessionStore.setState({ accessToken: undefined });
-      sessionStore.setState({ accessToken: 'next' });
-    });
-    page.queryClient.setQueryData(getProjectGetByKeyQueryKey('team', 'WEB'), project);
-    const { project: reads } = page.api.reads;
-    // A read would hide what the answer has written.
-    page.setAll('held');
-    answer();
-    await wait(100);
-    expect(page.queryClient.getQueryData(getProjectGetByKeyQueryKey('team', 'WEB'))).toMatchObject({
-      name: 'Old name',
-    });
-    expect(page.api.reads.project).toBe(reads);
-  });
+  it.each([200, 403, 409])(
+    'its late answer (%i) does nothing for the next person',
+    async (status) => {
+      const page = await open();
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.patch(`*${URL}`, async () => {
+          sent.push({});
+          await held;
+          if (status === 403) {
+            return HttpResponse.json(
+              { code: 'project.update_forbidden', message: 'no' },
+              { status },
+            );
+          }
+          const { id, key, description, canCreateChannel } = project;
+          const answer = { id, key, name: 'Told to the first', description, canCreateChannel };
+          return HttpResponse.json(
+            status === 200
+              ? answer
+              : {
+                  statusCode: 409,
+                  code: 'project.version_conflict',
+                  message: 'Changed',
+                  error: 'Conflict',
+                  project: answer,
+                },
+            { status },
+          );
+        }),
+      );
+      await page.user.type(field('Name'), ' of mine');
+      await page.user.click(save());
+      await waitFor(() => {
+        expect(sent).toHaveLength(1);
+      });
+      act(() => {
+        sessionStore.setState({ accessToken: undefined });
+        sessionStore.setState({ accessToken: 'next' });
+      });
+      page.queryClient.setQueryData(getProjectGetByKeyQueryKey('team', 'WEB'), project);
+      const { project: reads } = page.api.reads;
+      // A read would hide what the answer has written.
+      page.setAll('held');
+      answer();
+      await wait(100);
+      expect(
+        page.queryClient.getQueryData(getProjectGetByKeyQueryKey('team', 'WEB')),
+      ).toMatchObject({
+        name: 'Old name',
+      });
+      expect(page.api.reads.project).toBe(reads);
+      expect(document.body.innerHTML).not.toContain('Told to the first');
+    },
+  );
 });
 
 describe('the project settings in any order of reconnects, failures, edits and saves', () => {
@@ -615,15 +818,20 @@ describe('one text that both change, in any order of edits, saves, lost answers 
       /** The names the person began from, agreed to replace, sent or found saved. */
       let seen: string[] = [];
       const wrong: string[] = [];
+      /** A name that the colleague saves while the next save is on its way. */
+      let overtaking: string | undefined;
       server.use(
         http.patch(`*${URL}`, async ({ request }) => {
-          const body = (await request.json()) as (typeof sent)[number];
-          if (!seen.includes(project.name)) wrong.push(`${project.name} > ${body.name}`);
-          seen.push(body.name);
-          if (saves !== 'broken') project = { ...project, ...body };
-          return saves === 'good'
-            ? HttpResponse.json(project)
-            : HttpResponse.json(null, { status: 503 });
+          const body = (await request.json()) as UpdateProjectRequest;
+          if (overtaking !== undefined) project = { ...project, name: overtaking };
+          overtaking = undefined;
+          const before = replaced.length;
+          const answer = receive(body);
+          for (const name of replaced.slice(before)) {
+            if (!seen.includes(name)) wrong.push(`${name} > ${String(body.name)}`);
+          }
+          if (answer.status !== 409) seen.push(body.name!);
+          return answer;
         }),
       );
       const window = () => screen.queryByRole('dialog');
@@ -654,6 +862,9 @@ describe('one text that both change, in any order of edits, saves, lost answers 
         },
         theirs: () => {
           project = { ...project, name: pick(words) };
+        },
+        overtake: () => {
+          overtaking = pick(words);
         },
         save: () => {
           if (window()) return;
@@ -691,15 +902,6 @@ describe('one text that both change, in any order of edits, saves, lost answers 
           expect(page.queryClient.isMutating()).toBe(0);
         });
         await page.settled();
-        // The colleague had the same text: saved without a request, and the page would be left here.
-        if (
-          replace.mock.calls.length > 0 &&
-          seen.length > 0 &&
-          nameField().value === project.name
-        ) {
-          seen.push(project.name);
-        }
-        replace.mockClear();
         const where = `seed ${String(seed)}: ${log.join(', ')}`;
         expect(wrong, where).toEqual([]);
         const shown = window();

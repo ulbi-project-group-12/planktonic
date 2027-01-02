@@ -43,7 +43,11 @@ it('updates both project queries after saving and returns to the project', async
     http.get(url, () => HttpResponse.json([project])),
     http.patch(`${url}/${key}`, async ({ request }) => {
       const body: unknown = await request.json();
-      expect(body).toEqual({ name: 'Новый сайт', description: '' });
+      expect(body).toEqual({
+        name: 'Новый сайт',
+        description: '',
+        expected: { name: [original.name], description: [original.description] },
+      });
       project = { ...original, name: 'Новый сайт', description: '' };
       return HttpResponse.json(project);
     }),

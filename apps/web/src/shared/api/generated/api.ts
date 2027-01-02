@@ -737,6 +737,7 @@ import type {
   ProjectUpdate401,
   ProjectUpdate403,
   ProjectUpdate404,
+  ProjectUpdate409,
   ProjectUpdateBody,
   PushConfig401,
   PushConfigResponse,
@@ -11829,7 +11830,9 @@ export const projectUpdate = async (
 export const getProjectUpdateMutationKey = () => ['projectUpdate'] as const;
 
 export const getProjectUpdateMutationOptions = <
-  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TError = ErrorType<
+    ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404 | ProjectUpdate409
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -11867,13 +11870,15 @@ export const getProjectUpdateMutationOptions = <
 export type ProjectUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof projectUpdate>>>;
 export type ProjectUpdateMutationBody = ProjectUpdateBody;
 export type ProjectUpdateMutationError = ErrorType<
-  ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404
+  ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404 | ProjectUpdate409
 >;
 export type ProjectUpdateMutationVariables = { slug: string; key: string; data: ProjectUpdateBody };
 
 /** @summary Update a workspace project */
 export const useProjectUpdate = <
-  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TError = ErrorType<
+    ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404 | ProjectUpdate409
+  >,
   TContext = unknown,
 >(
   options?: {

@@ -42,10 +42,38 @@ export const CreateProjectRequestSchema = z.object({
 
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
 
-export const UpdateProjectRequestSchema = z.strictObject({
-  name: projectName,
-  description: projectDescription,
-});
+/** How many values `expected` takes for one field. */
+export const PROJECT_EXPECTED_VALUES_MAX = 10;
+
+/** Compared with the stored text as they are, so neither trimmed nor limited like a new one. */
+const expectedTexts = z.array(z.string()).min(1).max(PROJECT_EXPECTED_VALUES_MAX);
+
+/**
+ * Only the fields sent are changed (UL-1129). `expected` names, for a field that is sent, the stored
+ * values the person agrees to replace: the one they have seen, and those of their own earlier saves
+ * whose answer was lost, as the client cannot tell which of these is stored. When the field holds
+ * neither one of them nor already the new value, nothing is saved and the answer is a `409`. A field
+ * without `expected` is replaced whatever it holds, as older clients do.
+ */
+export const UpdateProjectRequestSchema = z
+  .strictObject({
+    name: projectName.optional(),
+    description: projectDescription.optional(),
+    expected: z
+      .strictObject({ name: expectedTexts.optional(), description: expectedTexts.optional() })
+      .optional(),
+  })
+  .refine(({ name, description }) => name !== undefined || description !== undefined, {
+    error: 'At least one field must be provided',
+  })
+  .refine(({ name, expected }) => name !== undefined || expected?.name === undefined, {
+    path: ['expected', 'name'],
+    error: 'Only for a field that is sent',
+  })
+  .refine(
+    ({ description, expected }) => description !== undefined || expected?.description === undefined,
+    { path: ['expected', 'description'], error: 'Only for a field that is sent' },
+  );
 
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
 
@@ -133,3 +161,15 @@ export const ProjectKeyConflictResponseSchema = HttpErrorResponse.extend({
 });
 
 export type ProjectKeyConflictResponse = z.infer<typeof ProjectKeyConflictResponseSchema>;
+
+/**
+ * `409` of the project PATCH when a field holds a value the request did not expect: the error
+ * envelope plus the project as it is stored, like the one of a task (UL-1129). Nothing was saved.
+ */
+export const ProjectVersionConflictResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('project.version_conflict'),
+  project: ProjectResponseSchema,
+});
+
+export type ProjectVersionConflictResponse = z.infer<typeof ProjectVersionConflictResponseSchema>;

@@ -7,8 +7,10 @@ import {
   ProjectKey,
   ProjectKeyConflictResponseSchema,
   ProjectMemberParamsSchema,
+  PROJECT_EXPECTED_VALUES_MAX,
   ProjectMemberSchema,
   ProjectRoleSchema,
+  ProjectVersionConflictResponseSchema,
   UpdateProjectRequestSchema,
 } from './project.js';
 
@@ -59,13 +61,70 @@ describe('UpdateProjectRequestSchema', () => {
     });
   });
 
-  it('rejects an omitted description and a project key in the request body', () => {
-    expect(UpdateProjectRequestSchema.safeParse({ name: 'Новый сайт' }).success).toBe(false);
-    expect(
-      UpdateProjectRequestSchema.safeParse({ name: 'Новый сайт', description: '', key: 'SITE' })
-        .success,
-    ).toBe(false);
+  it.each([
+    { name: 'Сайт' },
+    { description: '' },
+    { name: 'Сайт', expected: { name: ['Старый'] } },
+    { name: 'Сайт', description: '', expected: {} },
+    { name: 'Сайт', description: '', expected: { description: ['', 'Описание'] } },
+  ])('takes any of the two fields, with or without the values expected: %j', (body) => {
+    expect(UpdateProjectRequestSchema.parse(body)).toEqual(body);
   });
+
+  it('keeps an expected value as it is: it is compared with the stored text', () => {
+    const body = { name: 'Сайт', expected: { name: [' Старый  сайт '] } };
+    expect(UpdateProjectRequestSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['no field', {}, ''],
+    ['only expected values', { expected: { name: ['Сайт'] } }, ''],
+    ['a project key', { name: 'Сайт', key: 'SITE' }, ''],
+    ['an empty name', { name: ' ' }, 'name'],
+    ['null for a field', { name: 'Сайт', description: null }, 'description'],
+    [
+      'an expected value of a field that is not sent',
+      { name: 'Сайт', expected: { description: ['x'] } },
+      'expected.description',
+    ],
+    ['an empty list', { name: 'Сайт', expected: { name: [] } }, 'expected.name'],
+    [
+      'too many expected values',
+      {
+        name: 'Сайт',
+        expected: { name: Array.from({ length: PROJECT_EXPECTED_VALUES_MAX + 1 }, String) },
+      },
+      'expected.name',
+    ],
+    ['an unknown expected field', { name: 'Сайт', expected: { key: ['WEB'] } }, 'expected'],
+  ])('rejects %s', (_what, body, path) => {
+    const { error } = UpdateProjectRequestSchema.safeParse(body);
+    expect(error?.issues.map((issue) => issue.path.join('.'))).toContain(path);
+  });
+});
+
+it('a conflict of project texts carries the stored project', () => {
+  const conflict = {
+    statusCode: 409,
+    code: 'project.version_conflict',
+    message: 'Changed',
+    error: 'Conflict',
+    project: {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c870001',
+      key: 'WEB',
+      name: 'Сайт',
+      description: '',
+      canCreateChannel: true,
+    },
+  };
+  expect(ProjectVersionConflictResponseSchema.parse(conflict)).toEqual(conflict);
+  expect(
+    ProjectVersionConflictResponseSchema.safeParse({ ...conflict, project: undefined }).success,
+  ).toBe(false);
+  expect(
+    ProjectVersionConflictResponseSchema.safeParse({ ...conflict, code: 'task.version_conflict' })
+      .success,
+  ).toBe(false);
 });
 
 it('requires a key field issue for a project key conflict', () => {

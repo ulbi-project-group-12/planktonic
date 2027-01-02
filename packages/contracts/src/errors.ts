@@ -192,6 +192,7 @@ export const ERROR_MESSAGES = {
   'project.leave_forbidden': 'Leaving this project is not allowed',
   'project.already_member': 'This user is already a project member',
   'project.update_forbidden': 'Project update forbidden',
+  'project.version_conflict': 'The project has been changed by someone else',
 
   'task.not_found': 'Task not found',
   'task.read_forbidden': 'Task read forbidden',

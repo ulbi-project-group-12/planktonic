@@ -4,7 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
-import { PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from '@app/contracts';
+import {
+  PROJECT_DESCRIPTION_MAX_LENGTH,
+  PROJECT_EXPECTED_VALUES_MAX,
+  PROJECT_NAME_MAX_LENGTH,
+} from '@app/contracts';
 import {
   projectKeys,
   ProjectTextsConflictError,
@@ -12,7 +16,7 @@ import {
   useProject,
   useUpdateProject,
 } from '@/entities/project';
-import { hasApiStatus, isApiError, useUnconfirmed } from '@/shared/api';
+import { hasApiStatus, isApiError, SessionRefreshError, useUnconfirmed } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import {
@@ -86,6 +90,23 @@ interface Draft {
    * save whose answer was lost may have been stored, and is not a colleague's.
    */
   known: readonly string[];
+}
+
+/**
+ * As many as the api takes. The first says whether the text is changed at all, so the one sent or
+ * agreed to longest ago goes: if that is what is stored, the person is asked.
+ */
+function withKnown({ text, known }: Draft, added: string): Draft {
+  const [first, ...rest] = known;
+  if (first === undefined || first === added) return { text, known: [added, ...rest] };
+  const later = [...rest.filter((one) => one !== added), added];
+  return { text, known: [first, ...later.slice(1 - PROJECT_EXPECTED_VALUES_MAX)] };
+}
+
+/** Whether the api may have stored what was sent: a refusal says no, and so does no session. */
+function mayBeStored(error: unknown): boolean {
+  if (error instanceof SessionRefreshError) return false;
+  return !isApiError(error) || error.status >= 500;
 }
 
 type TextKey = keyof ProjectTexts;
@@ -179,32 +200,22 @@ function ProjectEditForm({
         const next = { ...now };
         for (const key of changed) {
           const [draft, text] = [now[key], changes[key]];
-          if (draft && text !== undefined) next[key] = { ...draft, known: [...draft.known, text] };
+          if (draft && text !== undefined) next[key] = withKnown(draft, text);
         }
         return next;
       });
     };
-    let isSent = false;
     update.mutate(
-      {
-        changes,
-        known: pick(({ known }) => known),
-        onSend: () => {
-          isSent = true;
-        },
-      },
+      { changes, known: pick(({ known }) => [...known]) },
       {
         onSuccess: () => {
           rememberSent();
           router.replace(back);
         },
         onError: (error) => {
-          if (!(error instanceof ProjectTextsConflictError)) {
-            // Neither a failed read before the save nor a refusal has stored anything.
-            if (isSent && (!isApiError(error) || error.status >= 500)) rememberSent();
-            return;
-          }
-          setAsked({ conflicts: conflictsOf(from, error.stored), isShown: true });
+          if (error instanceof ProjectTextsConflictError) {
+            setAsked({ conflicts: conflictsOf(from, error.stored), isShown: true });
+          } else if (mayBeStored(error)) rememberSent();
         },
       },
     );
@@ -217,7 +228,7 @@ function ProjectEditForm({
   const saveMine = () => {
     const agreed = { ...drafts };
     for (const { key, mine, theirs } of asked?.conflicts ?? []) {
-      agreed[key] = { text: mine, known: [...(drafts[key]?.known ?? []), theirs] };
+      agreed[key] = withKnown({ text: mine, known: drafts[key]?.known ?? [] }, theirs);
     }
     setDrafts(agreed);
     closeWindow();

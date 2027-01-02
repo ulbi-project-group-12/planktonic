@@ -51,6 +51,7 @@ function setup() {
   const addProjectMember = vi.fn<WorkspaceRepository['addProjectMember']>();
   const changeProjectMemberRole = vi.fn<WorkspaceRepository['changeProjectMemberRole']>();
   const removeProjectMember = vi.fn<WorkspaceRepository['removeProjectMember']>();
+  const updateProject = vi.fn<WorkspaceRepository['updateProject']>();
   const publish = vi.fn<RealtimePublisher['publish']>();
   const publishToChannel = vi
     .fn<RealtimePublisher['publishToChannel']>()
@@ -85,6 +86,7 @@ function setup() {
       addProjectMember,
       changeProjectMemberRole,
       removeProjectMember,
+      updateProject,
     } as unknown as WorkspaceRepository,
     {
       can,
@@ -126,6 +128,7 @@ function setup() {
     addProjectMember,
     changeProjectMemberRole,
     removeProjectMember,
+    updateProject,
     canUpdateProject,
     canUpdateWorkspace,
     projectReadScopeOf,
@@ -338,6 +341,51 @@ describe('WorkspaceService.update', () => {
     await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
       apiError(404, 'workspace.not_found'),
     );
+  });
+});
+
+describe('WorkspaceService.updateProject', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const project = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    key: 'WEB',
+    name: 'Stored name',
+    description: 'Stored description',
+  };
+  const patch = { name: 'Mine', expected: { name: ['Seen'] } };
+  const open = () => {
+    const all = setup();
+    all.findBySlug.mockResolvedValue(workspace);
+    all.findProjectByKey.mockResolvedValue(project);
+    all.can.mockResolvedValue(true);
+    const save = () => all.service.updateProject(input.slug, 'WEB', patch, userId);
+    return { ...all, save };
+  };
+
+  it('answers a conflict with the stored project and tells nobody (UL-1129)', async () => {
+    const { save, updateProject, publish, publishToTaskReaders } = open();
+    updateProject.mockResolvedValue({ conflict: project });
+    const error: unknown = await save().catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toEqual({
+      statusCode: 409,
+      code: 'project.version_conflict',
+      message: 'The project has been changed by someone else',
+      error: 'Conflict',
+      project: { ...project, canCreateChannel: true },
+    });
+    expect(publish).not.toHaveBeenCalled();
+    expect(publishToTaskReaders).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['project.read', 404, 'project.not_found'],
+    ['project.update', 403, 'project.update_forbidden'],
+  ] as const)('compares nothing for somebody without %s', async (missing, status, code) => {
+    const { save, can, updateProject } = open();
+    can.mockImplementation((_user, permission) => Promise.resolve(permission !== missing));
+    await expect(save()).rejects.toThrow(apiError(status, code));
+    expect(updateProject).not.toHaveBeenCalled();
   });
 });
 

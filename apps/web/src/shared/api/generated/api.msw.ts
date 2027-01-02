@@ -718,6 +718,7 @@ import type {
   ProjectUpdate401,
   ProjectUpdate403,
   ProjectUpdate404,
+  ProjectUpdate409,
   ProjectUpdateBody,
   PushConfig401,
   PushConfigResponse,
@@ -10905,6 +10906,34 @@ export const getProjectUpdateResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock409 = (
+  overrideResponse: Partial<Extract<ProjectUpdate409, object>> = {},
+): ProjectUpdate409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['project.version_conflict'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  project: {
+    id: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    canCreateChannel: faker.datatype.boolean(),
+  },
   ...overrideResponse,
 });
 
@@ -39342,6 +39371,32 @@ export const getProjectUpdateMockHandler404 = (
             : overrideResponse
           : getProjectUpdateResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler409 = (
+  overrideResponse?:
+    | ProjectUpdate409
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate409> | ProjectUpdate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock409(),
+        { status: 409 },
       );
     },
     options,
