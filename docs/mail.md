@@ -178,9 +178,9 @@ user and link ids, never the token, the code or the address.
   The pre-hijacking sweep belongs to the other proof: the first email-link sign-in (UL-458) into
   an account whose address was never confirmed. There the owner proves the mailbox without having
   confirmed the registration, so access that may have been planted by whoever registered the
-  address ends in the same transaction: the password is replaced by the unusable sentinel hash
-  and all existing sessions are revoked; the fresh passwordless session is created after the
-  sweep. An email-link sign-in into an already confirmed account sweeps nothing. A password login
+  address ends in the same transaction: the password is replaced by the unusable sentinel hash,
+  all existing sessions are revoked and the stored consent is deleted, since it was not the owner who
+  gave it (UL-759); the fresh passwordless session is created after the sweep. An email-link sign-in into an already confirmed account sweeps nothing. A password login
   that verified the old hash just before that sweep is refused rather than allowed to add a
   session after it (the session is written only while the hash is unchanged, under the user-row
   lock), and the access-token check reads the session and its user in one statement, so a swept
