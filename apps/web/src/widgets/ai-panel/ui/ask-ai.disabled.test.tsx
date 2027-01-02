@@ -6,7 +6,7 @@ import { errorMessage } from '@app/contracts';
 import { AI_REQUEST_MOCK_ID, aiRequestHandlers, aiRequestMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { askCatchUp } from '@/entities/ai-request';
-import { getAiRequestGetQueryKey, sessionStore } from '@/shared/api';
+import { getAiRequestGetQueryKey, sessionStore, signOut } from '@/shared/api';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { resetAskDrafts } from '../model/ask-drafts';
 import { AiPanel } from './ai-panel';
@@ -151,7 +151,11 @@ describe('AiPanel when a call is refused because the assistant is switched off',
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    if (again === 0) startTestSession();
+    if (again === 0) {
+      server.use(http.post('*/api/auth/logout', () => new HttpResponse(null, { status: 204 })));
+      await act(() => signOut().catch(() => undefined));
+      startTestSession();
+    }
     // Counted by the call: a new session may read the workspace for reasons of its own.
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
 
