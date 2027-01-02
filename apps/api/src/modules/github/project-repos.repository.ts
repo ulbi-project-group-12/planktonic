@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { RepoRuleTargets, UpdateRepoRules } from '@app/contracts';
 import type { ChannelAccessFacts } from '../../core/access/access.service.js';
+import { type AuditActor, AuditService } from '../../core/audit/audit.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
@@ -54,11 +55,16 @@ export interface ConnectionChanges {
 /**
  * The repository connected to a project (UL-314). Every writer of `project_repos` takes its locks
  * in one order: the caller's memberships, the project (only when connecting, as there is no
- * connection row to lock yet), the `project_repos` row, and the notification channel last.
+ * connection row to lock yet), the `project_repos` row, and the notification channel last. Connecting
+ * then takes a key lock on the installation; its events (`InstallationEventsRepository`) hold that row
+ * before any connection.
  */
 @Injectable()
 export class ProjectReposRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   findByProject(projectId: string) {
     return this.prisma.projectRepo.findUnique({
@@ -98,7 +104,14 @@ export class ProjectReposRepository {
     scope: ManagerScope,
     repo: NewProjectRepo,
     guards: RepoGuards,
-  ): Promise<'done' | ManageRefusal | 'project_connected' | 'repo_connected' | 'channel_invalid'> {
+  ): Promise<
+    | 'done'
+    | ManageRefusal
+    | 'project_connected'
+    | 'repo_connected'
+    | 'channel_invalid'
+    | 'installation_gone'
+  > {
     const { projectId, userId } = scope;
     return this.manage(scope, guards.canManage, async (tx, roles) => {
       // Two admins of one project at once: the second waits here, then sees the first one's row.
@@ -112,6 +125,11 @@ export class ProjectReposRepository {
       const { fullName, isPrivate, notifyChannelId, visibility } = repo;
       const installationId = BigInt(repo.installationId);
       const repoId = BigInt(repo.repoId);
+      // The App can have been removed since GitHub was asked. Held until the commit, so that the event
+      // about it waits and then finds this connection (UL-1024).
+      const [installation] = await tx.$queryRaw<{ id: bigint }[]>`
+        SELECT id FROM github_installations WHERE id = ${installationId} FOR KEY SHARE`;
+      if (!installation) return 'installation_gone';
       // The project is free and locked, so the only row to collide with holds the same repository,
       // also one that another transaction is inserting: the insert waits for its outcome.
       const { count } = await tx.projectRepo.createMany({
@@ -184,14 +202,16 @@ export class ProjectReposRepository {
     canManage: CanManage,
     beforeAccessChange: BeforeAccessChange,
   ): Promise<'done' | ManageRefusal> {
-    const { projectId } = scope;
+    const { projectId, userId } = scope;
     return this.manage(scope, canManage, async (tx) => {
       // The lock of the delete, taken first: nobody changes the connection between the two.
-      const [repo] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM project_repos WHERE project_id = ${projectId}::uuid FOR UPDATE`;
+      const [repo] = await tx.$queryRaw<DeletedConnection[]>`
+        SELECT id, project_id AS "projectId", repo_id AS "repoId",
+          installation_id AS "installationId"
+        FROM project_repos WHERE project_id = ${projectId}::uuid FOR UPDATE`;
       if (!repo) return 'done' as const;
       await beforeAccessChange(repo.id, tx);
-      await tx.projectRepo.deleteMany({ where: { id: repo.id } });
+      await deleteConnection(tx, this.audit, repo, { actor: { kind: 'user', userId } });
       return 'done' as const;
     });
   }
@@ -208,6 +228,35 @@ export class ProjectReposRepository {
       }),
     );
   }
+}
+
+export interface DeletedConnection {
+  id: string;
+  projectId: string;
+  repoId: bigint;
+  installationId: bigint;
+}
+
+/**
+ * The one way a connection ends, by a person or by the system when GitHub took the repository away
+ * (UL-1024): its pull requests and what hangs on them go with the row, and the audit log keeps who
+ * and why. Ids only: a repository's name may itself be confidential. Call it with the row locked
+ * `FOR UPDATE`, after reading who sees the repository.
+ */
+export async function deleteConnection(
+  tx: Prisma.TransactionClient,
+  audit: AuditService,
+  { id, projectId, repoId, installationId }: DeletedConnection,
+  { actor, reason }: { actor: AuditActor; reason?: string },
+): Promise<void> {
+  await tx.projectRepo.deleteMany({ where: { id } });
+  await audit.record(tx, {
+    actor,
+    action: 'github.repo_disconnected',
+    target: { type: 'project', id: projectId },
+    before: { repoId, installationId },
+    reason,
+  });
 }
 
 /**
