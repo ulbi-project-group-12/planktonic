@@ -2863,7 +2863,7 @@ describe('subscribeToChannelAccess', () => {
       stop();
     });
 
-    it('removes a closed day and reads an open one on a reconnect', async () => {
+    it('removes a closed day on a reconnect and leaves the open one to its page (UL-1126)', async () => {
       const { socket, emit } = fakeSocket();
       const { queryClient, observer, reads, stop } = openDay(day(LOST));
       const closed = getStandupGetRunQueryKey('team', 'WEB', '2026-12-09');
@@ -2872,14 +2872,11 @@ describe('subscribeToChannelAccess', () => {
 
       emit('disconnect');
       const caughtUp = runRegisteredCatchUp();
-      await vi.waitFor(() => {
-        expect(reads).toHaveLength(1);
-      });
-      expect(queryClient.getQueryState(closed)).toBeUndefined();
-      reads[0]!.resolve(HIDDEN);
       await caughtUp;
-
-      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
+      expect(queryClient.getQueryState(closed)).toBeUndefined();
+      // `subscribeToStandupDay` reads it, once, with its thread and its summary.
+      expect(reads).toHaveLength(0);
+      expect(observer.getCurrentResult().data).toBeDefined();
       unsubscribe();
       stop();
     });

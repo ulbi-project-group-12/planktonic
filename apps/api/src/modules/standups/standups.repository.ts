@@ -7,6 +7,7 @@ import type {
 } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import { standupConfigChanges } from './standup-config-changes.js';
 
 const configSelect = {
   id: true,
@@ -36,7 +37,19 @@ export type SaveStandupConfigResult =
   | { status: 'saved'; config: StandupConfigRow }
   | { status: 'not_found' }
   | { status: 'forbidden' }
-  | { status: 'channel_invalid' };
+  | { status: 'channel_invalid' }
+  /** The first save needs every field: these are missing. */
+  | { status: 'incomplete'; missing: RequiredField[] }
+  /** Somebody else has changed a part that is sent: nothing was written. */
+  | { status: 'conflict'; config: StandupConfigRow };
+
+const requiredFields = ['channelId', 'questions', 'localTime', 'days', 'tz', 'enabled'] as const;
+type RequiredField = (typeof requiredFields)[number];
+interface ChannelFacts {
+  type: ChannelType;
+  project_id: string | null;
+  archived_at: Date | null;
+}
 
 /**
  * Question ids survive an edit only when the saved configuration already has them; any other id
@@ -44,7 +57,7 @@ export type SaveStandupConfigResult =
  * (UL-373) keep pointing at the ids they were given for.
  */
 export function assignQuestionIds(
-  questions: UpdateStandupConfigRequest['questions'],
+  questions: NonNullable<UpdateStandupConfigRequest['questions']>,
   savedIds: ReadonlySet<string>,
 ): StandupQuestion[] {
   const used = new Set<string>();
@@ -115,11 +128,13 @@ export class StandupsRepository {
   }
 
   /**
-   * Creates or replaces the project's configuration. The caller's roles are read again `FOR SHARE`,
-   * so a demotion that commits first is seen here and one that comes later waits for the commit;
-   * share locks, as in a message send or a channel update, never wait on those transactions, which
-   * lock the channel before the roles. The project row then serializes saves, and the channel is
-   * locked for share, so it cannot be archived or moved between the check and the write.
+   * Creates the project's configuration, or changes what is sent of it. The caller's roles are read
+   * again `FOR SHARE`, so a demotion that commits first is seen here and one that comes later waits
+   * for the commit; share locks, as in a message send or a channel update, never wait on those
+   * transactions, which lock the channel before the roles. The project row then serializes saves,
+   * and the channel is locked for share, so it cannot be archived or moved between the check and the
+   * write. What the request expects is compared under these locks, and only for a caller who may
+   * change the settings (UL-1042).
    */
   saveConfig(
     workspaceId: string,
@@ -147,44 +162,65 @@ export class StandupsRepository {
       }
 
       // Serializes saves of this project, the first one included: with no configuration row yet
-      // the `FOR UPDATE` on standup_configs below would lock nothing, and two first saves could
-      // race into the unique index.
+      // there is nothing else to lock, and two first saves could race into the unique index.
       await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId}::uuid FOR UPDATE`;
 
-      const [channel] = await tx.$queryRaw<
-        { type: ChannelType; project_id: string | null; archived_at: Date | null }[]
-      >`
+      // Nobody else can change it meanwhile. Not locked yet: a day that is being opened locks the
+      // channel first and the configuration second, and so does this save.
+      const stored = await tx.standupConfig.findUnique({
+        where: { projectId },
+        select: configSelect,
+      });
+      const missing = requiredFields.filter((field) => input[field] === undefined);
+      if (!stored && missing.length > 0) return { status: 'incomplete' as const, missing };
+
+      // The day's thread must be readable by every project member: an active PUBLIC channel of
+      // this very project (ADR-0002 §4). Also when it is not sent: a save asks for another one then.
+      const mayHoldStandup = (channel: ChannelFacts | undefined) =>
+        channel?.type === 'PUBLIC' &&
+        channel.project_id === projectId &&
+        channel.archived_at === null;
+      const channelId = input.channelId ?? stored?.channelId;
+      const [channel] = await tx.$queryRaw<ChannelFacts[]>`
         SELECT type, project_id, archived_at FROM channels
-        WHERE id = ${input.channelId}::uuid
+        WHERE id = ${channelId}::uuid
         FOR SHARE
       `;
-      // The day's thread must be readable by every project member: an active PUBLIC channel of
-      // this very project (ADR-0002 §4).
-      if (
-        channel?.type !== 'PUBLIC' ||
-        channel.project_id !== projectId ||
-        channel.archived_at !== null
-      ) {
-        return { status: 'channel_invalid' as const };
-      }
+      if (!mayHoldStandup(channel)) return { status: 'channel_invalid' as const };
 
-      const [saved] = await tx.$queryRaw<{ questions: Prisma.JsonValue }[]>`
-        SELECT questions FROM standup_configs WHERE project_id = ${projectId}::uuid FOR UPDATE
+      if (!stored) {
+        const first = input as Required<typeof input>;
+        const config = await tx.standupConfig.create({
+          data: {
+            projectId,
+            channelId: first.channelId,
+            questions: assignQuestionIds(first.questions, new Set()),
+            localTime: first.localTime,
+            days: [...first.days].sort((a, b) => a - b),
+            tz: first.tz,
+            enabled: first.enabled,
+            updatedById: userId,
+          },
+          select: configSelect,
+        });
+        return { status: 'saved' as const, config };
+      }
+      const [storedChannel] = await tx.$queryRaw<ChannelFacts[]>`
+        SELECT type, project_id, archived_at FROM channels WHERE id = ${stored.channelId}::uuid
       `;
-      const questions = assignQuestionIds(input.questions, savedQuestionIds(saved?.questions));
-      const data = {
-        channelId: input.channelId,
-        questions,
-        localTime: input.localTime,
-        days: [...input.days].sort((a, b) => a - b),
-        tz: input.tz,
-        enabled: input.enabled,
-        updatedById: userId,
-      };
-      const config = await tx.standupConfig.upsert({
+      const changes = standupConfigChanges(stored, input, {
+        replaceableChannel: !mayHoldStandup(storedChannel),
+      });
+      if (changes === 'conflict') return { status: 'conflict' as const, config: stored };
+      const config = await tx.standupConfig.update({
         where: { projectId },
-        create: { projectId, ...data },
-        update: data,
+        data: {
+          ...changes,
+          questions:
+            changes.questions &&
+            assignQuestionIds(changes.questions, savedQuestionIds(stored.questions)),
+          updatedById: userId,
+        },
         select: configSelect,
       });
       return { status: 'saved' as const, config };

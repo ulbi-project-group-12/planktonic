@@ -195,7 +195,9 @@ it('shows the settings read-only to a member without the admin role', async () =
 it('puts the server’s channel refusal next to the channel and a 403 over the form', async () => {
   let status = 400;
   server.use(
-    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
+    http.get(url, () =>
+      HttpResponse.json({ config: savedConfig, channels, canManage: status !== 403 }),
+    ),
     http.put(url, () =>
       status === 400
         ? HttpResponse.json(

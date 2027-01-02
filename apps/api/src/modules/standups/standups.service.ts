@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   fieldConflictIssue,
   type ListStandupRunsQuery,
@@ -10,11 +10,12 @@ import {
   StandupRunDetailSchema,
   type StandupSettingsResponse,
   StandupSettingsResponseSchema,
+  StandupVersionConflictResponseSchema,
   type UpdateStandupConfigRequest,
   type ValidationErrorResponse,
 } from '@app/contracts';
 import { AccessService, type ChannelAccess } from '../../core/access/access.service.js';
-import { apiError } from '../../core/errors/api-error.js';
+import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { StandupAnswersRepository, toStandupAnswer } from './standup-answers.repository.js';
 import { StandupSchedulerService } from './standup-scheduler.service.js';
 import {
@@ -33,6 +34,16 @@ function toConfig(row: StandupConfigRow, channelId: string | null) {
     enabled: row.enabled,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function invalidFields(issues: ValidationErrorResponse['issues']): BadRequestException {
+  const body: ValidationErrorResponse = {
+    statusCode: 400,
+    code: 'validation.failed',
+    message: 'Validation failed',
+    issues,
+  };
+  return new BadRequestException(body);
 }
 
 /** Standup settings of a project (UL-370): who may read and change them, and what is stored. */
@@ -90,15 +101,19 @@ export class StandupsService {
         throw apiError(404, 'project.not_found');
       case 'forbidden':
         throw apiError(403, 'standup.manage_forbidden');
-      case 'channel_invalid': {
-        const body: ValidationErrorResponse = {
-          statusCode: 400,
-          code: 'validation.failed',
-          message: 'Validation failed',
-          issues: [fieldConflictIssue('channelId', 'standup.channel_invalid')],
-        };
-        throw new BadRequestException(body);
-      }
+      case 'channel_invalid':
+        throw invalidFields([fieldConflictIssue('channelId', 'standup.channel_invalid')]);
+      case 'incomplete':
+        throw invalidFields(
+          result.missing.map((field) => fieldConflictIssue(field, 'validation.required')),
+        );
+      case 'conflict':
+        throw new ConflictException(
+          StandupVersionConflictResponseSchema.parse({
+            ...errorBody(409, 'standup.version_conflict'),
+            settings: await this.toSettings(user, scope.projectId, result.config, true),
+          }),
+        );
       case 'saved':
         await this.syncScheduler(result.config);
         return this.toSettings(user, scope.projectId, result.config, true);

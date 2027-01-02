@@ -110,6 +110,17 @@
     },
     "saved": "Standup settings saved",
     "saveFailed": "Couldn’t save the standup settings",
+    "conflict": {
+      "title": "Someone else has changed the standup settings",
+      "hint": "Your changes have not been saved yet. “Save mine” replaces theirs.",
+      "theirs": "Now",
+      "mine": "Yours",
+      "schedule": "Days, time and time zone",
+      "on": "On",
+      "off": "Off",
+      "saveMine": "Save mine",
+      "keepTheirs": "Keep theirs"
+    },
     "validation": {
       "channelRequired": "Choose a channel",
       "timeInvalid": "Enter a time like 09:30",
@@ -244,6 +255,7 @@
     "pendingList": "Not yet",
     "noAnswers": "Nobody has answered yet.",
     "answersHidden": "The standup channel is closed to you, so its answers are hidden.",
+    "loadingAnswers": "Loading the answers",
     "answersFailed": "Couldn’t load the answers",
     "moreInThread": "More answers are in the thread",
     "openThread": "Open the thread in the channel",
@@ -258,6 +270,7 @@
       "preparingNew": "Preparing a new summary.",
       "ready": "The summary is ready.",
       "loadFailed": "Couldn’t load the summary",
+      "checking": "Checking whether this summary is still up to date.",
       "notSent": "Couldn’t confirm that the summary was started. Check the connection and try again.",
       "stale": "Answers changed since this summary was made.",
       "changed": "Answers changed while the summary was being made.",

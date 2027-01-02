@@ -7,6 +7,7 @@ import { getWorkspaceAiSettingsGetQueryKey } from '@/shared/api';
 import { aiProviderMock, aiSettingsMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { storedValues } from '../model/ai-settings-form';
 import { WorkspaceAiSection } from './workspace-ai-section';
 
 // Random orders of typing, saves, checks, disconnects, reads and another admin's changes, with
@@ -67,6 +68,8 @@ async function run(seed: number): Promise<string[]> {
   let startedOn: string | null | undefined;
   /** The address on screen when the key was typed, and any typed by hand since. */
   const addresses = new Set<string>();
+  /** The texts that a save has stored. */
+  const saved = new Set<string>();
   const noise = () => sleep(Math.floor(next() * 14));
 
   server.resetHandlers();
@@ -112,6 +115,7 @@ async function run(seed: number): Promise<string[]> {
         apiKeyLast4: apiKey?.slice(-4) ?? own?.apiKeyLast4 ?? null,
         version: version(++versions),
       });
+      saved.add(chatModel);
       const answer = aiSettingsMock(own);
       // Sometimes late: after reads and others' changes.
       await (next() < 0.25 ? sleep(80) : noise());
@@ -154,17 +158,29 @@ async function run(seed: number): Promise<string[]> {
     const retry = screen.queryByRole('button', { name: 'Retry' });
     if (retry) fireEvent.click(retry);
   }
-  const cached = () =>
-    queryClient.getQueryData<{ own: WorkspaceAiProvider | null }>(QUERY_KEY)?.own?.version ?? null;
+  const stored = () =>
+    queryClient.getQueryData<{ own: WorkspaceAiProvider | null }>(QUERY_KEY)?.own ?? null;
+  const cached = () => stored()?.version ?? null;
   const button = (name: string) =>
     screen
       .queryAllByRole<HTMLButtonElement>('button', { name, hidden: true })
       .find((found) => !found.closest('[role=dialog]'))!;
   const isBusy = () => button('Save').getAttribute('aria-busy') !== null;
-  const isDirty = () => !button('Save').disabled;
   const addressField = () => screen.getByLabelText<HTMLInputElement>('API address');
+  const keyField = () => screen.getByLabelText<HTMLInputElement>('Access key');
+  // Read from the fields: Save is also disabled during a disconnect, with the edit still there.
+  const isDirty = () => {
+    const shown = storedValues(stored());
+    return (
+      keyField().value !== '' ||
+      model()?.value !== shown.chatModel ||
+      addressField().value !== shown.baseUrl
+    );
+  };
 
   let typed: string | null = null;
+  /** On the screen when a disconnect was confirmed: that may empty the form. */
+  let givenUp: string | null = null;
   let isTold = false;
   // Noted as the notice appears: a later read must not count as told.
   const listener = new MutationObserver(() => {
@@ -173,10 +189,19 @@ async function run(seed: number): Promise<string[]> {
     isTold = isShown;
   });
   listener.observe(document.body, { subtree: true, childList: true, characterData: true });
+  /** Saved, or never different from what is stored: the next edit is a new one. */
+  const settle = () => {
+    // Stored by a save whose answer was lost: the field may follow a colleague's text from here on.
+    if (typed !== null && stored()?.chatModel === typed) typed = null;
+    if (isDirty() || isBusy()) return;
+    typed = null;
+    startedOn = undefined;
+  };
   const begin = async () => {
     // Draws what has arrived.
     await act(async () => {});
-    if (typed === null && !isDirty() && !isBusy()) startedOn = cached();
+    settle();
+    if (startedOn === undefined) startedOn = cached();
   };
 
   for (let step = 0; step < STEPS; step++) {
@@ -191,7 +216,7 @@ async function run(seed: number): Promise<string[]> {
       typed = `m${String(++counter)}`;
       fireEvent.change(field, { target: { value: typed } });
     } else if (roll < 0.36) {
-      const key = screen.getByLabelText<HTMLInputElement>('Access key');
+      const key = keyField();
       if (!key.readOnly) {
         await begin();
         if (key.value === '') {
@@ -215,7 +240,10 @@ async function run(seed: number): Promise<string[]> {
         fireEvent.click(button('Disconnect'));
         const dialog = await screen.findByRole('dialog');
         const confirm = within(dialog).queryByRole('button', { name: 'Disconnect' });
-        if (confirm) fireEvent.click(confirm);
+        if (confirm) {
+          givenUp = typed;
+          fireEvent.click(confirm);
+        }
       }
     } else if (roll < 0.85) {
       // Left and opened again: what was typed goes with the form.
@@ -236,15 +264,12 @@ async function run(seed: number): Promise<string[]> {
     await act(() => sleep(Math.floor(next() * 16)));
     const now = model();
     if (now && field.isConnected) {
-      if (typed !== null && now.value !== typed && isDirty()) {
+      const isExplained = typed === givenUp || (typed !== null && saved.has(typed));
+      if (typed !== null && now.value !== typed && (isDirty() || !isExplained)) {
         wrong.push('typed text lost');
         typed = null;
       }
-      // Saved, or never different from what is stored.
-      if (!isDirty() && !isBusy()) {
-        typed = null;
-        startedOn = undefined;
-      }
+      settle();
     }
   }
 

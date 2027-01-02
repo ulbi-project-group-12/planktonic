@@ -924,6 +924,19 @@ it('leaves only unsent text readable when access to the day is lost', async () =
   expect(screen.getByRole('link', { name: 'Back to the standup' })).toHaveFocus();
 });
 
+it('shows the unsent text of no other day when a day is refused', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  server.use(http.get(runUrl('2026-12-09'), () => HttpResponse.json(null, { status: 404 })));
+  const { rerender } = show();
+  await user.type(await field(), 'of the 10th');
+
+  rerender(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-09" />);
+
+  expect(await screen.findByText('No standup on this day')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
 it('shows no field after lost access when the draft only repeats the saved answers', async () => {
   const user = userEvent.setup();
   const state = serve(

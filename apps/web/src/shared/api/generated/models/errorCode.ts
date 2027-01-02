@@ -205,6 +205,7 @@ export const ErrorCode = {
   githubpull_request_not_found: 'github.pull_request_not_found',
   githubnotify_channel_invalid: 'github.notify_channel_invalid',
   standupmanage_forbidden: 'standup.manage_forbidden',
+  standupversion_conflict: 'standup.version_conflict',
   standupchannel_invalid: 'standup.channel_invalid',
   standuplocal_time_invalid: 'standup.local_time_invalid',
   standupdays_duplicate: 'standup.days_duplicate',

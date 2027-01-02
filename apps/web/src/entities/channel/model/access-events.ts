@@ -75,6 +75,10 @@ const CHANNEL_ROWS_KEY =
   /^\/api\/workspaces\/([^/]+)\/(?:my-mentions|saved-messages|search\/messages)$/;
 const STANDUP_HISTORY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs$/;
 const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs\/[^/]+$/;
+const STANDUP_SETTINGS_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup$/;
+/** The AI summary of a day. The day page reads it again itself, as it does the day. */
+const STANDUP_SUMMARY_KEY =
+  /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs\/[^/]+\/summary$/;
 const PINS_KEY = /^\/api\/channels\/[^/]+\/pins$/;
 const TASK_LIST_KEY =
   /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/(?:tasks|board|decisions|tasks\/[^/]+\/events)$/;
@@ -151,7 +155,8 @@ const WORKSPACE_AI_SETTINGS_KEY = /^\/api\/workspaces\/[^/]+\/ai-settings$/;
  * task card with its discussion, linked messages and pull requests (UL-1123); the answers of the AI
  * panel, whose question and place in the answer stay (UL-1128); the project with its members, the
  * people to add and the person's own notification level (UL-1127); the AI settings of a workspace
- * (UL-538).
+ * (UL-538); the standup settings and the standup day with its thread and its summary, whose forms
+ * hold unsent text (UL-1126).
  */
 function isUnconfirmedPage(query: Query): boolean {
   const key = firstKey(query);
@@ -165,7 +170,12 @@ function isUnconfirmedPage(query: Query): boolean {
     // `taskThreadKey` of the task card: `['task-thread', channelId, rootId]`.
     key === 'task-thread' ||
     isAiAnswer(query) ||
-    WORKSPACE_AI_SETTINGS_KEY.test(key)
+    WORKSPACE_AI_SETTINGS_KEY.test(key) ||
+    STANDUP_SETTINGS_KEY.test(key) ||
+    STANDUP_DAY_KEY.test(key) ||
+    STANDUP_SUMMARY_KEY.test(key) ||
+    // Only the standup day reads a thread under the api's own url.
+    THREAD_KEY.test(key)
   );
 }
 
@@ -894,6 +904,17 @@ function isLevelBeingChanged(queryClient: QueryClient, query: Query): boolean {
 }
 
 /**
+ * The open standup day and its summary: `subscribeToStandupDay` reads them again after a connect,
+ * together with the thread. A read from here too would be a second one (UL-1126).
+ */
+function isReadByStandupDay(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    (STANDUP_DAY_KEY.test(key) || STANDUP_SUMMARY_KEY.test(key)) && query.getObserversCount() > 0
+  );
+}
+
+/**
  * Refetches the conversation lists after a connect. When events may have been missed (a
  * disconnect, or a subscription older than the first connect), project channel lists, project
  * lists and details, channel details, rosters and pins and protected project-scoped queries join
@@ -939,6 +960,7 @@ function invalidateChannelAccessQueries(
     return (
       !refused.has(query) &&
       !isLevelBeingChanged(queryClient, query) &&
+      !isReadByStandupDay(query) &&
       (isListKey(key) ||
         CHANNEL_DETAIL_KEY.test(key) ||
         PROJECT_DETAIL_KEY.test(key) ||

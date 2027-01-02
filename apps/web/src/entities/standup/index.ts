@@ -2,6 +2,8 @@ export {
   isStandupRunRefused,
   STANDUP_HISTORY_PAGE_SIZE,
   standupKeys,
+  StandupSettingsConflictError,
+  standupThreadKeys,
   useStandupHistory,
   useStandupRun,
   useStandupSettings,
