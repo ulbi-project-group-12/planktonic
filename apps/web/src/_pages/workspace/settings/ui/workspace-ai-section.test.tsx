@@ -455,7 +455,7 @@ describe('WorkspaceAiSection (UL-538)', () => {
       await user.clear(model());
       await user.type(model(), 'mine');
       await user.click(save());
-      await screen.findByText(/No answer from the server/);
+      await screen.findByText(/No clear answer from the server/);
       expect(isLost).toBe(true);
       await reread(queryClient);
       await waitFor(() => {
@@ -556,6 +556,57 @@ describe('WorkspaceAiSection (UL-538)', () => {
       expect(model()).toHaveValue('newer');
     });
     read.answer();
+  });
+
+  /** A first save whose answer is held: it replaces nothing, as no own model is connected. */
+  async function heldFirstSave() {
+    vi.mocked(toast).mockClear();
+    const state = serve();
+    const saved = aiProviderMock({ version: NEXT_VERSION, chatModel: 'first' });
+    const held = holdAnswer(() => HttpResponse.json(aiSettingsMock(saved)));
+    server.use(http.put(SETTINGS_URL, held.handler));
+    const { user, queryClient } = show();
+    await shown();
+    await user.clear(address());
+    await user.type(address(), saved.baseUrl);
+    await user.clear(model());
+    await user.type(model(), 'first');
+    await user.type(keyField(), TYPED_KEY);
+    await user.click(save());
+    await held.asked;
+    // Read since the save was sent, and still without an own model.
+    await reread(queryClient);
+    const answer = async () => {
+      held.answer();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalled();
+      });
+    };
+    const cached = () =>
+      queryClient.getQueryData<WorkspaceAiSettingsResponse>(getWorkspaceAiSettingsGetQueryKey(SLUG))
+        ?.own;
+    return { state, saved, answer, cached };
+  }
+
+  it('reads again after a late answer of a first save that it does not write', async () => {
+    const { state, saved, answer, cached } = await heldFirstSave();
+    state.own = saved;
+    const before = state.reads;
+    await answer();
+    await waitFor(() => {
+      expect(cached()).toMatchObject({ version: NEXT_VERSION });
+    });
+    expect(state.reads).toBe(before + 1);
+    expect(model()).toHaveValue('first');
+  });
+
+  it('does not show a first save that somebody has disconnected before its answer came', async () => {
+    const { answer, cached } = await heldFirstSave();
+    server.use(http.get(SETTINGS_URL, () => coded(500, 'server.internal')));
+    await answer();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(cached()).toBeNull();
+    expect(disconnect()).toBeDisabled();
   });
 
   const gateway = (status: number) => () =>
@@ -1281,6 +1332,45 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(queryClient.getQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG))).toEqual(next);
     expect(toast).not.toHaveBeenCalled();
   });
+
+  it.each(['save', 'check', 'disconnect'])(
+    'a refused %s of the session before changes nothing for the next account',
+    async (what) => {
+      startTestSession();
+      serve({ own: aiProviderMock() });
+      const held = holdAnswer(() => coded(403, 'workspace.forbidden'));
+      server.use(
+        http.put(SETTINGS_URL, held.handler),
+        http.post(`${SETTINGS_URL}/test`, held.handler),
+        http.delete(SETTINGS_URL, held.handler),
+      );
+      const { user, queryClient } = show();
+      await shown();
+      if (what === 'save') {
+        await user.click(enable());
+        await user.click(save());
+      } else if (what === 'check') await user.click(check());
+      else {
+        await user.click(disconnect());
+        await user.click(
+          within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+        );
+      }
+      await held.asked;
+      await act(() => leaveFromAnotherTab());
+      const next = aiSettingsMock(aiProviderMock({ chatModel: 'next-model' }));
+      act(() => {
+        queryClient.setQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG), next);
+      });
+      const reset = vi.spyOn(queryClient, 'resetQueries');
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      held.answer();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(queryClient.getQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG))).toEqual(next);
+      expect(reset).not.toHaveBeenCalled();
+      expect(invalidate).not.toHaveBeenCalled();
+    },
+  );
 
   it('offers to read again after a failed load', async () => {
     const state = serve();

@@ -103,8 +103,8 @@
     "saved": "Saved",
     "disconnected": "Disconnected",
     "conflict": "The settings changed meanwhile. They were read again and your changes are kept; enter the key again if you typed one, check and save.",
-    "saveUnknown": "No answer from the server. The settings may have been saved: check them before you save again.",
-    "removeUnknown": "No answer from the server. The model may have been disconnected: check what is in use now.",
+    "saveUnknown": "No clear answer from the server. The settings may have been saved: check them before you save again.",
+    "removeUnknown": "No clear answer from the server. The model may have been disconnected: check what is in use now.",
     "disconnectDialog": {
       "title": "Disconnect your own model?",
       "body": "The address, model and key are removed. AI requests of this workspace go back to the shared model of the server.",
