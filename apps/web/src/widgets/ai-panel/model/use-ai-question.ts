@@ -21,6 +21,7 @@ import {
   retryAfterMs,
   startRateLimitWait,
 } from '@/entities/ai-request';
+import { useAiDisabledRecheck } from '@/entities/workspace';
 import {
   aiRequestGet,
   getAiRequestGetQueryKey,
@@ -305,6 +306,11 @@ export function useAiQuestion(workspaceSlug: string) {
       },
     },
   });
+
+  // The switch was turned off: a refused `POST`, or a question that ended by it.
+  useAiDisabledRecheck(workspaceSlug, draft.error);
+  useAiDisabledRecheck(workspaceSlug, draft.retryError?.error);
+  useAiDisabledRecheck(workspaceSlug, request.data?.error);
 
   const lost = requestId !== null && isLost(request.error);
   useEffect(() => {

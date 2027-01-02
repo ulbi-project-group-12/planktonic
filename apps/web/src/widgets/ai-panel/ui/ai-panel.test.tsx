@@ -1,18 +1,23 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
 import type { ComponentProps } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { AI_REQUEST_MOCK_ID, aiRequestHandlers } from '@/shared/api-mocks';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AI_REQUEST_MOCK_ID, aiOfferedHandler, aiRequestHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AiPanel } from './ai-panel';
 
 describe('AiPanel', () => {
+  beforeEach(() => {
+    server.use(aiOfferedHandler());
+  });
+
   it('opens a labelled panel on the question field and gives the focus back', async () => {
     const user = userEvent.setup();
     renderWithApi(<AiPanel workspaceSlug="team" />);
-    const button = screen.getByRole('button', { name: 'AI assistant' });
+    const button = await screen.findByRole('button', { name: 'AI assistant' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(button);
@@ -31,12 +36,12 @@ describe('AiPanel', () => {
   it('keeps the typed question through Escape and reopening', async () => {
     const user = userEvent.setup();
     renderWithApi(<AiPanel workspaceSlug="drafts" />);
-    await user.click(screen.getByRole('button', { name: 'AI assistant' }));
+    await user.click(await screen.findByRole('button', { name: 'AI assistant' }));
     await user.type(screen.getByRole('textbox'), 'Half a question');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'AI assistant' }));
+    await user.click(await screen.findByRole('button', { name: 'AI assistant' }));
     expect(screen.getByRole('textbox')).toHaveValue('Half a question');
   });
 
@@ -51,7 +56,7 @@ describe('AiPanel', () => {
         <AiPanel workspaceSlug="sources" />
       </RouterContext>,
     );
-    const button = screen.getByRole('button', { name: 'AI assistant' });
+    const button = await screen.findByRole('button', { name: 'AI assistant' });
     await userEvent.click(button);
     const [mark] = await screen.findAllByRole('link');
     const focus = vi.spyOn(button, 'focus');
@@ -67,9 +72,50 @@ describe('AiPanel', () => {
     window.sessionStorage.clear();
   });
 
+  it.each([
+    ['is switched off', () => aiOfferedHandler(false)],
+    // An api from before the field, during a deploy.
+    [
+      'is not said',
+      () => http.get('*/api/workspaces/:slug', () => HttpResponse.json({ name: 'Team' })),
+    ],
+  ])('keeps only the place of its button while AI %s', async (_name, handler) => {
+    const asked = vi.fn();
+    server.use(handler());
+    server.events.on('response:mocked', asked);
+    const { queryClient } = renderWithApi(<AiPanel workspaceSlug="team" />);
+    const slot = () => document.querySelector('[data-slot="ai-panel-slot"]');
+    // While the workspace loads.
+    expect(slot()).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(asked).toHaveBeenCalled();
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(slot()).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    server.events.removeAllListeners();
+  });
+
+  it('stays open, with what was typed, when AI is switched off meanwhile', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<AiPanel workspaceSlug="switched" />);
+    await user.click(await screen.findByRole('button', { name: 'AI assistant' }));
+    await user.type(screen.getByRole('textbox'), 'Half a question');
+
+    server.use(aiOfferedHandler(false));
+    await act(() => queryClient.refetchQueries());
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('Half a question');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'AI assistant' })).not.toBeInTheDocument();
+  });
+
   it('speaks Russian', async () => {
     renderWithApi(<AiPanel workspaceSlug="team" />, { locale: 'ru' });
-    await userEvent.click(screen.getByRole('button'));
+    await userEvent.click(await screen.findByRole('button'));
     expect(screen.getByRole('dialog').textContent).toContain('Вопрос');
   });
 });

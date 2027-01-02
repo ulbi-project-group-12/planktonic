@@ -5,7 +5,7 @@ import { CHANNEL_REMOVED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { projectKeys } from '@/entities/project';
 import { type AppSocket, createQueryClient, getChannelGetByIdQueryKey } from '@/shared/api';
-import { aiTaskDraftsHandlers, aiTaskDraftsMock } from '@/shared/api-mocks';
+import { aiOfferedHandler, aiTaskDraftsHandlers, aiTaskDraftsMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
@@ -85,6 +85,7 @@ async function openWindow() {
   };
   const projects = [{ id: 'p1', key: 'WEB', name: 'W', description: '', canCreateChannel: true }];
   server.use(
+    aiOfferedHandler(),
     ...aiTaskDraftsHandlers(aiTaskDraftsMock(null).slice(0, 1)),
     http.get('*/api/workspaces/team/projects/WEB/assignees', () => HttpResponse.json([])),
     http.get('*/api/workspaces/team/projects', () => HttpResponse.json(projects)),

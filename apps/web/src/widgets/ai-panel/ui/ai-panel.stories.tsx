@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
+import { aiOfferedHandler, aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
 import { AiPanel } from './ai-panel';
 
 const meta = {
@@ -10,7 +10,7 @@ const meta = {
     async () => {
       await startApiMocks({
         workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
-        handlers: aiRequestHandlers('done'),
+        handlers: [aiOfferedHandler(), ...aiRequestHandlers('done')],
       });
       return {};
     },

@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectKeys } from '@/entities/project';
-import { aiRequestHandlers, aiTaskDraftsHandlers, aiTaskDraftsMock } from '@/shared/api-mocks';
+import {
+  aiOfferedHandler,
+  aiRequestHandlers,
+  aiTaskDraftsHandlers,
+  aiTaskDraftsMock,
+} from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
@@ -20,15 +25,18 @@ function renderPanel(
     isArchived = false,
     canCreateChannel = true,
     isPrivate = false,
+    aiEnabled = true,
   }: {
     deletedAt?: string | null;
     isArchived?: boolean;
     canCreateChannel?: boolean;
     isPrivate?: boolean;
+    aiEnabled?: boolean;
   } = {},
 ) {
   const asked = vi.fn();
   server.use(
+    aiOfferedHandler(aiEnabled),
     ...aiRequestHandlers('queued'),
     http.get('*/api/workspaces/team/projects', () => {
       asked();
@@ -109,6 +117,19 @@ describe('ThreadPanel: "Suggest tasks" (UL-410)', () => {
     expect(screen.queryAllByText('Everyone in “Website” will see these tasks.')).toHaveLength(
       isPrivate ? 1 : 0,
     );
+  });
+
+  it('keeps only its room while AI is switched off (UL-1029)', async () => {
+    const { queryClient } = renderPanel('WEB', { aiEnabled: false });
+    await screen.findByText('root');
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(button()).not.toBeInTheDocument();
+    // A hidden button has no accessible name to be found by.
+    const kept = document.querySelector('button[aria-label="Suggest tasks"]');
+    expect(kept).toBeDisabled();
+    expect(kept).toHaveClass('invisible');
   });
 
   it('is absent without a project or the assistant', async () => {
