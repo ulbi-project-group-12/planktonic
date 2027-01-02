@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
 import { beforeEach, vi } from 'vitest';
 import { AccessService } from '../../../src/core/access/access.service.js';
+import { AuditRepository } from '../../../src/core/audit/audit.repository.js';
+import { AuditService } from '../../../src/core/audit/audit.service.js';
 import { OutboxRepository } from '../../../src/core/outbox/outbox.repository.js';
 import { OutboxService } from '../../../src/core/outbox/outbox.service.js';
 import { PrismaService } from '../../../src/core/prisma/prisma.service.js';
@@ -19,6 +21,12 @@ import {
   type GithubDeliveryResult,
   GithubWebhookProcessor,
 } from '../../../src/modules/github/github-webhook.processor.js';
+import {
+  InstallationHandler,
+  InstallationRepositoriesHandler,
+  LostConnections,
+} from '../../../src/modules/github/installation-events.handler.js';
+import { InstallationEventsRepository } from '../../../src/modules/github/installation-events.repository.js';
 import type { PeopleScope } from '../../../src/core/realtime/relay-message.js';
 import type { RealtimePublisher } from '../../../src/core/realtime/realtime-publisher.js';
 import { AutomaticMovesRepository } from '../../../src/modules/github/pull-requests/automatic-moves.repository.js';
@@ -239,6 +247,11 @@ export function useGithubDeliveries(stand: Stand) {
       access,
       realtime,
     );
+    const installations = new InstallationEventsRepository(
+      prisma,
+      new AuditService(new AuditRepository()),
+    );
+    const connections = new LostConnections(access, realtime);
     const handlers: Record<string, GithubEventHandler> = {
       pull_request: new PullRequestEventsHandler(
         repository,
@@ -254,6 +267,8 @@ export function useGithubDeliveries(stand: Stand) {
       ),
       pull_request_review: new PullRequestReviewHandler(statuses, messages, tasks),
       check_suite: new CheckSuiteHandler(statuses, messages, tasks),
+      installation: new InstallationHandler(installations, connections),
+      installation_repositories: new InstallationRepositoriesHandler(installations, connections),
     };
     deliveries = new GithubDeliveryRepository(prisma);
     processor = new GithubWebhookProcessor(deliveries, {
@@ -292,6 +307,7 @@ export function useGithubDeliveries(stand: Stand) {
     action: string,
     payload: object,
     installationId = INSTALLATION,
+    receivedAt?: Date,
   ): Promise<string> {
     const deliveryId = randomUUID();
     await stand.prisma.githubDelivery.create({
@@ -301,6 +317,7 @@ export function useGithubDeliveries(stand: Stand) {
         action,
         installationId,
         payload: payload,
+        receivedAt,
       },
     });
     return deliveryId;
@@ -392,6 +409,8 @@ export function useGithubDeliveries(stand: Stand) {
 
   return {
     store,
+    /** Stores any delivery as it is given, received now unless `receivedAt` says when. */
+    insert,
     /** GitHub's time of the second `at` in this test, as an event carries it. */
     second,
     /** Moves second 0 of the events; it is the start of 2026 otherwise. */

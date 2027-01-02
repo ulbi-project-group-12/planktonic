@@ -227,7 +227,8 @@ model GithubDelivery {
   action         String?              @db.VarChar(64)
   /// The payload's `installation.id`: which App installation the event belongs to.
   installationId BigInt?              @map("installation_id")
-  /// The parsed JSON body; its signature was checked over the raw bytes before it got here.
+  /// The parsed JSON body; its signature was checked over the raw bytes before it got here. Empty for
+  /// an event of a repository that no project was connected to (UL-1024).
   payload        Json
   status         GithubDeliveryStatus @default(PENDING)
   receivedAt     DateTime             @default(now()) @map("received_at") @db.Timestamptz(3)
@@ -236,7 +237,8 @@ model GithubDelivery {
   /// Set in the transaction that brought our records up to date with this event: a later attempt
   /// only finishes the steps after it.
   appliedAt      DateTime?            @map("applied_at") @db.Timestamptz(3)
-  /// Processing attempts made by the worker so far, failed ones included.
+  /// Processing attempts made by the worker so far, failed ones included, and the times the sweep
+  /// queued it again (UL-1024). A manual redelivery of a FAILED one starts anew.
   attempts       Int                  @default(0)
   /// The last attempt's error message, for a FAILED delivery; never the payload.
   lastError      String?              @map("last_error") @db.VarChar(1000)

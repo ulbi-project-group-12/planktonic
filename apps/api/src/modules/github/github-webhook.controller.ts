@@ -37,7 +37,7 @@ export class GithubWebhookController {
   /**
    * 401 for anything not signed with the App's webhook secret (no, a wrong or a malformed
    * signature, a body changed in transit), before any of it is parsed or stored. A genuine delivery
-   * is recorded and queued (UL-318): 202 when it is new work, 200 for a redelivery of one already
+   * is recorded and queued (UL-318): 202 when it is new, 200 for a redelivery of one already
    * queued or processed, 503 when the queue is unreachable (GitHub then shows it as failed, to be
    * redelivered). No other work happens here.
    */
@@ -68,6 +68,6 @@ export class GithubWebhookController {
     }
     const outcome = await this.deliveries.receive({ deliveryId, event, payload });
     this.logger.debug(`GitHub delivery ${deliveryId}: ${event}, ${outcome}`);
-    response.status(outcome === 'queued' ? 202 : 200);
+    response.status(outcome === 'duplicate' ? 200 : 202);
   }
 }

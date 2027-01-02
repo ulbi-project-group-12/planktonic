@@ -2,17 +2,24 @@ import { Processor } from '@nestjs/bullmq';
 import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
-import { GithubDeliveryRepository } from './github-delivery.repository.js';
+import {
+  GithubDeliveryRepository,
+  type InstallationGate,
+  type StoredDelivery,
+} from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import { GithubEventRouter } from './github-event-router.js';
 import {
   GITHUB_EVENT_STEPS,
   GithubDeliveryIgnored,
   isHandledGithubEvent,
+  isInstallationEvent,
 } from './github-events.js';
 
 /** How long a job waits for a worker that knows its steps. */
 const NEWER_WORKER_DELAY_MS = 15_000;
+/** How long an event waits for the event that created or resumed its installation. */
+const INSTALLATION_DELAY_MS = 5_000;
 const PUT_BACKS_PER_WARNING = 20;
 
 /** How a job ended; the job's return value, for logs and tests. */
@@ -21,7 +28,8 @@ export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
 /**
  * Worker side of `github.webhook` (UL-319, architecture §10): reads the delivery the route stored
  * (UL-318), and
- * - IGNORED: the event or action is not one §8 lists, or a handler threw `GithubDeliveryIgnored`;
+ * - IGNORED: the event or action is not one §8 lists, the installation is suspended, or a handler
+ *   threw `GithubDeliveryIgnored`;
  * - DONE: every handler of the event and action succeeded (none yet is fine: they arrive
  *   ticket by ticket);
  * - FAILED: the last of the job's attempts failed (5, exponential pauses, set by the route), or a
@@ -58,6 +66,12 @@ export class GithubWebhookProcessor extends QueueProcessor {
       this.logger.warn(`GitHub delivery ${deliveryId}: ${delivery?.status ?? 'missing'}, skipped`);
       return 'SKIPPED';
     }
+    const gate = await this.gate(delivery);
+    if (gate === 'wait') {
+      // That one ends DONE, or FAILED after its attempts, so this does not wait forever.
+      await job.moveToDelayed(Date.now() + INSTALLATION_DELAY_MS, token);
+      throw new DelayedError();
+    }
     // From here on the job needs a worker with these steps: an older one that took its next attempt
     // would settle the delivery without what this attempt had left to do.
     if (steps < GITHUB_EVENT_STEPS) {
@@ -65,7 +79,7 @@ export class GithubWebhookProcessor extends QueueProcessor {
     }
     await this.deliveries.countAttempt(deliveryId);
 
-    if (!isHandledGithubEvent(delivery.event, delivery.action)) {
+    if (gate === 'suspended' || !isHandledGithubEvent(delivery.event, delivery.action)) {
       await this.deliveries.settle(deliveryId, 'IGNORED');
       return 'IGNORED';
     }
@@ -91,5 +105,17 @@ export class GithubWebhookProcessor extends QueueProcessor {
     }
     await this.deliveries.settle(deliveryId, 'DONE');
     return 'DONE';
+  }
+
+  /** Whether the installation of a repository's event is ready for it (UL-1024). */
+  private async gate({
+    deliveryId,
+    event,
+    action,
+    installationId,
+  }: StoredDelivery): Promise<InstallationGate> {
+    if (installationId === null || isInstallationEvent(event)) return 'open';
+    if (!isHandledGithubEvent(event, action)) return 'open';
+    return this.deliveries.installationGate(deliveryId, installationId);
   }
 }

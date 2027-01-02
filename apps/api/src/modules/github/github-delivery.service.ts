@@ -5,7 +5,7 @@
 // Order: the signature is checked first (401 stores nothing), then the row, then the job. A
 // crash between the row and the job leaves a PENDING row without a job; GitHub then has no 2xx
 // and the delivery shows as failed, and its manual redelivery (same id) queues the job, since a
-// PENDING row is queued again. The job id is derived from the delivery id, so queueing again
+// PENDING row is queued again. Without one the worker's sweep queues it (UL-1024). The job id is derived from the delivery id, so queueing again
 // never creates a second job while the first one is still in Redis.
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
@@ -13,7 +13,7 @@ import type { Queue } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
-import { GITHUB_EVENT_STEPS } from './github-events.js';
+import { GITHUB_EVENT_STEPS, isInstallationEvent } from './github-events.js';
 
 /** What the worker needs to find the delivery: the payload stays in `github_deliveries`. */
 export interface GithubWebhookJob {
@@ -43,8 +43,27 @@ export interface IncomingDelivery {
   payload: unknown;
 }
 
-/** `queued`: new work (202). `duplicate`: a delivery already on its way or done (200). */
-export type DeliveryOutcome = 'queued' | 'duplicate';
+/**
+ * `queued`: new work (202). `ignored`: new, and nothing to do (202). `duplicate`: a delivery already on
+ * its way or done (200).
+ */
+export type DeliveryOutcome = 'queued' | 'ignored' | 'duplicate';
+
+/** Queues the job of a delivery; a no-op while a job with its id is in Redis. */
+export async function addDeliveryJob(
+  queue: Queue<GithubWebhookJob>,
+  { deliveryId, event, steps = 0 }: GithubWebhookJob,
+): Promise<void> {
+  await queue.add(
+    GITHUB_WEBHOOK_JOB,
+    { deliveryId, event, steps: Math.max(steps, GITHUB_EVENT_STEPS) },
+    {
+      jobId: githubWebhookJobId(deliveryId),
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+}
 
 function payloadAction(payload: unknown): string | null {
   const action = (payload as { action?: unknown } | null)?.action;
@@ -52,7 +71,16 @@ function payloadAction(payload: unknown): string | null {
 }
 
 function payloadInstallationId(payload: unknown): bigint | null {
-  const id = (payload as { installation?: { id?: unknown } } | null)?.installation?.id;
+  return githubIdOrNull((payload as { installation?: { id?: unknown } } | null)?.installation?.id);
+}
+
+/** The repository the event is about; null when it is about none, or about an installation. */
+function payloadRepositoryId(event: string, payload: unknown): bigint | null {
+  if (isInstallationEvent(event)) return null;
+  return githubIdOrNull((payload as { repository?: { id?: unknown } } | null)?.repository?.id);
+}
+
+function githubIdOrNull(id: unknown): bigint | null {
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? BigInt(id) : null;
 }
 
@@ -67,13 +95,18 @@ export class GithubDeliveryService {
 
   async receive(delivery: IncomingDelivery): Promise<DeliveryOutcome> {
     const { deliveryId, event, payload } = delivery;
+    const repoId = payloadRepositoryId(event, payload);
+    // What happens in a repository nobody connected is not ours to keep: the row alone is (UL-1024).
+    const ignored = repoId !== null && !(await this.repository.isConnected(repoId));
     const isNew = await this.repository.insertIfNew({
       deliveryId,
       event,
       action: payloadAction(payload),
       installationId: payloadInstallationId(payload),
-      payload: payload as object,
+      payload: ignored ? {} : (payload as object),
+      ignored,
     });
+    if (isNew && ignored) return 'ignored';
     if (isNew) {
       await this.enqueue(delivery);
       return 'queued';
@@ -102,15 +135,7 @@ export class GithubDeliveryService {
   ): Promise<void> {
     try {
       const needed = redelivered ? await this.removeEndedJob(deliveryId) : 0;
-      await this.queue.add(
-        GITHUB_WEBHOOK_JOB,
-        { deliveryId, event, steps: Math.max(needed, GITHUB_EVENT_STEPS) },
-        {
-          jobId: githubWebhookJobId(deliveryId),
-          attempts: 5,
-          backoff: { type: 'exponential', delay: 5_000 },
-        },
-      );
+      await addDeliveryJob(this.queue, { deliveryId, event, steps: needed });
     } catch (error) {
       // Redis unreachable: no 2xx, so GitHub records the delivery as failed and it can be
       // redelivered; the PENDING row makes that redelivery queue it. GitHub does not retry by

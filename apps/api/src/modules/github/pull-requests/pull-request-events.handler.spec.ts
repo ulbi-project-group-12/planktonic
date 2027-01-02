@@ -258,7 +258,7 @@ describe('PullRequestEventsHandler', () => {
     });
     applyEvent.mockRejectedValueOnce(quoting);
     const error = await handler.handle(delivery()).catch((thrown: unknown) => thrown as Error);
-    expect(error).toMatchObject({ message: 'Pull request event not saved: TypeError P2000' });
+    expect(error).toMatchObject({ message: 'GitHub event not saved: TypeError P2000' });
     expect((error as Error).stack).not.toContain(TITLE);
     expect((error as Error).cause).toBeUndefined();
   });

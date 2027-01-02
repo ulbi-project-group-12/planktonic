@@ -36,15 +36,20 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * 8: the message in the notification channel (UL-330). 9: its updates, also by reviews and checks
  * (UL-331). 10: the move to review on a review request (UL-204). 11: the signal to the open tasks
  * (UL-333). 12: the first event of a pull request linked by hand (UL-334). 13: the notification of a
- * review request (UL-346).
+ * review request (UL-346). 14: what becomes of a connection when the App is installed again, removed
+ * or suspended (UL-1024).
  */
-export const GITHUB_EVENT_STEPS = 13;
+export const GITHUB_EVENT_STEPS = 14;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {
   const actions = HANDLED_GITHUB_EVENTS[event];
   return actions !== undefined && action !== null && actions.includes(action);
 }
+
+/** An event about an installation of the App, not about one repository. */
+export const isInstallationEvent = (event: string): boolean =>
+  event === 'installation' || event === 'installation_repositories';
 
 /** What a handler gets: the stored delivery, its payload already parsed. */
 export type GithubDelivery = StoredDelivery;

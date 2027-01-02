@@ -7,8 +7,6 @@ export async function withoutValues<T>(query: () => Promise<T>): Promise<T> {
     const code = (error as { code?: unknown } | null)?.code;
     // No `cause`: whoever prints this error would print that one's values with it.
     // eslint-disable-next-line preserve-caught-error
-    throw new Error(
-      `Pull request event not saved: ${name}${typeof code === 'string' ? ` ${code}` : ''}`,
-    );
+    throw new Error(`GitHub event not saved: ${name}${typeof code === 'string' ? ` ${code}` : ''}`);
   }
 }

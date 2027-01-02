@@ -4,7 +4,11 @@
 import { Logger } from '@nestjs/common';
 import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GithubDeliveryRepository, StoredDelivery } from './github-delivery.repository.js';
+import type {
+  GithubDeliveryRepository,
+  InstallationGate,
+  StoredDelivery,
+} from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import type { GithubEventRouter } from './github-event-router.js';
 import {
@@ -48,6 +52,14 @@ class FakeDeliveries {
 
   find(deliveryId: string): Promise<StoredDelivery | null> {
     return Promise.resolve(this.rows.get(deliveryId) ?? null);
+  }
+
+  gate: InstallationGate = 'open';
+  readonly gated: bigint[] = [];
+
+  installationGate(_deliveryId: string, installationId: bigint): Promise<InstallationGate> {
+    this.gated.push(installationId);
+    return Promise.resolve(this.gate);
   }
 
   countAttempt(deliveryId: string): Promise<void> {
@@ -230,6 +242,41 @@ describe('GithubWebhookProcessor (UL-319)', () => {
       expect(deliveries.row()).toMatchObject({ status, attempts: 0 });
     },
   );
+
+  it('ignores an event of a suspended installation without running a handler (UL-1024)', async () => {
+    deliveries.add('pull_request', 'opened');
+    deliveries.gate = 'suspended';
+
+    await expect(processor.process(job())).resolves.toBe('IGNORED');
+    expect(deliveries.gated).toEqual([31337n]);
+    expect(handler.seen).toEqual([]);
+    expect(deliveries.row()).toMatchObject({ status: 'IGNORED', attempts: 1 });
+  });
+
+  it('puts an event back, without an attempt, until its installation is known (UL-1024)', async () => {
+    deliveries.add('pull_request', 'opened');
+    deliveries.gate = 'wait';
+    const moveToDelayed = vi.fn(() => Promise.resolve());
+    const waiting = Object.assign(job(), { moveToDelayed });
+
+    await expect(processor.process(waiting, 'token')).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(expect.any(Number), 'token');
+    expect(handler.seen).toEqual([]);
+    expect(deliveries.row()).toMatchObject({ status: 'PENDING', attempts: 0 });
+
+    deliveries.gate = 'open';
+    await expect(processor.process(waiting, 'token')).resolves.toBe('DONE');
+  });
+
+  it.each([
+    ['installation', 'unsuspend', 'DONE'],
+    ['installation_repositories', 'removed', 'DONE'],
+    ['pull_request', 'labeled', 'IGNORED'],
+  ])('never holds back %s %s (UL-1024)', async (event, action, outcome) => {
+    deliveries.add(event, action);
+    deliveries.gate = 'wait';
+    await expect(processor.process(job())).resolves.toBe(outcome);
+  });
 
   it('skips a job whose delivery row is gone', async () => {
     await expect(processor.process(job())).resolves.toBe('SKIPPED');
