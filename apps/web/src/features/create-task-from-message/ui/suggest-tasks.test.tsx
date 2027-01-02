@@ -1427,4 +1427,30 @@ describe('SuggestTasks refused because the assistant is switched off', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(reads).toBe(2);
   });
+
+  it('reads the workspace when the refusal comes after the window has closed', async () => {
+    let reads = 0;
+    const held = holdAnswer(() => refusal(503, 'ai.disabled'));
+    server.use(
+      http.get(`/api/workspaces/${SLUG}`, () => {
+        reads += 1;
+        return HttpResponse.json({ name: 'Team', aiEnabled: reads === 1 });
+      }),
+      http.post('/api/ai/requests', held.handler),
+    );
+    renderWithApi(
+      <>
+        <Offered />
+        <Thread />
+      </>,
+    );
+    await screen.findByText('AI offered');
+    await open();
+    await held.asked;
+    await close();
+
+    held.answer();
+    expect(await screen.findByText('AI not offered')).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
 });

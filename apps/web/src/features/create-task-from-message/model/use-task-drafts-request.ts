@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { isAiTerminalStatus } from '@app/contracts';
-import { useAiDisabledRecheck } from '@/entities/workspace';
+import { recheckAiOffered, useAiDisabledRecheck } from '@/entities/workspace';
 import {
   aiRequestGet,
   getApiErrorCode,
@@ -88,8 +88,9 @@ export function useTaskDraftsRequest({
         }
         acceptRequest(key, created.id);
       },
-      onError: (error, _variables, sent) => {
+      onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
+        recheckAiOffered(queryClient, data.scope.workspaceSlug, error);
         const waitMs = retryAfterMs(error);
         updateThreadDrafts(key, () => ({
           sending: false,
@@ -143,7 +144,6 @@ export function useTaskDraftsRequest({
   });
 
   const read = requestId === null ? undefined : request.data;
-  useAiDisabledRecheck(workspaceSlug, drafts?.sendError);
   useAiDisabledRecheck(workspaceSlug, read?.error);
   useEffect(() => {
     if (read?.status === 'DONE') openForm(key, read.id, read.result?.taskDrafts ?? []);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   getApiErrorCode,
@@ -37,14 +37,18 @@ function isAiDisabled(failure: unknown): boolean {
 }
 
 /**
- * Reads the workspace again when an AI call was refused because the assistant is switched off,
- * once for each such failure: its entries then leave.
+ * Reads the workspace again when an AI call was refused because the assistant is switched off: its
+ * entries then leave. For the callbacks of a mutation, which run after its window has closed too.
  */
+export function recheckAiOffered(queryClient: QueryClient, slug: string, failure: unknown): void {
+  if (!isAiDisabled(failure)) return;
+  void queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(slug) });
+}
+
+/** The same for a request that has ended so, once for each such failure on screen. */
 export function useAiDisabledRecheck(slug: string, failure: unknown): void {
   const queryClient = useQueryClient();
-  const refusal = isAiDisabled(failure) ? failure : undefined;
   useEffect(() => {
-    if (refusal === undefined) return;
-    void queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(slug) });
-  }, [queryClient, slug, refusal]);
+    recheckAiOffered(queryClient, slug, failure);
+  }, [queryClient, slug, failure]);
 }

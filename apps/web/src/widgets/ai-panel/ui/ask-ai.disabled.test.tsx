@@ -7,7 +7,7 @@ import { AI_REQUEST_MOCK_ID, aiRequestHandlers, aiRequestMock } from '@/shared/a
 import { server } from '@/shared/api-mocks-node';
 import { askCatchUp } from '@/entities/ai-request';
 import { getAiRequestGetQueryKey, sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { resetAskDrafts } from '../model/ask-drafts';
 import { AiPanel } from './ai-panel';
 import { AskAi } from './ask-ai';
@@ -124,6 +124,45 @@ describe('AiPanel when a call is refused because the assistant is switched off',
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
     expect(screen.getByRole('alert')).toHaveTextContent(TEXTS[0][1]);
+  });
+
+  // The window is gone when the answer comes: only the callbacks of the mutation are left.
+  it.each([
+    ['a question', 1],
+    ['"Catch me up"', 1],
+    ['a question whose session has ended since', 0],
+  ])('reads the workspace after a late refusal of %s: %i time', async (what, again) => {
+    const held = holdAnswer(() =>
+      HttpResponse.json({ statusCode: 503, code: 'ai.disabled', message: 'off' }, { status: 503 }),
+    );
+    server.use(http.post('*/api/ai/requests', held.handler));
+    startTestSession();
+    const { user, queryClient } = await open();
+    if (what === '"Catch me up"') {
+      act(() => {
+        const channelId = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+        askCatchUp({ workspaceSlug: SLUG, channelId, afterSeq: '1', openedFrom: null });
+      });
+    } else {
+      await ask(user);
+    }
+    await held.asked;
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    if (again === 0) startTestSession();
+    // Counted by the call: a new session may read the workspace for reasons of its own.
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
+      again ? [[`/api/workspaces/${SLUG}`]] : [],
+    );
+    if (again) await gone();
   });
 
   it('reads the workspace once for a stored question that ended this way', async () => {

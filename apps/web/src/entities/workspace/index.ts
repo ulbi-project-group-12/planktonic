@@ -1,5 +1,6 @@
 export {
   AI_OFFER_UNKNOWN_INTERVAL_MS,
+  recheckAiOffered,
   useAiDisabledRecheck,
   useAiOffered,
 } from './api/use-ai-offered';
