@@ -35,6 +35,7 @@ let answers: Record<string, Answer[]>;
 /** Every request of the page. */
 let requests: string[];
 let drafted: string[];
+let answerDrafts: () => object;
 
 const noAnswer: Answer = () => HttpResponse.error();
 const refused =
@@ -59,7 +60,7 @@ beforeEach(() => {
   answers = {};
   requests = [];
   drafted = ['One', 'Two', 'Three'];
-  const answer = () => ({
+  answerDrafts = () => ({
     ...aiRequestMock('done'),
     id: `019a8f00-0000-7000-8000-000000000a0${String(asked)}`,
     kind: 'TASKS',
@@ -77,9 +78,9 @@ beforeEach(() => {
     http.get(`/api/workspaces/${SLUG}/projects/WEB/assignees`, () => HttpResponse.json([])),
     http.post('/api/ai/requests', () => {
       asked += 1;
-      return HttpResponse.json(answer(), { status: 201 });
+      return HttpResponse.json(answerDrafts(), { status: 201 });
     }),
-    http.get('/api/ai/requests/:id', () => HttpResponse.json(answer())),
+    http.get('/api/ai/requests/:id', () => HttpResponse.json(answerDrafts())),
     http.post(TASKS, async ({ request }) => {
       const { title } = (await request.json()) as CreateTaskRequest;
       titles.push(title);
@@ -374,6 +375,25 @@ describe('the drafts after a removal', () => {
     });
     expect(screen.getAllByRole('group')).toHaveLength(1);
     expect(within(row(1)).getByRole('checkbox')).toBeChecked();
+  });
+
+  it('do not bring back a row removed while the new ones are asked for', async () => {
+    await openWithLostAnswer();
+    const held = holdAnswer(() => {
+      asked += 1;
+      return HttpResponse.json(answerDrafts(), { status: 201 });
+    });
+    server.use(http.post('/api/ai/requests', held.handler, { once: true }));
+    drafted = ['New'];
+    await user.click(button('Suggest again'));
+    await held.asked;
+    await user.click(remove(1));
+    expect(noRow(1)).not.toBeInTheDocument();
+    held.answer();
+    await waitFor(() => {
+      expect(within(row(1)).getByLabelText('Title')).toHaveValue('New');
+    });
+    expect(screen.getAllByRole('group')).toHaveLength(1);
   });
 
   it('tell nothing of the removed row when access is lost', async () => {
