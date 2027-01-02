@@ -36,6 +36,8 @@ interface AnswerStandupFormProps {
   workspaceSlug: string;
   projectKey: string;
   run: StandupRunDetail;
+  /** No read has confirmed the day since a reconnect: only what is typed is in view (UL-1126). */
+  isWaiting?: boolean;
   /** The unsent text of a day that takes no answer was discarded, so the form is gone. */
   onGone?: () => void;
 }
@@ -49,6 +51,7 @@ export function AnswerStandupForm({
   workspaceSlug,
   projectKey,
   run,
+  isWaiting = false,
   onGone,
 }: AnswerStandupFormProps) {
   const t = useTranslations('project.standupDay.answerForm');
@@ -108,6 +111,20 @@ export function AnswerStandupForm({
     if (settled && !sending) dropAnswerDraft(run.id);
   }, [settled, sending, run.id]);
 
+  // While the day is hidden a draft that says what is saved stays: without it the field would go
+  // from under the cursor. It is dropped as soon as the day is back.
+  const [touchedIds, setTouchedIds] = useState<readonly string[]>([]);
+  const isUntouched = (next: Readonly<Record<string, string>>, from = draft?.base ?? null) =>
+    sameBase(from, base) && questions.every(({ id }) => (next[id] ?? '') === (saved[id] ?? ''));
+  const isOver = touchedIds.length > 0 && !isWaiting && !sending;
+  const isKeptForNothing = isOver && draft !== undefined && isUntouched(draft.texts);
+  useEffect(() => {
+    if (!isOver) return;
+    if (isKeptForNothing) dropAnswerDraft(run.id);
+    // eslint-disable-next-line @eslint-react/set-state-in-effect -- together with the store above
+    setTouchedIds([]);
+  }, [isOver, isKeptForNothing, run.id]);
+
   if (!run.canAnswer && draft === undefined) return null;
 
   const change = (questionId: string, value: string) => {
@@ -116,12 +133,10 @@ export function AnswerStandupForm({
     const next = { ...texts, [questionId]: value };
     const draftBase = draft ? draft.base : base;
     const baseTexts = draft ? draft.baseTexts : saved;
+    if (isWaiting) setTouchedIds((ids) => [...ids.filter((id) => id !== questionId), questionId]);
     // Compared as typed: trimming here would take the space out from under the cursor.
-    const untouched =
-      sameBase(draftBase, base) &&
-      questions.every(({ id }) => (next[id] ?? '') === (saved[id] ?? ''));
     // While a send is on its way, the saved text is about to change: keep what is typed.
-    if (untouched && !isSending(run.id)) dropAnswerDraft(run.id);
+    if (isUntouched(next, draftBase) && !isSending(run.id) && !isWaiting) dropAnswerDraft(run.id);
     else setAnswerDraft(run.id, { texts: next, base: draftBase, baseTexts });
   };
 
@@ -182,7 +197,7 @@ export function AnswerStandupForm({
 
   /** Returns the field to point at when nothing is sent because of it. */
   const submit = (): string | undefined => {
-    if (isSending(run.id) || stale) return undefined;
+    if (isSending(run.id) || stale || isWaiting) return undefined;
     const answers = filledAnswers(questions, texts);
     const long = tooLong(questions, texts);
     setTooLongIds(long);
@@ -230,6 +245,16 @@ export function AnswerStandupForm({
       sending={sending}
       tooLongIds={tooLongIds}
       error={error}
+      isWaiting={isWaiting}
+      typedIds={
+        draft
+          ? questions.flatMap(({ id }) =>
+              touchedIds.includes(id) || (texts[id] ?? '') !== (draft.baseTexts[id] ?? '')
+                ? [id]
+                : [],
+            )
+          : []
+      }
     />
   );
 }

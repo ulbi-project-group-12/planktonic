@@ -14,6 +14,7 @@ import {
 } from '@/entities/ai-request';
 import {
   isStandupRunRefused,
+  standupSummaryKey,
   useGenerateStandupSummary,
   useStandupSummary,
 } from '@/entities/standup';
@@ -23,9 +24,10 @@ import {
   hasApiStatus,
   isApiError,
   useApiErrorText,
+  useUnconfirmedState,
 } from '@/shared/api';
 import { cn } from '@/shared/lib';
-import { Alert, Button, Typography } from '@/shared/ui';
+import { Alert, Button, Conceal, Typography } from '@/shared/ui';
 
 interface StandupSummaryBlockProps {
   workspaceSlug: string;
@@ -52,7 +54,10 @@ function useFocusKeeper(onGone: () => void) {
   }, []);
 }
 
-/** The text of a refusal of `POST`, which stays until the next press. */
+/**
+ * The text of a refusal of `POST`. It stays until the next press, or until a summary is seen that was
+ * made since; a start whose answer was lost, until the summary is seen being made.
+ */
 function SendFailure({ error, wait }: { error: unknown; wait: RateLimitWait | null }) {
   const t = useTranslations('project.standupDay.summary');
   const { errorMessage, waitMessage } = useSendFailure(error, wait);
@@ -105,6 +110,10 @@ export function StandupSummaryBlock({
   if (asked && (data?.status === 'READY' || data?.status === 'ERROR')) setAsked(false);
   const failure: unknown = data ? null : (summary.error ?? lastError);
   const { waiting } = useSendFailure(generate.error, wait);
+  // No read has confirmed it in time since a reconnect (UL-1126). One that fails takes the data.
+  const isLate =
+    useUnconfirmedState(standupSummaryKey(workspaceSlug, projectKey, localDate)) !== null &&
+    data !== undefined;
 
   const isSupportSession = getApiErrorCode(failure)?.code === 'impersonation.forbidden';
   useEffect(() => {
@@ -150,25 +159,29 @@ export function StandupSummaryBlock({
   const unqueued =
     status === 'PENDING' && getApiErrorCode(generate.error)?.code === 'service.unavailable';
   const preparing = generate.isPending || (status === 'PENDING' && !unqueued);
-  const label = failure
-    ? 'retry'
-    : preparing
-      ? 'preparing'
-      : status === 'ERROR' || unqueued
-        ? 'retry'
-        : data?.sections
-          ? 'regenerate'
-          : 'summarize';
+  const label =
+    failure || isLate
+      ? 'retry'
+      : preparing
+        ? 'preparing'
+        : status === 'ERROR' || unqueued
+          ? 'retry'
+          : data?.sections
+            ? 'regenerate'
+            : 'summarize';
   // An invisible button keeps its place when there is nothing to press.
   // It stays after a refused press too: a button that is hidden drops the focus.
-  const offered = !data || preparing || unqueued || explains || data.canGenerate;
-  const disabled = data
-    ? preparing || waiting || !(unqueued || data.canGenerate)
-    : summary.isFetching;
+  const offered = !data || isLate || preparing || unqueued || explains || data.canGenerate;
+  // Also during the read that is late: a press gives it up and asks anew.
+  const disabled = isLate
+    ? false
+    : data
+      ? preparing || waiting || !(unqueued || data.canGenerate)
+      : summary.isFetching;
 
   const press = () => {
     if (disabled) return;
-    if (!data) {
+    if (!data || isLate) {
       void summary.refetch();
       return;
     }
@@ -189,13 +202,15 @@ export function StandupSummaryBlock({
 
   // Below a summary's links, what a press came to is out of sight of the button: it is pointed at.
   const saidBelow = (sendError !== null || wait !== null) && Boolean(data?.sections);
-  const statusText = preparing
-    ? t(data?.sections ? 'preparingNew' : 'preparingStatus')
-    : saidBelow
-      ? t('seeBelow')
-      : status === 'READY' && sawPending
-        ? t('ready')
-        : '';
+  const statusText = isLate
+    ? t('checking')
+    : preparing
+      ? t(data?.sections ? 'preparingNew' : 'preparingStatus')
+      : saidBelow
+        ? t('seeBelow')
+        : status === 'READY' && sawPending
+          ? t('ready')
+          : '';
 
   return (
     <section ref={sectionRef} className="flex min-w-0 flex-col gap-3" aria-labelledby={headingId}>
@@ -236,7 +251,12 @@ export function StandupSummaryBlock({
       ) : null}
       {data ? (
         <div ref={contentRef} className="flex min-w-0 flex-col gap-3">
-          <SummaryContent data={data} changed={asked && status === 'NONE' && !generate.isPending} />
+          <Conceal isConcealed={isLate} className="flex min-w-0 flex-col gap-3">
+            <SummaryContent
+              data={data}
+              changed={asked && status === 'NONE' && !generate.isPending}
+            />
+          </Conceal>
         </div>
       ) : null}
       {/* Last in the block, and the block is last on the page: a refusal and its wait move no link
