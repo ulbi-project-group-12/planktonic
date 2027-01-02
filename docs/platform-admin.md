@@ -184,6 +184,10 @@ transaction of its record, and answers with all models as they are then. There i
   `409 admin.ai_model_unusable`. Only free models enter the catalog; one that began to cost money stays in
   the list, switched off.
 - One request asks at most 3 models, so the first three places matter most.
+- Switching the last model off does not stop the AI features: with no model on, requests go to the worker's
+  default `AI_CHAT_MODEL`, without a breaker.
+- Holding the only usable model open does hold them: requests wait and fail if it lasts past their time
+  limit, 10 minutes for those a person waits for and 30 minutes for the rest, counted from the request.
 - The catalog sync (every 6 hours) keeps the switch and the order of a model that stays. It switches off
   one that is gone, expires within a day or costs money, also when an admin had just switched it on.
 - A refresh answers `202`; `queued: false` means that one is waiting or running already. `catalogSyncedAt`
