@@ -195,6 +195,13 @@ export class AiRequestsService {
    */
   private async view(row: AiRequestRow): Promise<AiRequest> {
     const request = toAiRequest(row);
+    // It tells that something was deleted: for who reads the channel now, as the worker asked then.
+    if (
+      request.error?.code === 'ai.source_gone' &&
+      (await this.scopeAccess.stateOf(row.userId, row)) === 'denied'
+    ) {
+      return toAiRequest({ ...row, errorCode: 'ai.generation_failed' });
+    }
     if (request.result === null) return request;
     const hidden = { ...request, result: null };
     const readScope = readStoredAnswer(row.result)?.readScope ?? null;

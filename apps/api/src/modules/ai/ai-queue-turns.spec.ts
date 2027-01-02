@@ -144,7 +144,7 @@ function world(limits: AiSharedLimits, random: () => number) {
 
   const processor = new AiGenerateProcessor(
     repository as never,
-    { canStillRead: () => Promise.resolve(true) } as never,
+    { stateOf: () => Promise.resolve('readable') } as never,
     { publish: () => undefined } as never,
     { listen: () => Promise.resolve() } as never,
     [

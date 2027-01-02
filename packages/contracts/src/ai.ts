@@ -262,6 +262,7 @@ export const AI_REQUEST_ERROR_CODES = [
   'ai.disabled',
   'ai.queue_timeout',
   'ai.generation_failed',
+  'ai.source_gone',
   'ai.provider_unauthorized',
   'ai.provider_unreachable',
   'ai.provider_model_not_found',

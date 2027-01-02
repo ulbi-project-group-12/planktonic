@@ -16,7 +16,12 @@ import {
   OwnProviderSlots,
 } from './ai-chat-gate.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
-import { AiAccessLostError, AiOwnSlotBusyError, AiRunLostError } from './ai-errors.js';
+import {
+  AiAccessLostError,
+  AiOwnSlotBusyError,
+  AiRunLostError,
+  AiSourceGoneError,
+} from './ai-errors.js';
 import {
   type AiFailure,
   AiTokensSpentError,
@@ -431,7 +436,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       this.logger.warn(`AI request ${request.id}: no handler for kind ${request.kind}`);
       return 'ai.generation_failed';
     }
-    if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
+    const scope = await this.scopeAccess.stateOf(request.userId, request);
+    if (scope === 'gone') {
+      this.logger.warn(`AI request ${request.id}: the source of its scope was deleted`);
+      return 'ai.source_gone';
+    }
+    if (scope === 'denied') {
       this.logger.warn(`AI request ${request.id}: the author can no longer read its scope`);
       return 'ai.generation_failed';
     }
@@ -473,9 +483,9 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         signal: controller.signal,
         deadlineAt,
         confirmAccess: async () => {
-          if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
-            throw new AiAccessLostError();
-          }
+          const scope = await this.scopeAccess.stateOf(request.userId, request);
+          if (scope === 'gone') throw new AiSourceGoneError();
+          if (scope === 'denied') throw new AiAccessLostError();
           // The last query, so that as little time as possible passes between it and the call.
           if (!(await this.repository.isRunning(request.id, claimedAt))) {
             throw new AiRunLostError();

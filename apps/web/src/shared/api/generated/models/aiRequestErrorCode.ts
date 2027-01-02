@@ -11,6 +11,7 @@ export const AiRequestErrorCode = {
   aidisabled: 'ai.disabled',
   aiqueue_timeout: 'ai.queue_timeout',
   aigeneration_failed: 'ai.generation_failed',
+  aisource_gone: 'ai.source_gone',
   aiprovider_unauthorized: 'ai.provider_unauthorized',
   aiprovider_unreachable: 'ai.provider_unreachable',
   aiprovider_model_not_found: 'ai.provider_model_not_found',

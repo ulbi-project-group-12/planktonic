@@ -7,7 +7,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai-context-budget.js';
-import { AiAfterAnswerError } from '../ai-errors.js';
+import { AiAfterAnswerError, AiSourceGoneError } from '../ai-errors.js';
 import { rootOf, spentTokens } from '../ai-failure.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
@@ -65,7 +65,11 @@ export class TaskDraftsHandler implements AiHandler {
         rootMessageId,
         AI_THREAD_MAX_REPLIES + 1,
       );
-      if (thread === null) throw new Error(`AI request ${request.id}: its thread is gone`);
+      if (thread === null) {
+        // Throws itself for an author who lost access: they are not told that it was deleted.
+        await confirmAccess();
+        throw new AiSourceGoneError();
+      }
       const members = await this.sources.listProjectMembers(workspaceId, projectId);
       prompt = buildTaskDraftsPrompt(thread, members);
       // The last, as it ends with the switch from memory: nothing waits between it and the send.
