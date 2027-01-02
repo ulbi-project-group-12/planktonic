@@ -3,19 +3,31 @@
 // twice the limit: "3 through instance 1, 3 through instance 2" catches exactly that.
 // Run with `pnpm test:integration`.
 import { randomUUIDv7 } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  MESSAGE_NEW_EVENT,
   MessageResponse,
   RateLimitedAck,
   RateLimitedResponse,
+  REACTION_CHANGED_EVENT,
   ThreadReplyResponse,
 } from '@app/contracts';
 import { bucketKey } from '../../src/core/rate-limit/rate-limit.store.js';
 import { RATE_LIMIT_POLICIES } from '../../src/core/rate-limit/rate-limit.policies.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { withTimeout } from './support/events.js';
-import { createChannel, patchMessage, patchReply, postMessage, postReply } from './support/http.js';
+import { PushService } from '../../src/modules/push/push.service.js';
+import { recordEvents, withTimeout } from './support/events.js';
+import {
+  authorization,
+  createChannel,
+  deleteMessage,
+  patchMessage,
+  patchReply,
+  postMessage,
+  postReply,
+} from './support/http.js';
 import { useStand } from './support/stand.js';
 import { WAIT } from './support/wait.js';
 
@@ -170,5 +182,180 @@ describe('socket event limit across two instances', () => {
     const { error } = RateLimitedAck.parse(ack);
     expect(error.statusCode).toBe(429);
     expect(error.retryAfterMs).toBeLessThanOrEqual(2_000);
+  });
+});
+
+/** Any other route of the api, as `userId`. */
+async function call(
+  app: INestApplication,
+  method: string,
+  path: string,
+  body?: unknown,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(`${await app.getUrl()}/api${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(app, userId),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+/** A member of the channel's workspace and project. */
+async function addMember(channelId: string): Promise<string> {
+  const userId = randomUUIDv7();
+  const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+  await stand.prisma.user.create({
+    data: {
+      id: userId,
+      name: 'it-rate-member',
+      email: `it-rate-${userId}@users.invalid`,
+      passwordHash: '!',
+      emailVerifiedAt: new Date(),
+    },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { userId, workspaceId: channel.workspaceId, role: 'MEMBER' },
+  });
+  await stand.prisma.projectMember.create({
+    data: { userId, projectId: channel.projectId!, role: 'MEMBER' },
+  });
+  return userId;
+}
+
+describe('limit on deletes, reactions and pins (UL-920)', () => {
+  const [FIVE_SECONDS] = RATE_LIMIT_POLICIES['message.change'];
+
+  async function feed() {
+    const channelId = await createChannel(stand.prisma);
+    const send = async (body: string) =>
+      MessageResponse.parse(await (await postMessage(apps[0]!, channelId, body)).json());
+    const [first, second] = [await send('first'), await send('second')];
+    const react = (index: number, messageId: string, emoji: string, userId?: string) =>
+      call(
+        apps[index % 2]!,
+        'PUT',
+        `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+        undefined,
+        userId,
+      );
+    return { channelId, send, first, second, react };
+  }
+
+  it('refuses the 21st reaction in 5 s across instances: nothing stored, nothing sent', async () => {
+    const { channelId, send, first, react } = await feed();
+    const reader = await stand.connect(apps[1]!, 'rate-reader');
+    const reactions = recordEvents(reader, REACTION_CHANGED_EVENT);
+    const messages = recordEvents(reader, MESSAGE_NEW_EVENT);
+    const started = Date.now();
+    // Only the first of these changes anything; each of them counts.
+    for (let i = 0; i < FIVE_SECONDS.limit; i += 1) {
+      expect((await react(i, first.id, '👍')).status).toBe(200);
+    }
+    const refused = await react(0, first.id, '🎉');
+    expect(Date.now() - started, 'the calls took longer than the window').toBeLessThan(
+      FIVE_SECONDS.windowMs,
+    );
+    expect(refused.status).toBe(429);
+    const body = RateLimitedResponse.parse(await refused.json());
+    expect(refused.headers.get('retry-after')).toBe(String(Math.ceil(body.retryAfterMs / 1000)));
+    expect(await stand.prisma.reaction.count({ where: { messageId: first.id } })).toBe(1);
+
+    // Whatever the refused request had published would be here before this later message.
+    await send('after');
+    await messages.waitForCount(1);
+    expect(reactions.events).toHaveLength(1);
+    expect((await postMessage(apps[0]!, channelId, 'still sends')).status).toBe(201);
+  }, 20_000);
+
+  it('is one budget for deletes, reactions and pins, apart from edits and from other people', async () => {
+    const { channelId, first, second, react } = await feed();
+    const other = await addMember(channelId);
+    const pinPath = `/channels/${channelId}/pins/${first.id}`;
+    const started = Date.now();
+    for (let i = 0; i < FIVE_SECONDS.limit - 2; i += 1) {
+      expect((await react(i, first.id, '👍')).status).toBe(200);
+    }
+    expect((await call(apps[0]!, 'PUT', pinPath)).status).toBe(200);
+    expect((await deleteMessage(apps[1]!, channelId, second.id)).status).toBe(200);
+
+    const unpin = await call(apps[1]!, 'DELETE', pinPath);
+    const remove = await deleteMessage(apps[0]!, channelId, first.id);
+    expect(Date.now() - started, 'the calls took longer than the window').toBeLessThan(
+      FIVE_SECONDS.windowMs,
+    );
+    expect([unpin.status, remove.status]).toEqual([429, 429]);
+    expect(await stand.prisma.pin.count({ where: { messageId: first.id } })).toBe(1);
+    expect(await stand.prisma.message.count({ where: { id: first.id, deletedAt: null } })).toBe(1);
+
+    expect((await patchMessage(apps[0]!, channelId, first.id, 'edited', 1)).status).toBe(200);
+    expect((await react(0, first.id, '👍', other)).status).toBe(200);
+  }, 20_000);
+});
+
+describe('a retried create under a spent limit (UL-920)', () => {
+  it('answers a stored group and a stored scheduled message, and refuses new ones', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const userIds = [await addMember(channelId), await addMember(channelId)];
+    const { workspace, project } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+      include: { workspace: true, project: true },
+    });
+    // A project admin may create channels, which spend the same budget as groups.
+    await stand.prisma.projectMember.updateMany({
+      where: { userId: DEFAULT_AUTHOR_ID, projectId: project!.id },
+      data: { role: 'ADMIN' },
+    });
+    const group = { userIds, clientRequestId: randomUUIDv7() };
+    const groups = `/workspaces/${workspace.slug}/group-conversations`;
+    const created = await call(apps[0]!, 'POST', groups, group);
+    expect(created.status).toBe(201);
+    const [TEN_MINUTES] = RATE_LIMIT_POLICIES.create;
+    const channels = `/workspaces/${workspace.slug}/projects/${project!.key}/channels`;
+    for (let i = 1; i < TEN_MINUTES.limit; i += 1) {
+      const body = { type: 'PUBLIC', name: `limit-${String(i)}`, description: '' };
+      expect((await call(apps[i % 2]!, 'POST', channels, body)).status).toBe(201);
+    }
+    const count = () => stand.prisma.channel.count({ where: { workspaceId: workspace.id } });
+    const before = await count();
+    const fresh = { userIds, clientRequestId: randomUUIDv7() };
+    expect((await call(apps[1]!, 'POST', groups, fresh)).status).toBe(429);
+    const again = await call(apps[1]!, 'POST', groups, group);
+    expect(again.status).toBe(201);
+    expect(await again.json()).toEqual(await created.json());
+    expect(await count()).toBe(before);
+
+    const path = `/channels/${channelId}/scheduled-messages`;
+    const inAnHour = new Date(Date.now() + 3_600_000).toISOString();
+    const scheduled = () => ({ clientMsgId: randomUUIDv7(), body: 'later', sendAt: inAnHour });
+    const stored = scheduled();
+    const [MINUTE] = RATE_LIMIT_POLICIES.schedule;
+    expect((await call(apps[0]!, 'POST', path, stored)).status).toBe(201);
+    for (let i = 1; i < MINUTE.limit; i += 1) {
+      expect((await call(apps[i % 2]!, 'POST', path, scheduled())).status).toBe(201);
+    }
+    expect((await call(apps[1]!, 'POST', path, scheduled())).status).toBe(429);
+    expect((await call(apps[1]!, 'POST', path, stored)).status).toBe(201);
+    // How the web asks what became of a lost answer (UL-1039): a time in the past, never counted.
+    const asked = { ...scheduled(), sendAt: new Date(0).toISOString() };
+    expect((await call(apps[0]!, 'POST', path, asked)).status).toBe(400);
+    expect(await stand.prisma.scheduledMessage.count()).toBe(MINUTE.limit);
+  }, 60_000);
+});
+
+describe('test push limit (UL-920)', () => {
+  it('refuses the sixth in a minute without reaching the sender', async () => {
+    const sends = apps.map((app) =>
+      vi.spyOn(app.get(PushService), 'sendTest').mockResolvedValue({ sent: 0, removed: 0 }),
+    );
+    const [MINUTE] = RATE_LIMIT_POLICIES['push.test'];
+    for (let i = 0; i < MINUTE.limit; i += 1) {
+      expect((await call(apps[i % 2]!, 'POST', '/push/test')).status).toBe(200);
+    }
+    expect((await call(apps[1]!, 'POST', '/push/test')).status).toBe(429);
+    expect(sends.reduce((sum, send) => sum + send.mock.calls.length, 0)).toBe(MINUTE.limit);
+    for (const send of sends) send.mockRestore();
   });
 });
