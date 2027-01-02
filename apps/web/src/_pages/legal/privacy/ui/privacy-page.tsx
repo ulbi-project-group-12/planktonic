@@ -61,7 +61,7 @@ export function PrivacyPage() {
       </header>
       <main className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-10">
         <div className="flex flex-col gap-3">
-          <Typography as="h1" size="h1">
+          <Typography as="h1" size="h1" weight="700">
             {t('title')}
           </Typography>
           <Typography as="p" size="body-s" color="text-secondary">
@@ -76,7 +76,7 @@ export function PrivacyPage() {
         </div>
         {SECTIONS.map(([section, paragraphs]) => (
           <section key={section} className="flex flex-col gap-3">
-            <Typography as="h2" size="h4">
+            <Typography as="h2" size="h4" weight="700">
               {t(`sections.${section}.title`)}
             </Typography>
             {paragraphs.map((paragraph) => (
