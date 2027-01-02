@@ -79,6 +79,18 @@ describe('PushSender', () => {
     expect(reached).toEqual(['u2']);
   });
 
+  it('can reach only who has a live device of a platform with keys', async () => {
+    const { sender, repository } = setup([ios('d1', 'ok'), android('d2', 'fcm')], {
+      IOS: provider('IOS', {}),
+    });
+
+    await expect(sender.reachable(['u3', 'u2', 'u1'])).resolves.toEqual(['u1']);
+    expect(repository.findDeliverableDevices).toHaveBeenCalledWith(
+      ['u3', 'u2', 'u1'],
+      expect.any(Date),
+    );
+  });
+
   it('does nothing at all without any keys', async () => {
     const { sender, repository } = setup([ios('d1', 'ok')], {});
 

@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
-import type { JobsOptions, Queue } from 'bullmq';
+import type { Queue } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 
 export const PUSH_MESSAGE_JOB = 'message';
@@ -9,8 +9,11 @@ export const PUSH_LATE_JOB = 'late';
 
 export interface PushMessageJob {
   messageId: string;
-  /** Only in a late job: the one recipient it is for. */
-  userId?: string;
+}
+
+export interface PushLateJob extends PushMessageJob {
+  /** The one recipient it is for. */
+  userId: string;
 }
 
 /**
@@ -23,8 +26,11 @@ export const PUSH_DELAY_MS = 5_000;
 export const PUSH_ONLINE_DELAY_MS = 90_000;
 
 /**
- * Puts jobs on the push queue: one per new message from the api, keyed by the message id, and one
+ * Puts jobs on the push queues: one per new message from the api, keyed by the message id, and one
  * per online recipient from the worker, keyed by both ids. A repeated enqueue is a no-op.
+ *
+ * The late jobs have a queue of their own because a worker from before UL-724 knows only the first:
+ * after a rollback it would take a late job for a new message and push to every member again.
  *
  * Nothing here throws: the message is already saved and delivered over the socket, so a Redis
  * outage costs the push, not the send. One attempt per job (BullMQ's default): a retry would push
@@ -36,31 +42,36 @@ export class PushProducer {
 
   constructor(
     @InjectQueue(QUEUES.pushMessage) private readonly queue: Queue<PushMessageJob, unknown>,
+    @InjectQueue(QUEUES.pushLate) private readonly lateQueue: Queue<PushLateJob, unknown>,
   ) {}
 
   messageCreated(messageId: string): Promise<void> {
-    return this.add(
-      PUSH_MESSAGE_JOB,
-      { messageId },
-      { jobId: `message-${messageId}`, delay: PUSH_DELAY_MS },
+    return this.quietly(messageId, () =>
+      this.queue.add(
+        PUSH_MESSAGE_JOB,
+        { messageId },
+        { jobId: `message-${messageId}`, delay: PUSH_DELAY_MS },
+      ),
     );
   }
 
   /** `-`, not `:`, in the id: BullMQ refuses a custom id with a colon. */
   recipientOnline(messageId: string, userId: string): Promise<void> {
-    return this.add(
-      PUSH_LATE_JOB,
-      { messageId, userId },
-      { jobId: `push-late-${userId}-${messageId}`, delay: PUSH_ONLINE_DELAY_MS, attempts: 1 },
+    return this.quietly(messageId, () =>
+      this.lateQueue.add(
+        PUSH_LATE_JOB,
+        { messageId, userId },
+        { jobId: `push-late-${userId}-${messageId}`, delay: PUSH_ONLINE_DELAY_MS, attempts: 1 },
+      ),
     );
   }
 
-  private async add(name: string, data: PushMessageJob, options: JobsOptions): Promise<void> {
+  private async quietly(messageId: string, add: () => Promise<unknown>): Promise<void> {
     try {
-      await this.queue.add(name, data, options);
+      await add();
     } catch (error) {
       this.logger.warn(
-        `Push for message ${data.messageId} not queued: ${error instanceof Error ? error.message : 'unknown'}`,
+        `Push for message ${messageId} not queued: ${error instanceof Error ? error.message : 'unknown'}`,
       );
     }
   }

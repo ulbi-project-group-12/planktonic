@@ -6,9 +6,19 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
 import type { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
 import type { PushMarks } from './push-marks.js';
-import { messagePayload, PUSH_MAX_AGE_MS, PushMessageProcessor } from './push-message.processor.js';
+import {
+  messagePayload,
+  PUSH_MAX_AGE_MS,
+  PushLateProcessor,
+  PushMessageProcessor,
+} from './push-message.processor.js';
 import { PUSH_BODY_MAX_LENGTH } from './push-provider.js';
-import { PUSH_ONLINE_DELAY_MS, type PushMessageJob, type PushProducer } from './push.producer.js';
+import {
+  PUSH_ONLINE_DELAY_MS,
+  type PushLateJob,
+  type PushMessageJob,
+  type PushProducer,
+} from './push.producer.js';
 import type { PushMessage, PushRepository } from './push.repository.js';
 import type { PushSender } from './push.sender.js';
 import type { PushFacts } from './should-push.js';
@@ -59,6 +69,7 @@ function setup(stored: PushMessage | null = message('DM')) {
     ]),
     levels: new Map<string, NotificationLevel>(),
     online: new Set<string>(),
+    withoutDevice: new Set<string>(),
   };
   const repository = {
     findMessage: vi.fn(() => Promise.resolve(state.message)),
@@ -76,11 +87,14 @@ function setup(stored: PushMessage | null = message('DM')) {
   const producer = { recipientOnline: vi.fn().mockResolvedValue(undefined) };
   const sender = {
     enabled: true,
+    reachable: vi.fn((userIds: string[]) =>
+      Promise.resolve(userIds.filter((userId) => !state.withoutDevice.has(userId))),
+    ),
     sendToUsers: vi.fn((userIds: string[]) => Promise.resolve({ ...SENT, reached: userIds })),
   };
   const marks = { pushed: vi.fn().mockResolvedValue(undefined) };
   const metrics = new MetricsService();
-  const processor = new PushMessageProcessor(
+  const parts = [
     repository as unknown as PushRepository,
     { findMany: () => Promise.resolve(state.levels) } as unknown as NotificationLevelRepository,
     presence as unknown as PresenceConnection,
@@ -88,11 +102,14 @@ function setup(stored: PushMessage | null = message('DM')) {
     sender as unknown as PushSender,
     marks as unknown as PushMarks,
     metrics,
-  );
+  ] as const;
+  const first = new PushMessageProcessor(...parts);
+  const late = new PushLateProcessor(...parts);
+  /** The first job, or the late one of `userId`. */
   const run = (userId?: string) =>
-    processor.process({
-      data: { messageId: 'message-1', ...(userId === undefined ? {} : { userId }) },
-    } as Job<PushMessageJob>);
+    userId === undefined
+      ? first.process({ data: { messageId: 'message-1' } } as Job<PushMessageJob>)
+      : late.process({ data: { messageId: 'message-1', userId } } as Job<PushLateJob>);
   /** Whom the devices of were sent something, over all runs. */
   const pushed = () => sender.sendToUsers.mock.calls.flatMap(([userIds]) => userIds);
   return { state, repository, presence, store, producer, sender, marks, metrics, run, pushed };
@@ -198,11 +215,29 @@ describe('PushMessageProcessor', () => {
     expect(producer.recipientOnline).toHaveBeenCalledExactlyOnceWith('message-1', 'eve');
   });
 
-  it('runs a job once: a lost worker does not make it push again', () => {
-    // What @nestjs/bullmq passes to the Worker.
-    expect(Reflect.getMetadata('bullmq:worker_metadata', PushMessageProcessor)).toMatchObject({
-      maxStalledCount: 0,
-    });
+  it.each([PushMessageProcessor, PushLateProcessor])(
+    'runs a job once: a lost worker does not make %o push again',
+    (processor) => {
+      // What @nestjs/bullmq passes to the Worker.
+      expect(Reflect.getMetadata('bullmq:worker_metadata', processor)).toMatchObject({
+        maxStalledCount: 0,
+      });
+    },
+  );
+
+  it('spends nothing on a recipient without a device, online or not', async () => {
+    const { state, repository, store, producer, metrics, run } = setup();
+    state.withoutDevice.add('eve');
+    state.online.add('eve');
+
+    await run();
+    expect(store.online).toHaveBeenCalledExactlyOnceWith(['bob']);
+    expect(repository.findFacts).toHaveBeenCalledExactlyOnceWith(expect.anything(), ['bob']);
+    expect(producer.recipientOnline).not.toHaveBeenCalled();
+    // Also when the device went while the late job waited.
+    await expect(run('eve')).resolves.toBeNull();
+    const { values } = await metrics.pushDecisions.get();
+    expect(values.map(({ labels, value }) => [labels.decision, value])).toEqual([['send', 1]]);
   });
 
   describe('the late job', () => {

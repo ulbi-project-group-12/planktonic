@@ -38,14 +38,16 @@ async function startWorker() {
     .compile();
   workers.push(worker);
   await worker.init();
-  const queue = worker.get<Queue>(getQueueToken(QUEUES.pushMessage), { strict: false });
-  return { worker, queue, tokens: () => send.mock.calls.map(([token]) => token).sort() };
+  const queueOf = (name: string) => worker.get<Queue>(getQueueToken(name), { strict: false });
+  const first = queueOf(QUEUES.pushMessage);
+  const late = queueOf(QUEUES.pushLate);
+  return { worker, first, late, tokens: () => send.mock.calls.map(([token]) => token).sort() };
 }
 
 type Running = Awaited<ReturnType<typeof startWorker>>;
 
 /** Runs a delayed job now, unless its time has come by itself, and waits for its end. */
-async function runNow({ queue }: Running, jobId: string): Promise<void> {
+async function runNow(queue: Queue, jobId: string): Promise<void> {
   await expect.poll(() => queue.getJob(jobId), WAIT).toBeDefined();
   const job = (await queue.getJob(jobId))!;
   if (await job.isDelayed()) await job.promote();
@@ -83,6 +85,14 @@ async function group() {
   const channel = await stand.prisma.channel.create({
     data: { type: 'GROUP', createdById: ada, workspaceId: workspace.id, members },
     select: { id: true },
+  });
+  // Another conversation they have read much further: nothing here may be decided by it.
+  const other = await stand.prisma.channel.create({
+    data: { type: 'GROUP', createdById: ada, workspaceId: workspace.id, members },
+    select: { id: true },
+  });
+  await stand.prisma.channelReadState.createMany({
+    data: [bob, eve].map((userId) => ({ userId, channelId: other.id, lastReadSeq: 1_000n })),
   });
   for (const userId of [ada, bob, eve]) {
     const session = await stand.prisma.session.create({
@@ -138,13 +148,15 @@ describe('push decisions', () => {
       await comeOnline(running, people.eve);
       const message = await write(people);
 
-      await runNow(running, firstJob(message.id));
+      await runNow(running.first, firstJob(message.id));
       expect(running.tokens()).toEqual([people.bob]);
-      const late = await running.queue.getJob(lateJob(people.eve, message.id));
+      const late = await running.late.getJob(lateJob(people.eve, message.id));
       expect(late?.opts).toMatchObject({ delay: PUSH_ONLINE_DELAY_MS, attempts: 1 });
-      expect(await running.queue.getJob(lateJob(people.bob, message.id))).toBeUndefined();
+      expect(await running.late.getJob(lateJob(people.bob, message.id))).toBeUndefined();
+      // Not where a worker from before UL-724 would find it.
+      expect(await running.first.getJob(lateJob(people.eve, message.id))).toBeUndefined();
 
-      await runNow(running, lateJob(people.eve, message.id));
+      await runNow(running.late, lateJob(people.eve, message.id));
       expect(running.tokens()).toEqual([people.bob, people.eve].sort());
       for (const userId of [people.bob, people.eve]) {
         expect(await stand.redis.hGet(pushedKey(userId), people.channelId)).toMatch(/^\d{13}$/);
@@ -164,9 +176,9 @@ describe('push decisions', () => {
       const message = await write(people);
       await read(people, people.bob, message.seq);
 
-      await runNow(running, firstJob(message.id));
+      await runNow(running.first, firstJob(message.id));
       await read(people, people.eve, message.seq);
-      await runNow(running, lateJob(people.eve, message.id));
+      await runNow(running.late, lateJob(people.eve, message.id));
 
       expect(running.tokens()).toEqual([]);
       expect(await stand.redis.exists(pushedKey(people.eve))).toBe(0);
@@ -183,7 +195,7 @@ describe('push decisions', () => {
       await comeOnline(running, people.eve);
       const message = await write(people);
 
-      await runNow(running, firstJob(message.id));
+      await runNow(running.first, firstJob(message.id));
       // As leaving a workspace does: the row of the group stays.
       await stand.prisma.workspaceMember.deleteMany({
         where: { workspaceId: people.workspaceId, userId: people.bob },
@@ -192,8 +204,8 @@ describe('push decisions', () => {
         where: { userId: people.eve, client: 'IOS' },
         data: { revokedAt: new Date() },
       });
-      await runNow(running, lateJob(people.bob, message.id));
-      await runNow(running, lateJob(people.eve, message.id));
+      await runNow(running.late, lateJob(people.bob, message.id));
+      await runNow(running.late, lateJob(people.eve, message.id));
 
       expect(running.tokens()).toEqual([]);
     },
@@ -209,7 +221,7 @@ describe('push decisions', () => {
       const send = async (body?: string) => {
         const message = await write(people, body);
         const before = running.tokens().length;
-        await runNow(running, firstJob(message.id));
+        await runNow(running.first, firstJob(message.id));
         return running.tokens().length - before;
       };
 
@@ -238,6 +250,8 @@ describe('push decisions', () => {
       expect(await send()).toBe(0);
       expect(await send(`look, <@${bob}>`)).toBe(1);
       expect(await send('all of you, <!here>')).toBe(1);
+      // The mentions above are of other messages.
+      expect(await send()).toBe(0);
 
       await stand.prisma.notificationPref.updateMany({
         where: { userId: bob },
@@ -246,7 +260,7 @@ describe('push decisions', () => {
       expect(await send(`look, <@${bob}>`)).toBe(0);
       expect(running.tokens()).toEqual([bob, bob]);
     },
-    caseTimeout(10),
+    caseTimeout(12),
   );
 
   it(
@@ -259,12 +273,12 @@ describe('push decisions', () => {
 
       await producer.recipientOnline(message.id, people.eve);
       await producer.recipientOnline(message.id, people.eve);
-      await runNow(running, lateJob(people.eve, message.id));
+      await runNow(running.late, lateJob(people.eve, message.id));
       // Also after it ran.
       await producer.recipientOnline(message.id, people.eve);
 
       expect(running.tokens()).toEqual([people.eve]);
-      const state = await (await running.queue.getJob(lateJob(people.eve, message.id)))?.getState();
+      const state = await (await running.late.getJob(lateJob(people.eve, message.id)))?.getState();
       expect(state).toBe('completed');
     },
     caseTimeout(3),

@@ -29,6 +29,15 @@ export class PushSender implements OnApplicationShutdown {
     return Object.keys(this.providers).length > 0;
   }
 
+  /** The users among `userIds` with a device a push can go to now: a live session, a platform with keys. */
+  async reachable(userIds: string[]): Promise<string[]> {
+    const devices = await this.repository.findDeliverableDevices(userIds, new Date());
+    const users = new Set(
+      devices.filter(({ platform }) => this.providers[platform]).map(({ userId }) => userId),
+    );
+    return userIds.filter((userId) => users.has(userId));
+  }
+
   async sendToUsers(userIds: string[], payload: PushPayload): Promise<PushReport> {
     const report: PushReport = { sent: 0, failed: 0, removed: 0, reached: [] };
     if (!this.enabled || userIds.length === 0) return report;

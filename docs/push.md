@@ -13,6 +13,7 @@ for one doesn't apply.
 2. `PushMessageProcessor` (worker) loads the message. It skips a message that has been deleted or
    is in an archived channel, then picks the recipients:
    - DM and group conversations: every other member with an active account;
+   - a recipient without a device to push to is left out here and not counted;
    - channels: nobody. A mention there is a notification of its own ([notifications.md](notifications.md)).
 3. `shouldPush` decides for each recipient (UL-724), on what the database says at that moment. In this
    order, nothing goes to: somebody who cannot read the channel any more, the author, an archived
@@ -20,7 +21,8 @@ for one doesn't apply.
    ("do not disturb" or outside working hours, in their own zone), somebody who has read the message.
    Quiet time drops the push; it does not come later.
 4. A recipient who is offline gets the push now. One who is online, by the presence keys of the api,
-   gets a job of their own, `push-late-<userId>-<messageId>`, 90 s later (`PUSH_ONLINE_DELAY_MS`). It
+   gets a job of their own, `push-late-<userId>-<messageId>`, 90 s later (`PUSH_ONLINE_DELAY_MS`). It is
+   in a queue of its own, `push.late`: a worker from before UL-724 would push it to every member. It
    asks step 3 again and sends if the message is still unread. Reading the channel therefore removes no
    job: the job finds the message read. Presence does not tell a browser from a phone. When it cannot
    be read, everybody counts as offline.

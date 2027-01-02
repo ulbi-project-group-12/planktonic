@@ -12,6 +12,8 @@ export const QUEUES = {
   standupSummarize: 'standup.summarize',
   /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
   pushMessage: 'push.message',
+  /** The later push of a recipient who was online (UL-724): one job per person and message. */
+  pushLate: 'push.late',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */

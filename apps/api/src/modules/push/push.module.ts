@@ -11,7 +11,7 @@ import {
 } from '../../core/realtime/presence/presence.timings.js';
 import { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
 import { PushMarks } from './push-marks.js';
-import { PushMessageProcessor } from './push-message.processor.js';
+import { PushLateProcessor, PushMessageProcessor } from './push-message.processor.js';
 import { createPushProviders, PUSH_PROVIDERS } from './push-providers.js';
 import { PushProducer } from './push.producer.js';
 import { PushRepository } from './push.repository.js';
@@ -26,7 +26,7 @@ import { PushService } from './push.service.js';
 
 /** Api side (UL-497): enqueues a push job per new message. Imported by MessagesModule. */
 @Module({
-  imports: [QueueModule.forFeature(QUEUES.pushMessage)],
+  imports: [QueueModule.forFeature(QUEUES.pushMessage, QUEUES.pushLate)],
   providers: [PushProducer],
   exports: [PushProducer],
 })
@@ -38,7 +38,11 @@ export class PushProducerModule {}
  */
 @Module({
   // The producer too: the processor puts off the push of somebody who is online (UL-724).
-  imports: [QueueModule.forFeature(QUEUES.pushMessage), PushProducerModule, MetricsModule],
+  imports: [
+    QueueModule.forFeature(QUEUES.pushMessage, QUEUES.pushLate),
+    PushProducerModule,
+    MetricsModule,
+  ],
   providers: [
     {
       provide: PUSH_PROVIDERS,
@@ -64,6 +68,7 @@ export class PushProducerModule {}
     PresenceConnection,
     NativePushSender,
     PushMessageProcessor,
+    PushLateProcessor,
     PushSubscriptionsRepository,
   ],
   // For the hourly sweep of WorkerModule (ExpiredLinksSweepProcessor).

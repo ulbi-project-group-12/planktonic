@@ -5,13 +5,23 @@ import {
   PUSH_LATE_JOB,
   PUSH_MESSAGE_JOB,
   PUSH_ONLINE_DELAY_MS,
+  type PushLateJob,
+  type PushMessageJob,
   PushProducer,
 } from './push.producer.js';
+
+type Add = ReturnType<typeof vi.fn>;
+
+const producerOf = ({ message, late = vi.fn() }: { message: Add; late?: Add }) =>
+  new PushProducer(
+    { add: message } as unknown as Queue<PushMessageJob>,
+    { add: late } as unknown as Queue<PushLateJob>,
+  );
 
 describe('PushProducer', () => {
   it('queues one delayed job per message, keyed by the message id', async () => {
     const add = vi.fn().mockResolvedValue({});
-    const producer = new PushProducer({ add } as unknown as Queue<{ messageId: string }>);
+    const producer = producerOf({ message: add });
 
     await producer.messageCreated('message-1');
     expect(add).toHaveBeenCalledExactlyOnceWith(
@@ -23,7 +33,8 @@ describe('PushProducer', () => {
 
   it('queues one later job per online recipient, with one attempt', async () => {
     const add = vi.fn().mockResolvedValue({});
-    const producer = new PushProducer({ add } as unknown as Queue<{ messageId: string }>);
+    const first = vi.fn();
+    const producer = producerOf({ message: first, late: add });
 
     await producer.recipientOnline('message-1', 'bob');
     expect(add).toHaveBeenCalledExactlyOnceWith(
@@ -31,11 +42,13 @@ describe('PushProducer', () => {
       { messageId: 'message-1', userId: 'bob' },
       { jobId: 'push-late-bob-message-1', delay: PUSH_ONLINE_DELAY_MS, attempts: 1 },
     );
+    // An old worker reads the first queue, and would push a late job to every member.
+    expect(first).not.toHaveBeenCalled();
   });
 
   it('never fails the send when Redis is down', async () => {
     const add = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
-    const producer = new PushProducer({ add } as unknown as Queue<{ messageId: string }>);
+    const producer = producerOf({ message: add, late: add });
 
     await expect(producer.messageCreated('message-1')).resolves.toBeUndefined();
     await expect(producer.recipientOnline('message-1', 'bob')).resolves.toBeUndefined();

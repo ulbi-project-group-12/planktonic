@@ -281,6 +281,11 @@ a time and check `/api/health`.
   then skips events without noticing. Its clients catch up when it stops and they reconnect, so the
   gap lasts at most until the end of the deploy. No step is needed. The same holds while a rollback
   below UL-906 replaces the replicas.
+- **A worker older than UL-724** pushes every direct message to all phones of the other members, also in
+  "do not disturb" and when it was read: while it runs beside the new one in a deploy, and for as long
+  as a rollback stays. It does not read `push.late`, the queue of people who were online, so those get
+  no push for the messages of the last 90 s before a rollback. The jobs stay in Redis; a newer worker
+  drops the ones whose message is older than 11.5 minutes. No step is needed.
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and

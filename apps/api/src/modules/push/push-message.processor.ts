@@ -8,7 +8,12 @@ import { PresenceConnection } from '../../core/realtime/presence/presence.connec
 import { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
 import { PushMarks } from './push-marks.js';
 import { PUSH_BODY_MAX_LENGTH, type PushPayload, truncate } from './push-provider.js';
-import { PUSH_ONLINE_DELAY_MS, type PushMessageJob, PushProducer } from './push.producer.js';
+import {
+  PUSH_ONLINE_DELAY_MS,
+  type PushLateJob,
+  type PushMessageJob,
+  PushProducer,
+} from './push.producer.js';
 import { type PushMessage, PushRepository } from './push.repository.js';
 import { type PushReport, PushSender } from './push.sender.js';
 import { type PushSkipReason, shouldPush } from './should-push.js';
@@ -38,8 +43,9 @@ export const PUSH_MAX_AGE_MS = 10 * 60 * 1000;
 /**
  * Worker side of the push queue (UL-497): a new message in a direct conversation (DM or group)
  * goes to the devices of every other member whom `shouldPush` lets through (UL-724). Somebody who
- * is online gets a job of their own instead, `PUSH_ONLINE_DELAY_MS` later. It asks everything again,
- * so a message read meanwhile is not pushed: that is why nothing has to remove the job on a read.
+ * is online gets a job of their own instead, `PUSH_ONLINE_DELAY_MS` later (`PushLateProcessor`). It
+ * asks everything again, so a message read meanwhile is not pushed: that is why nothing has to remove
+ * the job on a read.
  * Messages in channels push nobody: a mention there is a notification of its own.
  *
  * A job runs once. It has one attempt, and with `maxStalledCount: 0` BullMQ fails a job whose worker
@@ -59,15 +65,22 @@ export class PushMessageProcessor extends QueueProcessor {
     super();
   }
 
-  async process(job: Job<PushMessageJob>): Promise<PushReport | null> {
+  process(job: Job<PushMessageJob>): Promise<PushReport | null> {
+    return this.deliver(job.data.messageId);
+  }
+
+  /** `lateFor`: the one recipient of a late job. */
+  protected async deliver(messageId: string, lateFor?: string): Promise<PushReport | null> {
     if (!this.sender.enabled) return null;
-    const { messageId, userId: lateFor } = job.data;
     const message = await this.repository.findMessage(messageId);
     if (!message || message.channel.archived) return null;
     // The wait for somebody online is ours, not lateness.
     const maxAge = PUSH_MAX_AGE_MS + (lateFor === undefined ? 0 : PUSH_ONLINE_DELAY_MS);
     if (Date.now() - message.createdAt.getTime() > maxAge) return null;
-    const recipients = lateFor === undefined ? await this.recipients(message) : [lateFor];
+    // Who has no device to push to costs no further reads, no job and no count.
+    const recipients = await this.sender.reachable(
+      lateFor === undefined ? await this.recipients(message) : [lateFor],
+    );
     if (recipients.length === 0) return null;
 
     // Before the facts: a slow Redis must not make them old.
@@ -138,5 +151,16 @@ export class PushMessageProcessor extends QueueProcessor {
   ): void {
     this.metrics.pushDecisions.inc({ decision, reason });
     this.logger.debug(`Push of message ${message.id} to user ${userId}: ${decision} (${reason})`);
+  }
+}
+
+/**
+ * The `push.late` queue (UL-724): the second look at a message for one recipient who was online at the
+ * first. Its jobs run once too. One that waited out a rollback is dropped by its age.
+ */
+@Processor(QUEUES.pushLate, { concurrency: 10, maxStalledCount: 0 })
+export class PushLateProcessor extends PushMessageProcessor {
+  override process(job: Job<PushLateJob>): Promise<PushReport | null> {
+    return this.deliver(job.data.messageId, job.data.userId);
   }
 }

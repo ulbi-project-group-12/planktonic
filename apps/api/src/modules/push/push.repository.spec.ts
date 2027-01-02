@@ -50,6 +50,17 @@ describe('PushRepository.findFacts', () => {
     );
   });
 
+  it('reads the pointer of this channel and the mention of this message only', async () => {
+    const { repository, findMany } = setup([]);
+
+    await repository.findFacts(message, ['bob']);
+    const [{ select }] = findMany.mock.calls[0] as [{ select: { user: { select: object } } }];
+    expect(select.user.select).toMatchObject({
+      channelReadStates: { where: { channelId: 'channel-1' } },
+      mentions: { where: { messageId: 'message-1' } },
+    });
+  });
+
   it.each([
     ['nothing was ever read', [], false],
     ['the pointer is one message short', [{ lastReadSeq: 6n }], false],
