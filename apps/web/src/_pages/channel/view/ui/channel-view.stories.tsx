@@ -54,6 +54,7 @@ const workspaceDetailsHandler = http.get('*/api/workspaces/alpha-team', () =>
     slug: 'alpha-team',
     role: 'OWNER',
     canCreateProject: true,
+    aiEnabled: true,
   }),
 );
 

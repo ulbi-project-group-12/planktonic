@@ -58,6 +58,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
+import { aiOffered } from '../ai/ai-switch.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
@@ -105,7 +106,13 @@ export class WorkspaceService {
     const canCreateProject = await this.access.can({ id: userId }, 'project.create', {
       workspaceId: workspace.id,
     });
-    return WorkspaceDetailsResponseSchema.parse({ ...workspace, role, canCreateProject });
+    const aiEnabled = aiOffered(this.settings);
+    return WorkspaceDetailsResponseSchema.parse({
+      ...workspace,
+      role,
+      canCreateProject,
+      aiEnabled,
+    });
   }
 
   async create(input: CreateWorkspaceRequest, userId: string): Promise<WorkspaceResponse> {

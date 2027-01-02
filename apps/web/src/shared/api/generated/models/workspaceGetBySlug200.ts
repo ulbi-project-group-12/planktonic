@@ -14,4 +14,5 @@ export type WorkspaceGetBySlug200 = {
   slug: string;
   role: WorkspaceGetBySlug200Role;
   canCreateProject: boolean;
+  aiEnabled: boolean;
 };

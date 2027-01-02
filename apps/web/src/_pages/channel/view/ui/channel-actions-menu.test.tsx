@@ -4,6 +4,7 @@ import { delay, HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNotificationLevelGetQueryKey } from '@/shared/api';
+import { aiOfferedHandler } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -23,6 +24,7 @@ beforeEach(() => {
   puts = [];
   level = 'ALL';
   server.use(
+    aiOfferedHandler(),
     http.get('*/api/channels/:channelId/notification-level', () =>
       HttpResponse.json({ level, source: 'CHANNEL' }),
     ),
@@ -134,6 +136,7 @@ describe('ChannelView header on a wide screen (UL-1081)', () => {
     const user = open(channel, true);
     const group = await headerActions();
     await screen.findByRole('button', { name: 'Channel notifications: All' });
+    await screen.findByRole('button', { name: 'Catch me up' });
     expect(wideRow(group)).toEqual(ROW);
     // The group sits beside the title, which gives way; jsdom has no layout, so classes tell.
     expect(screen.getByRole('heading', { level: 1 }).parentElement?.nextElementSibling).toBe(group);

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
-import { useWorkspace } from '@/entities/workspace';
+import { useAiOffered, useWorkspace } from '@/entities/workspace';
 import { useDraftsOfRefusedChannel } from '@/features/create-task-from-message';
 import { FileDropZone } from '@/features/upload-files';
 import { PinnedMessages } from '@/features/pin-message';
@@ -92,6 +92,7 @@ export function ChannelView({
   const messagesRefused = useChannelRefused(channelId);
   useDraftsOfRefusedChannel(channelId, denied || forbidden || messagesRefused);
   const workspace = useWorkspace(workspaceSlug);
+  const isAiOffered = useAiOffered(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);
   // The feed returns focus here after Retry or Hide/Delete of a failed row.
@@ -271,12 +272,19 @@ export function ChannelView({
             <div className={actionsClass}>
               {isProjectChannel ? (
                 <>
-                  {aiAssistant ? (
+                  {aiAssistant && isAiOffered ? (
                     <CatchUpButton
                       workspaceSlug={workspaceSlug}
                       channelId={channelId}
                       openRef={catchUpRef}
                       className={inMenuClass}
+                    />
+                  ) : aiAssistant ? (
+                    // Its place, so that no button moves when the switch is read again (UL-836).
+                    <span
+                      data-slot="catch-up-slot"
+                      aria-hidden
+                      className={cn('size-9 shrink-0 desktop-s:size-10', inMenuClass)}
                     />
                   ) : null}
                   <div className={voiceClass}>
@@ -349,6 +357,7 @@ export function ChannelView({
                   channelName={shownTitle}
                   withNotificationLevel={isProjectChannel}
                   catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
+                  isCatchUpOffered={isAiOffered}
                   membersRef={isProjectChannel ? membersRef : undefined}
                   settingsRef={canOpenSettings && !isHidden ? settingsRef : undefined}
                   leave={

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListChannelsResponse } from '@app/contracts';
 import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/entities/channel';
 import { createQueryClient, getChannelListQueryKey } from '@/shared/api';
-import { aiRequestHandlers } from '@/shared/api-mocks';
+import { aiOfferedHandler, aiRequestHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AiPanel } from '@/widgets/ai-panel';
@@ -60,6 +60,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
   posts = [];
   server.use(
+    aiOfferedHandler(),
     ...aiRequestHandlers('catch-up', SLUG),
     http.get('*/api/channels/:channelId/messages', () =>
       HttpResponse.json({ messages: [], hasMore: false }),
@@ -103,6 +104,10 @@ async function open(
     { queryClient },
   );
   await screen.findByRole('heading', { level: 1 });
+  // It comes once the workspace says that AI is offered.
+  if (aiAssistant === true && channel.type === undefined) {
+    await screen.findByRole('button', { name: 'Catch me up' });
+  }
   return queryClient;
 }
 
@@ -222,6 +227,55 @@ describe('"Catch me up" in the channel header (UL-947)', () => {
     await userEvent.click(more);
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Catch me up' })).not.toBeInTheDocument();
+  });
+
+  it('has only its place while the workspace says that AI is switched off (UL-1029)', async () => {
+    server.use(aiOfferedHandler(false));
+    const queryClient = await open(listed('7', 2), { aiAssistant: false });
+    // Without the deployment's assistant there is not even a place.
+    expect(document.querySelector('[data-slot="catch-up-slot"]')).not.toBeInTheDocument();
+    cleanup();
+    queryClient.clear();
+
+    renderWithApi(<ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} aiAssistant />);
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="catch-up-slot"]')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Catch me up' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'More channel actions' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Catch me up' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['off', true],
+    ['on', false],
+  ])('keeps the items of an open menu when AI turns %s (UL-1029)', async (_name, atOpen) => {
+    const queryClient = await open(listed('7', 2));
+    const button = () => screen.queryByRole('button', { name: 'Catch me up' });
+    const switchTo = async (aiEnabled: boolean) => {
+      server.use(aiOfferedHandler(aiEnabled));
+      await act(() => queryClient.refetchQueries({ queryKey: [`/api/workspaces/${SLUG}`] }));
+    };
+    await switchTo(atOpen);
+    const more = screen.getByRole('button', { name: 'More channel actions' });
+    await userEvent.click(more);
+    const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+    const before = items();
+    expect(screen.queryAllByRole('menuitem', { name: 'Catch me up' })).toHaveLength(atOpen ? 1 : 0);
+
+    await switchTo(!atOpen);
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="catch-up-slot"]') === null).toBe(!atOpen);
+    });
+    expect(items()).toEqual(before);
+
+    // The next opening follows the switch.
+    await userEvent.keyboard('{Escape}');
+    expect(button() === null).toBe(atOpen);
+    await userEvent.click(more);
+    expect(screen.queryAllByRole('menuitem', { name: 'Catch me up' })).toHaveLength(atOpen ? 0 : 1);
   });
 
   it('is an item of the menu of a narrow header, which gets the focus back', async () => {

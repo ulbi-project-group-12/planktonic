@@ -7,7 +7,7 @@ import { ArrowDown, Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useLoadedProjects } from '@/entities/project';
-import { useWorkspaceMembers } from '@/entities/workspace';
+import { useAiOffered, useWorkspaceMembers } from '@/entities/workspace';
 import { SuggestTasks } from '@/features/create-task-from-message';
 import { SaveThreadDecision } from '@/features/save-decision';
 import { getApiErrorCode, useApiErrorText, useAuthMe } from '@/shared/api';
@@ -116,6 +116,7 @@ export function ThreadPanel({
   const me = useAuthMe();
   const currentUserId = me.data?.id;
   const members = useWorkspaceMembers(workspaceSlug);
+  const isAiOffered = useAiOffered(workspaceSlug);
   const thread = useThread(channelId, rootId);
   useThreadCatchUp(channelId, rootId);
   const send = useSendReply();
@@ -434,7 +435,7 @@ export function ThreadPanel({
               projectKey={suggestTasksIn}
               shownTo={shownTo}
               isRefused={unavailable}
-              isOffered={isActionOffered && !isHidden}
+              isOffered={isActionOffered && !isHidden && isAiOffered}
               isPlaceKept={isActionPlaceKept}
               onCreated={(task) => {
                 void appendTaskToMessage(queryClient, channelId, rootId, task);

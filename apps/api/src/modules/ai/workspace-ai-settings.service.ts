@@ -24,6 +24,7 @@ import type { ReauthCaller } from '../auth/reauth/reauth.service.js';
 import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiProviderChecks } from './ai-provider-check.js';
+import { aiOffered } from './ai-switch.js';
 import { keyTail, openProviderKey, sealProviderKey } from './ai-key-secrets.js';
 import {
   type AiSettingsWrite,
@@ -148,7 +149,7 @@ export class WorkspaceAiSettingsService {
 
   private assertCheckable(): void {
     if (!this.availableRing()) throw apiError(503, 'ai.own_provider_unavailable');
-    if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
+    if (!aiOffered(this.settings)) throw apiError(503, 'ai.disabled');
   }
 
   /** The requests and summaries that wait go to the provider stored now. Never throws: the change is committed. */

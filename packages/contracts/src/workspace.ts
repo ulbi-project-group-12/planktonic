@@ -60,6 +60,11 @@ export type WorkspaceResponse = z.infer<typeof WorkspaceResponseSchema>;
 export const WorkspaceDetailsResponseSchema = WorkspaceResponseSchema.extend({
   role: WorkspaceRoleSchema,
   canCreateProject: z.boolean(),
+  /**
+   * Whether the admin offers the AI assistant: the switch `ai.enabled` alone. A workspace's own
+   * provider does not change it, and it does not say that a provider answers.
+   */
+  aiEnabled: z.boolean(),
 });
 
 export type WorkspaceDetailsResponse = z.infer<typeof WorkspaceDetailsResponseSchema>;
