@@ -3,6 +3,7 @@
   "openWorkspace": "Open workspace",
   "opening": "Opening the workspace…",
   "askForNew": "Ask for a new invitation.",
+  "openAgain": "Open the link from your invitation again, or ask for a new one.",
   "loading": "Loading the invitation",
   "loadFailed": "Couldn’t load the invitation",
   "tryAgain": "Try again",

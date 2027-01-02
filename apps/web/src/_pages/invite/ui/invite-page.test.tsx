@@ -30,7 +30,9 @@ describe('InvitePage', () => {
   it('says the link is missing when no invitation was kept', async () => {
     renderWithApi(<InvitePage />, { locale: 'en' });
 
-    expect(await screen.findByText('Ask for a new invitation.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Open the link from your invitation again, or ask for a new one.'),
+    ).toBeInTheDocument();
   });
 
   it('switches to an invitation the layout captures later in the same tab', async () => {
@@ -40,7 +42,7 @@ describe('InvitePage', () => {
       ),
     );
     renderWithApi(<InvitePage />, { locale: 'en' });
-    await screen.findByText('Ask for a new invitation.');
+    await screen.findByText('Open the link from your invitation again, or ask for a new one.');
 
     act(() => {
       savePendingInvite('later-invite-token-0123456789abcdef');

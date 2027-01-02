@@ -55,7 +55,7 @@ export function InvitePage() {
         <Alert
           palette="danger"
           title={errorText(undefined, 'invite.not_found')}
-          description={t('askForNew')}
+          description={t('openAgain')}
         />
       )}
       {state.status === 'ready' && <InviteAcceptance key={state.token} token={state.token} />}
