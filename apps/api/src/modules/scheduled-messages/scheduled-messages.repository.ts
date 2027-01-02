@@ -86,10 +86,11 @@ export class ScheduledMessagesRepository {
    * The channel row is locked against the insert of a message: either that insert settles this row,
    * or this one sees its message.
    *
-   * `'limit'` when the author has `SCHEDULED_MESSAGES_PENDING_MAX` pending ones (UL-920). They are
-   * counted under a lock of the author's creates, so two at once cannot both take the last place. A
-   * stored key is not refused: it adds nothing. Only a create is capped: a failed one moved to a new
-   * time waits again whatever the count.
+   * `'limit'` when the row would be one more than `SCHEDULED_MESSAGES_PENDING_MAX` pending ones of
+   * the author (UL-920). They are counted under a lock of the author's creates, so two at once cannot
+   * both take the last place. A stored key is not refused, and neither is a key that is a message
+   * already: neither adds a pending row. Only a create is capped: a failed one moved to a new time
+   * waits again whatever the count.
    */
   async create(data: {
     channelId: string;
@@ -102,16 +103,6 @@ export class ScheduledMessagesRepository {
       const row = await this.prisma.$transaction(async (tx) => {
         // Taken first, and by this method only, so it closes no cycle with the row locks below.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`scheduled_pending:${data.authorId}`}))`;
-        const pending = await tx.scheduledMessage.count({
-          where: { authorId: data.authorId, status: ScheduledMessageStatus.PENDING },
-        });
-        if (pending >= SCHEDULED_MESSAGES_PENDING_MAX) {
-          const stored = await tx.scheduledMessage.count({
-            where: { authorId: data.authorId, clientMsgId: data.clientMsgId },
-          });
-          // A stored key goes on to the insert, which meets the unique index as any repeat does.
-          if (stored === 0) return 'limit' as const;
-        }
         await tx.$queryRaw`SELECT id FROM channels WHERE id = ${data.channelId}::uuid FOR SHARE`;
         const message = await tx.message.findUnique({
           where: {
@@ -122,7 +113,19 @@ export class ScheduledMessagesRepository {
           message !== null &&
           message.channelId === data.channelId.toLowerCase() &&
           message.parentId === null;
-        if (!isTaken) return tx.scheduledMessage.create({ data });
+        if (!isTaken) {
+          const pending = await tx.scheduledMessage.count({
+            where: { authorId: data.authorId, status: ScheduledMessageStatus.PENDING },
+          });
+          if (pending >= SCHEDULED_MESSAGES_PENDING_MAX) {
+            const stored = await tx.scheduledMessage.count({
+              where: { authorId: data.authorId, clientMsgId: data.clientMsgId },
+            });
+            // A stored key goes on to the insert, which meets the unique index as any repeat does.
+            if (stored === 0) return 'limit' as const;
+          }
+          return tx.scheduledMessage.create({ data });
+        }
         const isSent = wasSentWith(
           { body: data.body, isUnchanged: true },
           { ...message, isForward: message.forwardedFromId !== null },

@@ -15,10 +15,10 @@ function setup(held: number, pinned: boolean) {
     $queryRaw: vi.fn().mockResolvedValue([{ id: MESSAGE }]),
     pin: {
       createMany,
-      count: vi
-        .fn()
-        .mockResolvedValueOnce(held)
-        .mockResolvedValue(pinned ? 1 : 0),
+      // Of one message, or of the whole channel.
+      count: vi.fn(({ where }: { where: { messageId?: string } }) =>
+        Promise.resolve(where.messageId === undefined ? held : pinned ? 1 : 0),
+      ),
       findUniqueOrThrow: vi.fn().mockResolvedValue({}),
     },
     pullRequestMessage: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -47,8 +47,11 @@ describe('PinsRepository.pin at the most pins of a channel (UL-920)', () => {
     expect(createMany).not.toHaveBeenCalled();
   });
 
-  it('answers a repeated pin of a pinned message, over the cap too', async () => {
-    const { pin } = setup(PINS_PER_CHANNEL_MAX + 20, true);
+  it('answers a repeated pin of a pinned message without counting the channel', async () => {
+    const { pin, count } = setup(PINS_PER_CHANNEL_MAX + 20, true);
     await expect(pin()).resolves.toMatchObject({ created: false });
+    expect(count).toHaveBeenCalledExactlyOnceWith({
+      where: { channelId: CHANNEL, messageId: MESSAGE },
+    });
   });
 });

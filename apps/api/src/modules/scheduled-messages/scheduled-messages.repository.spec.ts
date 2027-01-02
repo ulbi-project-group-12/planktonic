@@ -276,28 +276,27 @@ describe('ScheduledMessagesRepository.create at the most pending ones (UL-920)',
     sendAt: NEXT_WEEK,
   };
 
-  function at(pending: number, ofThisKey = 0) {
+  function at(pending: number, ofThisKey = 0, message: unknown = null) {
     const create = vi.fn().mockResolvedValue({ id: ID });
+    // The first count is of the pending ones, the second of the stored key.
+    const count = vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(ofThisKey);
     const tx = {
       $executeRaw: vi.fn(),
       $queryRaw: vi.fn(),
-      message: { findUnique: vi.fn().mockResolvedValue(null) },
-      // The first count is of the pending ones, the second of the stored key.
-      scheduledMessage: {
-        create,
-        count: vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(ofThisKey),
-      },
+      message: { findUnique: vi.fn().mockResolvedValue(message) },
+      scheduledMessage: { create, count },
     };
     const repository = new ScheduledMessagesRepository({
       $transaction: (run: (client: unknown) => unknown) => run(tx),
     } as unknown as PrismaService);
-    return { repository, create, lock: tx.$executeRaw };
+    return { repository, create, count, lock: tx.$executeRaw };
   }
 
   it('stores the last one that fits, counted under the lock', async () => {
-    const { repository, create, lock } = at(SCHEDULED_MESSAGES_PENDING_MAX - 1);
+    const { repository, create, count, lock } = at(SCHEDULED_MESSAGES_PENDING_MAX - 1);
     await expect(repository.create(data)).resolves.toMatchObject({ created: true });
-    expect(lock).toHaveBeenCalledBefore(create);
+    expect(lock).toHaveBeenCalledBefore(count);
+    expect(count).toHaveBeenCalledBefore(create);
   });
 
   it('lets a stored key through to the insert, which its unique index answers', async () => {
@@ -305,6 +304,20 @@ describe('ScheduledMessagesRepository.create at the most pending ones (UL-920)',
     const { repository, create } = at(SCHEDULED_MESSAGES_PENDING_MAX, 1);
     await expect(repository.create(data)).resolves.not.toBe('limit');
     expect(create).toHaveBeenCalled();
+  });
+
+  it('stores a key that is a message already as settled, over the cap too', async () => {
+    const message = {
+      id: 'm-1',
+      channelId: data.channelId,
+      parentId: null,
+      forwardedFromId: null,
+      body: data.body,
+      version: 1,
+    };
+    const { repository, create } = at(SCHEDULED_MESSAGES_PENDING_MAX, 0, message);
+    await expect(repository.create(data)).resolves.toMatchObject({ created: true });
+    expect(create).toHaveBeenCalledWith({ data: { ...data, status: 'SENT', messageId: 'm-1' } });
   });
 
   it('stores nothing over the cap', async () => {

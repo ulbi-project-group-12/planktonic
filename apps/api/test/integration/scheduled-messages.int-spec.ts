@@ -767,6 +767,22 @@ describe('the most pending scheduled messages of one person (UL-920)', () => {
     expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
   });
 
+  it('says a key that is a message already was sent, with the quota full', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX);
+    const key = randomUUIDv7();
+    const sent = await request('POST', `/channels/${channelId}/messages`, {
+      clientMsgId: key,
+      body: 'one more',
+    });
+    expect(sent.status).toBe(201);
+
+    const response = await create(channelId, key);
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: 'sent' });
+  });
+
   it('answers both copies of one create that takes the last place', async () => {
     const channelId = await createChannel(stand.prisma);
     await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);

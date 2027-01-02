@@ -54,12 +54,12 @@ export class PinsRepository {
           AND parent_id IS NULL
         FOR SHARE`;
       if (rows.length === 0) return null;
-      const held = await tx.pin.count({ where: { channelId, message: { deletedAt: null } } });
-      if (
-        held >= PINS_PER_CHANNEL_MAX &&
-        (await tx.pin.count({ where: { channelId, messageId } })) === 0
-      ) {
-        return 'limit';
+      // The message first: a pinned one takes no new place, whatever the count. An unpin, which
+      // takes no lock, may remove it before the insert below; the insert then puts it back in the
+      // place it had, and no other pin can have taken that place while this lock is held.
+      if ((await tx.pin.count({ where: { channelId, messageId } })) === 0) {
+        const held = await tx.pin.count({ where: { channelId, message: { deletedAt: null } } });
+        if (held >= PINS_PER_CHANNEL_MAX) return 'limit';
       }
       const { count } = await tx.pin.createMany({
         data: [{ channelId, messageId, pinnedById: userId }],
