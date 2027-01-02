@@ -603,7 +603,8 @@ describe('the project settings in any order of reconnects, failures, edits and s
 });
 
 describe('one text that both change, in any order of edits, saves, lost answers and failed reads', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+  // 12 and 26 found a text that was never sent and yet counted as sent.
+  it.each([1, 2, 3, 4, 5, 6, 12, 26])(
     'nothing the person has not seen is replaced, nothing else is asked (seed %i)',
     async (seed) => {
       const page = await open();
