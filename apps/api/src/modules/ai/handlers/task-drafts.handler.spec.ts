@@ -13,6 +13,7 @@ import {
 } from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
 import { spentTokens } from '../ai-failure.js';
+import { AiTokensSpentError } from '../ai-failure.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
@@ -101,18 +102,19 @@ function setup({
     const { messages } = chat.mock.calls[0]![0];
     return (typeof messages === 'function' ? messages() : messages)[1]!.content;
   };
-  return { run, chat, sources, signal, controller, confirmAccess, prompt };
+  return { run, chat, sources, signal, controller, confirmAccess, countIn, prompt };
 }
 
 describe('TaskDraftsHandler: the prompt', () => {
   it('sends the thread oldest first and the members, with the signal and the priority', async () => {
-    const { run, chat, signal, prompt } = setup({
+    const { run, chat, signal, countIn, prompt } = setup({
       replies: [message(1, `<@${BORIS.id.toUpperCase()}> can you?`), message(2, 'Yes', BORIS)],
     });
 
     await run();
 
-    expect(chat.mock.calls[0]![0]).toMatchObject({ priority: 5 });
+    expect(chat.mock.calls[0]![0]).toMatchObject({ priority: 5, workspaceId: 'w' });
+    expect(chat.mock.calls[0]![0].countIn).toBe(countIn);
     expect(chat.mock.calls[0]![0].signal).toBe(signal);
     expect(chat.mock.calls[0]![0].deadlineAt).toBe(190_000);
     expect(prompt().split('\n')).toEqual([
@@ -167,6 +169,25 @@ describe('TaskDraftsHandler: the prompt', () => {
 
     confirmAccess.mockRejectedValue(new Error('no access'));
     await expect(run()).rejects.toThrow('no access');
+  });
+
+  it('keeps what an earlier model cost when the thread is empty before the next one', async () => {
+    const { run, chat, sources } = setup();
+    chat.mockImplementation(async ({ beforeSend }) => {
+      await beforeSend();
+      sources.findThread.mockResolvedValue({ root: null, newestReplies: [] });
+      try {
+        await beforeSend();
+      } catch (cause) {
+        throw new AiTokensSpentError('first', 70, 30, { cause });
+      }
+      throw new Error('The second model was asked');
+    });
+
+    await expect(run()).resolves.toMatchObject({
+      result: { sufficient: false, citations: [], taskDrafts: [] },
+      ...{ model: 'first', tokensIn: 70, tokensOut: 30 },
+    });
   });
 
   it('lets no text of the thread leave its block', async () => {

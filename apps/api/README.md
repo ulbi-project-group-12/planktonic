@@ -1381,7 +1381,7 @@ the model's answer as untrusted: ids are checked against what the prompt offered
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. As in the index, text
 forwarded from a direct or group conversation and messages about pull requests (also the first one of
-the thread) are not sent; when nothing else is left, no model is asked and the answer has no tasks.
+the thread) are not sent, nor is a message with no text left; when nothing else is left, no model is asked and the answer has no tasks.
 Citations are stored
 without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read (see
 "A stored answer is checked on every read" below). An author who can no longer read the scope gets the request with `result: null`, and so does one who

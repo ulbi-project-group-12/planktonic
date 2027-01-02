@@ -643,6 +643,49 @@ it.each(['QA', 'CATCHUP', 'TASKS'] as const)(
   },
 );
 
+describe('a message with no text that may be sent', () => {
+  const bare = async () => ({
+    forwardedBody: SECRET,
+    forwardedChannelId: await conversation(f, 'DM', [await member(f)]),
+  });
+
+  it.each(['QA', 'CATCHUP', 'TASKS'] as const)('is no source in %s', async (kind) => {
+    const asked = await scene(kind);
+    await asked.add('Reply one');
+    await asked.add('', await bare());
+    await asked.add(' ');
+    await asked.add('Reply two');
+    await answered(asked);
+
+    const first = kind === 'TASKS' ? ['What is left?'] : [];
+    expect(sources().map(({ data }) => data.text)).toEqual([...first, 'Reply one', 'Reply two']);
+  });
+
+  it('takes no place among the newest of a thread', async () => {
+    const asked = await scene('TASKS');
+    await asked.add('The oldest reply');
+    const forwarded = await bare();
+    for (let n = 0; n <= AI_THREAD_MAX_REPLIES; n += 1) await asked.add('', forwarded);
+    await answered(asked);
+
+    expect(sources().map(({ data }) => data.text)).toEqual(['What is left?', 'The oldest reply']);
+    expect(prompt()).not.toContain('left out');
+  });
+
+  it('is no reason to ask a model about a thread of nothing else', async () => {
+    const asked = await scene('TASKS');
+    await stand.prisma.message.updateMany({
+      where: { channelId, parentId: null },
+      data: { body: '', bodyText: '', ...(await bare()) },
+    });
+    await asked.add('', await bare());
+    await answered(asked);
+
+    expect(model.bodies).toHaveLength(0);
+    expect((await asked.shown())!.cited).toEqual([]);
+  });
+});
+
 describe('messages about pull requests in a thread for task drafts', () => {
   const PULL = `Pull request ${SECRET}`;
   const roots = () => ({ channelId, parentId: null });
