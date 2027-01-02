@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HttpErrorResponse } from '../errors.js';
 import { RegistrationConsentSchema } from '../legal.js';
+import { REGISTRATION_REFUSAL_CODES, RegistrationInviteTokenSchema } from './registration.js';
 
 /**
  * Sign-in with an external identity provider that hands the client a signed ID token: Google
@@ -42,6 +43,7 @@ export const ExternalIdTokenSignInRequestSchema = z.strictObject({
     writeOnly: true,
   }),
   consent: RegistrationConsentSchema.optional(),
+  inviteToken: RegistrationInviteTokenSchema.optional(),
 });
 
 export type ExternalIdTokenSignInRequest = z.infer<typeof ExternalIdTokenSignInRequestSchema>;
@@ -54,6 +56,7 @@ export const EXTERNAL_SIGNIN_REFUSAL_CODES = [
   'auth.external_unlinked',
   'auth.external_account_taken',
   'auth.account_blocked',
+  ...REGISTRATION_REFUSAL_CODES,
 ] as const;
 
 /** `403`: the provider proved the identity, but it cannot sign in here. */

@@ -904,6 +904,18 @@ export {
   type WebSignInProvidersResponse,
 } from './auth/web-providers.js';
 export {
+  INVITE_START_COOKIE,
+  INVITE_START_COOKIE_PATH,
+  REGISTRATION_REFUSAL_CODES,
+  RegistrationInviteTokenSchema,
+  type RegistrationMode,
+  RegistrationModeSchema,
+  type RegistrationRefusedResponse,
+  RegistrationRefusedResponseSchema,
+  type SignInOptionsResponse,
+  SignInOptionsResponseSchema,
+} from './auth/registration.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,

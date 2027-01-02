@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
 import { RegistrationConsentSchema } from '../legal.js';
 import { NativeTokenPairSchema, TokenPairSchema } from './refresh.js';
+import { REGISTRATION_REFUSAL_CODES, RegistrationInviteTokenSchema } from './registration.js';
 
 /**
  * Sign-in with GitHub (UL-160). The browser flow is a chain of redirects, so it carries no
@@ -34,6 +35,7 @@ export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.too_many_github_requests',
   'auth.unauthorized',
   'auth.account_blocked',
+  ...REGISTRATION_REFUSAL_CODES,
 ] as const;
 
 export const GithubOAuthErrorCodeSchema = z.enum(GITHUB_OAUTH_ERROR_CODES);
@@ -203,6 +205,7 @@ export type GithubNativeStartRequest = z.infer<typeof GithubNativeStartRequestSc
 /** `POST /api/auth/github/native/start`: unlike a link, a sign-in can create an account. */
 export const GithubNativeSignInStartRequestSchema = GithubNativeStartRequestSchema.extend({
   consent: RegistrationConsentSchema.optional(),
+  inviteToken: RegistrationInviteTokenSchema.optional(),
 });
 
 export type GithubNativeSignInStartRequest = z.infer<typeof GithubNativeSignInStartRequestSchema>;
@@ -291,6 +294,7 @@ export const GITHUB_NATIVE_REFUSAL_CODES = [
   'auth.github_account_taken',
   'auth.github_email_ambiguous',
   'auth.account_blocked',
+  ...REGISTRATION_REFUSAL_CODES,
 ] as const;
 
 /** `403` of `native/complete`: GitHub proved the account, but it cannot sign in here. */
