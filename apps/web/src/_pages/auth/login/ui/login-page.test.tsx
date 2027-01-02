@@ -21,10 +21,9 @@ describe('the GitHub sign-in button', () => {
   const GITHUB_TERMS_URL =
     'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service';
 
-  it('names the terms a new account accepts, as the register page does', () => {
+  it('names the terms of GitHub itself, as the register page does', () => {
     renderWithApi(<LoginPage />, { locale: 'en' });
 
-    // GitHub on /login creates the account when nothing matches: the same consent line applies.
     const terms = screen
       .getAllByRole('link', { name: 'terms of use' })
       .find((el) => el.getAttribute('href') === GITHUB_TERMS_URL);
@@ -34,7 +33,7 @@ describe('the GitHub sign-in button', () => {
     expect(terms!).toHaveAttribute('rel', 'noopener noreferrer');
     expect(terms!).toHaveAttribute('data-variant', 'external');
     expect(terms!.parentElement).toHaveTextContent(
-      'By continuing with GitHub, you accept the terms of use',
+      'By continuing with GitHub, you accept its terms of use',
     );
     expect(within(terms!.parentElement!).queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -55,6 +54,19 @@ describe('the GitHub sign-in button', () => {
     );
   });
 });
+
+it('only informs about our own texts and asks for nothing (UL-956)', () => {
+  renderWithApi(<LoginPage />, { locale: 'en' });
+
+  const line = screen.getByText(/can create an account in/);
+  expect(line).not.toHaveTextContent(/accept|agree/);
+  expect(within(line).getByRole('button', { name: 'terms of use' })).toBeVisible();
+  expect(within(line).getByRole('link', { name: 'privacy policy' })).toHaveAttribute(
+    'href',
+    '/privacy',
+  );
+});
+
 describe('provider availability before first HTML (UL-749)', () => {
   providerFirstHtmlTests(server, (p) => <LoginPage providers={p} />);
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import type { RegistrationConsent } from '@app/contracts';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
@@ -28,10 +29,13 @@ const PREP_BOX_CLASS =
 export function GoogleSignIn({
   next,
   mode,
+  consent,
   renderTwoFactor,
 }: {
   next?: string;
   mode: 'signin' | 'signup';
+  /** The legal texts the page asked to accept with this button; leave it out when it did not ask. */
+  consent?: RegistrationConsent;
   /** The code form outside a `TwoFactorStepScope`; inside one the scope shows its own. */
   renderTwoFactor?: RenderTwoFactorStep;
 }) {
@@ -67,7 +71,7 @@ export function GoogleSignIn({
       setBusy(true);
       setError(undefined);
       try {
-        const result = await signInWithGoogle(idToken);
+        const result = await signInWithGoogle({ idToken, ...(consent ? { consent } : {}) });
         if (result.kind === 'two_factor_required') {
           if (scopeTwoFactorStep) scopeTwoFactorStep(result.ticket);
           else setLocalTicket(result.ticket);
@@ -86,7 +90,7 @@ export function GoogleSignIn({
         setBusy(false);
       }
     },
-    [errorText, finishSignIn, scopeTwoFactorStep],
+    [consent, errorText, finishSignIn, scopeTwoFactorStep],
   );
 
   // GIS keeps the callback it was initialized with; the ref lets it call the current `submit`
@@ -213,8 +217,7 @@ export function GoogleSignIn({
         className={`flex min-h-10 w-full justify-center${busy ? ' pointer-events-none opacity-50' : ''}`}
         hidden={prepError !== undefined}
       />
-      {/* Like the GitHub button, a Google sign-in creates the account when none matches: the
-          click is the consent, named by this line. */}
+      {/* Google's own terms; the page names ours. */}
       <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
         {t.rich('google.terms', {
           terms: (chunks) => (

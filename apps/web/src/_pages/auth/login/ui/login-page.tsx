@@ -3,6 +3,7 @@ import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { AppleSignIn } from '@/features/apple-sign-in';
 import { GoogleSignIn } from '@/features/google-sign-in';
+import { LegalNotice } from '@/widgets/legal-texts';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
 import { GITHUB_TERMS_URL, routes, type SignInProviders } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
@@ -67,8 +68,7 @@ export function LoginPage({
           >
             {t('login.github')}
           </a>
-          {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
-            as much as the register page's one: the same consent line as there. */}
+          {/* GitHub's own terms. */}
           <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
             {t.rich('github.terms', {
               terms: (chunks) => (
@@ -84,6 +84,9 @@ export function LoginPage({
               ),
             })}
           </Typography>
+          {/* An external sign-in creates the account when none matches. Nobody is asked to accept
+            our texts here, so no button sends a consent (UL-956). */}
+          <LegalNotice mode="signin" />
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('login.noAccount')}{' '}

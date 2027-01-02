@@ -604,9 +604,11 @@ export async function signInWithApple(
  * Signs in with a Google ID token (UL-526): the same answers as a password sign-in, including the
  * second-factor challenge of an account with two-factor authentication.
  */
-export async function signInWithGoogle(idToken: string): Promise<PasswordSignInResult> {
+export async function signInWithGoogle(
+  request: Parameters<typeof authGoogleSignIn>[0],
+): Promise<PasswordSignInResult> {
   try {
-    await startSession(() => authGoogleSignIn({ idToken }));
+    await startSession(() => authGoogleSignIn(request));
     return { kind: 'signed_in' };
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {

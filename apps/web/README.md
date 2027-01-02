@@ -176,6 +176,7 @@ An unverified user sees the "confirm your email" screen instead of the app; UL-1
 | `/login`                                                            | `(auth)`   | `auth/login`            | UL-216, UL-140              | Guest                                           |
 | `/forgot-password`                                                  | `(auth)`   | `auth/forgot-password`  | UL-754                      | Guest                                           |
 | `/reset-password#…`                                                 | `(auth)`   | `auth/reset-password`   | UL-754                      | Guest with the fragment token                   |
+| `/privacy`                                                          | `(public)` | `legal/privacy`         | UL-956                      | Everyone: the privacy policy                    |
 | `/verify-email`                                                     | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone: "confirm your email" screen             |
 | `/verify-email#…`                                                   | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone with token: link result                  |
 | `/invite#…`                                                         | `(public)` | `invite`                | UL-220, UL-148              | Anyone (guest → sign in → back)                 |
@@ -321,6 +322,15 @@ Concurrent page views share one request. Errors or bad payloads fail closed to b
 (remembered for 5 s); password, email link and GitHub
 still render. Web OAuth id env flags are gone. A mounted button keeps its fixed-height slot on
 nonce or script errors, offering `common.actions.retry` without a reload.
+
+## Legal texts and consent (UL-956)
+
+`/privacy` (`_pages/legal/privacy`, texts in `messages/<locale>/legal.json`) states only what the product
+does today: a change to what is stored, sent outside or deleted changes the text too. Any change of it needs
+a new version at the front of `PRIVACY_POLICY_VERSIONS` in the contracts; a test holds the text's hash. The
+terms (`widgets/legal-texts`) follow the same rule with `TERMS_VERSIONS`. A registration sends `SHOWN_TEXTS`
+only from a place that asked: the form's checkbox and the line above the external buttons of `/register`.
+`/login` informs and sends nothing.
 
 ## AI panel
 

@@ -28,6 +28,7 @@ describe('getLandingLinks', () => {
     expect(await getLandingLinks()).toEqual({
       login: 'https://app.example.com/workspaces',
       register: 'https://app.example.com/register',
+      privacy: 'https://app.example.com/privacy',
       external: true,
     });
   });

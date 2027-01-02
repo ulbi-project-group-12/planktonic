@@ -22,6 +22,7 @@ export async function getLandingLinks(): Promise<LandingLinks> {
   return {
     login: onApp(routes.workspaces()),
     register: onApp(routes.register()),
+    privacy: onApp(routes.privacy()),
     external: true,
   };
 }

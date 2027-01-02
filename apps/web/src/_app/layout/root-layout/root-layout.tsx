@@ -7,10 +7,10 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { NextIntlClientProvider } from 'next-intl';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { THEME_STORAGE_KEY } from '@/features/theme-switch';
-import { LOCALE_TAGS } from '@/shared/i18n';
+import { clientMessages, LOCALE_TAGS } from '@/shared/i18n';
 import { getRequestOrigin } from '@/shared/lib';
 import { readSentryConfig, SENTRY_META_NAME, serializeSentryConfig } from '@/shared/lib/sentry';
 import { Toaster } from '@/shared/ui/toast';
@@ -67,9 +67,9 @@ export async function RootLayout({ children }: Readonly<{ children: ReactNode }>
         />
       </head>
       <body>
-        {/* Client components get the locale, this locale's messages, the formats and the time
+        {/* Client components get the locale, its messages without the long server-only texts, the formats and the time
             zone from the request config; the browser then corrects the zone (UL-871). */}
-        <NextIntlClientProvider>
+        <NextIntlClientProvider messages={clientMessages(await getMessages())}>
           <ViewerTimeZone>
             {/* Radix Tooltip throws outside a provider: one for the whole app. */}
             <ApiProviders>

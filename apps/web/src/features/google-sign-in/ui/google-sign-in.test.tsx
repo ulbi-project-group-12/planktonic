@@ -3,6 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -167,7 +168,7 @@ describe('GoogleSignIn', () => {
     expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
     expect(terms).toHaveAttribute('data-variant', 'external');
     expect(terms.parentElement).toHaveTextContent(
-      'By continuing with Google, you accept the terms of use',
+      'By continuing with Google, you accept its terms of use',
     );
   });
 
@@ -204,6 +205,24 @@ describe('GoogleSignIn', () => {
       expect(push).toHaveBeenCalledWith('/invite/abc');
     });
     expect(sent).toEqual({ idToken: 'id.token.jwt' });
+  });
+
+  it('sends the consent the page asked for together with the token (UL-956)', async () => {
+    const consent = { privacyPolicyVersion: PRIVACY_POLICY_VERSION, termsVersion: TERMS_VERSION };
+    let sent: unknown;
+    server.use(
+      http.post('*/api/auth/google', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ accessToken: 'access' });
+      }),
+    );
+    renderWithApi(<GoogleSignIn mode="signup" consent={consent} />, { locale: 'en' });
+
+    await signInWith('id.token.jwt');
+
+    await waitFor(() => {
+      expect(sent).toEqual({ idToken: 'id.token.jwt', consent });
+    });
   });
 
   it('asks for the second factor in place of the block when used on its own', async () => {

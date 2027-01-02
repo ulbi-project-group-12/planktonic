@@ -5,9 +5,10 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateMetadata, RootLayout, viewport } from './root-layout';
 
-const state = vi.hoisted((): { locale: 'en' | 'ru'; headers: Headers } => ({
+const state = vi.hoisted((): { locale: 'en' | 'ru'; headers: Headers; sent: unknown } => ({
   locale: 'en',
   headers: new Headers(),
+  sent: undefined,
 }));
 
 vi.mock('next/headers', () => ({
@@ -20,6 +21,7 @@ vi.mock('next-intl/server', async () => {
   const { translatorFor } = await import('@/shared/lib/testing');
   return {
     getLocale: () => Promise.resolve(state.locale),
+    getMessages: () => Promise.resolve({ auth: { a: 'a' }, legal: { b: 'b' } }),
     getTranslations: (namespace: string) => Promise.resolve(translatorFor(state.locale, namespace)),
   };
 });
@@ -31,14 +33,17 @@ vi.mock('next-intl', async (importOriginal) => {
   const { IntlTestProvider } = await import('@/shared/lib/testing');
   return {
     ...original,
-    NextIntlClientProvider: (props: Partial<ComponentProps<typeof NextIntlClientProvider>>) =>
-      props.locale === undefined ? (
-        <IntlTestProvider>{props.children}</IntlTestProvider>
-      ) : (
+    NextIntlClientProvider: (props: Partial<ComponentProps<typeof NextIntlClientProvider>>) => {
+      if (props.locale === undefined) {
+        state.sent = props.messages;
+        return <IntlTestProvider>{props.children}</IntlTestProvider>;
+      }
+      return (
         <original.NextIntlClientProvider {...props} locale={props.locale}>
           {props.children}
         </original.NextIntlClientProvider>
-      ),
+      );
+    },
   };
 });
 
@@ -101,6 +106,14 @@ describe('RootLayout', () => {
     // 11:30 PM of the day before in UTC, the server's zone here.
     expect(screen.getByLabelText('page')).toHaveTextContent('Dec 23, 2026, 8:30 AM');
     expect(screen.getByLabelText('toaster')).toHaveTextContent('Dec 23, 2026, 8:30 AM');
+  });
+
+  it('does not send the text of the privacy policy to the browser with every page (UL-956)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(await RootLayout({ children: null }));
+
+    expect(state.sent).toEqual({ auth: { a: 'a' } });
   });
 
   it('hands the runtime Sentry config to the browser only when the server has a DSN', async () => {
