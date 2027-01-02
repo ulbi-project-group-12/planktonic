@@ -777,20 +777,25 @@ describe('search in thread replies (UL-916)', () => {
   it.each([
     ['full-text', WORD],
     ['trigram', 'квазиморфзм'],
-  ])('finds neither a deleted reply nor one under a deleted root (%s)', async (_, q) => {
+  ])('finds the replies under a deleted root, but no deleted reply (%s)', async (_, q) => {
     const f = await fixture();
-    const root = await send(f.publicChannelId, 'question about the release');
+    const root = await send(f.publicChannelId, `${WORD} rootsecret`);
     const gone = await reply(f.publicChannelId, root.id, WORD);
     const kept = await reply(f.publicChannelId, root.id, WORD);
-    expect((await ids(f.slug, q)).sort()).toEqual([gone, kept].sort());
+    expect((await ids(f.slug, q)).sort()).toEqual([root.id, gone, kept].sort());
 
     // Only the mark, with the text left in place: the query must check it itself.
     await stand.prisma.message.update({ where: { id: gone }, data: { deletedAt: new Date() } });
-    expect(await ids(f.slug, q)).toEqual([kept]);
-
     const removed = await deleteMessage(stand.apps[0]!, f.publicChannelId, root.id);
     expect(removed.status).toBe(200);
-    expect(await ids(f.slug, q)).toEqual([]);
+
+    const response = await searchRaw(f.slug, { q, ...REPLIES });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain('rootsecret');
+    expect(SearchMessagesResponseSchema.parse(JSON.parse(text)).items).toMatchObject([
+      { id: kept, seq: null, threadRootId: root.id },
+    ]);
   });
 
   it('applies the author and date filters to the reply, not to its root', async () => {

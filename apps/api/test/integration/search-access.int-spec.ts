@@ -278,6 +278,14 @@ describe('search access to thread replies (UL-916)', () => {
 
       const session = await impersonate(stand, reader);
       expect(await found(f.slug, q, undefined, session)).toEqual([shown]);
+
+      // Deleting the pull request message opens nothing: its thread stays what it was.
+      await stand.prisma.message.update({
+        where: { id: pull.id },
+        data: { deletedAt: new Date(), body: '', bodyText: '' },
+      });
+      expect((await found(f.slug, q, reader)).sort()).toEqual([shown, hidden].sort());
+      expect(await found(f.slug, q, undefined, session)).toEqual([shown]);
     });
   });
 });

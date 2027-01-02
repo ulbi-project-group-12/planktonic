@@ -158,7 +158,7 @@ export type SearchTextFragment = z.infer<typeof SearchTextFragmentSchema>;
 /**
  * One found message. Only messages of channels the caller may read right now are ever returned,
  * and never a deleted one (ADR-0002 §0, STACK §6). A thread reply is returned only with
- * `replies=true`, and only while the root of its thread is not deleted.
+ * `replies=true`, also when the root of its thread is deleted: the thread stays open.
  */
 export const SearchMessageHitSchema = z.object({
   id: z.uuid(),

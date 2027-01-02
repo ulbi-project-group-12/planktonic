@@ -21,7 +21,7 @@ pnpm --filter @app/api search:measure
   - A re-seed with fewer channels leaves the higher-numbered fixture channels as they were.
 - **The measurement** (`apps/api/prisma/measure-search.ts`) is read-only.
   - It calls the real `SearchRepository`, so it times the SQL the API sends. Full text runs first; when the first page is empty, the trigram fallback (UL-367) runs, as in `SearchService`.
-  - Thread replies are searched, as the web asks (UL-916): each reply's root is looked up by primary key. The load seed writes no replies, so that cost is not measured.
+  - Thread replies are searched, as the web asks (UL-916). The load seed writes no replies, so the numbers say nothing about them.
   - The reader can read every channel of the workspace, the widest access set.
   - 100 fixed queries run for the first page of 20 hits. The mix:
 

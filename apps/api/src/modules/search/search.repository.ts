@@ -168,20 +168,25 @@ export class SearchRepository {
    * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
    *
    * Thread replies are found only with `replies` (UL-916): a client that did not ask for them
-   * expects a `seq` on every hit, which a reply has not (UL-915). A reply is found only while the
-   * root of its thread is not deleted, and a support session finds none under a pull request
-   * message: that thread discusses what the session may not read.
+   * expects a `seq` on every hit, which a reply has not (UL-915). A thread outlives its deleted
+   * root, so its replies are still found. A support session finds none under a pull request
+   * message, deleted or not: that thread discusses what the session may not read.
    */
   private accessible({
     readableChannelIds,
     replies,
     withoutPullRequests,
   }: MessageSearch): Prisma.Sql {
-    const liveRoot = Prisma.sql`EXISTS (SELECT 1 FROM messages root
-      WHERE root.id = m.parent_id AND root.deleted_at IS NULL
-      ${withoutPullRequests ? Prisma.sql`AND root.kind <> 'GITHUB'` : Prisma.empty})`;
+    // A soft delete keeps the root's `kind`.
+    const notUnderPullRequest = Prisma.sql`AND (m.parent_id IS NULL OR EXISTS (
+      SELECT 1 FROM messages root WHERE root.id = m.parent_id AND root.kind <> 'GITHUB'))`;
+    const threads = !replies
+      ? Prisma.sql`AND m.parent_id IS NULL`
+      : withoutPullRequests
+        ? notUnderPullRequest
+        : Prisma.empty;
     return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL
-      AND ${replies ? Prisma.sql`(m.parent_id IS NULL OR ${liveRoot})` : Prisma.sql`m.parent_id IS NULL`}
+      ${threads}
       ${withoutPullRequests ? Prisma.sql`AND m.kind <> 'GITHUB'` : Prisma.empty}`;
   }
 
