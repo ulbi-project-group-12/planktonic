@@ -888,6 +888,72 @@ describe('the breaker', () => {
   });
 });
 
+describe('a breaker an admin set (UL-951)', () => {
+  const first = { provider: 'openrouter', modelId: ONE };
+  const admin = () => stand.apps[0]!.get(AiModelBreaker);
+
+  it('keeps every worker off the model, and no answer of the model ends it', async () => {
+    await model(ONE);
+    await model(TWO);
+    const workers = [chain(), chain()];
+    shared.script(ONE, async () => {
+      // While the model is answering.
+      expect(await admin().set(first, 'open', false)).toBe('done');
+      return says('{"text":"late"}');
+    });
+    expect((await ask(workers[0]!)).model).toBe(ONE);
+
+    for (const worker of workers) expect((await ask(worker)).model).toBe(TWO);
+    expect(shared.countOf(ONE)).toBe(1);
+    // It ends by itself.
+    const left = await stand.redis.pTTL(key(ONE, 'forced'));
+    expect(left).toBeGreaterThan(800_000);
+    expect(left).toBeLessThanOrEqual(900_000);
+    await stand.redis.del(key(ONE, 'forced'));
+    expect((await ask(workers[1]!)).model).toBe(ONE);
+  });
+
+  it('makes the job wait when no other model is left, and is in the time told', async () => {
+    await model(ONE);
+    await admin().set(first, 'open', false);
+
+    const error: unknown = await ask(chain()).catch((caught: unknown) => caught);
+
+    expect(shared.asked).toEqual([]);
+    // No longer than an interactive request may wait.
+    expect(error).toMatchObject({ reason: 'models' });
+    expect((error as { retryInMs: number }).retryInMs).toBeGreaterThan(500_000);
+    const rest = stand.apps[0]!.get(AiModelRest);
+    expect(await rest.leftMs()).toBeGreaterThan(800_000);
+    // The one that is overloaded is free first.
+    await model(TWO);
+    await stand.redis.set(key(TWO, 'open'), 'upstream', { PX: 60_000 });
+    expect(await rest.leftMs()).toBeLessThanOrEqual(60_000);
+    expect(await rest.leftMs()).toBeGreaterThan(50_000);
+  });
+
+  it('closed, it forgets the failures, and a late one of an earlier call does not open it', async () => {
+    await model(ONE);
+    await model(TWO);
+    const [slow, quick] = [chain(), chain()];
+    shared.script(
+      ONE,
+      async () => {
+        await ask(quick);
+        expect(await isOpen(ONE)).toBe(true);
+        expect(await admin().set(first, 'closed', false)).toBe('done');
+        return upstream429();
+      },
+      upstream429(),
+    );
+
+    await ask(slow);
+
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
+    expect((await ask(quick)).model).toBe(ONE);
+  });
+});
+
 describe('which models are in the chain', () => {
   it('the env model alone when none is switched on, without a breaker', async () => {
     await model(ONE, { enabled: false });

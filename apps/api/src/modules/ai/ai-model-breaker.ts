@@ -25,13 +25,26 @@ const REDIS_TIMEOUT_MS = 2_000;
 /** `unknown`: Redis did not answer; the model is used as if its breaker were closed. */
 export type BreakerState = 'closed' | 'open' | 'unknown';
 
+/** What an admin is told about a breaker (UL-951). */
+export interface BreakerReading {
+  state: BreakerState | 'half_open';
+  /** Why it is open. */
+  cause: 'manual' | 'failures' | 'upstream' | 'unknown_model' | null;
+  /** How much longer it stays open. */
+  leftMs: number | null;
+}
+
+/** `changed`: an admin has opened or closed it since; nothing was done. */
+export type BreakerSetOutcome = 'done' | 'changed' | 'unknown';
+
 /** What a job may do with a model now, and what it hands back with the outcome. */
 export interface BreakerPass {
   /**
    * `probe`: half-open, and this job is the one that may try. `gone`: open, because the provider
-   * did not know the model. `busy`: half-open, and another job is trying it now.
+   * did not know the model. `busy`: half-open, and another job is trying it now. `forced`: an
+   * admin opened it, and it is not tried whatever the others do.
    */
-  state: BreakerState | 'probe' | 'gone' | 'busy';
+  state: BreakerState | 'probe' | 'gone' | 'busy' | 'forced';
   /** Of a `probe` only. */
   token?: string;
   /**
@@ -61,14 +74,16 @@ export function openTimes(baseMs: number, capMs: number): number[] {
 }
 
 /*
- * Five keys per model, `ai:breaker:<provider>:<model id>:*`:
+ * Six keys per model, `ai:breaker:<provider>:<model id>:*`:
  *
+ * - `forced`    exists while an admin holds the breaker open; its TTL is the time left. No outcome of
+ *               a call touches it, and the other keys go on as if it were not there.
  * - `open`      exists while the breaker is open; its TTL is the time left. `gone`
  *               when the provider does not know the model, `upstream` after a 429 of its upstream,
  *               else `1`.
  * - `step`      openings since the last success. With no `open` next to it: half-open.
- * - `opened`    when the breaker opened last (ms). A success keeps it: it is there for the calls that
- *               began before that opening, and expires once they must all have ended.
+ * - `opened`    when the breaker opened last, or an admin closed it (ms). A success keeps it: it is
+ *               there for the calls that began before that, and expires once they must all have ended.
  * - `failures`  counted failures of the current window, while closed.
  * - `probe`     the token of the one job that tries a half-open model.
  *
@@ -79,8 +94,9 @@ const NOW = `
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
 `;
-// KEYS: open, step, probe. ARGV: token, probe TTL. Returns the state and the time.
+// KEYS: open, step, probe, forced. ARGV: token, probe TTL. Returns the state and the time.
 const ENTER_SCRIPT = `${NOW}
+  if redis.call('EXISTS', KEYS[4]) == 1 then return {'forced', now} end
   local open = redis.call('GET', KEYS[1])
   if open then return {open == 'gone' and 'gone' or 'open', now} end
   if redis.call('EXISTS', KEYS[2]) == 0 then return {'closed', now} end
@@ -127,32 +143,75 @@ const RELEASE_SCRIPT = `
   return 0
 `;
 
-// KEYS: open and step of each model in turn. The ms until the first of them may be tried: 0 when one
-// is closed, -1 when none is open or closed (its time ended just now).
+// KEYS: open, step and forced of each model in turn. The ms until the first of them may be tried: 0
+// when one is closed, -1 when none is open or closed (its time ended just now).
 const NEXT_FREE_SCRIPT = `
   local least = -1
-  for i = 1, #KEYS, 2 do
-    local left = redis.call('PTTL', KEYS[i])
+  for i = 1, #KEYS, 3 do
+    local left = math.max(redis.call('PTTL', KEYS[i]), redis.call('PTTL', KEYS[i + 2]))
     if left < 0 and redis.call('EXISTS', KEYS[i + 1]) == 0 then return 0 end
     if left >= 0 and (least < 0 or left < least) then least = left end
   end
   return least
 `;
 
-// KEYS: open of each model in turn. The ms until the first of them may be tried, when a request that
-// runs now would wait for that: each is open, and the one tried all the same (the first that is not
-// gone) was refused by its upstream. 0 when a request would be answered or fail at once.
+// KEYS: open and forced of each model in turn. The ms until the first of them may be tried, when a
+// request that runs now would wait for that: each is open, and the one tried all the same (the first
+// that is neither gone nor forced) was refused by its upstream, or there is none and an admin holds
+// one. 0 when a request would be answered or fail at once.
 const REST_SCRIPT = `
-  local least = 0
+  local least = -1
   local tried
-  for i = 1, #KEYS do
+  local held = false
+  for i = 1, #KEYS, 2 do
     local open = redis.call('GET', KEYS[i])
-    if not open then return 0 end
-    if open ~= 'gone' then tried = tried or open end
-    local left = redis.call('PTTL', KEYS[i])
-    if i == 1 or left < least then least = left end
+    local forced = redis.call('PTTL', KEYS[i + 1])
+    if forced >= 0 then
+      held = true
+    else
+      if not open then return 0 end
+      if open ~= 'gone' then tried = tried or open end
+    end
+    local left = math.max(redis.call('PTTL', KEYS[i]), forced)
+    if least < 0 or left < least then least = left end
   end
-  return tried == 'upstream' and least or 0
+  if tried == 'upstream' or (not tried and held) then return math.max(least, 0) end
+  return 0
+`;
+
+// KEYS: open, step and forced of each model in turn. Returns state, cause and ms left of each.
+const READ_SCRIPT = `
+  local all = {}
+  for i = 1, #KEYS, 3 do
+    local open = redis.call('GET', KEYS[i])
+    local left = redis.call('PTTL', KEYS[i])
+    local forced = redis.call('PTTL', KEYS[i + 2])
+    if forced >= 0 then
+      table.insert(all, {'open', 'manual', math.max(left, forced)})
+    elseif open then
+      local cause = open == 'gone' and 'unknown_model' or open == 'upstream' and open or 'failures'
+      table.insert(all, {'open', cause, math.max(left, 0)})
+    elseif redis.call('EXISTS', KEYS[i + 1]) == 1 then
+      table.insert(all, {'half_open', '', 0})
+    else
+      table.insert(all, {'closed', '', 0})
+    end
+  end
+  return all
+`;
+
+// KEYS: forced, open, step, probe, failures, opened. ARGV: '1' to open and '0' to close, whether the
+// admin saw it as forced, the open time, `opened` TTL. Returns 0 when what they saw has changed.
+// Closing sets `opened`: a call that began before says nothing about the breaker closed since.
+const SET_SCRIPT = `${NOW}
+  if redis.call('EXISTS', KEYS[1]) ~= tonumber(ARGV[2]) then return 0 end
+  if ARGV[1] == '1' then
+    redis.call('SET', KEYS[1], '1', 'PX', ARGV[3])
+    return 1
+  end
+  redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5])
+  redis.call('SET', KEYS[6], string.format('%.0f', now), 'PX', ARGV[4])
+  return 1
 `;
 
 /**
@@ -178,12 +237,12 @@ export class AiModelBreaker implements OnApplicationShutdown {
     const token = randomUUID();
     const reply = await this.run((client) =>
       client.eval(ENTER_SCRIPT, {
-        keys: [key.open, key.step, key.probe],
+        keys: [key.open, key.step, key.probe, key.forced],
         arguments: [token, String(CALL_TTL_MS)],
       }),
     );
     if (reply === undefined) return { state: 'unknown' };
-    const [state, at] = reply as unknown as ['closed' | 'open' | 'gone' | 'probe' | 'busy', number];
+    const [state, at] = reply as unknown as [Exclude<BreakerPass['state'], 'unknown'>, number];
     return state === 'probe' ? { state, at, token } : { state, at };
   }
 
@@ -250,16 +309,58 @@ export class AiModelBreaker implements OnApplicationShutdown {
 
   /** How long until one of the models may be tried again; undefined without Redis. */
   async nextFreeIn(models: readonly ChainModel[]): Promise<number | undefined> {
-    const keys = models.flatMap((model) => [keysOf(model).open, keysOf(model).step]);
+    const keys = models.map(keysOf).flatMap(({ open, step, forced }) => [open, step, forced]);
     const left = await this.run((client) => client.eval(NEXT_FREE_SCRIPT, { keys }));
     return left === undefined ? undefined : Math.max(0, Number(left));
   }
 
   /** How long the models rest together; 0 when they do not, undefined without Redis. */
   async restOf(models: readonly ChainModel[]): Promise<number | undefined> {
-    const keys = models.map((model) => keysOf(model).open);
+    const keys = models.map(keysOf).flatMap(({ open, forced }) => [open, forced]);
     const left = await this.run((client) => client.eval(REST_SCRIPT, { keys }));
     return left === undefined ? undefined : Math.max(0, Number(left));
+  }
+
+  /** The state of each model, in one round; `unknown` for all without Redis. */
+  async read(models: readonly ChainModel[]): Promise<BreakerReading[]> {
+    const keys = models.map(keysOf).flatMap(({ open, step, forced }) => [open, step, forced]);
+    const reply =
+      models.length === 0 ? [] : await this.run((client) => client.eval(READ_SCRIPT, { keys }));
+    if (reply === undefined) {
+      return models.map(() => ({ state: 'unknown', cause: null, leftMs: null }));
+    }
+    const rows = reply as unknown as ['closed' | 'open' | 'half_open', string, number][];
+    return rows.map(([state, cause, left]) =>
+      state === 'open'
+        ? { state, cause: cause as BreakerReading['cause'], leftMs: left }
+        : { state, cause: null, leftMs: null },
+    );
+  }
+
+  /**
+   * An admin opens the breaker for {@link BREAKER_MAX_OPEN_MS}, or closes it: what an admin and what
+   * the failures did is gone. `expectedManual`: whether they saw it as opened by an admin. `unknown`
+   * when Redis did not confirm; it may have done it all the same.
+   */
+  async set(
+    model: ChainModel,
+    state: 'open' | 'closed',
+    expectedManual: boolean,
+  ): Promise<BreakerSetOutcome> {
+    const key = keysOf(model);
+    const reply = await this.run((client) =>
+      client.eval(SET_SCRIPT, {
+        keys: [key.forced, key.open, key.step, key.probe, key.failures, key.opened],
+        arguments: [
+          state === 'open' ? '1' : '0',
+          expectedManual ? '1' : '0',
+          String(BREAKER_MAX_OPEN_MS),
+          String(CALL_TTL_MS),
+        ],
+      }),
+    );
+    if (reply === undefined) return 'unknown';
+    return reply === 1 ? 'done' : 'changed';
   }
 
   /** One command with a deadline; undefined when it failed. The next call opens a new client. */
@@ -310,6 +411,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
 function keysOf({ provider, modelId }: ChainModel) {
   const prefix = `ai:breaker:${provider}:${modelId}`;
   return {
+    forced: `${prefix}:forced`,
     open: `${prefix}:open`,
     step: `${prefix}:step`,
     probe: `${prefix}:probe`,

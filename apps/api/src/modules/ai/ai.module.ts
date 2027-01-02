@@ -59,7 +59,10 @@ const providerGate = {
     new ProviderGate(config.get('REDIS_URL', { infer: true }), settings),
 };
 
-/** The api only reads the breakers, for the time it tells the author of a waiting request. */
+/**
+ * The api reads the breakers for the time it tells the author of a waiting request and for the admin's
+ * list of models, and sets one when an admin says so (UL-951).
+ */
 const modelRest: Provider[] = [
   {
     provide: AiModelBreaker,
@@ -105,9 +108,17 @@ const gateQueues = QueueModule.forFeature(
     aiTokenBudgetProvider,
     ...modelRest,
   ],
-  // All but the first and the last for the standup summary (UL-407), which has a table and routes of
-  // its own; the gate and its waiters for the admin's release of a pause (UL-848).
-  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate, AiGateWaiters],
+  // The second to the fourth for the standup summary (UL-407), which has a table and routes of its
+  // own; the gate and its waiters for the admin's release of a pause (UL-848), the breaker for the
+  // admin's list of models (UL-951).
+  exports: [
+    AiRequestsService,
+    AiCitationAccess,
+    AiTokenBudget,
+    ProviderGate,
+    AiGateWaiters,
+    AiModelBreaker,
+  ],
 })
 export class AiModule {}
 

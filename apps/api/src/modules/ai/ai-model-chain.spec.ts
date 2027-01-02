@@ -355,6 +355,48 @@ describe('AiModelChain: a model that another job is trying', () => {
   });
 });
 
+describe('AiModelChain: a model an admin holds back (UL-951)', () => {
+  const forced: BreakerPass = { state: 'forced' };
+
+  it('is skipped for the next one, and for an open one behind it', async () => {
+    for (const two of [{ state: 'closed' }, { state: 'open' }] as const) {
+      const { ask, asked } = setup(['one', 'two'], ['ok'], { one: forced, two });
+      await ask();
+      expect(asked()).toEqual(['two']);
+    }
+  });
+
+  it('is never tried all the same: the job waits until the first model may be', async () => {
+    for (const two of [forced, { state: 'gone' }] as const) {
+      const { ask, asked, breaker } = setup(['one', 'two'], ['ok'], { one: forced, two });
+      await expect(ask()).rejects.toMatchObject({ reason: 'models', retryInMs: 45_000 });
+      expect(asked()).toEqual([]);
+      expect(breaker.nextFreeIn).toHaveBeenCalledExactlyOnceWith([
+        { provider: 'openrouter', modelId: 'one' },
+        { provider: 'openrouter', modelId: 'two' },
+      ]);
+    }
+  });
+
+  it('is not asked when the admin came just before the last look', async () => {
+    const { ask, asked, breaker } = setup(['one'], ['ok']);
+    breaker.enter.mockResolvedValueOnce({ state: 'open' }).mockResolvedValueOnce(forced);
+    await expect(ask()).rejects.toMatchObject({ reason: 'models' });
+    expect(asked()).toEqual([]);
+  });
+
+  it('ends the request once it has waited long enough, or when Redis cannot say how long', async () => {
+    const late = setup(['one'], [], { one: forced });
+    const error = await late.ask(undefined, AI_CHAIN_MAX_WAIT_MS).catch((e: unknown) => e);
+    expect(rootOf(error)).toBeInstanceOf(AiModelUnavailableError);
+    expect(classifyAiFailure(error).retryable).toBe(false);
+
+    const blind = setup(['one'], [], { one: forced });
+    blind.breaker.nextFreeIn.mockResolvedValue(undefined);
+    await expect(blind.ask()).rejects.toBeInstanceOf(AiModelUnavailableError);
+  });
+});
+
 describe('AiModelChain: every model is overloaded upstream', () => {
   const overloaded = (model: string) => new AiModelUnavailableError(model);
 

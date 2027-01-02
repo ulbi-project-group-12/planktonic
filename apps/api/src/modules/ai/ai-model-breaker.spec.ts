@@ -46,5 +46,10 @@ describe('AiModelBreaker without Redis', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(await breaker.nextFreeIn([model])).toBeUndefined();
     expect(await breaker.restOf([model])).toBeUndefined();
+    expect(await breaker.read([model, model])).toEqual(
+      Array.from({ length: 2 }, () => ({ state: 'unknown', cause: null, leftMs: null })),
+    );
+    expect(await breaker.read([])).toEqual([]);
+    expect(await breaker.set(model, 'open', false)).toBe('unknown');
   });
 });
