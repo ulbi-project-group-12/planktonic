@@ -119,6 +119,9 @@ check access on every link request, because a link cannot be revoked.
   access is denied and a repeated or concurrent request. The stand only accepts a database whose
   name ends in `_test` and a Redis database other than 0; the commands are in the README
   ("Integration tests").
+- CI runs the integration suite in parts of about the same time, cut by
+  `integration-times.json`. A new file needs no entry. When the parts drift apart, renew the
+  table from a few green `ci` runs: `node scripts/integration-times.mjs <run id>...`.
 - A bug fix comes with a test that fails without the fix. Do not weaken or skip a test to make
   CI green.
 

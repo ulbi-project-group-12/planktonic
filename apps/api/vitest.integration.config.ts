@@ -13,6 +13,7 @@
 // URL fails the run instead of skipping it, so a misconfigured job cannot pass green.
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
+import { TimeSequencer } from './integration-shards.js';
 
 function required(name: 'DATABASE_URL' | 'REDIS_URL' | 'S3_ENDPOINT'): string {
   const value = process.env[name];
@@ -43,6 +44,8 @@ export default defineConfig({
     include: ['test/integration/**/*.int-spec.ts'],
     // One database and one Redis for every spec: run the files one after another.
     fileParallelism: false,
+    // CI's `--shard` parts are cut by measured time (integration-shards.ts).
+    sequence: { sequencer: TimeSequencer },
     testTimeout: 15_000,
     hookTimeout: 20_000,
     env: {
