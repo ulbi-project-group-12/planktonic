@@ -17,7 +17,10 @@ export const WORD_SIMILARITY_THRESHOLD = '0.5';
 
 export interface MessageHitRow {
   id: string;
-  seq: bigint;
+  /** `null` for a thread reply. */
+  seq: bigint | null;
+  /** The root of a reply's thread; `null` for a channel message. */
+  parent_id: string | null;
   channel_id: string;
   channel_name: string | null;
   channel_type: ChannelType;
@@ -91,6 +94,8 @@ export interface MessageSearch {
   readableChannelIds: string[];
   /** The user's text, verbatim: `websearch_to_tsquery` parses any input without failing. */
   text: string;
+  /** Find thread replies too (UL-916); without it only channel messages. */
+  replies: boolean;
   /** Leave out the messages about pull requests: the caller may not read their text (UL-330). */
   withoutPullRequests: boolean;
   after: SearchKeyset | null;
@@ -162,12 +167,21 @@ export class SearchRepository {
    * request messages (UL-330). Every branch — full-text, the
    * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
    *
-   * It also leaves out thread replies (`parent_id`), which is not an access rule: a reply has no
-   * `seq`, so a result row cannot be built or opened from it (UL-915; showing them is UL-916).
+   * Thread replies are found only with `replies` (UL-916): a client that did not ask for them
+   * expects a `seq` on every hit, which a reply has not (UL-915). A reply is found only while the
+   * root of its thread is not deleted, and a support session finds none under a pull request
+   * message: that thread discusses what the session may not read.
    */
-  private accessible({ readableChannelIds, withoutPullRequests }: MessageSearch): Prisma.Sql {
+  private accessible({
+    readableChannelIds,
+    replies,
+    withoutPullRequests,
+  }: MessageSearch): Prisma.Sql {
+    const liveRoot = Prisma.sql`EXISTS (SELECT 1 FROM messages root
+      WHERE root.id = m.parent_id AND root.deleted_at IS NULL
+      ${withoutPullRequests ? Prisma.sql`AND root.kind <> 'GITHUB'` : Prisma.empty})`;
     return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL
-      AND m.parent_id IS NULL
+      AND ${replies ? Prisma.sql`(m.parent_id IS NULL OR ${liveRoot})` : Prisma.sql`m.parent_id IS NULL`}
       ${withoutPullRequests ? Prisma.sql`AND m.kind <> 'GITHUB'` : Prisma.empty}`;
   }
 
@@ -189,7 +203,7 @@ export class SearchRepository {
 
   /**
    * The hits of one branch, joined with what a result row shows and cut to one keyset page.
-   * `hits` must select `id, seq, channel_id, author_id, body, body_text, created_at, edited_at, rank`.
+   * `hits` must select `id, seq, parent_id, channel_id, author_id, body, body_text, created_at, edited_at, rank`.
    *
    * `headlineQuery` (the user's text, for the full-text branch) adds the highlighted headline. It
    * is computed in the outer query, over the page only: `ts_headline` parses the text again and is
@@ -213,7 +227,7 @@ export class SearchRepository {
     return client.$queryRaw<MessageHitRow[]>`
       WITH hit AS (${hits}),
       page AS (
-        SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
+        SELECT hit.id, hit.seq, hit.parent_id, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
                p.key AS project_key, hit.author_id, u.name AS author_name, hit.body,
                hit.body_text,
                hit.created_at, hit.edited_at, hit.rank
@@ -272,7 +286,7 @@ export class SearchRepository {
       this.page(
         tx,
         Prisma.sql`
-          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
+          SELECT m.id, m.seq, m.parent_id, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  ts_rank_cd(m.search_tsv, query.tsquery) AS rank
           FROM messages m,
                (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
@@ -320,7 +334,7 @@ export class SearchRepository {
         this.page(
           tx,
           Prisma.sql`
-          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
+          SELECT m.id, m.seq, m.parent_id, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
           WHERE ${this.accessible(search)}

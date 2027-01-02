@@ -8,6 +8,7 @@ import {
   MessageResponse,
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
+  ThreadReplyResponse,
 } from '@app/contracts';
 import { backfillBodyText } from '../../prisma/body-text-backfill.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -719,5 +720,130 @@ describe('GET /workspaces/:slug/search/messages', () => {
       expect(answer).not.toMatch(/Secret Stranger|Gone Person/);
       expect((await found(f.slug, 'deploy')).text).toBe('deploy @ @ now');
     });
+  });
+});
+
+describe('search in thread replies (UL-916)', () => {
+  const REPLIES = { replies: 'true' };
+  const WORD = 'квазиморфизм';
+
+  async function reply(
+    channelId: string,
+    rootId: string,
+    body: string,
+    userId = DEFAULT_AUTHOR_ID,
+  ): Promise<string> {
+    const response = await postReply(
+      stand.apps[0]!,
+      channelId,
+      rootId,
+      body,
+      randomUUIDv7(),
+      userId,
+    );
+    expect(response.status).toBe(201);
+    return ThreadReplyResponse.parse(await response.json()).id;
+  }
+
+  const ids = async (slug: string, q: string, extra: Record<string, string> = REPLIES) =>
+    (await search(slug, q, DEFAULT_AUTHOR_ID, extra)).items.map((hit) => hit.id);
+
+  it.each([
+    ['full-text', WORD, false],
+    ['trigram', 'квазиморфзм', true],
+  ])(
+    'finds a reply by %s search only with replies=true, with its root and no seq',
+    async (_, q, approximate) => {
+      const f = await fixture();
+      const root = await send(f.publicChannelId, 'question about the release');
+      const id = await reply(f.publicChannelId, root.id, `answer: ${WORD}`);
+
+      const page = await search(f.slug, q, DEFAULT_AUTHOR_ID, REPLIES);
+      expect(page.approximate).toBe(approximate);
+      expect(page.items).toMatchObject([{ id, seq: null, threadRootId: root.id }]);
+
+      const without: Record<string, string>[] = [{}, { replies: 'false' }];
+      for (const extra of without) expect(await ids(f.slug, q, extra)).toEqual([]);
+    },
+  );
+
+  it('gives a channel message its seq and no thread root', async () => {
+    const f = await fixture();
+    await send(f.publicChannelId, WORD);
+    const page = await search(f.slug, WORD, DEFAULT_AUTHOR_ID, REPLIES);
+    expect(page.items).toMatchObject([{ seq: '1', threadRootId: null }]);
+  });
+
+  it.each([
+    ['full-text', WORD],
+    ['trigram', 'квазиморфзм'],
+  ])('finds neither a deleted reply nor one under a deleted root (%s)', async (_, q) => {
+    const f = await fixture();
+    const root = await send(f.publicChannelId, 'question about the release');
+    const gone = await reply(f.publicChannelId, root.id, WORD);
+    const kept = await reply(f.publicChannelId, root.id, WORD);
+    expect((await ids(f.slug, q)).sort()).toEqual([gone, kept].sort());
+
+    // Only the mark, with the text left in place: the query must check it itself.
+    await stand.prisma.message.update({ where: { id: gone }, data: { deletedAt: new Date() } });
+    expect(await ids(f.slug, q)).toEqual([kept]);
+
+    const removed = await deleteMessage(stand.apps[0]!, f.publicChannelId, root.id);
+    expect(removed.status).toBe(200);
+    expect(await ids(f.slug, q)).toEqual([]);
+  });
+
+  it('applies the author and date filters to the reply, not to its root', async () => {
+    const f = await fixture();
+    const other = await member(f);
+    const root = await send(f.publicChannelId, WORD);
+    const id = await reply(f.publicChannelId, root.id, WORD, other);
+    await stand.prisma.message.update({
+      where: { id: root.id },
+      data: { createdAt: new Date('2026-03-01T12:00:00Z') },
+    });
+    await stand.prisma.message.update({
+      where: { id },
+      data: { createdAt: new Date('2026-03-10T12:00:00Z') },
+    });
+
+    expect(await ids(f.slug, WORD, { ...REPLIES, authorId: other })).toEqual([id]);
+    expect(await ids(f.slug, WORD, { ...REPLIES, from: '2026-03-05T00:00:00Z' })).toEqual([id]);
+    expect(await ids(f.slug, WORD, { ...REPLIES, to: '2026-03-05T00:00:00Z' })).toEqual([root.id]);
+  });
+
+  it('continues a page that mixes channel messages and replies by its cursor', async () => {
+    const f = await fixture();
+    const sent: string[] = [];
+    const first = await send(f.publicChannelId, WORD);
+    sent.push(first.id);
+    sent.push(await reply(f.publicChannelId, first.id, WORD));
+    sent.push((await send(f.publicChannelId, WORD)).id);
+    sent.push(await reply(f.publicChannelId, first.id, WORD));
+    sent.push(await reply(f.publicChannelId, first.id, WORD));
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page: SearchMessagesResponse = await search(f.slug, WORD, DEFAULT_AUTHOR_ID, {
+        ...REPLIES,
+        limit: '2',
+        ...(cursor === null ? {} : { cursor }),
+      });
+      seen.push(...page.items.map((hit) => hit.id));
+      cursor = page.nextCursor;
+      pages++;
+    } while (cursor !== null && pages < 10);
+
+    expect(pages).toBe(3);
+    // Equal rank: newest first.
+    expect(seen).toEqual(sent.reverse());
+  });
+
+  it('rejects any other value of replies', async () => {
+    const f = await fixture();
+    const response = await searchRaw(f.slug, { q: WORD, replies: 'maybe' });
+    expect(response.status).toBe(400);
   });
 });

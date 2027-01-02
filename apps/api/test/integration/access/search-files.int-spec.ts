@@ -22,7 +22,7 @@ import { BASE_BOARD_COLUMNS } from '../../../src/core/prisma/base-board-columns.
 import { s3SettingsFrom, StorageService } from '../../../src/core/storage/storage.service.js';
 import { previewKeyOf } from '../../../src/modules/files/image-previews.js';
 import { DEFAULT_AUTHOR_ID } from '../../../src/modules/messages/default-author.js';
-import { authorization } from '../support/http.js';
+import { authorization, postReply } from '../support/http.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from '../support/search.js';
 import { impersonate } from '../support/impersonate.js';
 import { useStand } from '../support/stand.js';
@@ -775,5 +775,29 @@ describe('files', () => {
 
       expect((await api(uploader, path, { body: body(file.id) })).status).toBe(201);
     }
+  });
+});
+
+describe('search in thread replies (UL-916)', () => {
+  it('finds no reply for a member outside its channel or someone outside the workspace', async () => {
+    const w = await createWorld();
+    const q = uniqueWord();
+    const root = await send(w.privateId, 'question');
+    const sent = await postReply(stand.apps[0]!, w.privateId, root.id, `checklist ${q} attached`);
+    expect(sent.status).toBe(201);
+    const { id } = (await sent.json()) as { id: string };
+    const query = { q, replies: 'true' };
+
+    const own = await searchRaw(w.slug, query, undefined, await signIn(w.insider));
+    const page = SearchMessagesResponseSchema.parse(await own.json());
+    expect(page.items.map((hit) => hit.id)).toEqual([id]);
+
+    const uninvited = await searchRaw(w.slug, query, undefined, await signIn(await member(w)));
+    expect(uninvited.status).toBe(200);
+    expect(await uninvited.json()).toEqual(NOTHING_FOUND);
+
+    const stranger = await member(await fixture());
+    const foreign = await searchRaw(w.slug, query, undefined, await signIn(stranger));
+    expect(foreign.status).toBe(404);
   });
 });

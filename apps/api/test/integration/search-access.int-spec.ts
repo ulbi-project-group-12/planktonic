@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { deleteMessage } from './support/http.js';
+import { deleteMessage, postReply } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from './support/search.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
@@ -219,4 +219,65 @@ describe('search access (UL-369)', () => {
       expect(await foreign.json()).toEqual(await missing.json());
     },
   );
+});
+
+// A thread reply is a hit of its own (UL-916): it is read exactly by whoever reads its channel, and
+// a support session finds nothing under a pull request message.
+describe('search access to thread replies (UL-916)', () => {
+  /** A reply by the seeded author, who is in every channel of these cases. */
+  async function reply(channelId: string, rootId: string, body: string): Promise<string> {
+    const response = await postReply(stand.apps[0]!, channelId, rootId, body);
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  }
+
+  async function found(
+    slug: string,
+    q: string,
+    viewer: string | undefined,
+    session?: string,
+  ): Promise<string[]> {
+    const response = await searchRaw(slug, { q, replies: 'true' }, viewer, session);
+    expect(response.status).toBe(200);
+    const page = (await response.json()) as { items: { id: string }[] };
+    return page.items.map((hit) => hit.id);
+  }
+
+  describe.each(MODES)('through $mode', ({ query }) => {
+    it('finds a reply of a private channel only while the reader is its member', async () => {
+      const f = await fixture();
+      const word = uniqueWord();
+      const insider = await member(f);
+      const channelId = await privateChannel(f, [insider]);
+      const root = await send(channelId, 'question');
+      const id = await reply(channelId, root.id, `release checklist ${word} attached`);
+      const q = query(word);
+
+      expect(await found(f.slug, q, insider)).toEqual([id]);
+      expect(await found(f.slug, q, await member(f))).toEqual([]);
+
+      await stand.prisma.channelMember.delete({
+        where: { channelId_userId: { channelId, userId: insider } },
+      });
+      expect(await found(f.slug, q, insider)).toEqual([]);
+    });
+
+    it('finds no reply under a pull request message for a support session', async () => {
+      const f = await fixture();
+      const word = uniqueWord();
+      const reader = await member(f);
+      const plain = await send(f.publicChannelId, 'question');
+      const pull = await send(f.publicChannelId, 'pull request');
+      await stand.prisma.message.update({ where: { id: pull.id }, data: { kind: 'GITHUB' } });
+      const shown = await reply(f.publicChannelId, plain.id, `release ${word} plain`);
+      const hidden = await reply(f.publicChannelId, pull.id, `release ${word} pull`);
+      const q = query(word);
+
+      // The control: the user themself finds both.
+      expect((await found(f.slug, q, reader)).sort()).toEqual([shown, hidden].sort());
+
+      const session = await impersonate(stand, reader);
+      expect(await found(f.slug, q, undefined, session)).toEqual([shown]);
+    });
+  });
 });

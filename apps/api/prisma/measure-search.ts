@@ -126,6 +126,7 @@ async function main(): Promise<void> {
       const search: MessageSearch = {
         readableChannelIds,
         text: q,
+        replies: true,
         withoutPullRequests: false,
         after: null,
         take: PAGE + 1,
@@ -197,6 +198,7 @@ async function main(): Promise<void> {
       const search: MessageSearch = {
         readableChannelIds,
         text: plan.q,
+        replies: true,
         withoutPullRequests: false,
         after: null,
         take: PAGE + 1,
