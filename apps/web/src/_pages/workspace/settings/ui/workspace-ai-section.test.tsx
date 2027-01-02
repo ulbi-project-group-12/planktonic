@@ -851,6 +851,23 @@ describe('WorkspaceAiSection (UL-538)', () => {
     });
   });
 
+  it('ai.disabled re-reads the workspace details once (UL-419)', async () => {
+    serve({ own: aiProviderMock() });
+    server.use(http.post(`${SETTINGS_URL}/test`, () => coded(503, 'ai.disabled')));
+    const { user, queryClient } = show();
+    await shown();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await user.click(check());
+    await waitFor(() => {
+      expect(result()).toHaveTextContent('switched off by the platform');
+    });
+
+    const workspace = JSON.stringify(getWorkspaceGetBySlugQueryKey(SLUG));
+    expect(
+      invalidate.mock.calls.filter(([filter]) => JSON.stringify(filter?.queryKey) === workspace),
+    ).toHaveLength(1);
+  });
+
   it('checks only saved settings', async () => {
     serve({ own: aiProviderMock() });
     const { user } = show();

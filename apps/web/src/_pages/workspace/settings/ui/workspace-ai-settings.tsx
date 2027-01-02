@@ -13,11 +13,13 @@ import {
   getWorkspaceGetBySlugQueryKey,
   hasApiStatus,
   isApiError,
+  rateLimitWaitMs,
   useApiErrorText,
   workspaceAiSettingsRemove,
   workspaceAiSettingsSave,
   workspaceAiSettingsTest,
 } from '@/shared/api';
+import { recheckAiOffered } from '@/entities/workspace';
 import { cn } from '@/shared/lib';
 import {
   Alert,
@@ -357,8 +359,8 @@ export function WorkspaceAiSettings({
   const failureText = (error: unknown) => {
     if (hasApiStatus(error, 409)) return t('result.nothingStored');
     if (hasApiStatus(error, 429)) {
-      const wait = (error as { body?: { retryAfterMs?: unknown } }).body?.retryAfterMs;
-      if (typeof wait === 'number') {
+      const wait = rateLimitWaitMs(error);
+      if (wait !== null) {
         return wait < 60_000
           ? t('result.retrySeconds', { count: Math.ceil(wait / 1000) })
           : t('result.retryMinutes', { count: Math.ceil(wait / 60_000) });
@@ -383,6 +385,7 @@ export function WorkspaceAiSettings({
       setOutcome({ version: own.version, error });
     } catch (error) {
       if (session !== getSessionStamp()) return;
+      recheckAiOffered(queryClient, workspaceSlug, error);
       // Also of a check that a save has outdated since.
       if (isRefusal(error)) {
         refused();

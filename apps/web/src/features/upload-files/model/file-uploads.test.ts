@@ -117,8 +117,6 @@ describe('uploadFile', () => {
 });
 
 describe('failureOf (UL-272)', () => {
-  const now = Date.parse('2026-12-10T10:00:00.000Z');
-
   it.each([
     ['too large, before any request', new FileTooLargeError(), 'too_large', false],
     ['a type not allowed, before any request', new FileTypeNotAllowedError(), 'type', false],
@@ -131,7 +129,7 @@ describe('failureOf (UL-272)', () => {
     ['the api: 403', new ApiError(403, { code: 'file.upload_forbidden' }), 'forbidden', false],
     ['the api: 409', new ApiError(409, { code: 'file.size_mismatch' }), 'failed', true],
   ])('reads %s', (_name, error, reason, retry) => {
-    const failure = failureOf(error, now);
+    const failure = failureOf(error);
     expect(failure.reason).toBe(reason);
     expect(canRetry(failure)).toBe(retry);
   });
@@ -147,11 +145,11 @@ describe('failureOf (UL-272)', () => {
     });
   });
 
-  it('reads the wait of RATE_LIMITED from retryAfterMs or retryAfterSeconds', () => {
-    expect(
-      failureOf(new ApiError(429, { code: 'request.too_many', retryAfterMs: 30_000 }), now),
-    ).toEqual({ reason: 'rate_limited', code: 'request.too_many', retryAt: now + 30_000 });
-    expect(failureOf(new ApiError(429, { retryAfterSeconds: 5 }), now).retryAt).toBe(now + 5000);
+  it('reads the wait of RATE_LIMITED from the body, else from Retry-After', () => {
+    const named = failureOf(new ApiError(429, { code: 'request.too_many', retryAfterMs: 30_000 }));
+    expect(named).toMatchObject({ reason: 'rate_limited', code: 'request.too_many' });
+    expect(named.wait?.ms).toBe(30_000);
+    expect(failureOf(new ApiError(429, {}, 5_000)).wait?.ms).toBe(5_000);
   });
 });
 

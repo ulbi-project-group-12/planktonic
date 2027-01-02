@@ -6,8 +6,8 @@ import {
   getSessionStamp,
   getStandupGetSummaryQueryKey,
   hasApiStatus,
-  isApiError,
   keepRefusedDataOut,
+  rateLimitWaitMs,
   type StandupSummary,
   useStandupGenerateSummary,
   useStandupGetSummary,
@@ -79,11 +79,7 @@ export function useStandupSummary(
           return false;
         }
         // A `429` may ask for longer.
-        const asked =
-          isApiError(error) && error.status === 429
-            ? (error.body as { retryAfterMs?: number } | undefined)?.retryAfterMs
-            : undefined;
-        return Math.max(STANDUP_SUMMARY_POLL_MS, asked ?? 0);
+        return Math.max(STANDUP_SUMMARY_POLL_MS, rateLimitWaitMs(error) ?? 0);
       },
     },
   });
@@ -99,7 +95,7 @@ export function dropStandupSummary(queryClient: QueryClient, queryKey: QueryKey)
  * meanwhile, and bring back text that is gone. Only its `PENDING` is taken, also when nothing is
  * read to put it on, and the summary is read again.
  */
-export function useGenerateStandupSummary() {
+export function useGenerateStandupSummary(onRefused?: (error: unknown, slug: string) => void) {
   const queryClient = useQueryClient();
   return useStandupGenerateSummary({
     mutation: {
@@ -126,6 +122,8 @@ export function useGenerateStandupSummary() {
       },
       onError: (error, { slug, key, localDate }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
+        // Here and not at the press: also after the page has gone.
+        onRefused?.(error, slug);
         const queryKey = standupSummaryKey(slug, key, localDate);
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
           void dropStandupSummary(queryClient, queryKey);
