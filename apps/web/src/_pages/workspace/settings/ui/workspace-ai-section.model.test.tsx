@@ -1,7 +1,8 @@
 import type { UpdateWorkspaceAiSettingsRequest, WorkspaceAiProvider } from '@app/contracts';
+import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWorkspaceAiSettingsGetQueryKey } from '@/shared/api';
 import { aiProviderMock, aiSettingsMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -9,7 +10,7 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceAiSection } from './workspace-ai-section';
 
 // Random orders of typing, saves, checks, disconnects, reads and another admin's changes, with
-// answers that are late, lost or failed (UL-538).
+// answers that are late, lost or failed, with the page left and opened again (UL-538).
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
@@ -33,7 +34,14 @@ function random(seed: number) {
   };
 }
 
+// The cache tells React at once, so that what the model reads there is what is on the screen.
+afterEach(() => {
+  notifyManager.setScheduler((notify) => setTimeout(notify, 0));
+});
 beforeEach(() => {
+  notifyManager.setScheduler((notify) => {
+    notify();
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -79,13 +87,18 @@ async function run(seed: number): Promise<string[]> {
       const roll = next();
       if (roll < 0.1) return HttpResponse.error();
       if (roll < 0.16) return coded(500, 'server.internal');
-      if ((own?.version ?? null) !== body.base) return coded(409, 'request.conflict');
+      // An edit begun on a clean form is based on what that form showed.
+      const isFresh = startedOn === undefined || body.base === startedOn;
+      if ((own?.version ?? null) !== body.base) {
+        if (!isFresh && !told.has(String(body.base))) wrong.push('stale base');
+        return coded(409, 'request.conflict');
+      }
       if (!own && !body.apiKey) {
         return coded(400, 'validation.failed', {
           issues: [{ path: 'apiKey', code: 'validation.required', message: 'x' }],
         });
       }
-      if (startedOn !== undefined && body.base !== startedOn && !told.has(String(body.base))) {
+      if (!isFresh && !told.has(String(body.base))) {
         wrong.push('silent replace');
       }
       const { apiKey, baseUrl, chatModel, enabled, dailyTokenBudget, rpmLimit } = body;
@@ -118,7 +131,16 @@ async function run(seed: number): Promise<string[]> {
     }),
   );
 
-  const { queryClient } = renderWithApi(<WorkspaceAiSection workspaceSlug="t" />);
+  const { queryClient, rerender } = renderWithApi(<WorkspaceAiSection workspaceSlug="t" />);
+  /** The newest version the cache has held: nothing older is put back. */
+  let newest = 0;
+  queryClient.getQueryCache().subscribe(({ query }) => {
+    const data = query.state.data as { own?: WorkspaceAiProvider | null } | undefined;
+    if (!data?.own) return;
+    const held = Number(data.own.version.slice(-12));
+    if (held < newest) wrong.push('older settings put back');
+    newest = Math.max(newest, held);
+  });
   const model = () => screen.queryByLabelText<HTMLInputElement>('Chat model');
   for (let i = 0; i < 40 && !model(); i++) {
     await act(() => sleep(10));
@@ -137,12 +159,16 @@ async function run(seed: number): Promise<string[]> {
 
   let typed: string | null = null;
   let isTold = false;
-  const listen = () => {
-    const isShown = screen.queryByText(/changed meanwhile/) !== null;
+  // Noted as the notice appears: a later read must not count as told.
+  const listener = new MutationObserver(() => {
+    const isShown = document.body.textContent.includes('changed meanwhile');
     if (isShown && !isTold) told.add(String(cached()));
     isTold = isShown;
-  };
-  const begin = () => {
+  });
+  listener.observe(document.body, { subtree: true, childList: true, characterData: true });
+  const begin = async () => {
+    // Draws what has arrived.
+    await act(async () => {});
     if (typed === null && !isDirty() && !isBusy()) startedOn = cached();
   };
 
@@ -153,15 +179,14 @@ async function run(seed: number): Promise<string[]> {
       await act(() => sleep(10));
       continue;
     }
-    listen();
     if (roll < 0.22 && !field.readOnly) {
-      begin();
+      await begin();
       typed = `m${String(++counter)}`;
       fireEvent.change(field, { target: { value: typed } });
     } else if (roll < 0.36) {
       const key = screen.getByLabelText<HTMLInputElement>('Access key');
       if (!key.readOnly) {
-        begin();
+        await begin();
         if (key.value === '') {
           addresses.clear();
           addresses.add(addressField().value);
@@ -169,7 +194,7 @@ async function run(seed: number): Promise<string[]> {
         fireEvent.change(key, { target: { value: `test-key-${String(++counter)}` } });
       }
     } else if (roll < 0.42 && !addressField().readOnly) {
-      begin();
+      await begin();
       const typedAddress = `https://a${String(++counter)}.example.com/v1`;
       addresses.add(typedAddress);
       fireEvent.change(addressField(), { target: { value: typedAddress } });
@@ -185,7 +210,14 @@ async function run(seed: number): Promise<string[]> {
         const confirm = within(dialog).queryByRole('button', { name: 'Disconnect' });
         if (confirm) fireEvent.click(confirm);
       }
-    } else if (roll < 0.9) {
+    } else if (roll < 0.85) {
+      // Left and opened again: what was typed goes with the form.
+      rerender(<WorkspaceAiSection key={step} workspaceSlug="t" />);
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      typed = null;
+      startedOn = undefined;
+      addresses.clear();
+    } else if (roll < 0.93) {
       own = aiProviderMock({
         version: version(++versions),
         chatModel: `c${String(versions)}`,
@@ -195,7 +227,6 @@ async function run(seed: number): Promise<string[]> {
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     }
     await act(() => sleep(Math.floor(next() * 16)));
-    listen();
     const now = model();
     if (now && field.isConnected) {
       if (typed !== null && now.value !== typed && isDirty()) {
@@ -224,6 +255,7 @@ async function run(seed: number): Promise<string[]> {
   if ((kept + document.body.innerHTML + window.location.href).includes('test-key-')) {
     wrong.push('key in the cache or the markup');
   }
+  listener.disconnect();
   cleanup();
   queryClient.clear();
   return wrong.map((what) => `${String(seed)}: ${what}`);

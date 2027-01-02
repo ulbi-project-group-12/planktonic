@@ -107,6 +107,14 @@ export function WorkspaceAiSettings({
   const disconnectRef = useRef<HTMLButtonElement>(null);
   /** The disconnect window leaves its focus to the heading, as the button has nothing to do. */
   const toHeadingRef = useRef(false);
+  /** A form that has gone writes nothing: the one opened after it may hold newer settings. */
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const stored = storedValues(own);
   const values: AiSettingsValues = { ...stored, ...draft?.edits };
@@ -134,6 +142,12 @@ export function WorkspaceAiSettings({
     if (activeElement === document.body || activeElement === saveRef.current) button.focus();
   });
 
+  /**
+   * An edit that still changes something. One whose values are stored by now (a save whose answer
+   * was lost) is over, and the next one begins on the version stored now.
+   */
+  const isEdited = (before: AiSettingsDraft | null): before is AiSettingsDraft =>
+    before !== null && (hasKey || Object.keys(changedEdits(before.edits, stored)).length > 0);
   const forget = (field: AiSettingsField) => {
     setProblems((before) => ({ ...before, [field]: undefined }));
     setNotice(null);
@@ -145,9 +159,10 @@ export function WorkspaceAiSettings({
     if (field !== 'enabled') forget(field);
     if (field === 'baseUrl') keyAddressRef.current = value as string;
     setDraft((before) => {
-      const edits = changedEdits({ ...before?.edits, [field]: value }, stored);
+      const live = isEdited(before) ? before : null;
+      const edits = changedEdits({ ...live?.edits, [field]: value }, stored);
       if (Object.keys(edits).length === 0 && !hasKey) return null;
-      return { base: before ? before.base : (own?.version ?? null), edits };
+      return { base: live ? live.base : (own?.version ?? null), edits };
     });
   };
   const typeKey = (typed: string) => {
@@ -155,7 +170,9 @@ export function WorkspaceAiSettings({
     if (!hasKey) keyAddressRef.current = values.baseUrl;
     setHasKey(typed !== '');
     setDraft((before) => {
-      if (typed !== '') return before ?? { base: own?.version ?? null, edits: {} };
+      if (typed !== '') {
+        return isEdited(before) ? before : { base: own?.version ?? null, edits: {} };
+      }
       return before && Object.keys(before.edits).length > 0 ? before : null;
     });
   };
@@ -184,13 +201,19 @@ export function WorkspaceAiSettings({
       queryKey: getWorkspaceGetBySlugQueryKey(workspaceSlug),
     });
   };
+  /** Whether the form has gone meanwhile: the one there now reads what the server holds. */
+  const isGone = () => {
+    if (isMountedRef.current) return false;
+    void reread();
+    return true;
+  };
   /** Puts the answer of a change into the cache, unless the next account is there by now. */
   const write = async (
     next: WorkspaceAiSettingsResponse,
     session: ReturnType<typeof getSessionStamp>,
   ) => {
     await queryClient.cancelQueries({ queryKey, exact: true });
-    if (session !== getSessionStamp()) return false;
+    if (session !== getSessionStamp() || isGone()) return false;
     // Only while the section is there: nothing is put back once it has gone.
     queryClient.setQueryData<WorkspaceAiSettingsResponse>(queryKey, (before) => before && next);
     return true;
@@ -267,12 +290,12 @@ export function WorkspaceAiSettings({
     try {
       // Not a mutation: its variables, the key among them, would stay in the cache.
       const saved = await workspaceAiSettingsSave(workspaceSlug, request.body);
-      if (session !== getSessionStamp() || !(await write(saved, session))) return;
+      if (session !== getSessionStamp() || isGone() || !(await write(saved, session))) return;
       clearForm();
       toast({ palette: 'success', title: t('saved') });
       focusBackRef.current = 'check';
     } catch (error) {
-      if (session !== getSessionStamp()) return;
+      if (session !== getSessionStamp() || isGone()) return;
       focusBackRef.current = 'save';
       if (isRefusal(error)) {
         refused();
@@ -354,12 +377,12 @@ export function WorkspaceAiSettings({
     forgetCheck();
     try {
       await workspaceAiSettingsRemove(workspaceSlug);
-      if (session !== getSessionStamp() || !(await write({ available, own: null }, session)))
-        return;
+      if (session !== getSessionStamp() || isGone()) return;
+      if (!(await write({ available, own: null }, session))) return;
       clearForm();
       toast({ palette: 'success', title: t('disconnected') });
     } catch (error) {
-      if (session !== getSessionStamp()) return;
+      if (session !== getSessionStamp() || isGone()) return;
       toHeadingRef.current = false;
       if (isRefusal(error)) refused();
       else if (!isApiError(error)) {

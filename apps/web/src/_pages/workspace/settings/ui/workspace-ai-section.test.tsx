@@ -376,6 +376,95 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(queryClient.getQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG))).toBeUndefined();
   });
 
+  it.each(['save', 'disconnect'] as const)(
+    'writes nothing from a form that has gone, and reads again after its late %s',
+    async (change) => {
+      const state = serve({ own: aiProviderMock() });
+      const held = holdAnswer(() =>
+        change === 'save'
+          ? HttpResponse.json(aiSettingsMock(aiProviderMock({ chatModel: 'late' })))
+          : new HttpResponse(null, { status: 204 }),
+      );
+      server.use(http[change === 'save' ? 'put' : 'delete'](SETTINGS_URL, held.handler));
+      const { user, queryClient, rerender } = show();
+      await shown();
+      if (change === 'save') {
+        await user.click(enable());
+        await user.click(save());
+      } else {
+        await user.click(disconnect());
+        await user.click(
+          within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+        );
+      }
+      await held.asked;
+      // The page is left and opened again, where newer settings are read.
+      state.own = aiProviderMock({ version: VERSION(3), chatModel: 'newer' });
+      rerender(<WorkspaceAiSection key="again" workspaceSlug={SLUG} />);
+      await reread(queryClient);
+      await waitFor(() => {
+        expect(model()).toHaveValue('newer');
+      });
+      const reads = state.reads;
+      held.answer();
+      await waitFor(() => {
+        expect(state.reads).toBeGreaterThan(reads);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(model()).toHaveValue('newer');
+      expect(queryClient.getQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG))).toMatchObject({
+        own: { chatModel: 'newer' },
+      });
+    },
+  );
+
+  it.each([
+    ['a model edit', false, false],
+    ['a typed key', true, false],
+    ['a model edit after a failed first read', false, true],
+    ['a typed key after a failed first read', true, true],
+  ] as const)(
+    'bases %s on the version stored by a save whose answer was lost',
+    async (_, isKey, isUnread) => {
+      const state = serve({ own: aiProviderMock() });
+      let isLost = false;
+      server.use(
+        http.put(
+          SETTINGS_URL,
+          async ({ request }) => {
+            const body = (await request.json()) as UpdateWorkspaceAiSettingsRequest;
+            state.saves.push(body);
+            state.own = aiProviderMock({ chatModel: body.chatModel, version: NEXT_VERSION });
+            isLost = true;
+            return HttpResponse.error();
+          },
+          { once: true },
+        ),
+      );
+      const { user, queryClient } = show();
+      await shown();
+      if (isUnread) {
+        server.use(http.get(SETTINGS_URL, () => coded(500, 'server.internal'), { once: true }));
+      }
+      await user.clear(model());
+      await user.type(model(), 'mine');
+      await user.click(save());
+      await screen.findByText(/No answer from the server/);
+      expect(isLost).toBe(true);
+      await reread(queryClient);
+      await waitFor(() => {
+        expect(save()).toBeDisabled();
+      });
+      if (isKey) await user.type(keyField(), TYPED_KEY);
+      else await user.type(model(), '-more');
+      await user.click(save());
+      await waitFor(() => {
+        expect(state.saves).toHaveLength(2);
+      });
+      expect(state.saves[1]).toMatchObject({ base: NEXT_VERSION });
+    },
+  );
+
   it('says a lost save may have gone through, keeps the key typed and reads again', async () => {
     const state = serve({ own: aiProviderMock() });
     server.use(http.put(SETTINGS_URL, () => HttpResponse.error()));
@@ -816,6 +905,13 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(keyField()).toHaveValue('');
     expect(save()).toBeDisabled();
     expect(state.saves).toHaveLength(0);
+    // Typed again under the new address, it belongs to the settings read now.
+    await user.type(keyField(), TYPED_KEY);
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(1);
+    });
+    expect(state.saves[0]).toMatchObject({ base: NEXT_VERSION, apiKey: TYPED_KEY });
   });
 
   it('sends a key to an address the person changed themselves after typing it', async () => {
@@ -867,6 +963,25 @@ describe('WorkspaceAiSection (UL-538)', () => {
     held.answer();
   });
 
+  it('is not held at saving by the read that follows a conflict', async () => {
+    const state = serve({ own: aiProviderMock() });
+    held409(state);
+    const { user } = show();
+    await shown();
+    await user.click(enable());
+    state.own = aiProviderMock({ version: NEXT_VERSION });
+    const held = holdAnswer(() => HttpResponse.json(aiSettingsMock(state.own)));
+    server.use(http.get(SETTINGS_URL, held.handler));
+    await user.click(save());
+    await held.asked;
+    await waitFor(() => {
+      expect(save()).not.toHaveAttribute('aria-busy');
+    });
+    expect(screen.getByText(/Reading the settings/)).toBeVisible();
+    held.answer();
+    expect(await screen.findByText(/They were read again/)).toBeVisible();
+  });
+
   it('keeps the label, and so the width, of Save while it saves', async () => {
     serve({ own: aiProviderMock() });
     const held = holdAnswer(() => coded(500, 'server.internal'));
@@ -881,10 +996,11 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(within(save()).getByText('Save')).toHaveClass('opacity-0');
     // A browser takes the focus from a disabled button.
     act(() => {
-      enable().focus();
-      enable().blur();
-      save().blur();
+      const heading = screen.getByRole('heading', { name: 'AI model' });
+      heading.focus();
+      heading.blur();
     });
+    expect(document.body).toHaveFocus();
     held.answer();
     await waitFor(() => {
       expect(save()).toHaveFocus();
