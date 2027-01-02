@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
+import { RegistrationConsentSchema } from '../legal.js';
 import { NativeTokenPairSchema, TokenPairSchema } from './refresh.js';
 
 /**
@@ -187,7 +188,7 @@ export const GITHUB_PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 /** The flow's `state`: 32 random bytes as unpadded base64url, like the ticket. */
 export const GITHUB_OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-/** `POST /api/auth/github/native/start`. */
+/** `POST /api/auth/github/native/link/start`. */
 export const GithubNativeStartRequestSchema = z.strictObject({
   codeChallenge: z.string().regex(GITHUB_PKCE_CHALLENGE_PATTERN).meta({
     description: 'base64url(sha256(code_verifier)) without padding: the PKCE S256 challenge.',
@@ -198,6 +199,13 @@ export const GithubNativeStartRequestSchema = z.strictObject({
 });
 
 export type GithubNativeStartRequest = z.infer<typeof GithubNativeStartRequestSchema>;
+
+/** `POST /api/auth/github/native/start`: unlike a link, a sign-in can create an account. */
+export const GithubNativeSignInStartRequestSchema = GithubNativeStartRequestSchema.extend({
+  consent: RegistrationConsentSchema.optional(),
+});
+
+export type GithubNativeSignInStartRequest = z.infer<typeof GithubNativeSignInStartRequestSchema>;
 
 export const GithubNativeStartResponseSchema = z.object({
   authorizeUrl: z.url().meta({

@@ -15,6 +15,7 @@ import { GOOGLE_PROVIDER, GoogleAccountRepository } from './google.repository.js
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
 import type { SessionClient } from '../session/session-client.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
+import type { AcceptedVersions } from '../registration-consent.repository.js';
 import { GoogleIdTokenVerifier } from './google-id-token.verifier.js';
 
 export { GOOGLE_PROVIDER, GoogleAccountRepository } from './google.repository.js';
@@ -94,6 +95,7 @@ export class GoogleSignInService {
     locale: Locale,
     ip: string,
     client: SessionClient,
+    consent?: AcceptedVersions,
   ): Promise<IssuedSession> {
     this.requireConfigured();
     this.sessionIssuer.secrets();
@@ -122,6 +124,7 @@ export class GoogleSignInService {
           ),
       },
       locale,
+      consent,
     );
     if (!resolution.ok) throw apiError(403, REFUSAL_CODES[resolution.reason]);
 

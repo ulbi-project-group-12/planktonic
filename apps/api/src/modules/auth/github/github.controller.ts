@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import {
   type GithubCompleteRequest,
   GithubCompleteRequestSchema,
@@ -31,6 +31,8 @@ import {
   GithubNativeBadRequestResponseSchema,
   GithubNativeLinkRefusedResponseSchema,
   GithubNativeRefusedResponseSchema,
+  type GithubNativeSignInStartRequest,
+  GithubNativeSignInStartRequestSchema,
   type GithubNativeStartRequest,
   GithubNativeStartRequestSchema,
   type GithubNativeStartResponse,
@@ -40,6 +42,8 @@ import {
   type LinkedAccount,
   LinkedAccountSchema,
   LoginTwoFactorRequiredResponseSchema,
+  type RegistrationConsent,
+  RegistrationConsentSchema,
 } from '@app/contracts';
 import { z } from 'zod';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
@@ -66,6 +70,7 @@ interface HeaderRequest {
     cookie?: string;
     host?: string;
     'x-forwarded-host'?: string;
+    'sec-fetch-site'?: string;
   };
 }
 
@@ -77,6 +82,26 @@ interface FlowResponse {
 /** Express may turn repeated query parameters into arrays/objects; OAuth treats them as absent. */
 function singleQueryValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The consent of a sign-in start (UL-759). The start is a plain navigation, so the versions come as
+ * query parameters, and any site could link here with them. They count only when the browser says
+ * the navigation came from our own pages: a consent nobody gave must not be stored. Without that
+ * proof the sign-in goes on without a consent. `invalid`: our page sent a version the api does not
+ * know, or only one of the two.
+ */
+function navigationConsent(
+  request: HeaderRequest,
+  privacyPolicyVersion: unknown,
+  termsVersion: unknown,
+): RegistrationConsent | 'invalid' | undefined {
+  if (privacyPolicyVersion === undefined && termsVersion === undefined) return undefined;
+  const site = request.headers['sec-fetch-site'];
+  // `same-site`: this start was first moved here from another of our hosts.
+  if (site !== 'same-origin' && site !== 'same-site') return undefined;
+  const consent = RegistrationConsentSchema.safeParse({ privacyPolicyVersion, termsVersion });
+  return consent.success ? consent.data : 'invalid';
 }
 
 /**
@@ -147,11 +172,26 @@ export class GithubController {
       'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.',
     operationId: 'Auth_startGithub',
   })
+  @ApiQuery({
+    name: 'privacyPolicyVersion',
+    required: false,
+    type: String,
+    description:
+      'The version of the privacy policy the person accepted on the registration page; goes with `termsVersion`.',
+  })
+  @ApiQuery({
+    name: 'termsVersion',
+    required: false,
+    type: String,
+    description: 'The version of the terms of use the person accepted on the registration page.',
+  })
   async start(
     @Query('next') next: string | undefined,
     @Ip() ip: string,
     @Req() request: HeaderRequest,
     @Res() response: FlowResponse,
+    @Query('privacyPolicyVersion') privacyPolicyVersion?: string,
+    @Query('termsVersion') termsVersion?: string,
   ): Promise<void> {
     // The flow binds the browser with a host-only cookie and ends on the canonical app host
     // (the redirect_uri registered at GitHub), so it must also *start* there: a deployment that
@@ -160,17 +200,31 @@ export class GithubController {
     // spent, no cookie is set — and only that second, same-host pass begins the real flow.
     const nextValue = singleQueryValue(next);
     if (!this.isCanonicalHost(request, ip)) {
-      const query = nextValue ? `?next=${encodeURIComponent(nextValue)}` : '';
-      response.redirect(302, `${this.appUrl()}/api/auth/github${query}`);
+      const query = new URLSearchParams();
+      for (const [name, value] of Object.entries({
+        next: nextValue,
+        privacyPolicyVersion: singleQueryValue(privacyPolicyVersion),
+        termsVersion: singleQueryValue(termsVersion),
+      })) {
+        if (value) query.set(name, value);
+      }
+      const search = query.size > 0 ? `?${query.toString()}` : '';
+      response.redirect(302, `${this.appUrl()}/api/auth/github${search}`);
       return;
     }
     // A plain navigation from the sign-in page: the interface language is in the switcher's
     // cookie, not in Accept-Language. A new account keeps the language the person chose.
     const locale = navigationLocale(request.headers.cookie, request.headers['accept-language']);
     const safeNext = safeNextPath(nextValue);
+    const consent = navigationConsent(request, privacyPolicyVersion, termsVersion);
+    if (consent === 'invalid') {
+      // Nothing is stored for a version the api does not know; the page asks to start again.
+      response.redirect(302, this.doneRedirect('auth.github_state_invalid', safeNext));
+      return;
+    }
     let flow;
     try {
-      flow = await this.service.startLogin(safeNext, locale, ip);
+      flow = await this.service.startLogin(safeNext, locale, ip, consent);
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         response.redirect(302, this.doneRedirect('auth.too_many_github_requests', safeNext));
@@ -284,7 +338,7 @@ export class GithubController {
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
   startNative(
-    @Body({ schema: GithubNativeStartRequestSchema }) body: GithubNativeStartRequest,
+    @Body({ schema: GithubNativeSignInStartRequestSchema }) body: GithubNativeSignInStartRequest,
     @Ip() ip: string,
     @Req() request: HeaderRequest,
     @Res({ passthrough: true }) response: FlowResponse,
@@ -294,6 +348,7 @@ export class GithubController {
         body.codeChallenge,
         requestLocale(request.headers['accept-language']),
         ip,
+        body.consent,
       );
       if (!flow) throw apiError(503, 'auth.github_unavailable');
       return flow;

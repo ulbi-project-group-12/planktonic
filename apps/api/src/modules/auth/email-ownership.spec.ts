@@ -14,12 +14,14 @@ function tx(verifiedRows: number) {
   const backupCodeDelete = vi.fn().mockResolvedValue({ count: 10 });
   const challengeDelete = vi.fn().mockResolvedValue({ count: 1 });
   const passkeyDelete = vi.fn().mockResolvedValue({ count: 1 });
+  const consentDelete = vi.fn().mockResolvedValue({ count: 2 });
   const client = {
     user: { updateMany: userUpdate },
     session: { updateMany: sessionUpdate },
     twoFactorBackupCode: { deleteMany: backupCodeDelete },
     twoFactorLoginChallenge: { deleteMany: challengeDelete },
     passkey: { deleteMany: passkeyDelete },
+    userConsent: { deleteMany: consentDelete },
   };
   return {
     client: client as never,
@@ -28,12 +30,13 @@ function tx(verifiedRows: number) {
     backupCodeDelete,
     challengeDelete,
     passkeyDelete,
+    consentDelete,
   };
 }
 
 describe('confirmRegisteredEmail (UL-468)', () => {
-  it('verifies the address and touches neither the password nor the sessions', async () => {
-    const { client, userUpdate, sessionUpdate } = tx(1);
+  it('verifies the address and touches neither the password, the sessions nor the consent', async () => {
+    const { client, userUpdate, sessionUpdate, consentDelete } = tx(1);
 
     await expect(confirmRegisteredEmail(client, userId, now)).resolves.toBe(true);
     expect(userUpdate).toHaveBeenCalledExactlyOnceWith({
@@ -41,6 +44,7 @@ describe('confirmRegisteredEmail (UL-468)', () => {
       data: { emailVerifiedAt: now },
     });
     expect(sessionUpdate).not.toHaveBeenCalled();
+    expect(consentDelete).not.toHaveBeenCalled();
   });
 
   it('reports false for an address that was already verified', async () => {
@@ -50,9 +54,10 @@ describe('confirmRegisteredEmail (UL-468)', () => {
 });
 
 describe('claimEmailOwnership', () => {
-  it('drops the password, two-factor state, passkeys and every session at the first proof', async () => {
-    const { client, userUpdate, sessionUpdate, backupCodeDelete, challengeDelete, passkeyDelete } =
-      tx(1);
+  it('drops the password, two-factor state, passkeys, consent and every session at the first proof', async () => {
+    const mocks = tx(1);
+    const { client, userUpdate, sessionUpdate, backupCodeDelete, challengeDelete } = mocks;
+    const { passkeyDelete, consentDelete } = mocks;
 
     await expect(claimEmailOwnership(client, userId, now)).resolves.toBe(true);
     expect(userUpdate).toHaveBeenCalledExactlyOnceWith({
@@ -70,6 +75,7 @@ describe('claimEmailOwnership', () => {
     expect(backupCodeDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
     expect(challengeDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
     expect(passkeyDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
+    expect(consentDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
     expect(sessionUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { userId, revokedAt: null },
       data: { revokedAt: now },
@@ -77,11 +83,12 @@ describe('claimEmailOwnership', () => {
   });
 
   it('sweeps nothing for an address that was already verified', async () => {
-    const { client, sessionUpdate, backupCodeDelete, passkeyDelete } = tx(0);
+    const { client, sessionUpdate, backupCodeDelete, passkeyDelete, consentDelete } = tx(0);
 
     await expect(claimEmailOwnership(client, userId, now)).resolves.toBe(false);
     expect(sessionUpdate).not.toHaveBeenCalled();
     expect(backupCodeDelete).not.toHaveBeenCalled();
     expect(passkeyDelete).not.toHaveBeenCalled();
+    expect(consentDelete).not.toHaveBeenCalled();
   });
 });

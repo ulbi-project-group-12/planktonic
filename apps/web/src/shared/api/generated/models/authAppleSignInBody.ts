@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthAppleSignInBodyConsent } from './authAppleSignInBodyConsent';
 import type { AuthAppleSignInBodyName } from './authAppleSignInBodyName';
 
 export type AuthAppleSignInBody = {
@@ -20,4 +21,6 @@ export type AuthAppleSignInBody = {
   authorizationCode: string;
   /** The name Apple shared on the first authorization (it never sends it again); names a new account only. */
   name?: AuthAppleSignInBodyName;
+  /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
+  consent?: AuthAppleSignInBodyConsent;
 };

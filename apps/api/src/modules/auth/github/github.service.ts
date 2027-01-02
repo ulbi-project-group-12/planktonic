@@ -18,6 +18,7 @@ import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { SessionClient } from '../session/session-client.js';
+import type { AcceptedVersions } from '../registration-consent.repository.js';
 import {
   GithubClient,
   type GithubEmailRow,
@@ -205,14 +206,19 @@ export class GithubOAuthService {
   }
 
   /** `GET /api/auth/github`: the start of a sign-in flow, or null when OAuth is not configured. */
-  async startLogin(next: string | null, locale: Locale, ip: string): Promise<FlowStart | null> {
+  async startLogin(
+    next: string | null,
+    locale: Locale,
+    ip: string,
+    consent?: AcceptedVersions,
+  ): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
     await this.consumeLimit(
       ip,
       'github:start:ip',
       this.settings.get('rate_limits.github_oauth').startPerIp,
     );
-    return this.prepareFlow('login', next, null, locale);
+    return this.prepareFlow('login', next, null, locale, consent);
   }
 
   /** `POST /api/auth/github/link`: a signed-in user starts linking; null when not configured. */
@@ -319,7 +325,7 @@ export class GithubOAuthService {
     if (record.mode === 'login') {
       let resolution: LoginResolution;
       try {
-        resolution = await this.resolveLogin(token, ghUser, record.locale);
+        resolution = await this.resolveLogin(token, ghUser, record.locale, record.consent);
       } catch (error) {
         if (error instanceof GithubUpstreamError) {
           return failure(donePath, 'auth.github_upstream', true);
@@ -371,6 +377,7 @@ export class GithubOAuthService {
     codeChallenge: string,
     locale: Locale,
     ip: string,
+    consent?: AcceptedVersions,
   ): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> {
     const redirectUri = this.client.nativeRedirectUri();
     if (!this.client.isNativeConfigured() || !redirectUri) return null;
@@ -381,7 +388,7 @@ export class GithubOAuthService {
     );
     const state = generateState();
     await this.connection.run((store) =>
-      store.saveNativeState(state, { challenge: codeChallenge, locale }, STATE_TTL_MS),
+      store.saveNativeState(state, { challenge: codeChallenge, locale, consent }, STATE_TTL_MS),
     );
     return {
       authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native'),
@@ -457,7 +464,7 @@ export class GithubOAuthService {
     try {
       const token = await this.client.exchangeCode(input.code, input.codeVerifier, 'native');
       const ghUser = await this.client.fetchUser(token);
-      resolution = await this.resolveLogin(token, ghUser, record.locale);
+      resolution = await this.resolveLogin(token, ghUser, record.locale, record.consent);
     } catch (error) {
       if (error instanceof GithubUpstreamError) throw apiError(502, 'auth.github_upstream');
       throw error;
@@ -690,12 +697,17 @@ export class GithubOAuthService {
     next: string | null,
     userId: string | null,
     locale: Locale,
+    consent?: AcceptedVersions,
   ): Promise<FlowStart> {
     const state = generateState();
     const nonce = generateNonce();
     const verifier = generateCodeVerifier();
     await this.connection.run((store) =>
-      store.saveState(state, { verifier, nonce, next, mode, userId, locale }, STATE_TTL_MS),
+      store.saveState(
+        state,
+        { verifier, nonce, next, mode, userId, locale, consent },
+        STATE_TTL_MS,
+      ),
     );
     return {
       authorizeUrl: this.client.authorizeUrl(state, s256Challenge(verifier)),
@@ -713,6 +725,7 @@ export class GithubOAuthService {
     token: string,
     ghUser: GithubUser,
     locale: Locale,
+    consent: AcceptedVersions | undefined,
   ): Promise<LoginResolution> {
     const resolution = await resolveExternalLogin(
       this.repository,
@@ -743,6 +756,7 @@ export class GithubOAuthService {
         },
       },
       locale,
+      consent,
     );
     return resolution.ok
       ? resolution

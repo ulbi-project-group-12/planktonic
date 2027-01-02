@@ -116,6 +116,7 @@ export class GoogleController {
         requestLocale(request.headers['accept-language']),
         ip,
         client,
+        body.consent,
       );
       return { accessToken, ...deliverRefreshToken(response, client, refreshToken) };
     });

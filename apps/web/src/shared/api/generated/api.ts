@@ -322,6 +322,7 @@ import type {
   AuthStartGithubNativeLink429,
   AuthStartGithubNativeLink503,
   AuthStartGithubNativeLinkBody,
+  AuthStartGithubParams,
   AuthStopImpersonation200,
   AuthStopImpersonation401,
   AuthStopImpersonation404,
@@ -4681,38 +4682,56 @@ export const useAuthPasskeyLogin = <
   return useMutation(getAuthPasskeyLoginMutationOptions(options), queryClient);
 };
 
-export const getAuthStartGithubUrl = () => {
-  return `/api/auth/github`;
+export const getAuthStartGithubUrl = (params?: AuthStartGithubParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/auth/github?${stringifiedParams}`
+    : `/api/auth/github`;
 };
 
 /**
  * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
  * @summary Start sign-in with GitHub
  */
-export const authStartGithub = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
-  return apiFetch<void>(getAuthStartGithubUrl(), {
+export const authStartGithub = async (
+  params?: AuthStartGithubParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getAuthStartGithubUrl(params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getAuthStartGithubQueryKey = () => {
-  return [`/api/auth/github`] as const;
+export const getAuthStartGithubQueryKey = (params?: AuthStartGithubParams) => {
+  return [`/api/auth/github`, ...(params ? [params] : [])] as const;
 };
 
 export const getAuthStartGithubQueryOptions = <
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
-  request?: SecondParameter<typeof apiFetch>;
-}) => {
+>(
+  params?: AuthStartGithubParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getAuthStartGithubQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getAuthStartGithubQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof authStartGithub>>> = ({ signal }) =>
-    authStartGithub({ signal, ...requestOptions });
+    authStartGithub(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof authStartGithub>>,
@@ -4732,6 +4751,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params: undefined | AuthStartGithubParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
       Pick<
@@ -4754,6 +4774,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
       Pick<
@@ -4776,6 +4797,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4790,13 +4812,14 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getAuthStartGithubQueryOptions(options);
+  const queryOptions = getAuthStartGithubQueryOptions(params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

@@ -1,0 +1,37 @@
+// What a person accepted before their account was created (UL-759): one row per legal text, with
+// the version that was really shown to them (packages/contracts/src/legal.ts) and the server's
+// time. Rows are only added, in the transaction that creates the account, and never changed; a
+// missing row means "nobody asked" (an installed app that does not send the consent yet, or an
+// account older than this table) and is never filled in. They go with the account, or when the
+// owner of the address takes over an account somebody else registered (email-ownership.ts).
+// No address and no browser of the person is kept (the lead's decision).
+
+enum ConsentKind {
+  PRIVACY_POLICY
+  TERMS
+
+  @@map("consent_kind")
+}
+
+enum ConsentSource {
+  REGISTER_EMAIL
+  REGISTER_EXTERNAL
+
+  @@map("consent_source")
+}
+
+model UserConsent {
+  id         String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId     String        @map("user_id") @db.Uuid
+  kind       ConsentKind
+  version    String
+  acceptedAt DateTime      @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  source     ConsentSource
+  /// The language the person registered in ('en' | 'ru'): which translation they were shown.
+  locale     String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, acceptedAt(sort: Desc)])
+  @@map("user_consents")
+}

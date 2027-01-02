@@ -28,14 +28,14 @@ export class RegisterService {
    * account's saved language.
    */
   async register(
-    { name, email, password }: RegisterRequest,
+    { name, email, password, consent }: RegisterRequest,
     locale: Locale = DEFAULT_LOCALE,
     context: { ip: string; acceptLanguage?: string } = { ip: '' },
   ): Promise<RegisterResponse> {
     await this.passwordPolicy.validate(password);
 
     const passwordHash = await hash(password, { type: argon2id });
-    const user = await this.repository.create(name, email, passwordHash, locale);
+    const user = await this.repository.create(name, email, passwordHash, locale, consent);
     if (user === null) {
       const response: RegisterConflictResponse = {
         statusCode: 409,
