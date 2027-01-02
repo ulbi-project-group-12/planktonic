@@ -21,6 +21,7 @@
   "result": {
     "directMessage": "Direct message",
     "edited": "(edited)",
+    "threadReply": "Reply in a thread",
     "open": "Open in channel"
   },
   "filters": {

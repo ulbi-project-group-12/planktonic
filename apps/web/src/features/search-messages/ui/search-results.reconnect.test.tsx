@@ -46,6 +46,7 @@ reconnectTests({
       {
         id: message.id,
         seq: '1',
+        threadRootId: null,
         channel,
         author: ann,
         createdAt: AT,

@@ -21,6 +21,7 @@
   "result": {
     "directMessage": "Личные сообщения",
     "edited": "(изменено)",
+    "threadReply": "Ответ в ветке",
     "open": "Открыть в канале"
   },
   "filters": {
