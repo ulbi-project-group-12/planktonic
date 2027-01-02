@@ -10,6 +10,7 @@ export {
 } from './verification-continuation';
 export { isPrototypesEnabled } from './prototypes';
 export { isAiPanelEnabled } from './ai-panel';
+export { getRegistrationMode } from './registration-mode';
 export { getSignInProviders, type SignInProviders } from './sign-in-providers';
 export {
   captureInviteToken,

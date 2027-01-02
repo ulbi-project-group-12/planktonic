@@ -14,7 +14,8 @@ import { PRODUCT_SLUG } from '@app/config/product';
 /** The local-storage key; exported for tests, which must not spell the name. */
 export const PENDING_INVITE_KEY = `__${PRODUCT_SLUG}_pending_invite`;
 
-// An invitation lives 24 hours on the api (INVITE_TTL_MS); a token kept longer is dead anyway.
+// An admin can let invitations live up to 30 days; this browser, which may be a shared one, keeps
+// the right to join for a day. After that the person opens the link again.
 const MAX_AGE_MS = 24 * 60 * 60 * 1_000;
 // Tokens are base64url today; anything else in a fragment is not an invitation.
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
