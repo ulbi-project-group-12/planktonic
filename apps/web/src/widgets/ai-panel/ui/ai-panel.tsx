@@ -15,6 +15,7 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
   // Only the button follows it: an open panel stays, with what is on it.
   const isOffered = useAiOffered(workspaceSlug);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const slotRef = useRef<HTMLSpanElement>(null);
   const wasOpenRef = useRef(false);
 
   // "Catch me up" on a channel page opens the panel, and `AskAi` takes it from there.
@@ -36,7 +37,13 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
       openedFrom?.focus({ preventScroll: true });
       // It may be gone, or hidden by the layout.
       if (!openedFrom || document.activeElement !== openedFrom) {
-        buttonRef.current?.focus({ preventScroll: true });
+        // Without the button (AI switched off meanwhile) the next control of the header takes it.
+        const next =
+          buttonRef.current ??
+          slotRef.current?.parentElement?.querySelector<HTMLElement>(
+            '[data-slot="ai-panel-slot"] ~ button',
+          );
+        next?.focus({ preventScroll: true });
       }
     }
     wasOpenRef.current = isOpen;
@@ -63,7 +70,12 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
         </Button>
       ) : (
         // Its place, so that the header does not move when the answer comes (UL-836).
-        <span data-slot="ai-panel-slot" aria-hidden className="size-9 shrink-0 desktop-s:size-10" />
+        <span
+          ref={slotRef}
+          data-slot="ai-panel-slot"
+          aria-hidden
+          className="size-9 shrink-0 desktop-s:size-10"
+        />
       )}
       <Modal isShown={isOpen} title={t('title')} onClose={close}>
         <AskAi workspaceSlug={workspaceSlug} onOpenSource={close} />

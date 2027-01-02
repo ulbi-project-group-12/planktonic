@@ -4,7 +4,7 @@ type AiSwitchState = 'on' | 'off' | 'unknown';
 
 /**
  * Whether the AI assistant is offered: a new request is accepted, and the workspace answer says so
- * (`aiEnabled`). From memory, as this process knows it.
+ * (`aiEnabled`). The one place that reads the switch. From memory, as this process knows it.
  */
 export function aiOffered(settings: Pick<SettingsService, 'get'>): boolean {
   return settings.get('ai.enabled');
@@ -26,7 +26,7 @@ export async function aiSwitchState(
 /** The same from memory, without a wait: for a check between the last read of a text and its call. */
 export function aiSwitchNow(settings: Pick<SettingsService, 'isFresh' | 'get'>): AiSwitchState {
   if (!settings.isFresh()) return 'unknown';
-  return settings.get('ai.enabled') ? 'on' : 'off';
+  return aiOffered(settings) ? 'on' : 'off';
 }
 
 /** The admin switched the AI assistant off (`ai.enabled`): nothing was sent to a model. */

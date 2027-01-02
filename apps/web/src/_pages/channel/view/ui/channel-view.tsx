@@ -356,9 +356,8 @@ export function ChannelView({
                   channelId={channelId}
                   channelName={shownTitle}
                   withNotificationLevel={isProjectChannel}
-                  catchUpRef={
-                    isProjectChannel && aiAssistant && isAiOffered ? catchUpRef : undefined
-                  }
+                  catchUpRef={isProjectChannel && aiAssistant ? catchUpRef : undefined}
+                  isCatchUpOffered={isAiOffered}
                   membersRef={isProjectChannel ? membersRef : undefined}
                   settingsRef={canOpenSettings && !isHidden ? settingsRef : undefined}
                   leave={

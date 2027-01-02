@@ -28,6 +28,7 @@ import { ProviderGate } from '../ai/provider-gate.js';
 import { storedCitation } from '../ai/sources/ai-citations.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { maySummarize } from './standup-summary-access.js';
+import { aiOffered } from '../ai/ai-switch.js';
 import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
 import {
   STANDUP_SUMMARY_JOB,
@@ -161,7 +162,7 @@ export class StandupSummaryService {
     place: Scope & { channelId: string },
     runId: string,
   ): Promise<string | null> {
-    if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
+    if (!aiOffered(this.settings)) throw apiError(503, 'ai.disabled');
     if ((await this.repository.answerVersions(runId)).size === 0) throw refused('no_answers');
     const turn = await this.takeTurn(runId);
     try {
@@ -324,7 +325,7 @@ export class StandupSummaryService {
     const active = row !== null && isActive(row);
     const day: StandupSummary = {
       ...NONE,
-      canGenerate: canGenerate && !active && versions.size > 0 && this.settings.get('ai.enabled'),
+      canGenerate: canGenerate && !active && versions.size > 0 && aiOffered(this.settings),
     };
     if (row === null) return day;
     const used = row.sources.filter(({ n }) => n !== null);

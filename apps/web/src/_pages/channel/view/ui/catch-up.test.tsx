@@ -248,6 +248,36 @@ describe('"Catch me up" in the channel header (UL-947)', () => {
     expect(screen.queryByRole('menuitem', { name: 'Catch me up' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['off', true],
+    ['on', false],
+  ])('keeps the items of an open menu when AI turns %s (UL-1029)', async (_name, atOpen) => {
+    const queryClient = await open(listed('7', 2));
+    const button = () => screen.queryByRole('button', { name: 'Catch me up' });
+    const switchTo = async (aiEnabled: boolean) => {
+      server.use(aiOfferedHandler(aiEnabled));
+      await act(() => queryClient.refetchQueries({ queryKey: [`/api/workspaces/${SLUG}`] }));
+    };
+    await switchTo(atOpen);
+    const more = screen.getByRole('button', { name: 'More channel actions' });
+    await userEvent.click(more);
+    const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+    const before = items();
+    expect(screen.queryAllByRole('menuitem', { name: 'Catch me up' })).toHaveLength(atOpen ? 1 : 0);
+
+    await switchTo(!atOpen);
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="catch-up-slot"]') === null).toBe(!atOpen);
+    });
+    expect(items()).toEqual(before);
+
+    // The next opening follows the switch.
+    await userEvent.keyboard('{Escape}');
+    expect(button() === null).toBe(atOpen);
+    await userEvent.click(more);
+    expect(screen.queryAllByRole('menuitem', { name: 'Catch me up' })).toHaveLength(atOpen ? 0 : 1);
+  });
+
   it('is an item of the menu of a narrow header, which gets the focus back', async () => {
     await open(listed('7', 2));
     await userEvent.click(screen.getByRole('button', { name: 'More channel actions' }));

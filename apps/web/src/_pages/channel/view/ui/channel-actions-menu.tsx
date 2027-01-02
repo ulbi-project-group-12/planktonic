@@ -48,6 +48,8 @@ interface ChannelActionsMenuProps {
   /** A project channel: the notification level is the member's to choose. */
   withNotificationLevel: boolean;
   catchUpRef?: RefObject<DialogOpener | null>;
+  /** Whether AI is offered. An open menu keeps what it opened with, so that no item moves. */
+  isCatchUpOffered: boolean;
   membersRef?: RefObject<DialogOpener | null>;
   settingsRef?: RefObject<DialogOpener | null>;
   leave?: { openRef: RefObject<DialogOpener | null>; kind: 'channel' | 'group' };
@@ -63,6 +65,7 @@ export function ChannelActionsMenu({
   channelName,
   withNotificationLevel,
   catchUpRef,
+  isCatchUpOffered,
   membersRef,
   settingsRef,
   leave,
@@ -72,6 +75,7 @@ export function ChannelActionsMenu({
   // The dialog chosen in the menu; it opens once the menu has let go of the focus.
   const chosenRef = useRef<RefObject<DialogOpener | null>>(null);
   const [open, setOpen] = useState(false);
+  const [hasCatchUp, setHasCatchUp] = useState(false);
   const isWide = useIsWide();
 
   // From `desktop-s` up: a group keeps its Leave button, so its menu would be empty.
@@ -96,7 +100,13 @@ export function ChannelActionsMenu({
   };
 
   return (
-    <Dropdown open={open} onOpenChange={setOpen}>
+    <Dropdown
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setHasCatchUp(isCatchUpOffered);
+        setOpen(next);
+      }}
+    >
       <DropdownTrigger>
         <Button
           ref={triggerRef}
@@ -124,7 +134,7 @@ export function ChannelActionsMenu({
           chosen?.current?.(trigger);
         }}
       >
-        {catchUpRef && !isWide ? (
+        {catchUpRef && hasCatchUp && !isWide ? (
           <CatchUpItem channelId={channelId} className={ITEM_CLASS} onSelect={choose(catchUpRef)} />
         ) : null}
         {membersRef ? (
