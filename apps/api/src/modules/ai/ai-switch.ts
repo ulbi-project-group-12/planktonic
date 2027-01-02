@@ -3,6 +3,14 @@ import type { SettingsService } from '../../core/settings/settings.service.js';
 type AiSwitchState = 'on' | 'off' | 'unknown';
 
 /**
+ * Whether the AI assistant is offered: a new request is accepted, and the workspace answer says so
+ * (`aiEnabled`). From memory, as this process knows it.
+ */
+export function aiOffered(settings: Pick<SettingsService, 'get'>): boolean {
+  return settings.get('ai.enabled');
+}
+
+/**
  * The admin's switch `ai.enabled`, before a text goes to a provider. It may wait some seconds for a
  * fresh read of the settings.
  * `unknown`: the settings were never read, or not within the limit of ADR-0007, so the switch may

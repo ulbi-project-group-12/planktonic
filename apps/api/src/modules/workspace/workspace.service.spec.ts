@@ -23,7 +23,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
 
-function setup() {
+function setup(settings = settingsStub()) {
   const createWithOwner = vi.fn<WorkspaceRepository['createWithOwner']>();
   const findAllForUser = vi.fn<WorkspaceRepository['findAllForUser']>();
   const findBySlug = vi.fn<WorkspaceRepository['findBySlug']>();
@@ -100,7 +100,7 @@ function setup() {
     { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
     { record: voiceRecord, rotate: voiceRotate } as unknown as VoiceRevocationService,
     { online } as unknown as PresenceService,
-    settingsStub(),
+    settings,
   );
   return {
     service,
@@ -194,6 +194,7 @@ describe('WorkspaceService.getBySlugForUser', () => {
       ...workspace,
       role: 'OWNER',
       canCreateProject: true,
+      aiEnabled: true,
     });
     expect(findBySlug).toHaveBeenCalledExactlyOnceWith(input.slug);
     expect(can).toHaveBeenNthCalledWith(1, { id: userId }, 'workspace.read', {
@@ -203,6 +204,20 @@ describe('WorkspaceService.getBySlugForUser', () => {
       workspaceId: workspace.id,
     });
     expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: userId }, workspace.id);
+  });
+
+  // The same function that refuses a new request (`AiRequestsService`).
+  it.each([true, false])('says aiEnabled: %s as the switch ai.enabled does', async (enabled) => {
+    const { service, findBySlug, can, getWorkspaceRole } = setup(
+      settingsStub({ 'ai.enabled': enabled }),
+    );
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+
+    await expect(service.getBySlugForUser(input.slug, userId)).resolves.toMatchObject({
+      aiEnabled: enabled,
+    });
   });
 
   it.each([workspace, null])(

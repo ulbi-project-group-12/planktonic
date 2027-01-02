@@ -142,6 +142,7 @@ describe('WorkspaceAccess', () => {
         slug: 'other-team',
         role: 'MEMBER' as const,
         canCreateProject: false,
+        aiEnabled: true,
       };
       queryClient.setQueryData(other.queryKey, cached);
 

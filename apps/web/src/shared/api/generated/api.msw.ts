@@ -9954,6 +9954,7 @@ export const getWorkspaceGetBySlugResponseMock = (
   slug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
   role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
   canCreateProject: faker.datatype.boolean(),
+  aiEnabled: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -9965,6 +9966,7 @@ export const getWorkspaceGetBySlugResponseMock200 = (
   slug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
   role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
   canCreateProject: faker.datatype.boolean(),
+  aiEnabled: faker.datatype.boolean(),
   ...overrideResponse,
 });
 

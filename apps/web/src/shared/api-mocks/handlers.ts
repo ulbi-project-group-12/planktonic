@@ -279,6 +279,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
           ...workspace,
           role: isMember(request) ? 'MEMBER' : mockViewerRole(params.slug),
           canCreateProject: !isMember(request),
+          aiEnabled: true,
         });
       return HttpResponse.json(
         {
