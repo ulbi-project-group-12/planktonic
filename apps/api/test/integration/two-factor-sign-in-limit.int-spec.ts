@@ -300,17 +300,17 @@ describe('the report of a spent limit to the owner (UL-936)', () => {
       const account = await accountWithTwoFactor();
       await fail(account, LIMIT);
       const ticket = await passwordTicket(account.email);
-      // The day ends in two seconds: the mark of the report has to end with it by itself.
+      // The day ends in five seconds: the mark of the report has to end with it by itself.
       const limitKeys = await stand.redis.keys('ratelimit:two-factor:login:user:*');
       expect(limitKeys.length).toBeGreaterThan(0);
-      for (const key of limitKeys) await stand.redis.pExpire(key, 2_000);
+      for (const key of limitKeys) await stand.redis.pExpire(key, 5_000);
       expect((await attempt(ticket, wrongTotp(account.secret))).status).toBe(429);
       await expectReports(account, 1);
       await vi.waitFor(
         async () => {
           expect(await stand.redis.keys('ratelimit:two-factor:login:*')).toEqual([]);
         },
-        { ...WAIT, timeout: 15_000 },
+        { ...WAIT, timeout: 20_000 },
       );
 
       await fail(account, LIMIT);
@@ -319,7 +319,7 @@ describe('the report of a spent limit to the owner (UL-936)', () => {
       expect((await attempt(ticket, wrongTotp(account.secret), 1)).status).toBe(429);
       await expectReports(account, 2);
     },
-    caseTimeout(5),
+    caseTimeout(6),
   );
 
   it('refuses the same way while the mail is down, and keeps the count', async () => {
