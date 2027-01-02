@@ -14,6 +14,7 @@ import {
   type GithubEventHandler,
 } from './github-events.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
+import type { InstallationEventsRepository } from './installation-events.repository.js';
 
 const DELIVERY_ID = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
 
@@ -50,6 +51,12 @@ class FakeDeliveries {
     return Promise.resolve(this.rows.get(deliveryId) ?? null);
   }
 
+  installationPending = false;
+
+  isInstallationPending(): Promise<boolean> {
+    return Promise.resolve(this.installationPending);
+  }
+
   countAttempt(deliveryId: string): Promise<void> {
     const row = this.rows.get(deliveryId);
     if (row) row.attempts += 1;
@@ -84,8 +91,10 @@ class RecordingHandler implements GithubEventHandler {
 let deliveries: FakeDeliveries;
 let handler: RecordingHandler;
 let processor: GithubWebhookProcessor;
+const applyResumed = vi.fn<InstallationEventsRepository['applyResumed']>();
 
 beforeEach(() => {
+  applyResumed.mockReset().mockResolvedValue();
   deliveries = new FakeDeliveries();
   handler = new RecordingHandler();
   const router = {
@@ -95,6 +104,7 @@ beforeEach(() => {
   processor = new GithubWebhookProcessor(
     deliveries as unknown as GithubDeliveryRepository,
     router as unknown as GithubEventRouter,
+    { applyResumed } as unknown as InstallationEventsRepository,
   );
 });
 
@@ -230,6 +240,46 @@ describe('GithubWebhookProcessor (UL-319)', () => {
       expect(deliveries.row()).toMatchObject({ status, attempts: 0 });
     },
   );
+
+  it('resumes the installation of an event before its handlers run (UL-1024)', async () => {
+    deliveries.add('pull_request', 'opened');
+    applyResumed.mockImplementation(() => {
+      expect(handler.seen).toEqual([]);
+      return Promise.resolve();
+    });
+
+    await expect(processor.process(job())).resolves.toBe('DONE');
+    expect(applyResumed).toHaveBeenCalledExactlyOnceWith(31337n, DELIVERY_ID);
+    expect(handler.seen).toHaveLength(1);
+  });
+
+  it('puts an event back, without an attempt, until its installation is known (UL-1024)', async () => {
+    deliveries.add('pull_request', 'opened');
+    deliveries.installationPending = true;
+    const moveToDelayed = vi.fn(() => Promise.resolve());
+    const waiting = Object.assign(job(), { moveToDelayed });
+
+    await expect(processor.process(waiting, 'token')).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(expect.any(Number), 'token');
+    expect(handler.seen).toEqual([]);
+    expect(deliveries.row()).toMatchObject({ status: 'PENDING', attempts: 0 });
+
+    expect(applyResumed).not.toHaveBeenCalled();
+
+    deliveries.installationPending = false;
+    await expect(processor.process(waiting, 'token')).resolves.toBe('DONE');
+  });
+
+  it.each([
+    ['installation', 'unsuspend', 'DONE'],
+    ['installation_repositories', 'removed', 'DONE'],
+    ['pull_request', 'labeled', 'IGNORED'],
+  ])('never holds back %s %s (UL-1024)', async (event, action, outcome) => {
+    deliveries.add(event, action);
+    deliveries.installationPending = true;
+    await expect(processor.process(job())).resolves.toBe(outcome);
+    expect(applyResumed).not.toHaveBeenCalled();
+  });
 
   it('skips a job whose delivery row is gone', async () => {
     await expect(processor.process(job())).resolves.toBe('SKIPPED');

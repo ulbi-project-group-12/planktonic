@@ -8,10 +8,13 @@ import type { PrState } from '../../../generated/prisma/client.js';
 import { isRevertPullRequest } from '../../tasks/pr-task-links.js';
 import type { FinishedSuite, Reviewer } from './pull-request-status.js';
 
-const id = z
+/** A GitHub id as the payloads have it. */
+export const githubId = z
   .int()
   .positive()
   .transform((value) => BigInt(value));
+
+const id = githubId;
 
 const time = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 
@@ -101,7 +104,7 @@ export interface PullRequestSnapshot {
  * The event, checked. A retry cannot mend a payload of another shape, so it fails the delivery at
  * once; the error names the fields and never their values, which can be a private repository's.
  */
-function parsePayload<T>(schema: z.ZodType<T>, event: string, payload: unknown): T {
+export function parsePayload<T>(schema: z.ZodType<T>, event: string, payload: unknown): T {
   const result = schema.safeParse(payload);
   if (result.success) return result.data;
   const fields = new Set(result.error.issues.map(({ path }) => path.join('.')));

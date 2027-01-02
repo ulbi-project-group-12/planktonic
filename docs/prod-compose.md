@@ -1397,7 +1397,11 @@ Never put the key or a secret in the repository, a ticket, a pull request or a c
 
 GitHub does not send a failed delivery again by itself. The App's **Advanced** page lists the
 deliveries of the last 3 days: redeliver the failed ones there, for example after a deploy, an
-outage or a changed webhook secret. Redelivering one the api already has does no harm.
+outage or a changed webhook secret. Redelivering one the api already has does no harm. One the api has
+stored but the worker never finished needs no hand: the worker queues it again within 15 minutes.
+
+After the App was removed and installed again, open the project settings: a repository that says "not
+connected" has to be connected again there.
 
 The stack's Traefik limits the webhook path alone, per sender (UL-1067, labels of `api` in
 `compose.prod.yml` and `compose.prod.server.yml`): 20 requests a second, a burst of 100 and 20 at

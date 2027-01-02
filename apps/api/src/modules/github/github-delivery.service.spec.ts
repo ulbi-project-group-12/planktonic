@@ -24,6 +24,7 @@ interface Row {
   installationId: bigint | null;
   payload: unknown;
   status: Status;
+  attempts?: number;
 }
 
 interface FakeJob {
@@ -37,11 +38,11 @@ interface FakeJob {
 class FakeTable {
   readonly rows = new Map<string, Row>();
 
-  createMany({ data }: { data: Omit<Row, 'status'>[]; skipDuplicates: boolean }) {
+  createMany({ data }: { data: (Omit<Row, 'status'> & { status?: Status })[] }) {
     let count = 0;
     for (const row of data) {
       if (this.rows.has(row.deliveryId)) continue;
-      this.rows.set(row.deliveryId, { ...row, status: 'PENDING' });
+      this.rows.set(row.deliveryId, { status: 'PENDING', ...row });
       count += 1;
     }
     return Promise.resolve({ count });
@@ -57,11 +58,11 @@ class FakeTable {
     data,
   }: {
     where: { deliveryId: string; status: Status };
-    data: { status: Status };
+    data: { status: Status; attempts?: number };
   }) {
     const row = this.rows.get(where.deliveryId);
     if (row?.status !== where.status) return Promise.resolve({ count: 0 });
-    row.status = data.status;
+    Object.assign(row, data);
     return Promise.resolve({ count: 1 });
   }
 }
@@ -100,6 +101,8 @@ class FakeQueue {
 const DELIVERY_ID = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
 const PAYLOAD = { action: 'opened', number: 7, installation: { id: 31337 } };
 
+const CONNECTED = 7n;
+
 let table: FakeTable;
 let queue: FakeQueue;
 let service: GithubDeliveryService;
@@ -108,7 +111,13 @@ beforeEach(() => {
   table = new FakeTable();
   queue = new FakeQueue();
   service = new GithubDeliveryService(
-    new GithubDeliveryRepository({ githubDelivery: table } as unknown as PrismaService),
+    new GithubDeliveryRepository({
+      githubDelivery: table,
+      projectRepo: {
+        findUnique: ({ where }: { where: { repoId: bigint } }) =>
+          Promise.resolve(where.repoId === CONNECTED ? { id: 'connection' } : null),
+      },
+    } as unknown as PrismaService),
     queue as unknown as Queue<GithubWebhookJob>,
   );
 });
@@ -156,6 +165,37 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
     expect(queue.jobs.size).toBe(1);
   });
 
+  it('keeps only the row of a delivery whose repository is not connected (UL-1024)', async () => {
+    const payload = { ...PAYLOAD, repository: { id: 8, full_name: 'acme/other' } };
+    await expect(deliver(DELIVERY_ID, payload)).resolves.toBe('ignored');
+
+    expect(table.rows.get(DELIVERY_ID)).toMatchObject({
+      action: 'opened',
+      installationId: 31337n,
+      payload: {},
+      status: 'IGNORED',
+      processedAt: expect.any(Date) as Date,
+    });
+    expect(queue.adds).toBe(0);
+    // Seen: also when the repository is connected by the time it is sent again.
+    const again = { ...payload, repository: { id: Number(CONNECTED) } };
+    await expect(deliver(DELIVERY_ID, again)).resolves.toBe('duplicate');
+    expect(table.rows.get(DELIVERY_ID)?.payload).toEqual({});
+    expect(queue.adds).toBe(0);
+  });
+
+  it.each([
+    ['a connected repository', 'pull_request', { id: Number(CONNECTED) }],
+    ['an installation', 'installation', { id: 8 }],
+    ['the repositories of an installation', 'installation_repositories', { id: 8 }],
+  ])('keeps the body of an event about %s (UL-1024)', async (_label, event, repository) => {
+    const payload = { ...PAYLOAD, repository };
+    await expect(service.receive({ deliveryId: DELIVERY_ID, event, payload })).resolves.toBe(
+      'queued',
+    );
+    expect(table.rows.get(DELIVERY_ID)).toMatchObject({ payload, status: 'PENDING' });
+  });
+
   it.each(['DONE', 'IGNORED'] as const)(
     'does nothing for a redelivery of a %s delivery',
     async (status) => {
@@ -172,11 +212,12 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
 
   it('queues a manual redelivery of a failed delivery again, replacing the failed job', async () => {
     await deliver();
-    table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+    Object.assign(table.rows.get(DELIVERY_ID)!, { status: 'FAILED', attempts: 15 });
     queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!.state = 'failed';
 
     await expect(deliver()).resolves.toBe('queued');
-    expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
+    // With a new count: the sweep must not give it up at once (UL-1024).
+    expect(table.rows.get(DELIVERY_ID)).toMatchObject({ status: 'PENDING', attempts: 0 });
     expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
   });
 

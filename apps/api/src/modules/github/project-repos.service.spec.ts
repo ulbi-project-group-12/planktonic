@@ -182,6 +182,7 @@ describe('ProjectReposService (UL-314)', () => {
     ['forbidden', 403, 'github.manage_forbidden'],
     ['project_connected', 409, 'github.project_already_connected'],
     ['repo_connected', 409, 'github.repo_already_connected'],
+    ['installation_gone', 409, 'github.repo_not_accessible'],
   ] as const)('turns the refusal %s of the transaction into %d', async (outcome, status, code) => {
     test.repository.connect.mockResolvedValueOnce(outcome);
     const answer = await refusal(test.service.connect('acme', 'WEB', 'alice', INPUT));

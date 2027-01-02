@@ -38,6 +38,8 @@ export const QUEUES = {
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
   githubWebhook: 'github.webhook',
+  /** Every 5 minutes: GitHub deliveries whose `github.webhook` job is lost (UL-1024). */
+  githubDeliverySweep: 'github.delivery_sweep',
   /** Delayed two-factor account recovery (UL-486): one delayed completion job plus the sweep. */
   twoFactorRecovery: 'auth.two-factor-recovery',
   /** Hourly sweep of long-expired password reset and sign-in links (UL-811). */

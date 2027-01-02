@@ -9,10 +9,14 @@ import {
   GITHUB_EVENT_STEPS,
   GithubDeliveryIgnored,
   isHandledGithubEvent,
+  isInstallationEvent,
 } from './github-events.js';
+import { InstallationEventsRepository } from './installation-events.repository.js';
 
 /** How long a job waits for a worker that knows its steps. */
 const NEWER_WORKER_DELAY_MS = 15_000;
+/** How long an event waits for the event that created or resumed its installation. */
+const INSTALLATION_DELAY_MS = 5_000;
 const PUT_BACKS_PER_WARNING = 20;
 
 /** How a job ended; the job's return value, for logs and tests. */
@@ -21,7 +25,8 @@ export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
 /**
  * Worker side of `github.webhook` (UL-319, architecture §10): reads the delivery the route stored
  * (UL-318), and
- * - IGNORED: the event or action is not one §8 lists, or a handler threw `GithubDeliveryIgnored`;
+ * - IGNORED: the event or action is not one §8 lists, or a handler
+ *   threw `GithubDeliveryIgnored`;
  * - DONE: every handler of the event and action succeeded (none yet is fine: they arrive
  *   ticket by ticket);
  * - FAILED: the last of the job's attempts failed (5, exponential pauses, set by the route), or a
@@ -35,6 +40,7 @@ export class GithubWebhookProcessor extends QueueProcessor {
   constructor(
     private readonly deliveries: GithubDeliveryRepository,
     private readonly router: GithubEventRouter,
+    private readonly installations: InstallationEventsRepository,
   ) {
     super();
   }
@@ -58,6 +64,15 @@ export class GithubWebhookProcessor extends QueueProcessor {
       this.logger.warn(`GitHub delivery ${deliveryId}: ${delivery?.status ?? 'missing'}, skipped`);
       return 'SKIPPED';
     }
+    const { event, action, installationId } = delivery;
+    const handled = isHandledGithubEvent(event, action);
+    // The installation that sent an event of a repository; the events about one settle it themselves.
+    const sender = handled && !isInstallationEvent(event) ? installationId : null;
+    if (sender !== null && (await this.deliveries.isInstallationPending(sender))) {
+      // That one ends DONE, or FAILED after its attempts, so this does not wait forever.
+      await job.moveToDelayed(Date.now() + INSTALLATION_DELAY_MS, token);
+      throw new DelayedError();
+    }
     // From here on the job needs a worker with these steps: an older one that took its next attempt
     // would settle the delivery without what this attempt had left to do.
     if (steps < GITHUB_EVENT_STEPS) {
@@ -65,13 +80,14 @@ export class GithubWebhookProcessor extends QueueProcessor {
     }
     await this.deliveries.countAttempt(deliveryId);
 
-    if (!isHandledGithubEvent(delivery.event, delivery.action)) {
+    if (!handled) {
       await this.deliveries.settle(deliveryId, 'IGNORED');
       return 'IGNORED';
     }
 
     try {
-      for (const handler of this.router.handlersFor(delivery.event, delivery.action)) {
+      if (sender !== null) await this.installations.applyResumed(sender, deliveryId);
+      for (const handler of this.router.handlersFor(event, action)) {
         await handler.handle(delivery);
       }
     } catch (error) {

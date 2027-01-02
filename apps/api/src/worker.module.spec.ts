@@ -23,6 +23,7 @@ import { TwoFactorRecoveryProcessor } from './modules/auth/two-factor/two-factor
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
+import { GithubDeliverySweepProcessor } from './modules/github/github-delivery-sweep.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
 import { NotificationDeliveryProcessor } from './modules/notifications/delivery/notification-delivery.processor.js';
@@ -86,6 +87,7 @@ describe('processor registration', () => {
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,
       VoiceRevocationProcessor,
+      GithubDeliverySweepProcessor,
       GithubWebhookProcessor,
       MentionNotificationProcessor,
       ThreadDigestProcessor,

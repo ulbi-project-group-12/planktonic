@@ -185,7 +185,7 @@ describe('the review and check suite handlers', () => {
     const { handlers, apply } = setup();
     apply.mockRejectedValueOnce(new TypeError('Invalid data: private'));
     await expect(handlers[kind].handle(delivery(kind))).rejects.toThrow(
-      /^Pull request event not saved: TypeError$/,
+      /^GitHub event not saved: TypeError$/,
     );
   });
 

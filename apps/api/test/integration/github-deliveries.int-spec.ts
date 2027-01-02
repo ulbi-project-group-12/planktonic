@@ -12,6 +12,11 @@ import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { GITHUB_EVENT_STEPS } from '../../src/modules/github/github-events.js';
 import { githubWebhookJobId } from '../../src/modules/github/github-delivery.service.js';
+import {
+  GITHUB_DELIVERY_MAX_ATTEMPTS,
+  GITHUB_DELIVERY_SWEEP_GRACE_MS,
+  GithubDeliverySweepProcessor,
+} from '../../src/modules/github/github-delivery-sweep.processor.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { fixtureBody } from '../fixtures/github-webhooks/send.js';
 import { caseTimeout } from './support/wait.js';
@@ -128,6 +133,26 @@ describe('POST /api/github/webhooks on the stand (UL-318)', () => {
   });
 });
 
+describe('a delivery of a repository nobody connected (UL-1024)', () => {
+  it('is recognised when it comes again, and keeps no body', async () => {
+    const opened = fixtureBody('pull-request-opened').toString('utf8');
+    expect(await deliver(opened)).toBe(202);
+    const row = () =>
+      stand.prisma.githubDelivery.findUniqueOrThrow({ where: { deliveryId: DELIVERY_ID } });
+    await expect(row()).resolves.toMatchObject({
+      event: 'pull_request',
+      action: 'opened',
+      status: 'IGNORED',
+      payload: {},
+      processedAt: expect.any(Date) as Date,
+    });
+    await connectFixtureRepository();
+    expect(await deliver(opened)).toBe(200);
+    await expect(row()).resolves.toMatchObject({ status: 'IGNORED', payload: {} });
+    expect(await jobCount()).toBe(0);
+  });
+});
+
 const workers: TestingModule[] = [];
 
 afterEach(async () => {
@@ -135,13 +160,14 @@ afterEach(async () => {
 });
 
 /** The worker process, as worker.ts starts it minus the pino logger (queue.int-spec.ts). */
-async function startWorker(): Promise<void> {
+async function startWorker(instanceId = 'test-worker-1'): Promise<TestingModule> {
   const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] })
     .overrideProvider(INSTANCE_ID)
-    .useValue('test-worker-1')
+    .useValue(instanceId)
     .compile();
   workers.push(moduleRef);
   await moduleRef.init();
+  return moduleRef;
 }
 
 async function statusOf(deliveryId: string): Promise<string | undefined> {
@@ -217,4 +243,59 @@ describe('github.webhook worker on the stand (UL-319)', () => {
     },
     caseTimeout(4),
   );
+});
+
+describe('the sweep of stuck deliveries on the stand (UL-1024)', () => {
+  /** A PENDING row without a job, as after Redis was gone; `age` in milliseconds. */
+  async function stuck(age: number, attempts = 0): Promise<void> {
+    await stand.prisma.githubDelivery.create({
+      data: {
+        deliveryId: DELIVERY_ID,
+        event: 'pull_request',
+        action: 'opened',
+        installationId: 1,
+        payload: JSON.parse(fixtureBody('pull-request-opened').toString('utf8')) as object,
+        receivedAt: new Date(Date.now() - age),
+        attempts,
+      },
+    });
+  }
+  const MINUTE = 60_000;
+  const sweepOf = (worker: TestingModule) =>
+    worker.get(GithubDeliverySweepProcessor, { strict: false });
+
+  it(
+    'processes it once, also with two workers that sweep at once',
+    async () => {
+      await connectFixtureRepository();
+      const sweeps = [await startWorker(), await startWorker('test-worker-2')].map(sweepOf);
+      await stuck(GITHUB_DELIVERY_SWEEP_GRACE_MS + MINUTE);
+
+      await Promise.all(sweeps.map((sweep) => sweep.process()));
+
+      await expect.poll(() => statusOf(DELIVERY_ID), { timeout: 10_000 }).toBe('DONE');
+      await Promise.all(sweeps.map((sweep) => sweep.process()));
+      await expect.poll(() => queue().getCompletedCount(), { timeout: 10_000 }).toBe(1);
+      expect(await jobCount()).toBe(1);
+      await expect(stand.prisma.pullRequest.count()).resolves.toBe(1);
+    },
+    caseTimeout(4),
+  );
+
+  it('leaves a young one alone and gives up one that has had its attempts', async () => {
+    const sweep = sweepOf(await startWorker());
+    await stuck(GITHUB_DELIVERY_SWEEP_GRACE_MS - MINUTE, GITHUB_DELIVERY_MAX_ATTEMPTS);
+    await sweep.process();
+    expect(await statusOf(DELIVERY_ID)).toBe('PENDING');
+
+    await stand.prisma.githubDelivery.updateMany({
+      data: { receivedAt: new Date(Date.now() - GITHUB_DELIVERY_SWEEP_GRACE_MS - MINUTE) },
+    });
+    await sweep.process();
+    await expect(stand.prisma.githubDelivery.findFirstOrThrow()).resolves.toMatchObject({
+      status: 'FAILED',
+      lastError: `Given up: not settled after ${String(GITHUB_DELIVERY_MAX_ATTEMPTS)} attempts`,
+    });
+    expect(await jobCount()).toBe(0);
+  });
 });

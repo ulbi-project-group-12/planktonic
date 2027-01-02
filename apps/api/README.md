@@ -546,18 +546,27 @@ A genuine delivery is recorded and queued, and the route does nothing else, so G
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
 
 - the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
-  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
+  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included. Of an event in a
+  repository that no project is connected to, only the row is kept (UL-1024): status `IGNORED` and an
+  empty payload, so that a redelivery is recognised, and no job. What happened there before the
+  connection, a failed check too, is therefore not known after it;
 - the job goes to the `github.webhook` queue as `{ deliveryId, event, steps }` with job id
   `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
-- **202** for new work; **200** for a redelivery of a delivery that is already queued or
+- **202** for a new delivery; **200** for a redelivery of a delivery that is already queued or
   `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
   redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202). The row is kept
   for 30 days after it was settled, and GitHub redelivers for 3 days;
 - **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
   failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
   row is always queued again under the same job id (a no-op while the job exists).
+
+Every 5 minutes the worker's `github.delivery_sweep` (UL-1024, `github-delivery-sweep.processor.ts`)
+looks for rows that have been `PENDING` for 10 minutes and have no live job: the job never reached
+Redis, or BullMQ gave it up after a worker died with it. It queues them again under the same job id, so
+a delivery never has two jobs. Each time adds one to `attempts`, as each run of the worker does; at 15
+the delivery becomes `FAILED` with the reason in `last_error`. A manual redelivery starts the count anew.
 
 The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWorkerModule`,
 imported by `WorkerModule` only):
@@ -577,6 +586,37 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 change to the processor. A handler of an event or action §8 does not list stops the worker at
 startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
 message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
+
+**The App is installed again, removed or suspended** (UL-1024, `installation-events.*`). The events
+`installation` and `installation_repositories` `removed` keep the connections true to GitHub, and
+nothing is asked from GitHub for it:
+
+- `installation` `created`: an account has the App once at a time, so the older installations of this
+  account are gone. A connection through one of them moves to the new installation when its
+  repository is in the event's list, with its settings and pull requests; otherwise it is lost.
+  GitHub usually sends `deleted` first, which ends the connection: then a project admin connects the
+  repository again. The move is for when `created` comes first or `deleted` is lost.
+- `installation` `deleted`, or a connected repository in `repositories_removed`: the connection is lost.
+- A lost connection is disconnected as by a person (`deleteConnection`): its pull requests leave the
+  cards and the history of the tasks, whoever saw them gets `task:pull-requests:changed`, and the
+  settings say "not connected". The messages in the channel stay. Both ways write
+  `github.repo_disconnected` to the audit log; by the system, with the reason.
+- `suspend` and `unsuspend` set and clear `github_installations.suspended_at`; the connection stays.
+  GitHub sends no events of repositories during a suspension, so one that happened later ends it too:
+  a lost `unsuspend` does no harm. Only the time in the delivery id proves that, and by more than a
+  minute (`applyResumed`): an event from before the suspension may come after it. Such an event is
+  handled as any other, and the suspension stays stored.
+
+GitHub promises no order, and a lost event can be redelivered by hand for 3 days. So no event is
+believed alone: each transaction reads the stored deliveries of its installation in the order they
+happened (`InstallationLog`), under one advisory lock for all these events. An installation id is never
+used again, so `deleted` needs no time. `created` counts only for installations stored before it. A
+removal does not end a connection that is younger than it, has had an event since, or whose repository
+was added again. An event has no time of its own in these payloads; it is read from the delivery id, a
+time-based UUID, and is the time of receipt when the id has none that is possible. An event of a
+repository waits, without spending an attempt, while the `created` or `unsuspend` of its installation is
+`PENDING`. Lock order: the advisory lock, the `github_installations` rows, the `project_repos` rows.
+Connecting takes a key lock on its installation right before the insert.
 
 **Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
