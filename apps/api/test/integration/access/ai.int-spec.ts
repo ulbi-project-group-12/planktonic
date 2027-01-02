@@ -354,6 +354,24 @@ describe.each(KINDS)('%s about a closed channel', (kind) => {
   });
 });
 
+// Catch-ups and task drafts leave it out in ai-catchup.int-spec.ts and ai-attacks.int-spec.ts.
+it('a question is not answered from a message about a pull request, not even to a reader of it', async () => {
+  await answered('QA');
+  const calls = model.bodies.length;
+  await stand.prisma.message.updateMany({
+    where: { channelId: closedId },
+    data: { kind: 'GITHUB' },
+  });
+
+  // Its row is still in the index, as one written before the rule would be.
+  const { body } = await ask('QA', reader);
+  expect(await run(body.id)).toBe('DONE');
+  expect(model.bodies).toHaveLength(calls);
+  const { raw, body: answer } = await call('GET', `/${body.id}`, reader);
+  expect(answer.result).toMatchObject({ sufficient: false, citations: [] });
+  expect(raw).not.toContain(SECRET);
+});
+
 it('two members of one channel cannot read or stop the requests of each other', async () => {
   const second = await member(f);
   await stand.prisma.channelMember.create({

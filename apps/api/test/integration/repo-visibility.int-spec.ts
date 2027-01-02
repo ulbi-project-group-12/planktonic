@@ -1,15 +1,20 @@
 // Who sees a project's connected repository, on real Postgres (UL-315, ADR-0011): `canSeeRepo` and
 // `listRepoViewerIds` against one table, a right that ends at once, and answers that do not tell a
-// hidden repository from none. The locks of the setting are in project-repos.int-spec.ts.
+// hidden repository from none. The locks of the setting are in project-repos.int-spec.ts. At the end
+// every place that shows a pull request, asked by everybody (UL-952).
 import { randomUUID } from 'node:crypto';
 import { GithubConnectionResponseSchema } from '@app/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
+import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import type { ChannelType, RepoVisibility } from '../../src/generated/prisma/client.js';
+import { useGithubDeliveries } from './support/github-deliveries.js';
 import { authorization } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
+const github = useGithubDeliveries(stand);
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -106,7 +111,11 @@ async function fixture() {
     });
     return id;
   };
-  const connect = async (visibility: RepoVisibility, notifyChannelId: string | null) => {
+  const connect = async (
+    visibility: RepoVisibility,
+    notifyChannelId: string | null,
+    repoId = 7,
+  ) => {
     const data = { visibility, notifyChannelId };
     const { id } = await prisma.projectRepo.upsert({
       where: { projectId: web.id },
@@ -115,7 +124,7 @@ async function fixture() {
         ...data,
         projectId: web.id,
         installationId: 11,
-        repoId: 7,
+        repoId,
         fullName: 'acme/secret',
         isPrivate: true,
       },
@@ -304,5 +313,309 @@ describe('who sees the repository of a project (UL-315)', () => {
     expect(before.map(({ status }) => status)).toEqual([200, 404, 404]);
     await at.connect('PROJECT', await at.channel('PUBLIC', at.web.id));
     await expect(view()).resolves.toEqual(before);
+  });
+});
+
+describe('every place that shows a pull request (UL-952)', () => {
+  /** What each place answers: the status, and "shown" when the body names the pull request or its repository. */
+  type Seen = Record<keyof ReturnType<typeof placesOf>, string>;
+
+  interface Announced {
+    channelId: string;
+    messageId: string;
+    pullRequestId: string;
+  }
+
+  const placesOf = ({ slug }: Fixture, { channelId, messageId }: Announced) => {
+    const project = `/workspaces/${slug}/projects/WEB`;
+    return {
+      connection: `${project}/github`,
+      card: `${project}/tasks/WEB-1/pull-requests`,
+      history: `${project}/tasks/WEB-1/events`,
+      source: `${project}/tasks/WEB-2`,
+      linked: `${project}/tasks/WEB-2/linked-messages`,
+      feed: `/channels/${channelId}/messages`,
+      thread: `/channels/${channelId}/messages/${messageId}/replies`,
+      pins: `/channels/${channelId}/pins`,
+      savedHere: `/channels/${channelId}/saved-messages`,
+      saved: `/workspaces/${slug}/saved-messages`,
+      search: `/workspaces/${slug}/search/messages?q=Zanzibar`,
+      notifications: '/notifications',
+    };
+  };
+
+  const everywhere = (answer: string): Seen => ({
+    ...{ connection: answer, card: answer, history: answer, source: answer, linked: answer },
+    ...{ feed: answer, thread: answer, pins: answer, savedHere: answer },
+    ...{ saved: answer, search: answer, notifications: answer },
+  });
+  /** The saved messages of one channel are ids only. */
+  const SHOWN: Seen = { ...everywhere('200 shown'), savedHere: '200' };
+  /** In the project, not in the notification channel. */
+  const NOT_IN_CHANNEL: Seen = {
+    ...everywhere('200'),
+    ...{ feed: '404', thread: '404', pins: '404', savedHere: '404' },
+  };
+  /** Who manages the connection is told which repository it is (ADR-0011 §5), and nothing of it. */
+  const MANAGES = { connection: '200 shown' };
+  /** In the workspace, not in the project. */
+  const NOT_IN_PROJECT: Seen = {
+    ...everywhere('404'),
+    ...{ saved: '200', search: '200', notifications: '200' },
+  };
+  const MANAGES_FROM_OUTSIDE: Seen = {
+    ...{ ...NOT_IN_PROJECT, ...MANAGES },
+    ...{ card: '403', history: '403', source: '403', linked: '403' },
+  };
+  const NOT_IN_WORKSPACE: Seen = { ...NOT_IN_PROJECT, saved: '404', search: '404' };
+
+  const CLOSED: Record<Person, Seen> = {
+    owner: MANAGES_FROM_OUTSIDE,
+    manager: MANAGES_FROM_OUTSIDE,
+    insider: { ...NOT_IN_CHANNEL, ...MANAGES },
+    admin: { ...NOT_IN_CHANNEL, ...MANAGES },
+    reader: SHOWN,
+    member: NOT_IN_CHANNEL,
+    outsider: NOT_IN_PROJECT,
+    removed: NOT_IN_PROJECT,
+    gone: NOT_IN_WORKSPACE,
+    deactivated: everywhere('401'),
+  };
+
+  /**
+   * Pull request 2 moved WEB-1 and is announced in `channelId`. WEB-2 was made from that message and
+   * is linked to it, the message is pinned, and everybody saved it and was asked for a review: what
+   * hides these rows from a person is the check of the read, not their absence.
+   */
+  async function announce(at: Fixture, channelId: string, word = 'Zanzibar'): Promise<Announced> {
+    const { prisma } = stand;
+    const projectId = at.web.id;
+    const everybody = Object.values(at.ids);
+    await prisma.boardColumn.createMany({
+      data: BASE_BOARD_COLUMNS.map((column) => ({ ...column, projectId })),
+    });
+    const { id: columnId } = await prisma.boardColumn.findFirstOrThrow({
+      where: { projectId, category: 'TODO' },
+    });
+    const task = (number: number, sourceMessageId?: string) =>
+      prisma.task.create({
+        data: {
+          ...{ projectId, number, columnId, sourceMessageId, title: 'A task' },
+          ...{ position: `a${String(number)}`, authorId: at.ids.admin },
+        },
+      });
+    await task(1);
+    const { repoId } = await prisma.projectRepo.update({
+      where: { projectId },
+      data: { createdAt: new Date('2025-01-01T00:00:00Z') },
+    });
+    github.startAt(Date.now() - 10_000);
+    const url = 'https://github.com/acme/secret/pull/2';
+    const pr = { title: `WEB-1 ${word}`, html_url: url };
+    const change = { repoId: Number(repoId), installationId: 11, fullName: 'acme/secret', pr };
+    expect(await github.deliver('opened', change)).toBe('DONE');
+
+    const { id: messageId } = await prisma.message.findFirstOrThrow({
+      where: { channelId, kind: 'GITHUB' },
+    });
+    const { id: pullRequestId } = await prisma.pullRequest.findFirstOrThrow({
+      where: { projectRepo: { projectId } },
+    });
+    const { id: taskId } = await task(2, messageId);
+    await prisma.taskMessageLink.create({
+      data: { taskId, messageId, linkedById: at.ids.admin },
+    });
+    await prisma.pin.create({ data: { channelId, messageId, pinnedById: at.ids.admin } });
+    await prisma.savedMessage.createMany({
+      data: everybody.map((userId) => ({ userId, messageId })),
+    });
+    await prisma.notification.createMany({
+      data: everybody.map((userId) => ({
+        ...{ userId, workspaceId: at.web.workspaceId, type: 'review_requested', payload: {} },
+        ...{ entityType: 'PULL_REQUEST', entityId: pullRequestId },
+        dedupeKey: `review:${pullRequestId}:a1`,
+      })),
+    });
+    return { channelId, messageId, pullRequestId };
+  }
+
+  async function call(path: string, header: string, method = 'GET', body?: object) {
+    const response = await fetch(`${await stand.apps[0]!.getUrl()}/api${path}`, {
+      method,
+      headers: { authorization: header, 'content-type': 'application/json' },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, text: await response.text() };
+  }
+
+  /** Every place of `there` with the session `header`. */
+  async function look(there: ReturnType<typeof placesOf>, header: string) {
+    const entries = await Promise.all(
+      Object.entries(there).map(async ([place, path]) => {
+        const { status, text } = await call(path, header);
+        const shown = /Zanzibar|acme\/secret/.test(text) ? ' shown' : '';
+        return [place, `${String(status)}${shown}`] as const;
+      }),
+    );
+    return Object.fromEntries(entries) as Seen;
+  }
+
+  /** A session of each, from when the account was still open: a blocked one gets no new one. */
+  async function sessions(at: Fixture): Promise<Record<Person, string>> {
+    const where = { id: at.ids.deactivated };
+    await stand.prisma.user.update({ where, data: { deactivatedAt: null } });
+    const entries = await Promise.all(
+      people.map(async (who) => [who, await authorization(stand.apps[0]!, at.ids[who])] as const),
+    );
+    await stand.prisma.user.update({ where, data: { deactivatedAt: new Date() } });
+    return Object.fromEntries(entries) as Record<Person, string>;
+  }
+
+  it('shows it to the readers of the private channel, and ends with the channel, the project, the workspace or the account', async () => {
+    const at = await fixture();
+    const { prisma } = stand;
+    const { ids, web } = at;
+    // An admin of the other project, with no right in this one.
+    await prisma.projectMember.create({
+      data: { projectId: at.api.id, userId: ids.outsider, role: 'ADMIN' },
+    });
+    const channelId = await at.channel('PRIVATE', web.id);
+    await at.connect('CHANNEL', channelId);
+    const announced = await announce(at, channelId);
+    const there = placesOf(at, announced);
+
+    // These three had every right that the reader has; the fixture has taken one from each.
+    const project = { projectId: web.id, userId: ids.removed };
+    const workspace = { workspaceId: web.workspaceId, userId: ids.gone };
+    const account = { id: ids.deactivated };
+    await prisma.projectMember.create({ data: { ...project, role: 'MEMBER' } });
+    await prisma.workspaceMember.create({ data: { ...workspace, role: 'MEMBER' } });
+    const headers = await sessions(at);
+    await prisma.user.update({ where: account, data: { deactivatedAt: null } });
+    for (const who of ['reader', 'removed', 'gone', 'deactivated'] as const) {
+      expect([who, await look(there, headers[who])]).toEqual([who, SHOWN]);
+    }
+    await prisma.projectMember.delete({ where: { projectId_userId: project } });
+    await prisma.workspaceMember.delete({ where: { workspaceId_userId: workspace } });
+    await prisma.user.update({ where: account, data: { deactivatedAt: new Date() } });
+
+    for (const who of people) {
+      expect([who, await look(there, headers[who])]).toEqual([who, CLOSED[who]]);
+    }
+
+    const member = { channelId, userId: ids.reader };
+    await prisma.channelMember.delete({ where: { channelId_userId: member } });
+    expect(await look(there, headers.reader)).toEqual(NOT_IN_CHANNEL);
+  });
+
+  it('opened to the project: shows it to its members without the channel, and to nobody else', async () => {
+    const at = await fixture();
+    const channelId = await at.channel('PRIVATE', at.web.id);
+    await at.connect('PROJECT', channelId);
+    const there = placesOf(at, await announce(at, channelId));
+    const opened = { connection: '200 shown', card: '200 shown', history: '200 shown' };
+    const headers = await sessions(at);
+    for (const who of people) {
+      const seen =
+        inProject.includes(who) && who !== 'reader'
+          ? { ...NOT_IN_CHANNEL, ...opened, notifications: '200 shown' }
+          : CLOSED[who];
+      expect([who, await look(there, headers[who])]).toEqual([who, seen]);
+    }
+  });
+
+  it('lets only who sees it link it to a task or take the link back', async () => {
+    const at = await fixture();
+    const channelId = await at.channel('PRIVATE', at.web.id);
+    await at.connect('CHANNEL', channelId);
+    const { pullRequestId } = await announce(at, channelId);
+    const headers = await sessions(at);
+    const path = `/workspaces/${at.slug}/projects/WEB/tasks/WEB-2/pull-requests`;
+    const url = 'https://github.com/acme/secret/pull/2';
+    const links = () => stand.prisma.taskPullRequest.count({ where: { manual: true } });
+    const refusals: [Person, number][] = [
+      ...(['owner', 'manager'] as const).map((who) => [who, 403] as [Person, number]),
+      ...(['insider', 'admin', 'member'] as const).map((who) => [who, 409] as [Person, number]),
+      ...(['outsider', 'removed', 'gone'] as const).map((who) => [who, 404] as [Person, number]),
+      ['deactivated', 401],
+    ];
+    const refused = async (method: string, to: string, body?: object) => {
+      for (const [who, status] of refusals) {
+        const answer = await call(to, headers[who], method, body);
+        expect([who, method, answer.status]).toEqual([who, method, status]);
+        expect(answer.text).not.toMatch(/Zanzibar|acme/);
+      }
+    };
+    await refused('PUT', path, { url });
+    expect(await links()).toBe(0);
+    expect((await call(path, headers.reader, 'PUT', { url })).status).toBe(204);
+    await refused('DELETE', `${path}/${pullRequestId}`);
+    expect(await links()).toBe(1);
+    expect((await call(`${path}/${pullRequestId}`, headers.reader, 'DELETE')).status).toBe(204);
+    expect(await links()).toBe(0);
+  });
+
+  it('two readers with the same rights in two workspaces: neither reaches the other by its ids', async () => {
+    const [ours, theirs] = [await fixture(), await fixture()];
+    const announced: Announced[] = [];
+    for (const [at, repoId, word] of [
+      [ours, 7, 'Zanzibar'],
+      [theirs, 8, 'Mombasa'],
+    ] as const) {
+      const channelId = await at.channel('PRIVATE', at.web.id);
+      await at.connect('CHANNEL', channelId, repoId);
+      announced.push(await announce(at, channelId, word));
+    }
+    const [mine, other] = announced as [Announced, Announced];
+    const header = await authorization(stand.apps[0]!, theirs.ids.reader);
+    expect(await look(placesOf(ours, mine), header)).toEqual({
+      ...NOT_IN_WORKSPACE,
+      // Their own notification, about a repository of the same name.
+      notifications: '200 shown',
+    });
+    expect((await call('/notifications', header)).text).not.toContain('Zanzibar');
+    // The same addresses in their own workspace show their own pull request only.
+    const own = placesOf(theirs, other);
+    for (const path of [own.card, own.history, own.source, own.linked, own.feed, own.saved]) {
+      const { text } = await call(path, header);
+      expect(text).toContain('Mombasa');
+      expect(text).not.toContain('Zanzibar');
+    }
+
+    // One address of a pull request, two records of it: each links the one of their own repository.
+    const url = 'https://github.com/acme/secret/pull/2';
+    for (const [at, { pullRequestId }] of [
+      [ours, mine],
+      [theirs, other],
+    ] as const) {
+      const reader = await authorization(stand.apps[0]!, at.ids.reader);
+      const path = `/workspaces/${at.slug}/projects/WEB/tasks/WEB-2/pull-requests`;
+      expect((await call(path, reader, 'PUT', { url })).status).toBe(204);
+      const links = await stand.prisma.taskPullRequest.findMany({
+        where: { manual: true, task: { projectId: at.web.id } },
+        select: { pullRequestId: true },
+      });
+      expect(links).toEqual([{ pullRequestId }]);
+    }
+  });
+
+  it('a support session is shown nothing of it at any place, whoever it acts as', async () => {
+    const at = await fixture();
+    const channelId = await at.channel('PUBLIC', at.web.id);
+    await at.connect('PROJECT', channelId);
+    const there = placesOf(at, await announce(at, channelId));
+    for (const who of ['reader', 'admin'] as const) {
+      const own = await authorization(stand.apps[0]!, at.ids[who]);
+      expect([who, await look(there, own)]).toEqual([who, SHOWN]);
+      const support = await impersonate(stand, at.ids[who]);
+      expect([who, await look(there, support)]).toEqual([
+        who,
+        // It reads the PUBLIC channel, without the text of this message.
+        {
+          ...everywhere('200'),
+          ...{ connection: '403', savedHere: '403', saved: '403', notifications: '403' },
+        },
+      ]);
+    }
   });
 });

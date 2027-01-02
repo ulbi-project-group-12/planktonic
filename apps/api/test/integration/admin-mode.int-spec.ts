@@ -295,6 +295,14 @@ describe('Admin Mode (ADR-0007 §4)', () => {
     const ordinary = await createAdmin(null);
     const hidden = await enter(ordinary, nextTotp(ordinary));
     expect(hidden.status).toBe(404);
+    // Reading and leaving the mode ask the same.
+    for (const method of ['GET', 'DELETE']) {
+      const url = `${await stand.apps[0]!.getUrl()}/api/admin/mode`;
+      const unprotected = await fetch(url, { method, headers: { authorization: noTotpAuth } });
+      expect([method, unprotected.status]).toEqual([method, 403]);
+      expect((await api('/api/admin/mode', { method }, ordinary.accessToken)).status).toBe(404);
+      expect((await api('/api/admin/mode', { method })).status).toBe(401);
+    }
     // Nothing spent, nothing journaled for a caller who must not learn the route exists (the
     // rows of its own 2FA setup, `auth.reauth` and `two_factor.enable`, are older).
     expect(

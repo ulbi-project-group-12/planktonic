@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../../src/generated/prisma/client.js';
 import { GithubConnectStore } from '../../src/modules/github/connect/github-connect.store.js';
 import { authorization } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
 import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
@@ -518,6 +519,95 @@ describe('the repository of a project on the stand (UL-314)', () => {
       expect(await errorOf(await setRules(at, id, { prMergedToDone: false }))).toEqual(answer);
       expect(await errorOf(await disconnect(at, id))).toEqual(answer);
     }
+  });
+
+  it('nobody else connects, changes or disconnects it, whatever they may do elsewhere (UL-952)', async () => {
+    const at = await fixture();
+    const elsewhere = await fixture();
+    const { prisma } = stand;
+    const { web, prs, admin, second, member, outsider, owner } = at;
+    const { workspaceId, id: projectId } = web;
+    // Admins of the project, until each loses something.
+    const lost = await Promise.all(['left', 'gone', 'blocked'].map(person));
+    const [left, gone, blocked] = lost.map(({ id }) => id) as [string, string, string];
+    await prisma.workspaceMember.createMany({
+      data: lost.map(({ id }) => ({ workspaceId, userId: id, role: 'MEMBER' })),
+    });
+    await prisma.projectMember.createMany({
+      data: lost.map(({ id }) => ({ projectId, userId: id, role: 'ADMIN' })),
+    });
+    // The member of this project and the one outside it are both admins of the other.
+    const { id: otherId } = await at.project('API');
+    await prisma.projectMember.deleteMany({ where: { projectId: otherId, userId: member.id } });
+    await prisma.projectMember.createMany({
+      data: [member, outsider].map(({ id }) => ({
+        ...{ projectId: otherId, userId: id, role: 'ADMIN' as const },
+      })),
+    });
+    expect((await connect(at, admin.id, prs.id)).status).toBe(204);
+
+    const attempts = [
+      ['PATCH', '', { notifyChannelId: prs.id }],
+      ['PATCH', '', { visibility: 'CHANNEL', repoId: '1' }],
+      ['DELETE', '/repository', undefined],
+      ['PUT', '/repository', { repoId: '1', notifyChannelId: prs.id }],
+      ['POST', '/connect', {}],
+      ['POST', '/connect/complete', { ticket: 't'.repeat(43) }],
+    ] as const;
+    /** The status and the code of each attempt in turn, and the bodies as they came. */
+    const attempt = async (header: string) => {
+      const url = `${await stand.apps[0]!.getUrl()}/api/workspaces/${at.slug}/projects/WEB/github`;
+      const answers: string[] = [];
+      for (const [method, path, body] of attempts) {
+        const response = await fetch(`${url}${path}`, {
+          method,
+          headers: { authorization: header, 'content-type': 'application/json' },
+          ...(body && { body: JSON.stringify(body) }),
+        });
+        const text = await response.text();
+        expect(text).not.toContain('acme');
+        const { code } = (text === '' ? {} : JSON.parse(text)) as { code?: string };
+        answers.push([response.status, ...(code ? [code] : [])].join(' '));
+      }
+      return answers;
+    };
+    const header = (userId: string) => authorization(stand.apps[0]!, userId);
+    const MANAGES = [
+      ...['204', '204', '204', '204'],
+      ...['409 github.project_already_connected', '400 github.state_invalid'],
+    ];
+    // Of a session from before: a blocked account gets no new one.
+    const sessions = new Map<string, string>();
+    for (const id of [second.id, left, gone, blocked]) {
+      await offer(projectId, id);
+      sessions.set(id, await header(id));
+      expect(await attempt(sessions.get(id)!)).toEqual(MANAGES);
+    }
+    await prisma.projectMember.deleteMany({ where: { projectId, userId: left } });
+    await prisma.workspaceMember.deleteMany({ where: { userId: gone } });
+    await prisma.user.update({ where: { id: blocked }, data: { deactivatedAt: new Date() } });
+
+    const stored = await prisma.projectRepo.findMany();
+    const refusals: [string, string, string][] = [
+      ['left the project', left, '404 project.not_found'],
+      ['left the workspace', gone, '404 project.not_found'],
+      ['has a blocked account', blocked, '401 auth.unauthorized'],
+      ['is an admin of another project', outsider.id, '404 project.not_found'],
+      ['is a member here and an admin there', member.id, '403 github.manage_forbidden'],
+      ['is an admin of the same key elsewhere', elsewhere.admin.id, '404 project.not_found'],
+      ['owns another workspace', elsewhere.owner.id, '404 project.not_found'],
+    ];
+    for (const [who, id, refusal] of refusals) {
+      // Everybody has the list of repositories: only the right is missing.
+      await offer(projectId, id);
+      const answers = await attempt(sessions.get(id) ?? (await header(id)));
+      expect([who, ...answers]).toEqual([who, ...attempts.map(() => refusal)]);
+    }
+    for (const { id } of [second, owner]) {
+      const answers = await attempt(await impersonate(stand, id));
+      expect(answers).toEqual(attempts.map(() => '403 impersonation.read_only'));
+    }
+    await expect(prisma.projectRepo.findMany()).resolves.toEqual(stored);
   });
 
   it('turns a move rule off and on, and names the column each move goes to (UL-316)', async () => {
