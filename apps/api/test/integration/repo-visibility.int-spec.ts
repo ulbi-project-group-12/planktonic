@@ -581,6 +581,22 @@ describe('every place that shows a pull request (UL-952)', () => {
       expect(text).toContain('Mombasa');
       expect(text).not.toContain('Zanzibar');
     }
+
+    // One address of a pull request, two records of it: each links the one of their own repository.
+    const url = 'https://github.com/acme/secret/pull/2';
+    for (const [at, { pullRequestId }] of [
+      [ours, mine],
+      [theirs, other],
+    ] as const) {
+      const reader = await authorization(stand.apps[0]!, at.ids.reader);
+      const path = `/workspaces/${at.slug}/projects/WEB/tasks/WEB-2/pull-requests`;
+      expect((await call(path, reader, 'PUT', { url })).status).toBe(204);
+      const links = await stand.prisma.taskPullRequest.findMany({
+        where: { manual: true, task: { projectId: at.web.id } },
+        select: { pullRequestId: true },
+      });
+      expect(links).toEqual([{ pullRequestId }]);
+    }
   });
 
   it('a support session is shown nothing of it at any place, whoever it acts as', async () => {

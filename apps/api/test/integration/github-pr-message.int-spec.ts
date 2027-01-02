@@ -572,14 +572,19 @@ describe('who gets the message of a private repository (UL-330)', () => {
       await setRepo({ notifyChannelId: hidden });
       const support = (await impersonate(stand, ids.reader)).replace('Bearer ', '');
       const reader = await listen('reader', 1, undefined, MESSAGE_UPDATED_EVENT);
+      const supporter = await listen('reader', 0, support, MESSAGE_UPDATED_EVENT);
       const others = [
         await listen('member', 0, undefined, MESSAGE_UPDATED_EVENT),
         await listen('leaver', 1, undefined, MESSAGE_UPDATED_EVENT),
         await listen('manager', 0, undefined, MESSAGE_UPDATED_EVENT),
         await listen('moderator', 1, undefined, MESSAGE_UPDATED_EVENT),
-        await listen('reader', 0, support, MESSAGE_UPDATED_EVENT),
       ];
       await open();
+      await finish(SHA, 'failure', { at: 2 });
+      await relay(reader, ...others);
+      const first = announced()[1]!.payload;
+      for (const { events } of [reader, ...others]) expect(events).toEqual([first]);
+
       // Each loses one thing and keeps the rest, the membership of the channel among it.
       await prisma.channelMember.deleteMany({ where: { userId: ids.member } });
       await prisma.projectMember.deleteMany({ where: { userId: ids.leaver } });
@@ -588,13 +593,20 @@ describe('who gets the message of a private repository (UL-330)', () => {
         where: { id: ids.moderator },
         data: { deactivatedAt: new Date() },
       });
-      await finish(SHA, 'failure', { at: 2 });
+      // Only the next change is sent from here on.
+      announced().length = 0;
+      await review('approved', { at: 3, user: REVIEWER });
       await relay(reader);
-      expect(reader.events).toEqual([announced()[1]!.payload]);
-      expect(reader.events[0]!.message.pullRequest).toMatchObject({ ciState: 'FAILURE' });
-      for (const { events } of others) expect(events).toEqual([]);
+      await reader.waitForCount(2);
+      expect(reader.events).toEqual([first, announced()[0]!.payload]);
+      expect(reader.events[1]!.message.pullRequest).toMatchObject({
+        ciState: 'FAILURE',
+        reviewState: 'APPROVED',
+      });
+      for (const { events } of others) expect(events).toEqual([first]);
+      expect(supporter.events).toEqual([]);
     },
-    caseTimeout(2),
+    caseTimeout(4),
   );
 
   it('nobody live once the channel is not the notification channel any more', async () => {
