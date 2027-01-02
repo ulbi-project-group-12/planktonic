@@ -68,6 +68,8 @@ async function run(seed: number): Promise<string[]> {
   let startedOn: string | null | undefined;
   /** The address on screen when the key was typed, and any typed by hand since. */
   const addresses = new Set<string>();
+  /** The texts that a save has stored. */
+  const saved = new Set<string>();
   const noise = () => sleep(Math.floor(next() * 14));
 
   server.resetHandlers();
@@ -113,6 +115,7 @@ async function run(seed: number): Promise<string[]> {
         apiKeyLast4: apiKey?.slice(-4) ?? own?.apiKeyLast4 ?? null,
         version: version(++versions),
       });
+      saved.add(chatModel);
       const answer = aiSettingsMock(own);
       // Sometimes late: after reads and others' changes.
       await (next() < 0.25 ? sleep(80) : noise());
@@ -176,6 +179,8 @@ async function run(seed: number): Promise<string[]> {
   };
 
   let typed: string | null = null;
+  /** On the screen when a disconnect was confirmed: that may empty the form. */
+  let givenUp: string | null = null;
   let isTold = false;
   // Noted as the notice appears: a later read must not count as told.
   const listener = new MutationObserver(() => {
@@ -235,7 +240,10 @@ async function run(seed: number): Promise<string[]> {
         fireEvent.click(button('Disconnect'));
         const dialog = await screen.findByRole('dialog');
         const confirm = within(dialog).queryByRole('button', { name: 'Disconnect' });
-        if (confirm) fireEvent.click(confirm);
+        if (confirm) {
+          givenUp = typed;
+          fireEvent.click(confirm);
+        }
       }
     } else if (roll < 0.85) {
       // Left and opened again: what was typed goes with the form.
@@ -256,7 +264,8 @@ async function run(seed: number): Promise<string[]> {
     await act(() => sleep(Math.floor(next() * 16)));
     const now = model();
     if (now && field.isConnected) {
-      if (typed !== null && now.value !== typed && isDirty()) {
+      const isExplained = typed === givenUp || (typed !== null && saved.has(typed));
+      if (typed !== null && now.value !== typed && (isDirty() || !isExplained)) {
         wrong.push('typed text lost');
         typed = null;
       }
