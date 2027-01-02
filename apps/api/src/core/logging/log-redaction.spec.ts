@@ -180,6 +180,7 @@ describe('createLogRedaction', () => {
     const secrets = {
       accessToken: 'unit-access-token-3d8e',
       refreshToken: 'unit-refresh-token-3d8e',
+      inviteToken: 'unit-invite-token-3d8e',
       sessionAccessToken: 'unit-session-access-token-3d8e',
       sessionRefreshToken: 'unit-session-refresh-token-3d8e',
       passwordHash: 'unit-password-hash-3d8e',
@@ -195,6 +196,7 @@ describe('createLogRedaction', () => {
       {
         accessToken: secrets.accessToken,
         refreshToken: secrets.refreshToken,
+        inviteToken: secrets.inviteToken,
         session: {
           userId: 'unit-user-id',
           accessToken: secrets.sessionAccessToken,
