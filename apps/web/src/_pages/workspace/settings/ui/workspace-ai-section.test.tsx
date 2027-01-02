@@ -26,7 +26,8 @@ const WORKSPACE_URL = `*/api/workspaces/${SLUG}`;
 const SETTINGS_URL = `*/api/workspaces/${SLUG}/ai-settings`;
 /** Made up: no secret scanner takes it for a real one. */
 const TYPED_KEY = 'test-key-not-real-0000';
-const NEXT_VERSION = '00000000-0000-4000-8000-000000000002';
+const VERSION = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const NEXT_VERSION = VERSION(2);
 
 const coded = (status: number, code: string, extra: object = {}) =>
   HttpResponse.json({ statusCode: status, code, message: code, ...extra }, { status });
@@ -445,7 +446,7 @@ describe('WorkspaceAiSection (UL-538)', () => {
     for (const button of [save(), check(), disconnect()]) {
       expect(button.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(screen.getByText(/No contact with the provider since/)).toBeVisible();
+    expect(screen.getByText(/No result yet/)).toBeVisible();
     await user.click(check());
     await held.asked;
     expect(place).toHaveTextContent('Checking');
@@ -740,6 +741,225 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(screen.queryByText(/example-chat/)).not.toBeInTheDocument();
     held.answer();
     await shown();
+  });
+
+  /** A save refused because of another's settings, which the server then holds to `base`. */
+  function held409(state: Server) {
+    server.use(
+      http.put(SETTINGS_URL, async ({ request }) => {
+        const body = (await request.json()) as UpdateWorkspaceAiSettingsRequest;
+        state.saves.push(body);
+        if (body.base !== (state.own?.version ?? null)) return coded(409, 'request.conflict');
+        state.own = aiProviderMock({ chatModel: body.chatModel, version: VERSION(9) });
+        return HttpResponse.json(aiSettingsMock(state.own));
+      }),
+    );
+  }
+  const reread = (queryClient: ReturnType<typeof show>['queryClient']) =>
+    act(() => queryClient.invalidateQueries({ queryKey: getWorkspaceAiSettingsGetQueryKey(SLUG) }));
+  const CONFLICT = 'changed meanwhile';
+
+  it('does not move the base by a later read after a conflict', async () => {
+    const state = serve({ own: aiProviderMock() });
+    held409(state);
+    const { user, queryClient } = show();
+    await shown();
+    await user.clear(model());
+    await user.type(model(), 'mine');
+    state.own = aiProviderMock({ version: NEXT_VERSION, chatModel: 'colleague-1' });
+    await user.click(save());
+    expect(await screen.findByText(new RegExp(CONFLICT))).toBeVisible();
+    // Another change, which nobody has told this person about.
+    state.own = aiProviderMock({ version: VERSION(3), chatModel: 'colleague-2' });
+    await reread(queryClient);
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(2);
+    });
+    expect(state.saves[1]).toMatchObject({ base: NEXT_VERSION });
+    expect(state.own.chatModel).toBe('colleague-2');
+  });
+
+  it('keeps the old base when the read after a conflict fails, and says so', async () => {
+    const state = serve({ own: aiProviderMock() });
+    held409(state);
+    const { user, queryClient } = show();
+    await shown();
+    await user.clear(model());
+    await user.type(model(), 'mine');
+    state.own = aiProviderMock({ version: NEXT_VERSION, chatModel: 'colleague-1' });
+    server.use(http.get(SETTINGS_URL, () => coded(500, 'server.internal'), { once: true }));
+    await user.click(save());
+    const alert = await screen.findByText(/could not be read/);
+    expect(alert).not.toHaveTextContent('They were read again');
+    await reread(queryClient);
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(2);
+    });
+    expect(state.saves[1]).toMatchObject({ base: '00000000-0000-4000-8000-000000000001' });
+    expect(state.own.chatModel).toBe('colleague-1');
+  });
+
+  it('does not send a key to an address that was not on screen when it was typed', async () => {
+    const state = serve({ own: aiProviderMock() });
+    const { user, queryClient } = show();
+    await shown();
+    await user.type(keyField(), TYPED_KEY);
+    state.own = aiProviderMock({
+      version: NEXT_VERSION,
+      baseUrl: 'https://colleague.example.com/v1',
+    });
+    await reread(queryClient);
+    await user.click(save());
+    expect(await screen.findByText(/address changed since you typed the key/)).toBeVisible();
+    expect(keyField()).toHaveValue('');
+    expect(save()).toBeDisabled();
+    expect(state.saves).toHaveLength(0);
+  });
+
+  it('sends a key to an address the person changed themselves after typing it', async () => {
+    const state = serve({ own: aiProviderMock() });
+    const { user } = show();
+    await shown();
+    await user.type(keyField(), TYPED_KEY);
+    await user.clear(address());
+    await user.type(address(), 'https://other.example.com/v1');
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(1);
+    });
+    expect(state.saves[0]).toMatchObject({ apiKey: TYPED_KEY });
+  });
+
+  it('forgets a typed key with the form', async () => {
+    const state = serve({ own: aiProviderMock() });
+    const { user, queryClient } = show();
+    await shown();
+    await user.type(keyField(), TYPED_KEY);
+    state.available = false;
+    await reread(queryClient);
+    await screen.findByText(/switched off by the platform/);
+    state.available = true;
+    await reread(queryClient);
+    await shown();
+    expect(keyField()).toHaveValue('');
+    expect(save()).toBeDisabled();
+    expect(check()).toBeEnabled();
+  });
+
+  it('is not held at saving by a read that hangs after a lost answer', async () => {
+    serve({ own: aiProviderMock() });
+    const { user } = show();
+    await shown();
+    await user.type(keyField(), TYPED_KEY);
+    const held = holdAnswer(() => HttpResponse.json(aiSettingsMock(aiProviderMock())));
+    server.use(
+      http.put(SETTINGS_URL, () => HttpResponse.error()),
+      http.get(SETTINGS_URL, held.handler),
+    );
+    await user.click(save());
+    await held.asked;
+    await waitFor(() => {
+      expect(save()).not.toHaveAttribute('aria-busy');
+    });
+    expect(keyField()).not.toHaveAttribute('readonly');
+    held.answer();
+  });
+
+  it('keeps the label, and so the width, of Save while it saves', async () => {
+    serve({ own: aiProviderMock() });
+    const held = holdAnswer(() => coded(500, 'server.internal'));
+    server.use(http.put(SETTINGS_URL, held.handler));
+    const { user } = show();
+    await shown();
+    await user.click(enable());
+    await user.click(save());
+    await held.asked;
+    expect(save()).toHaveAttribute('aria-busy', 'true');
+    expect(save()).toHaveAttribute('data-loading', 'true');
+    expect(within(save()).getByText('Save')).toHaveClass('opacity-0');
+    // A browser takes the focus from a disabled button.
+    act(() => {
+      enable().focus();
+      enable().blur();
+      save().blur();
+    });
+    held.answer();
+    await waitFor(() => {
+      expect(save()).toHaveFocus();
+    });
+  });
+
+  it('puts the focus on the heading when the disconnect window is closed while it runs', async () => {
+    serve({ own: aiProviderMock() });
+    const held = holdAnswer(() => new HttpResponse(null, { status: 204 }));
+    server.use(http.delete(SETTINGS_URL, held.handler));
+    const { user } = show();
+    await shown();
+    await user.click(disconnect());
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+    );
+    await held.asked;
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'AI model' })).toHaveFocus();
+    });
+    held.answer();
+  });
+
+  it('keeps room under each field for its longest hint or error', async () => {
+    serve();
+    const { user } = show();
+    await shown();
+    const room = (field: HTMLElement) =>
+      [
+        ...document
+          .getElementById(field.getAttribute('aria-describedby') ?? '')!
+          .querySelectorAll('[data-text]'),
+      ].map((place) => place.getAttribute('data-text'));
+    const before = [address(), model(), keyField()].map(room);
+    expect(before[0]).toContain(
+      'This address is not allowed. Enter a public https address of the provider.',
+    );
+    expect(before[2]).toEqual(
+      expect.arrayContaining([
+        'Saved key: ••••MMMM. Leave empty to keep it. A new address needs the key again.',
+        'The saved key cannot be used with these settings. Enter the access key again.',
+        'The server can no longer read the saved key. Enter it again.',
+      ]),
+    );
+    await user.type(model(), 'example-chat');
+    await user.click(save());
+    await screen.findByText('Enter the access key', { selector: 'span:not([data-text])' });
+    expect([address(), model(), keyField()].map(room)).toEqual(before);
+  });
+
+  it('writes nothing when the account changes between the answer and the cache', async () => {
+    startTestSession();
+    const state = serve({ own: aiProviderMock() });
+    const { user, queryClient } = show();
+    await shown();
+    await user.click(enable());
+    const next = aiSettingsMock(aiProviderMock({ chatModel: 'next-model' }));
+    const cancel = queryClient.cancelQueries.bind(queryClient);
+    let isLeft = false;
+    vi.spyOn(queryClient, 'cancelQueries').mockImplementation(async (...args) => {
+      await cancel(...args);
+      if (isLeft) return;
+      isLeft = true;
+      await leaveFromAnotherTab({ nextUserSignsIn: true });
+      queryClient.setQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG), next);
+    });
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(1);
+      expect(isLeft).toBe(true);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(queryClient.getQueryData(getWorkspaceAiSettingsGetQueryKey(SLUG))).toEqual(next);
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('offers to read again after a failed load', async () => {

@@ -21,8 +21,8 @@ export type FieldProblem = 'required' | 'invalid';
 
 /** What was typed over the stored settings. */
 export interface AiSettingsDraft {
-  /** The `version` the edit began on; `undefined` after a conflict: the one stored now. */
-  base: string | null | undefined;
+  /** The `version` the edit began on, or the one read after a conflict that was told. */
+  base: string | null;
   edits: Partial<AiSettingsValues>;
 }
 

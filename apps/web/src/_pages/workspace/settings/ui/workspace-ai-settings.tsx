@@ -1,6 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { LoaderCircle } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from 'react';
 import type { WorkspaceAiSettingsResponse } from '@app/contracts';
@@ -41,6 +42,7 @@ import {
 } from '../model/ai-settings-form';
 import { AiCheckResult, type CheckOutcome } from './ai-check-result';
 import { isRefusal } from './ai-refusal';
+import { ReservedMessage } from './reserved-message';
 
 const FIELDS = [
   'baseUrl',
@@ -93,23 +95,41 @@ export function WorkspaceAiSettings({
   const [outcome, setOutcome] = useState<CheckOutcome | null>(null);
   /** Grows with every check, save and disconnect: the answer of an older check is dropped. */
   const checkRef = useRef(0);
+  /** Grows with every save and disconnect: a conflict of an older one is not told any more. */
+  const changeRef = useRef(0);
+  /** The address on the screen when the key was typed, or typed over it by hand since. */
+  const keyAddressRef = useRef('');
   const [isAsking, setIsAsking] = useState(false);
-  const wantsCheckRef = useRef(false);
+  /** Where the focus goes back to once the Save button is no longer disabled. */
+  const focusBackRef = useRef<'save' | 'check' | null>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const checkButtonRef = useRef<HTMLButtonElement>(null);
   const disconnectRef = useRef<HTMLButtonElement>(null);
-  const wasRemovedRef = useRef(false);
+  /** The disconnect window leaves its focus to the heading, as the button has nothing to do. */
+  const toHeadingRef = useRef(false);
 
   const stored = storedValues(own);
   const values: AiSettingsValues = { ...stored, ...draft?.edits };
   const isDirty = hasKey || Object.keys(changedEdits(draft?.edits ?? {}, stored)).length > 0;
   const fieldId = (field: AiSettingsField) => `${id}-${field}`;
 
-  // The next step after a save is the check. It takes the focus that the Save button loses.
+  // The key goes with the form that holds it. Set while rendering: React renders again at once.
+  if (!available && hasKey) {
+    setHasKey(false);
+    setDraft((before) => (before && Object.keys(before.edits).length > 0 ? before : null));
+  }
+
+  // A browser takes the focus from a button that is disabled while it works. After a save the next
+  // step is the check; after a failed one the button to press again.
   useEffect(() => {
-    const button = checkButtonRef.current;
-    if (!wantsCheckRef.current || !button || button.disabled) return;
-    wantsCheckRef.current = false;
+    if (!focusBackRef.current || pending) return;
+    const [first, second] =
+      focusBackRef.current === 'check'
+        ? [checkButtonRef.current, null]
+        : [saveRef.current, checkButtonRef.current];
+    const button = first && !first.disabled ? first : second;
+    if (!button || button.disabled) return;
+    focusBackRef.current = null;
     const { activeElement } = document;
     if (activeElement === document.body || activeElement === saveRef.current) button.focus();
   });
@@ -123,6 +143,7 @@ export function WorkspaceAiSettings({
     value: AiSettingsValues[Field],
   ) => {
     if (field !== 'enabled') forget(field);
+    if (field === 'baseUrl') keyAddressRef.current = value as string;
     setDraft((before) => {
       const edits = changedEdits({ ...before?.edits, [field]: value }, stored);
       if (Object.keys(edits).length === 0 && !hasKey) return null;
@@ -131,6 +152,7 @@ export function WorkspaceAiSettings({
   };
   const typeKey = (typed: string) => {
     forget('apiKey');
+    if (!hasKey) keyAddressRef.current = values.baseUrl;
     setHasKey(typed !== '');
     setDraft((before) => {
       if (typed !== '') return before ?? { base: own?.version ?? null, edits: {} };
@@ -140,6 +162,7 @@ export function WorkspaceAiSettings({
   const clearKey = () => {
     if (keyRef.current) keyRef.current.value = '';
     setHasKey(false);
+    setDraft((before) => (before && Object.keys(before.edits).length > 0 ? before : null));
   };
   const clearForm = () => {
     clearKey();
@@ -173,6 +196,29 @@ export function WorkspaceAiSettings({
     return true;
   };
 
+  /**
+   * After a save refused for other settings: the edit moves to the version read now, which the
+   * person is told about. Without that read it stays on its old one, and the api refuses it again.
+   */
+  const rebase = async (change: number, session: ReturnType<typeof getSessionStamp>) => {
+    const count = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+    const before = count();
+    await reread();
+    if (change !== changeRef.current || session !== getSessionStamp()) return;
+    const now = queryClient.getQueryData<WorkspaceAiSettingsResponse>(queryKey);
+    if (!now || count() === before) {
+      setNotice({ palette: 'danger', title: t('conflictUnread') });
+      return;
+    }
+    const isKeyTyped = (keyRef.current?.value ?? '') !== '';
+    setDraft((draft) => {
+      const edits = changedEdits(draft?.edits ?? {}, storedValues(now.own));
+      if (!draft || (Object.keys(edits).length === 0 && !isKeyTyped)) return null;
+      return { base: now.own?.version ?? null, edits };
+    });
+    setNotice({ palette: 'warning', title: t('conflict') });
+  };
+
   const problemText = (field: AiSettingsField, problem: FieldProblem) =>
     problem === 'required' && (field === 'baseUrl' || field === 'chatModel' || field === 'apiKey')
       ? t(`validation.${field}Required`)
@@ -187,10 +233,17 @@ export function WorkspaceAiSettings({
   const save = async (event: SyntheticEvent) => {
     event.preventDefault();
     if (pending || isHidden || !isDirty) return;
+    const typedKey = keyRef.current?.value ?? '';
+    // A read has changed the address under the key: it is not sent where the person did not see.
+    if (typedKey !== '' && keyAddressRef.current !== values.baseUrl) {
+      clearKey();
+      setNotice({ palette: 'warning', title: t('keyCleared') });
+      return;
+    }
     const request = toRequest(
       { ...values, enabled: own !== null && values.enabled },
-      keyRef.current?.value ?? '',
-      draft?.base === undefined ? (own?.version ?? null) : draft.base,
+      typedKey,
+      draft ? draft.base : (own?.version ?? null),
     );
     if ('problems' in request) {
       showProblems(
@@ -204,6 +257,9 @@ export function WorkspaceAiSettings({
       return;
     }
     const session = getSessionStamp();
+    const change = ++changeRef.current;
+    /** A read that follows, which must not hold "Saving". */
+    let afterwards: (() => Promise<unknown>) | undefined;
     setPending('save');
     setProblems({});
     setNotice(null);
@@ -214,34 +270,36 @@ export function WorkspaceAiSettings({
       if (session !== getSessionStamp() || !(await write(saved, session))) return;
       clearForm();
       toast({ palette: 'success', title: t('saved') });
-      wantsCheckRef.current = true;
+      focusBackRef.current = 'check';
     } catch (error) {
       if (session !== getSessionStamp()) return;
+      focusBackRef.current = 'save';
       if (isRefusal(error)) {
         refused();
       } else if (hasApiStatus(error, 409)) {
         clearKey();
-        setNotice({ palette: 'warning', title: t('conflict') });
-        await reread();
-        setDraft((before) => before && { ...before, base: undefined });
+        setNotice({ palette: 'warning', title: t('conflictReading') });
+        afterwards = () => rebase(change, session);
       } else if (!isApiError(error)) {
         // No answer: the api may have stored it.
         setNotice({ palette: 'danger', title: t('saveUnknown') });
-        await reread();
+        afterwards = reread;
       } else {
         const issues = getApiIssues(error).filter((issue) =>
           (FIELDS as readonly string[]).includes(issue.path),
         );
         if (issues.length > 0) {
+          focusBackRef.current = null;
           showProblems(Object.fromEntries(issues.map((issue) => [issue.path, errorText(issue)])));
         } else {
           setNotice({ palette: 'danger', title: errorText(error) });
-          if (hasApiStatus(error, 503)) await reread();
+          if (hasApiStatus(error, 503)) afterwards = reread;
         }
       }
     } finally {
       setPending(null);
     }
+    await afterwards?.();
   };
 
   const failureText = (error: unknown) => {
@@ -288,6 +346,9 @@ export function WorkspaceAiSettings({
   const remove = async () => {
     if (pending || isHidden) return;
     const session = getSessionStamp();
+    changeRef.current += 1;
+    let isUnanswered = false;
+    toHeadingRef.current = true;
     setPending('remove');
     setNotice(null);
     forgetCheck();
@@ -295,20 +356,21 @@ export function WorkspaceAiSettings({
       await workspaceAiSettingsRemove(workspaceSlug);
       if (session !== getSessionStamp() || !(await write({ available, own: null }, session)))
         return;
-      wasRemovedRef.current = true;
       clearForm();
       toast({ palette: 'success', title: t('disconnected') });
     } catch (error) {
       if (session !== getSessionStamp()) return;
+      toHeadingRef.current = false;
       if (isRefusal(error)) refused();
       else if (!isApiError(error)) {
         setNotice({ palette: 'danger', title: t('removeUnknown') });
-        await reread();
+        isUnanswered = true;
       } else setNotice({ palette: 'danger', title: errorText(error) });
     } finally {
       setPending(null);
       setIsAsking(false);
     }
+    if (isUnanswered) await reread();
   };
 
   const isBroken = own?.enabled === true && (!available || !own.apiKeyUsable);
@@ -328,15 +390,39 @@ export function WorkspaceAiSettings({
   const shownOutcome =
     outcome && 'version' in outcome && outcome.version !== own?.version ? null : outcome;
 
+  /** Every text the place under a field can show. */
+  const roomFor = (field: AiSettingsField): string[] => {
+    if (field === 'apiKey') {
+      return [
+        t('apiKeyNewHint'),
+        // The widest four characters: the ones saved are not known before the first save.
+        t('apiKeyKeepHint', { last4: 'MMMM' }),
+        t('apiKeyKeepShortHint'),
+        t('apiKeyUnusableHint'),
+        t('validation.apiKeyRequired'),
+        t('validation.apiKey'),
+        errorText({ code: 'ai.provider_key_required' }),
+        errorText({ code: 'validation.required' }),
+      ];
+    }
+    const own = [t(`${field}Hint`), t(`validation.${field}`)];
+    if (field === 'chatModel') return [...own, t('validation.chatModelRequired')];
+    if (field !== 'baseUrl') return own;
+    return [
+      ...own,
+      t('validation.baseUrlRequired'),
+      errorText({ code: 'ai.provider_url_not_allowed' }),
+    ];
+  };
+  const message = (field: AiSettingsField, hint: string) => (
+    <ReservedMessage hint={hint} error={problems[field]} others={roomFor(field)} />
+  );
+
   const text = (field: Exclude<AiSettingsField, 'apiKey'>, optional: boolean) => (
-    <Field
-      label={t(field)}
-      // The error takes the place of the hint, so that the buttons below hardly move.
-      hint={problems[field] ? undefined : t(`${field}Hint`)}
-      error={problems[field]}
-    >
+    <Field label={t(field)} hint={message(field, t(`${field}Hint`))}>
       <Input
         id={fieldId(field)}
+        aria-invalid={problems[field] ? true : undefined}
         value={values[field]}
         inputMode={optional ? 'numeric' : undefined}
         autoComplete="off"
@@ -358,7 +444,7 @@ export function WorkspaceAiSettings({
       className={WRAPPING}
       disabled={!own || pending !== null}
       onClick={() => {
-        wasRemovedRef.current = false;
+        toHeadingRef.current = false;
         setIsAsking(true);
       }}
     >
@@ -371,7 +457,7 @@ export function WorkspaceAiSettings({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
-        {/* Every variant takes its room, so that a save moves nothing below (UL-836). */}
+        {/* The headline has the room of its longest variant; the line below it is always one line. */}
         <div className="grid">
           {STATES.map((variant) =>
             variant === state ? (
@@ -407,13 +493,10 @@ export function WorkspaceAiSettings({
         <form className="flex min-w-0 flex-col gap-4" noValidate onSubmit={save}>
           {text('baseUrl', false)}
           {text('chatModel', false)}
-          <Field
-            label={t('apiKey')}
-            hint={problems.apiKey ? undefined : keyHint}
-            error={problems.apiKey}
-          >
+          <Field label={t('apiKey')} hint={message('apiKey', keyHint)}>
             <Input
               id={fieldId('apiKey')}
+              aria-invalid={problems.apiKey ? true : undefined}
               ref={keyRef}
               type="password"
               // Not "off": browsers ignore that here and would fill in the password of this site.
@@ -457,11 +540,14 @@ export function WorkspaceAiSettings({
             <Button
               ref={saveRef}
               type="submit"
-              className={WRAPPING}
-              loading={isSaving}
+              // Not `loading`: its spinner widens the button and moves the ones beside it.
+              data-loading={isSaving || undefined}
+              aria-busy={isSaving || undefined}
+              className={cn(WRAPPING, 'relative')}
               disabled={!isDirty || pending !== null}
             >
-              {tCommon('save')}
+              <span className={cn(isSaving && 'opacity-0')}>{tCommon('save')}</span>
+              {isSaving ? <LoaderCircle aria-hidden className="absolute animate-spin" /> : null}
             </Button>
             <Button
               ref={checkButtonRef}
@@ -519,7 +605,7 @@ export function WorkspaceAiSettings({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (wasRemovedRef.current) onRemoved();
+          if (toHeadingRef.current) onRemoved();
           else disconnectRef.current?.focus();
         }}
         secondaryAction={{
