@@ -1,13 +1,12 @@
 export { dropUnconfirmedAnswer } from './model/access-loss';
 export { quotaReset } from './model/quota-reset';
+export { rateLimitWait, retryAfterMs } from './model/rate-limit-wait';
 export {
   type RateLimitWait,
-  rateLimitWait,
-  retryAfterMs,
   remainingWaitMs,
   startRateLimitWait,
   useSecondsLeft,
-} from './model/rate-limit-wait';
+} from '@/shared/lib';
 export {
   askCatchUp,
   type CatchUpIntent,

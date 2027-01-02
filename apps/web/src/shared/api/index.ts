@@ -40,6 +40,7 @@ export {
   isAnswerLost,
 } from './create-attempts';
 export { createQueryClient } from './query-client';
+export { rateLimitWaitMs } from './rate-limit';
 export { withinTime } from './within-time';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
 export { queuePushSave, savePushSubscription } from './push-binding';

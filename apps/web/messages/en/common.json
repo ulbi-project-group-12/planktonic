@@ -16,5 +16,9 @@
   "apiMocks": {
     "starting": "Starting API mocks…",
     "failed": "Could not start API mocks."
+  },
+  "rateLimit": {
+    "retryIn": "Retry in {seconds} s",
+    "ready": "You can retry now"
   }
 }

@@ -16,5 +16,9 @@
   "apiMocks": {
     "starting": "Запускаем моки API…",
     "failed": "Не удалось запустить моки API."
+  },
+  "rateLimit": {
+    "retryIn": "Повторить через {seconds} с",
+    "ready": "Теперь можно повторить"
   }
 }
