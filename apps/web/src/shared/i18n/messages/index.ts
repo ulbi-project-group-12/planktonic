@@ -6,6 +6,7 @@ import enUi from '../../../../messages/en/ui.json';
 import enErrors from '../../../../messages/en/errors.json';
 import enLanding from '../../../../messages/en/landing.json';
 import enAuth from '../../../../messages/en/auth.json';
+import enLegal from '../../../../messages/en/legal.json';
 import enAccount from '../../../../messages/en/account.json';
 import enInvite from '../../../../messages/en/invite.json';
 import enWorkspace from '../../../../messages/en/workspace.json';
@@ -23,6 +24,7 @@ import ruUi from '../../../../messages/ru/ui.json';
 import ruErrors from '../../../../messages/ru/errors.json';
 import ruLanding from '../../../../messages/ru/landing.json';
 import ruAuth from '../../../../messages/ru/auth.json';
+import ruLegal from '../../../../messages/ru/legal.json';
 import ruAccount from '../../../../messages/ru/account.json';
 import ruInvite from '../../../../messages/ru/invite.json';
 import ruWorkspace from '../../../../messages/ru/workspace.json';
@@ -47,6 +49,7 @@ export const enMessages = {
   errors: enErrors,
   landing: enLanding,
   auth: enAuth,
+  legal: enLegal,
   account: enAccount,
   invite: enInvite,
   workspace: enWorkspace,
@@ -71,6 +74,7 @@ export const messages: Record<Locale, Messages> = {
     errors: ruErrors,
     landing: ruLanding,
     auth: ruAuth,
+    legal: ruLegal,
     account: ruAccount,
     invite: ruInvite,
     workspace: ruWorkspace,

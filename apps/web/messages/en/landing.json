@@ -132,7 +132,8 @@
   },
   "footer": {
     "tagline": "{product} — the work messenger for teams",
-    "navLabel": "Log in and sign up",
+    "navLabel": "Site links",
+    "privacy": "Privacy policy",
     "logIn": "Log in",
     "register": "Sign up"
   }

@@ -33,6 +33,7 @@ export const NAMESPACES = [
   'errors',
   'landing',
   'auth',
+  'legal',
   'account',
   'invite',
   'workspace',

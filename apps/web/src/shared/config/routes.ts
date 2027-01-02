@@ -1,3 +1,4 @@
+import type { RegistrationConsent } from '@app/contracts';
 import { inAppPath } from '../lib/url/in-app-path';
 
 const ws = (slug: string) => `/workspaces/${slug}`;
@@ -16,6 +17,8 @@ const withQuery = (path: string, query: Record<string, string | undefined>) => {
 export const routes = {
   // Public
   home: () => '/',
+  /** The privacy policy, open to everyone. */
+  privacy: () => '/privacy',
   prototype: () => '/prototype',
   /**
    * Outside the shell, but behind the login: only a signed-in user accepts an invite. The page
@@ -58,8 +61,12 @@ export const routes = {
    * The api's sign-in start, not a page: the browser navigates there with a full load (never the
    * router), the api redirects to GitHub, and the flow comes back on `githubCallback`. Listed
    * here because it is a navigation target of this app's origin, like the pages above.
+   *
+   * `consent`: the versions of the legal texts the page asked to accept with this link (UL-759);
+   * nothing personal. Only the registration page passes it.
    */
-  githubSignIn: (next?: string) => withQuery('/api/auth/github', { next: inAppPath(next) }),
+  githubSignIn: (next?: string, consent?: RegistrationConsent) =>
+    withQuery('/api/auth/github', { next: inAppPath(next), ...consent }),
   /** The page the GitHub flow returns to; the one-time ticket or error follows in the fragment. */
   githubCallback: () => '/login/github',
   register: (next?: string) => withQuery('/register', { next: inAppPath(next) }),

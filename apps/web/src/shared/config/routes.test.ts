@@ -84,6 +84,9 @@ describe('routes', () => {
     expect(routes.githubSignIn()).toBe('/api/auth/github');
     expect(routes.githubSignIn('/workspaces/a')).toBe('/api/auth/github?next=%2Fworkspaces%2Fa');
     expect(routes.githubSignIn('//evil.example')).toBe('/api/auth/github');
+    expect(
+      routes.githubSignIn(undefined, { privacyPolicyVersion: '2027-01-02', termsVersion: '1.1' }),
+    ).toBe('/api/auth/github?privacyPolicyVersion=2027-01-02&termsVersion=1.1');
     expect(routes.githubCallback()).toBe('/login/github');
     expect(routes.linkedAccountsSettings()).toBe('/settings/linked-accounts');
     expect(routes.emailLinkLanding()).toBe('/login/link');

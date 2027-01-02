@@ -1,0 +1,69 @@
+{
+  "privacy": {
+    "meta": {
+      "title": "Privacy policy",
+      "description": "What data the Service stores, why, who receives it and how long it is kept."
+    },
+    "title": "Privacy policy",
+    "version": "Version {version}",
+    "intro": "This policy describes what data {product} (the “Service”) handles, why, who receives it and how long it is kept. We use the data to run the features described here and to protect accounts.",
+    "operator": "The operator of the Service is the community of contributors maintaining this open-source educational project, not a company or other legal entity. Questions and requests may be sent through the <repo>project repository</repo>.",
+    "sections": {
+      "account": {
+        "title": "1. Account",
+        "paragraph1": "Your account holds your name, email address, time zone and interface language and, if you set them, your working hours and do-not-disturb time. A password is stored only as a hash, from which the password itself cannot be read.",
+        "paragraph2": "If you sign in through GitHub, Google or Apple, we store your identifier with that provider and the username or email address it gave us. For Apple we also store its token in encrypted form.",
+        "paragraph3": "If you turn on two-factor authentication, we store its secret in encrypted form and the recovery codes as hashes. For a passkey we store its public key and its name.",
+        "paragraph4": "When you accept the terms of use and this policy during registration, we store the versions of both texts, the time, whether you registered by email or through a provider, and the language. We do not store your IP address or browser with this record."
+      },
+      "security": {
+        "title": "2. Sign-ins and security",
+        "paragraph1": "For every sign-in we store the names of the browser and the operating system, the type of app, and the times of the sign-in and of the last use. You see this list in your settings.",
+        "paragraph2": "A request for a sign-in link or a password reset is stored with the IP address and the browser it came from, and a request to confirm an email address with the IP address. This lets us look into misuse of accounts.",
+        "paragraph3": "Actions of administrators and some security events of accounts, such as turning on two-factor authentication, are written to a journal with the IP address and the browser."
+      },
+      "content": {
+        "title": "3. What you create",
+        "paragraph1": "We store what you write and upload: messages and files, tasks and their history, reactions, decisions, standup answers, saved, pinned and scheduled messages. It is shown to people who have access to the place where you posted it.",
+        "paragraph2": "Messages are not end-to-end encrypted: the server stores their text, so the people who maintain the server can technically reach it.",
+        "paragraph3": "Administrators of the Service see the list of accounts with names and email addresses. If support sign-in is turned on, an administrator can open the Service on your behalf for reading only. Private channels, direct messages and group conversations stay closed to them in this mode."
+      },
+      "recipients": {
+        "title": "4. Where data goes outside the Service",
+        "paragraph1": "The database and the uploaded files are kept on the same server as the Service. Traffic to it passes through an external protective proxy, which sees IP addresses and the traffic itself.",
+        "paragraph2": "Emails are sent through a mail delivery service: it receives your address and the text of the email.",
+        "paragraph3": "If you turn on notifications on a phone, we store the address of the device, and notifications go through the push service of Apple or Google. A notification of a direct message or a group conversation contains the name of the author and the beginning of the text.",
+        "paragraph4": "If you connect Telegram, we store the identifier of your chat and send notifications there: with names, titles of tasks and, for a mention in a public channel, up to 200 characters of the message. The text of private channels and direct messages is not sent there.",
+        "paragraph5": "If a project is connected to a GitHub repository, we store data about its pull requests: titles and the GitHub usernames of authors and reviewers.",
+        "paragraph6": "When sign-in through Google or Apple is offered, the sign-in and registration pages load a script from that company, so it receives your IP address even if you sign in another way."
+      },
+      "ai": {
+        "title": "5. AI features",
+        "paragraph1": "When AI features are on, your question and the excerpts needed to answer it go to an external model provider, or to the one your workspace has set up. The excerpts come from messages, tasks, decisions and standup answers that you may read, and contain the names of their authors.",
+        "paragraph2": "For search by meaning, the texts of open and closed channels, tasks, decisions and standup answers are also processed by an external service. Direct messages and group conversations are not sent to AI providers, unless you put their text into a question yourself."
+      },
+      "browser": {
+        "title": "6. Cookies, browser storage and logs",
+        "paragraph1": "We use cookies only for the work of the Service: to keep you signed in, to complete a sign-in through a provider, to keep you on the same server process, and to remember the language and the time zone. There are no analytics or advertising cookies.",
+        "paragraph2": "Your browser also stores, for example, the chosen theme and messages that have not been sent yet.",
+        "paragraph3": "The logs of the server contain IP addresses, the addresses of requests and account identifiers, but not the texts of messages. Error reports go to the project’s own error service, without cookies and without the contents of requests."
+      },
+      "retention": {
+        "title": "7. How long data is kept",
+        "paragraph1": "Notifications are deleted after 90 days. Questions to AI and the answers are deleted 30 days after they are finished. Records of sign-ins are deleted 30 days after the sign-in ends; some stay longer, for example your latest one.",
+        "paragraph2": "Requests for a sign-in link or a password reset are deleted about a day after the link expires. Requests to confirm an email address and the journal of security events have no set period.",
+        "paragraph3": "When a message is deleted, its text is erased and a mark that it existed remains. Its files are not deleted automatically, and copies that were forwarded elsewhere remain. The rest of the content has no set period and is kept while the Service needs it to work."
+      },
+      "choices": {
+        "title": "8. What you can do",
+        "paragraph1": "In the Service you can change your name, time zone and language, delete your messages, end sign-ins on other devices, delete passkeys, and disconnect GitHub and Telegram.",
+        "paragraph2": "The Service has no button to delete an account or to export data. To ask for deletion of your account or ask a question about your data, write through the <repo>project repository</repo>. Requests there are visible to everyone: do not include your email address, password or other personal data.",
+        "paragraph3": "Content created together with other people may remain available to members of the workspaces after an account is deleted."
+      },
+      "changes": {
+        "title": "9. Changes to this policy",
+        "paragraph1": "A changed text gets a new version, which is shown at the top of this page."
+      }
+    }
+  }
+}
