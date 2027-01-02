@@ -22,6 +22,7 @@ const inviteSelect = {
   expiresAt: true,
   revokedAt: true,
   consumedAt: true,
+  createdBy: { select: { deactivatedAt: true } },
   workspace: { select: { name: true, slug: true } },
 } satisfies Prisma.InviteSelect;
 

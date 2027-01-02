@@ -98,7 +98,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
       body: JSON.stringify({ token }),
     };
     expect((await fetch(previewUrl, previewRequest)).status).toBe(404);
-    findInvite.mockResolvedValue({
+    const invite = {
       id: 'invite-id',
       workspaceId: workspace.id,
       role,
@@ -106,7 +106,13 @@ it('rejects member creation and lets an owner create a link that can be previewe
       expiresAt: stored.expiresAt,
       revokedAt: null,
       consumedAt: null,
-    });
+      createdBy: { deactivatedAt: null },
+    };
+    findInvite.mockResolvedValue({ ...invite, createdBy: { deactivatedAt: new Date() } });
+    const blocked = await fetch(previewUrl, previewRequest);
+    expect(blocked.status).toBe(410);
+    expect(await blocked.json()).toMatchObject({ code: 'invite.revoked' });
+    findInvite.mockResolvedValue(invite);
     for (let attempt = 0; attempt < 2; attempt++) {
       const preview = await fetch(previewUrl, previewRequest);
       expect(preview.status).toBe(200);

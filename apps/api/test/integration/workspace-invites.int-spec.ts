@@ -314,6 +314,35 @@ describe('revocation against acceptance and member removal', () => {
     expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite.consumed');
   });
 
+  it('refuses the links of a blocked person in the preview and on acceptance (UL-962)', async () => {
+    const workspace = await createWorkspace();
+    const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);
+    const { token } = await createInvite(workspace.slug, 'MEMBER', admin.id);
+    const guest = await stand.prisma.user.create({
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'guest',
+        email: 'guest@users.invalid',
+        passwordHash: '!',
+      },
+    });
+    const block = (deactivatedAt: Date | null) =>
+      stand.prisma.user.update({ where: { id: admin.id }, data: { deactivatedAt } });
+
+    await block(new Date());
+    for (const path of ['/invites/preview', '/invites/accept']) {
+      const refused = await request(guest.id, 'POST', path, { token });
+      expect(refused.status, path).toBe(410);
+      expect(InviteGoneResponseSchema.parse(await refused.json()).code, path).toBe(
+        'invite.revoked',
+      );
+    }
+    expect(await stand.prisma.workspaceMember.count({ where: { userId: guest.id } })).toBe(0);
+
+    await block(null);
+    expect((await request(guest.id, 'POST', '/invites/accept', { token })).status).toBe(200);
+  });
+
   it('revokes the unused links of a removed admin, so they cannot come back through one', async () => {
     const workspace = await createWorkspace();
     const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);

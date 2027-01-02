@@ -1173,6 +1173,7 @@ describe('WorkspaceService.acceptInvite', () => {
     expiresAt: new Date(Date.now() + 60_000),
     consumedAt: null,
     revokedAt: null,
+    createdBy: { deactivatedAt: null },
   };
 
   function accepting(outcome: 'joined' | 'already_member') {

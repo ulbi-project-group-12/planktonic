@@ -222,7 +222,13 @@ GitHub, Google, Apple):
   Settings that could not be read for a minute answer 503 and create nothing.
 - **Races**: the transaction that creates the account asks again. An invitation revoked before that
   gives no account; a later revocation waits, and the account stays. A changed setting holds for
-  every account whose transaction starts after the replica read it (under 2 s).
+  every account whose transaction starts after the replica read it: under 2 s when the Redis
+  message about the change arrives, otherwise when the replica reads the settings again, by default
+  within 30 s and never later than 60 s.
+- **Who made the invitation**: removing that person from the workspace revokes their unused links. While
+  they are blocked on the server, their links neither register nor let anyone into the workspace; a
+  block is not waited for like a revocation. A person who only lost the right to invite (a lower role)
+  keeps working links until someone revokes them.
 - **The public route** `GET /api/auth/sign-in-options` names the mode for the screens, never the
   domains. More fields come later, so a client ignores one it does not know.
 - **If the admin is out of reach**, a variable locks a setting: `SETTING_ACCESS__REGISTRATION_MODE=open`

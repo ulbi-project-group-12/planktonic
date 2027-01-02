@@ -19,8 +19,9 @@ import { RegisterRepository } from '../../src/modules/auth/register/register.rep
 import { RegistrationPolicy } from '../../src/modules/auth/registration-policy.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization, openAdminMode } from './support/http.js';
+import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 const EMAIL = 'ada@example.com';
 const identityOf = (token: string) => JSON.parse(token) as { sub: string; nonce: string };
@@ -218,7 +219,9 @@ const ways: typeof external = [
 const people = () => stand.prisma.user.findMany({ where: { email: EMAIL } });
 
 /** A workspace invitation as the product stores it; the clear token is only here. */
-async function invite(data: { revokedAt?: Date; consumedAt?: Date; expiresAt?: Date } = {}) {
+async function invite(
+  data: { revokedAt?: Date; consumedAt?: Date; expiresAt?: Date; createdById?: string } = {},
+) {
   const token = `invite-${randomUUID()}`;
   const workspace = await stand.prisma.workspace.create({
     data: {
@@ -239,6 +242,18 @@ async function invite(data: { revokedAt?: Date; consumedAt?: Date; expiresAt?: D
   });
   return { token, id: row.id, workspace };
 }
+
+/** Another person who can make invitations. */
+const inviter = (deactivatedAt: Date | null = null) =>
+  stand.prisma.user.create({
+    data: {
+      name: 'Max',
+      email: 'max@example.com',
+      passwordHash: '!',
+      emailVerifiedAt: new Date(),
+      deactivatedAt,
+    },
+  });
 
 describe.each(ways)('a new person with %s', (_name, signIn) => {
   it('open: registers without an invitation', async () => {
@@ -316,6 +331,33 @@ describe('the invitation', () => {
     expect(await refused.json()).toEqual(await unknown.json());
   });
 
+  // The policy asks twice, so a registration is refused even when one of the two reads misses a
+  // state: each query is checked on its own.
+  it.each<[string, boolean, () => Promise<{ token: string }>]>([
+    ['live', true, () => invite()],
+    ['revoked', false, () => invite({ revokedAt: past })],
+    ['used', false, () => invite({ consumedAt: past })],
+    ['expired', false, () => invite({ expiresAt: past })],
+    ['of a blocked person', false, async () => invite({ createdById: (await inviter(past)).id })],
+  ])('%s: both reads say %s', async (_name, live, make) => {
+    const tokenHash = sha256((await make()).token);
+    const repository = new RegisterRepository(stand.prisma as unknown as PrismaService);
+    expect(await repository.hasLiveInvite(tokenHash)).toBe(live);
+    expect(await stand.prisma.$transaction((tx) => repository.lockLiveInvite(tx, tokenHash))).toBe(
+      live,
+    );
+  });
+
+  it('of a blocked person registers nobody, and works again after the block', async () => {
+    await mode('invite_only');
+    const { id } = await inviter(past);
+    const { token } = await invite({ createdById: id });
+    expect(await outcome(await register(token))).toBe('auth.registration_invite_required');
+    expect(await people()).toEqual([]);
+    await stand.prisma.user.update({ where: { id }, data: { deactivatedAt: null } });
+    expect(await outcome(await register(token))).toBe('ok');
+  });
+
   it('does not say whether the address is registered', async () => {
     expect((await register()).status).toBe(201);
     await mode('invite_only');
@@ -381,6 +423,17 @@ describe('between the check and the insert', () => {
     expect(await people()).toEqual([]);
   });
 
+  it('the inviter is blocked: no account', async () => {
+    await mode('invite_only');
+    const { id } = await inviter();
+    const { token } = await invite({ createdById: id });
+    meanwhile(() =>
+      stand.prisma.user.update({ where: { id }, data: { deactivatedAt: new Date() } }),
+    );
+    expect(await outcome(await register(token))).toBe('auth.registration_invite_required');
+    expect(await people()).toEqual([]);
+  });
+
   it('registration closes: no account', async () => {
     meanwhile(() => mode('closed'));
     expect(await outcome(await register())).toBe('auth.registration_closed');
@@ -397,14 +450,20 @@ describe('between the check and the insert', () => {
 
     let revoked = false;
     let revocation: Promise<unknown> | undefined;
-    await stand.prisma.$transaction(async (tx) => {
-      await decision.permit.confirm(tx);
-      revocation = stand.prisma.invite
-        .update({ where: { id }, data: { revokedAt: new Date() } })
-        .then(() => (revoked = true));
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(revoked).toBe(false);
-    });
+    await stand.prisma.$transaction(
+      async (tx) => {
+        await decision.permit.confirm(tx);
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        revocation = stand.prisma.invite
+          .update({ where: { id }, data: { revokedAt: new Date() } })
+          .then(() => (revoked = true));
+        await waitFor(async () => {
+          expect(revoked || (await waitingOn(stand.prisma, holder!.pid)) !== null).toBe(true);
+        });
+        expect(revoked).toBe(false);
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
     await revocation;
     expect(revoked).toBe(true);
   });

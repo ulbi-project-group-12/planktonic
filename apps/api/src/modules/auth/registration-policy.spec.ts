@@ -177,8 +177,26 @@ describe('the permit, asked again in the transaction', () => {
  */
 describe('the places that create an account', () => {
   const SRC = fileURLToPath(new URL('../../', import.meta.url));
-  const INSERT =
-    /INSERT\s+INTO\s+"?users"?[\s(]|\buser\s*\.\s*(?:create|createMany|createManyAndReturn|upsert)\s*\(/i;
+  // The relations of the schema that lead to a user: `data: { createdBy: { create: … } }` is one too.
+  const SCHEMA = fileURLToPath(new URL('../../../prisma/schema/', import.meta.url));
+  const relations = new Set(
+    readdirSync(SCHEMA).flatMap((file) =>
+      [
+        ...readFileSync(join(SCHEMA, file), 'utf8').matchAll(/^\s+(\w+)\s+User(?:\?|\[\])?\s/gm),
+      ].map(([, name]) => name!),
+    ),
+  );
+  const INSERT = new RegExp(
+    [
+      String.raw`INSERT\s+INTO\s+"?users"?[\s(]`,
+      String.raw`\buser\s*\.\s*(?:create|createMany|createManyAndReturn|upsert)\s*\(`,
+      String.raw`\b(?:${[...relations].join('|')})\s*:\s*\{\s*(?:create|createMany|connectOrCreate|upsert)\b`,
+    ].join('|'),
+    'gi',
+  );
+  const CONFIRMED =
+    /\$transaction\(async \(tx\) => \{\s*await (?:input\.)?permit\.confirm\(tx\);[^;]*INSERT INTO users/g;
+  const count = (source: string, pattern: RegExp) => [...source.matchAll(pattern)].length;
   const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
     .map((path) => path.replaceAll('\\', '/'))
     .filter((path) => path.endsWith('.ts') && !/\.(?:spec|testing)\.ts$/.test(path))
@@ -188,17 +206,27 @@ describe('the places that create an account', () => {
   it('are these two, and each confirms its permit before the insert', () => {
     expect(files.length).toBeGreaterThan(200);
     // The evaluation corpus fills a throwaway database of its own.
-    const found = files.filter(
-      (path) => INSERT.test(text(path)) && !path.startsWith('cli/ai-eval/'),
-    );
-    expect(found.sort()).toEqual([
-      'modules/auth/github/github.repository.ts',
-      'modules/auth/register/register.repository.ts',
+    const found = files
+      .filter((path) => !path.startsWith('cli/ai-eval/'))
+      .map((path) => ({ path, inserts: count(text(path), INSERT) }))
+      .filter(({ inserts }) => inserts > 0);
+    expect(found.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: 'modules/auth/github/github.repository.ts', inserts: 1 },
+      { path: 'modules/auth/register/register.repository.ts', inserts: 1 },
     ]);
-    for (const path of found) {
-      expect(text(path), path).toMatch(
-        /\$transaction\(async \(tx\) => \{\s*await (?:input\.)?permit\.confirm\(tx\);[^;]*INSERT INTO users/,
-      );
+    for (const { path, inserts } of found) {
+      expect(count(text(path), CONFIRMED), path).toBe(inserts);
     }
+  });
+
+  it.each([
+    'INSERT INTO users (name) VALUES',
+    'insert into "users"(name)',
+    'tx.user.create({ data })',
+    'prisma.user\n  .upsert({',
+    'data: { user: { create: { name } } }',
+    'data: { createdBy: { connectOrCreate: { where } } }',
+  ])('a new insert is seen in any form: %j', (source) => {
+    expect(count(source, INSERT)).toBe(1);
   });
 });

@@ -46,7 +46,13 @@ export class RegisterRepository {
   /** Whether the invitation can still be accepted: the rule of `requireActiveInvite`. */
   async hasLiveInvite(tokenHash: string): Promise<boolean> {
     const live = await this.prisma.invite.findFirst({
-      where: { tokenHash, revokedAt: null, consumedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        tokenHash,
+        revokedAt: null,
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+        createdBy: { deactivatedAt: null },
+      },
       select: { id: true },
     });
     return live !== null;
@@ -55,13 +61,15 @@ export class RegisterRepository {
   /**
    * The same inside the transaction that creates the account. The share lock makes a revocation
    * either commit before this read, and then it is seen, or wait until the account is stored.
+   * The inviter's row is read without a lock: a block seen here refuses, a later one does not wait.
    */
   async lockLiveInvite(tx: Prisma.TransactionClient, tokenHash: string): Promise<boolean> {
     const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM invites
-      WHERE token_hash = ${tokenHash} AND revoked_at IS NULL AND consumed_at IS NULL
-        AND expires_at > now()
-      FOR SHARE`;
+      SELECT i.id FROM invites i
+      JOIN users u ON u.id = i.created_by_id
+      WHERE i.token_hash = ${tokenHash} AND i.revoked_at IS NULL AND i.consumed_at IS NULL
+        AND i.expires_at > now() AND u.deactivated_at IS NULL
+      FOR SHARE OF i`;
     return rows.length > 0;
   }
 }
