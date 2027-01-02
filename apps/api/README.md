@@ -1101,6 +1101,18 @@ before the breaker opened changes nothing in it when it ends. When every model i
 first open one is tried anyway (one that answered 404 only when all did). One that another job is
 trying is never asked: when no other is left, the job waits.
 
+**The models in the hands of an admin (UL-951).** A platform admin in Admin Mode lists the models
+(`GET /admin/ai/models`), switches one (`PATCH …/:id`), orders those that are on (`PUT …/order`), opens or
+closes a breaker (`POST …/:id/breaker`) and has the worker read the catalog now
+(`POST …/catalog/refresh`, which only enqueues the job `sync`: the api knows neither the provider's
+address nor a key). Each request reads the switch and the order anew. Two rules keep admins and the
+catalog sync from undoing each other: every change locks the rows the sync locks, in the same order, and
+compares them with what the admin saw (409 with the models as they are now). A breaker opened by hand is a
+key of its own (`…:forced`, 15 minutes). No outcome of a call ends it, and the model is not "tried
+anyway" either: when no other is left, the job waits as it does for overloaded models. Closing by hand
+clears that key and what the failures left, and a call that began before says nothing any more. How to
+use it: `docs/platform-admin.md`.
+
 When the breaker cannot be read, the models are asked in order. This helps only while the gate still
 answers: it uses the same `REDIS_URL` and is asked before every run, so without Redis no model is
 called at all.
