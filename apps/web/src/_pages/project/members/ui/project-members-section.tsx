@@ -102,6 +102,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   // The member stays set while the window closes, so its name does not blank out mid-animation.
   const [removal, setRemoval] = useState<{ member: MemberRow; isShown: boolean }>();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const rowMenuMapRef = useRef(new Map<string, HTMLButtonElement>());
@@ -293,6 +294,13 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
       : []),
   ];
 
+  /** To what opened the window, or the heading when it is gone. Hidden, neither takes the focus. */
+  const focusAfterWindow = (opener: HTMLElement | null | undefined) => {
+    if (isHidden) retryRef.current?.focus();
+    else if (opener?.isConnected) opener.focus();
+    else headingRef.current?.focus();
+  };
+
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 p-6 desktop-s:p-8">
       <Link
@@ -318,6 +326,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
                 loading={t('loading')}
                 failed={t('loadFailed')}
                 className="min-h-0"
+                retryRef={retryRef}
                 onFocusLost={() => {
                   headingRef.current?.focus({ preventScroll: true });
                 }}
@@ -397,7 +406,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          (addButtonRef.current ?? headingRef.current)?.focus();
+          focusAfterWindow(addButtonRef.current);
         }}
       />
 
@@ -407,13 +416,11 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           onClose={closeRemoval}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (removedCloseRef.current) {
-              headingRef.current?.focus();
-              return;
-            }
-            const rowTrigger = rowMenuMapRef.current.get(removal.member.userId);
-            if (rowTrigger?.isConnected) rowTrigger.focus();
-            else headingRef.current?.focus();
+            focusAfterWindow(
+              removedCloseRef.current
+                ? undefined
+                : rowMenuMapRef.current.get(removal.member.userId),
+            );
           }}
           title={t('removeDialog.title')}
           size="s"
@@ -474,8 +481,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         onClose={closeLeave}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (leaveButtonRef.current?.isConnected) leaveButtonRef.current.focus();
-          else headingRef.current?.focus();
+          focusAfterWindow(leaveButtonRef.current);
         }}
         title={t('leave.title')}
         size="s"

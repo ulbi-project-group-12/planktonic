@@ -176,8 +176,10 @@ describe('the members of a project after a reconnect (UL-1127)', () => {
       expect(screen.getByRole('menu')).toBeInTheDocument();
       await page.lose();
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-      await page.bringBack('reconnect');
+      expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+      await page.bringBack();
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name })).toHaveFocus();
     },
     15_000,
   );
@@ -205,6 +207,35 @@ describe('the members of a project after a reconnect (UL-1127)', () => {
     await page.bringBack('reconnect');
     expect(dialog().getByRole('button', { name: 'Leave project' })).toBeEnabled();
   }, 15_000);
+});
+
+describe('a window closed over hidden members (UL-1127)', () => {
+  it.each([
+    ['Add', 'Cancel'],
+    ['Add', 'Escape'],
+    ['Actions: Bob Member', 'Cancel'],
+    ['Actions: Bob Member', 'Escape'],
+    ['Leave project', 'Cancel'],
+    ['Leave project', 'Escape'],
+  ])(
+    'leaves the focus on Retry of the page (%s, %s)',
+    async (opener, how) => {
+      const page = await open();
+      await page.user.click(screen.getByRole('button', { name: opener }));
+      if (opener.startsWith('Actions')) {
+        await page.user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+      }
+      await page.lose();
+      if (how === 'Escape') await page.user.keyboard('{Escape}');
+      else await page.user.click(dialog().getByRole('button', { name: how }));
+      await page.settled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+      await page.bringBack();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    },
+    15_000,
+  );
 });
 
 describe('the people to add after a reconnect (UL-1127)', () => {
@@ -243,6 +274,11 @@ describe('the people to add after a reconnect (UL-1127)', () => {
     expect(screen.getByRole('option', { name: 'Dan New' })).toBeInTheDocument();
     await page.lose();
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    expect(dialog().getByRole('button', { name: 'Retry' })).toHaveFocus();
+    await page.user.keyboard('{Escape}');
+    await page.settled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
   }, 15_000);
 
   it('are hidden also when only they are not confirmed, and the page behind is not', async () => {

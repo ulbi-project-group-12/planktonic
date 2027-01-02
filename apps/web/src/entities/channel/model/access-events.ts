@@ -64,6 +64,7 @@ const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
 const PROJECT_PAGE_KEY =
   /^\/api\/workspaces\/[^/]+\/projects\/[^/]+(?:\/(?:members|member-candidates|notification-level))?$/;
+const PROJECT_LEVEL_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/notification-level$/;
 const MY_TASKS_KEY = /^\/api\/workspaces\/([^/]+)\/my-tasks$/;
 const CHANNEL_ROWS_KEY =
   /^\/api\/workspaces\/([^/]+)\/(?:my-mentions|saved-messages|search\/messages)$/;
@@ -873,6 +874,14 @@ export function invalidateChannelDetail(
 }
 
 /**
+ * The person's own change of a project's notification level is on its way (UL-1127). A read now may
+ * answer with the level from before it, and the change ends with a read, whatever becomes of it.
+ */
+function isLevelBeingChanged(queryClient: QueryClient, query: Query): boolean {
+  return PROJECT_LEVEL_KEY.test(firstKey(query)) && isTaskBeingChanged(queryClient, query);
+}
+
+/**
  * Refetches the conversation lists after a connect. When events may have been missed (a
  * disconnect, or a subscription older than the first connect), project channel lists, project
  * lists and details, channel details, rosters and pins and protected project-scoped queries join
@@ -917,6 +926,7 @@ function invalidateChannelAccessQueries(
     const key = firstKey(query);
     return (
       !refused.has(query) &&
+      !isLevelBeingChanged(queryClient, query) &&
       (isListKey(key) ||
         CHANNEL_DETAIL_KEY.test(key) ||
         PROJECT_DETAIL_KEY.test(key) ||
@@ -993,7 +1003,9 @@ export function subscribeToChannelAccess(
     reread: (query) => {
       // An own change of a task ends with a read. One asked before it is stored would take it off
       // the card for a moment; out of view that does no harm.
+      // The notification level has nothing but its value: an old one must not come into view.
       const isShown = unconfirmedState(queryClient, query.queryKey) === null;
+      if (isLevelBeingChanged(queryClient, query)) return;
       if (isShown && isTaskBeingChanged(queryClient, query)) return;
       void queryClient.invalidateQueries({ predicate: (other) => other === query });
     },

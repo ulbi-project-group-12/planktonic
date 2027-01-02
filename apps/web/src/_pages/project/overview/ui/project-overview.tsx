@@ -20,6 +20,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Badge, Button, Conceal, Skeleton, Typography, UnconfirmedNotice } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
+import { useIsChangingProjectLevel } from '../model/notification-level';
 import { ProjectNotificationLevel } from './project-notification-level';
 
 interface ProjectOverviewProps {
@@ -49,12 +50,13 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
   const unconfirmed = useUnconfirmed([projectQueryKey]);
   const isCountHidden = useUnconfirmed([membersQueryKey]).isHidden;
   const { isHidden } = unconfirmed;
+  const { isAwaited } = useIsChangingProjectLevel(workspaceSlug, projectKey);
   /** One press for the whole page: its other parts have most often failed with the project. */
   const retry = () => {
     rereadUnconfirmed(queryClient, [
       projectQueryKey,
       membersQueryKey,
-      getProjectNotificationLevelGetQueryKey(workspaceSlug, projectKey),
+      ...(isAwaited() ? [] : [getProjectNotificationLevelGetQueryKey(workspaceSlug, projectKey)]),
     ]);
   };
 

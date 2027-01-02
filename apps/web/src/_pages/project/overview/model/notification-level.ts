@@ -14,7 +14,10 @@ import {
 /** GET …/projects/{key}/notification-level: the caller's own level of the project (UL-349). */
 export function useProjectNotificationLevel(slug: string, key: string) {
   // Another tab or device may have changed it: ask again whenever this one gets focus back.
-  return useProjectNotificationLevelGet(slug, key, { query: { refetchOnWindowFocus: 'always' } });
+  const { isAwaited } = useIsChangingProjectLevel(slug, key);
+  return useProjectNotificationLevelGet(slug, key, {
+    query: { refetchOnWindowFocus: () => (isAwaited() ? false : 'always') },
+  });
 }
 
 // With the url of the level: a catch-up does not read it again while a change is on its way
@@ -33,6 +36,16 @@ export function useIsChangingProjectLevel(slug: string, key: string) {
     changing: useIsMutating({ mutationKey }) > 0,
     /** The same, read at the moment of a click, before React has rendered it. */
     isChanging: () => queryClient.isMutating({ mutationKey }) > 0,
+    /**
+     * Whether the server has not answered a change yet. A read now may bring the level from before
+     * it (UL-1127); the change ends with a read of its own, whatever becomes of it.
+     */
+    isAwaited: () =>
+      queryClient.isMutating({
+        mutationKey,
+        predicate: ({ state }) =>
+          (state.context as { isAnswered: boolean } | undefined)?.isAnswered !== true,
+      }) > 0,
   };
 }
 
@@ -92,7 +105,7 @@ export function useSetProjectNotificationLevel(
             : { level, source: 'PROJECT' },
         );
       }
-      return { session, previous };
+      return { session, previous, isAnswered: false };
     },
     onError: (error, _variables, sent) => {
       if (sent?.session !== getSessionStamp()) return;
@@ -101,6 +114,8 @@ export function useSetProjectNotificationLevel(
     },
     onSettled: async (_data, _error, _variables, sent) => {
       if (sent?.session !== getSessionStamp()) return;
+      // Before the read, which may be asked for anew from now on (`isTaskBeingChanged`).
+      sent.isAnswered = true;
       await Promise.all([
         // The server has the last word: an answer can be lost after the write.
         queryClient.invalidateQueries({ queryKey }),

@@ -272,27 +272,70 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     expect(window.getByRole('button', { name: 'Keep theirs' })).toBeDisabled();
     project = { ...project, description: 'Their newest description' };
     await page.bringBack('reconnect');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Their newest description');
+    // What the person reads stays, and a yes is a yes to that only.
+    expect(screen.getByRole('dialog')).toHaveTextContent('Their description');
+    expect(sees('Their description')).toBe(true);
     await page.user.click(window.getByRole('button', { name: 'Save mine' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveTextContent('Their newest description');
+    });
+    expect(sent).toEqual([]);
+    await page.user.click(screen.getByRole('button', { name: 'Save mine' }));
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
   }, 15_000);
 
-  it('the window goes when the colleague takes the change back', async () => {
-    const { page } = await conflict();
+  it('the open window does not change when the colleague takes the change back', async () => {
+    const { page, window } = await conflict();
     project = { ...project, description: 'Old description' };
     await page.bringBack('reconnect');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Their description');
+    await page.user.click(window.getByRole('button', { name: 'Save mine' }));
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledOnce();
+    });
+    expect(sent).toEqual([{ name: 'Their name', description: 'Old description and mine' }]);
+  }, 15_000);
+
+  it('“Keep theirs” takes the newest text, not the one shown', async () => {
+    const { page, window } = await conflict();
+    project = { ...project, description: 'Their newest description' };
+    await page.bringBack('reconnect');
+    await page.user.click(window.getByRole('button', { name: 'Keep theirs' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(field('Description')).toHaveValue('Old description and mine');
-    // It opens again on a press of Save only.
-    project = { ...project, description: 'Their next description' };
-    await page.bringBack('reconnect');
-    expect(field('Name')).toHaveValue('Their name');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(field('Description')).toHaveValue('Their newest description');
   }, 15_000);
+
+  it('nothing can be typed while a save is on its way or has succeeded, only after a failure', async () => {
+    const page = await open();
+    await page.user.type(field('Name'), '!');
+    const name = field('Name');
+    page.setAll('held');
+    await page.user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(page.api.running.project).toBe(1);
+    });
+    await page.user.type(name, ' lost?');
+    await page.user.type(field('Description'), ' lost?');
+    expect(name).toHaveValue('Old name!');
+    expect(field('Description')).toHaveValue('Old description');
+    page.setAll('broken');
+    page.release();
+    await screen.findByText('Couldn’t save the project');
+    await page.user.type(name, '!');
+    expect(name).toHaveValue('Old name!!');
+    page.setAll('good');
+    await page.user.click(save());
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledOnce();
+    });
+    // The page is being left.
+    await page.user.type(name, ' lost?');
+    expect(name).toHaveValue('Old name!!');
+  });
 
   it('their text is not replaced by a read that was asked before it', async () => {
     const page = await open();
@@ -366,6 +409,52 @@ describe('a save of the project settings next to a colleague’s (UL-1127)', () 
     });
     expect(project.name).toBe(text);
   });
+
+  it('a text that only the read before the save has failed for was not sent', async () => {
+    const page = await open();
+    await page.user.clear(field('Name'));
+    await page.user.type(field('Name'), 'Same words');
+    page.setAll('broken');
+    await page.user.click(save());
+    await screen.findByText('Couldn’t save the project');
+    expect(sent).toEqual([]);
+    page.setAll('good');
+    // The colleague's own, by chance the same as the one that was never sent.
+    project = { ...project, name: 'Same words' };
+    await page.user.type(field('Name'), ' and more');
+    await page.user.click(save());
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Same words');
+    expect(sent).toEqual([]);
+  });
+
+  it('a text that was not sent and is taken back is no change', async () => {
+    const page = await open();
+    await page.user.type(field('Name'), '!');
+    page.setAll('broken');
+    await page.user.click(save());
+    await screen.findByText('Couldn’t save the project');
+    page.setAll('good');
+    project = { ...project, name: 'Their name' };
+    await page.user.type(field('Name'), '{Backspace}');
+    await page.user.type(field('Description'), ' and mine');
+    await page.user.click(save());
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledOnce();
+    });
+    expect(sent).toEqual([{ name: 'Their name', description: 'Old description and mine' }]);
+  });
+
+  it('closing the window over a hidden form leaves the focus on Retry, and then on the title', async () => {
+    const { page } = await conflict();
+    await page.lose();
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+    await page.bringBack();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  }, 15_000);
 
   it('is not sent when the project cannot be read first', async () => {
     const page = await open();
@@ -507,6 +596,118 @@ describe('the project settings in any order of reconnects, failures, edits and s
           expect(isInView(field('Name')), where).toBe(true);
         }
         expect(page.api.running.project, where).toBe(0);
+      }
+    },
+    30_000,
+  );
+});
+
+describe('one text that both change, in any order of edits, saves, lost answers and failed reads', () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'nothing the person has not seen is replaced, nothing else is asked (seed %i)',
+    async (seed) => {
+      const page = await open();
+      const next = seededRandom(seed);
+      const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]!;
+      // Few, so that both often write the same.
+      const words = ['One', 'Two', 'Three'] as const;
+      /** The names the person began from, agreed to replace, sent or found saved. */
+      let seen: string[] = [];
+      const wrong: string[] = [];
+      server.use(
+        http.patch(`*${URL}`, async ({ request }) => {
+          const body = (await request.json()) as (typeof sent)[number];
+          if (!seen.includes(project.name)) wrong.push(`${project.name} > ${body.name}`);
+          seen.push(body.name);
+          if (saves !== 'broken') project = { ...project, ...body };
+          return saves === 'good'
+            ? HttpResponse.json(project)
+            : HttpResponse.json(null, { status: 503 });
+        }),
+      );
+      const window = () => screen.queryByRole('dialog');
+      // The window has a part with the same name.
+      const nameField = () =>
+        screen.getByLabelText<HTMLInputElement>('Name', { selector: 'input' });
+      /** Their name in the open window: what was stored when it opened. */
+      let asked = '';
+      const pressed: string[] = [];
+      const log: string[] = [];
+      const steps: Record<string, () => void> = {
+        reads: () => {
+          page.setAll(pick(['good', 'good', 'broken', 'unreachable'] as const));
+        },
+        saves: () => {
+          saves = pick(['good', 'lost', 'broken'] as const);
+        },
+        reconnect: () => {
+          page.reconnect();
+        },
+        type: () => {
+          if (window()) return;
+          const input = nameField();
+          const word = pick(words);
+          if (input.value === word) return;
+          if (seen.length === 0) seen = [input.value];
+          fireEvent.change(input, { target: { value: word } });
+        },
+        theirs: () => {
+          project = { ...project, name: pick(words) };
+        },
+        save: () => {
+          if (window()) return;
+          pressed.push('save');
+          fireEvent.click(save());
+        },
+        answer: () => {
+          const shown = window();
+          if (!shown) return;
+          const isMine = next() < 0.5;
+          const button = within(shown).getByRole<HTMLButtonElement>('button', {
+            name: isMine ? 'Save mine' : 'Keep theirs',
+          });
+          if (button.disabled) return;
+          seen = isMine ? [...seen, asked] : [];
+          pressed.push('answer');
+          fireEvent.click(button);
+        },
+      };
+      for (let step = 0; step < 40; step += 1) {
+        const name = pick([
+          ...Object.keys(steps),
+          'type',
+          'type',
+          'theirs',
+          'save',
+          'save',
+          'save',
+        ]);
+        pressed.length = 0;
+        steps[name]!();
+        log.push(name);
+        await page.settled();
+        await waitFor(() => {
+          expect(page.queryClient.isMutating()).toBe(0);
+        });
+        await page.settled();
+        // The colleague had the same text: saved without a request, and the page would be left here.
+        if (
+          replace.mock.calls.length > 0 &&
+          seen.length > 0 &&
+          nameField().value === project.name
+        ) {
+          seen.push(project.name);
+        }
+        replace.mockClear();
+        const where = `seed ${String(seed)}: ${log.join(', ')}`;
+        expect(wrong, where).toEqual([]);
+        const shown = window();
+        if (!shown) continue;
+        if (pressed.length > 0) {
+          expect(seen, where).not.toContain(project.name);
+          asked = project.name;
+        }
+        expect(shown, where).toHaveTextContent(`Now${asked}`);
       }
     },
     30_000,

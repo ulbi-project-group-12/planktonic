@@ -5,8 +5,14 @@ import type { ProjectTexts } from '@/entities/project';
 import { cn } from '@/shared/lib';
 import { Modal, Typography, WaitingNote } from '@/shared/ui';
 
+export interface ProjectConflict {
+  key: keyof ProjectTexts;
+  mine: string;
+  theirs: string;
+}
+
 interface ProjectConflictDialogProps {
-  conflicts: readonly { key: keyof ProjectTexts; mine: string; theirs: string }[];
+  conflicts: readonly ProjectConflict[];
   isShown: boolean;
   /** The project is not confirmed since a reconnect: their text is hidden, and nothing is sent. */
   isWaiting: boolean;

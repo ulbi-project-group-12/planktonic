@@ -243,8 +243,10 @@ describe('the notification level after a reconnect (UL-1127)', () => {
     await page.settled();
     expect(page.api.confirmed).toMatchObject({ project: false, level: true });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
     await page.bringBack();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(levelButton()).toHaveFocus();
 
     page.api.modes.level = 'broken';
     page.reconnect();
@@ -283,6 +285,109 @@ describe('the notification level after a reconnect (UL-1127)', () => {
     expect(page.api.confirmed.level).toBe(true);
     expect(levelButton()).toHaveTextContent('Nothing');
     expect(sent).toEqual(['NONE']);
+  }, 15_000);
+
+  /** A change of the level whose answer waits for `go`; `fails` says what it is then. */
+  const changing = async (fails?: 'refused' | 'lost') => {
+    const page = await open();
+    let go!: () => void;
+    const held = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    server.use(
+      http.put(`*${URL}/notification-level`, async () => {
+        await held;
+        if (fails === 'refused') return HttpResponse.json(null, { status: 503 });
+        level = { level: 'NONE', source: 'PROJECT' };
+        return fails ? HttpResponse.error() : HttpResponse.json(level);
+      }),
+    );
+    await page.user.click(levelButton());
+    await page.user.click(screen.getByRole('menuitemradio', { name: 'Nothing' }));
+    await wait(20);
+    return { page, go, before: page.api.reads.level };
+  };
+
+  it.each([
+    [undefined, 'Nothing'],
+    ['refused', 'Mentions only'],
+    ['lost', 'Nothing'],
+  ] as const)(
+    'no reconnect, Retry, focus or time limit reads it while a change is on its way, the end does (%s)',
+    async (fails, shown) => {
+      const { page, go, before } = await changing(fails);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      page.api.modes.project = 'broken';
+      page.reconnect();
+      await act(() => vi.advanceTimersByTimeAsync(PAGE_CONFIRM_LIMIT_MS + 100));
+      vi.useRealTimers();
+      expect(page.api.reads.level).toBe(before);
+      expect(sees('Mentions only')).toBe(false);
+
+      // Retry of the page, without the level.
+      page.setAll('good');
+      await page.pressRetry();
+      await page.settled();
+      expect(sees('Old name')).toBe(true);
+      expect(page.api.reads.level).toBe(before);
+
+      // Retry of the level.
+      expect(levelButton()).not.toHaveTextContent(/./);
+      await page.user.click(levelButton());
+      await page.user.click(screen.getByRole('menuitem', { name: 'Retry' }));
+      act(() => {
+        window.dispatchEvent(new Event('visibilitychange'));
+      });
+      await wait(50);
+      expect(page.api.reads.level).toBe(before);
+
+      go();
+      await page.settled();
+      expect(page.api.reads.level).toBe(before + 1);
+      expect(levelButton()).toHaveTextContent(shown);
+    },
+    20_000,
+  );
+
+  it('Retry reads it again while the read after the change hangs', async () => {
+    const { page, go, before } = await changing();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    page.api.modes.level = 'held';
+    page.reconnect();
+    go();
+    await waitFor(() => {
+      expect(page.api.reads.level).toBe(before + 1);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(PAGE_CONFIRM_LIMIT_MS + 100));
+    vi.useRealTimers();
+    expect(sees('Nothing')).toBe(false);
+    await page.user.click(levelButton());
+    await page.user.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(page.api.reads.level).toBe(before + 2);
+    });
+    page.api.modes.level = 'good';
+    page.release();
+    await page.settled();
+    expect(levelButton()).toHaveTextContent('Nothing');
+  }, 20_000);
+
+  it('a reconnect asks again for the read after the change, which confirms nothing by then', async () => {
+    const { page, go, before } = await changing();
+    page.api.modes.level = 'held';
+    go();
+    await waitFor(() => {
+      expect(page.api.reads.level).toBe(before + 1);
+    });
+    page.reconnect();
+    await waitFor(() => {
+      expect(page.api.reads.level).toBe(before + 2);
+    });
+    page.api.modes.level = 'good';
+    page.release();
+    await page.settled();
+    expect(page.api.confirmed.level).toBe(true);
+    expect(levelButton()).toHaveTextContent('Nothing');
   }, 15_000);
 });
 

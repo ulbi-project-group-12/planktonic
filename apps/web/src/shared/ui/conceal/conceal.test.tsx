@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import { Conceal, useIsConcealed, WaitingNote } from './conceal';
+import { useRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { Conceal, useFocusFromMenu, useIsConcealed, WaitingNote } from './conceal';
 
 function Told() {
   return <output>{useIsConcealed() ? 'concealed' : 'shown'}</output>;
@@ -101,4 +102,63 @@ it.each([
   rerender(nested([false, false]));
   expect(input).toHaveFocus();
   focus.mockRestore();
+});
+
+describe('the focus of a menu that closes', () => {
+  function Menu() {
+    const openerRef = useRef<HTMLButtonElement>(null);
+    const onClose = useFocusFromMenu(openerRef);
+    return (
+      <>
+        <button ref={openerRef}>opener</button>
+        <button
+          onClick={() => {
+            const event = new Event('close', { cancelable: true });
+            onClose(event);
+            if (!event.defaultPrevented) openerRef.current?.focus();
+          }}
+        >
+          close
+        </button>
+      </>
+    );
+  }
+  const place = (around: boolean, inner: boolean) => (
+    <>
+      <Conceal isConcealed={around}>
+        {around ? <button data-slot="unconfirmed-retry">retry around</button> : null}
+        <Conceal isConcealed={inner}>
+          <Menu />
+          {inner && !around ? <button data-slot="unconfirmed-retry">retry</button> : null}
+        </Conceal>
+      </Conceal>
+      <button>elsewhere</button>
+    </>
+  );
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  it.each([
+    [false, true, 'retry'],
+    [true, false, 'retry around'],
+    [true, true, 'retry around'],
+  ])('goes to Retry, then to the opener (around %s, inner %s)', (around, inner, retry) => {
+    const { rerender } = render(place(around, inner));
+    button('close').click();
+    expect(button(retry)).toHaveFocus();
+    rerender(place(false, false));
+    expect(button('opener')).toHaveFocus();
+  });
+
+  it('goes to the opener when nothing is hidden', () => {
+    render(place(false, false));
+    button('close').click();
+    expect(button('opener')).toHaveFocus();
+  });
+
+  it('stays where the person has put it meanwhile', () => {
+    render(place(false, true));
+    button('elsewhere').focus();
+    button('close').click();
+    expect(button('elsewhere')).toHaveFocus();
+  });
 });

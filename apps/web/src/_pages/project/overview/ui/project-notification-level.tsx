@@ -51,7 +51,7 @@ export function ProjectNotificationLevel({
   const errorText = useApiErrorText();
   const hintId = useId();
   const query = useProjectNotificationLevel(workspaceSlug, projectKey);
-  const { changing, isChanging } = useIsChangingProjectLevel(workspaceSlug, projectKey);
+  const { changing, isChanging, isAwaited } = useIsChangingProjectLevel(workspaceSlug, projectKey);
   const save = useSetProjectNotificationLevel(workspaceSlug, projectKey, (error) => {
     toast({
       palette: 'danger',
@@ -110,7 +110,7 @@ export function ProjectNotificationLevel({
             <DropdownItem
               className={itemClass}
               onSelect={() => {
-                void query.refetch();
+                if (!isAwaited()) void query.refetch();
               }}
             >
               {t('retry')}

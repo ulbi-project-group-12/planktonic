@@ -1,6 +1,5 @@
 'use client';
 
-import { notifyManager } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -30,7 +29,7 @@ import {
 } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
 import { projectEditFormSchema } from '../model/form-schema';
-import { ProjectConflictDialog } from './project-conflict-dialog';
+import { type ProjectConflict, ProjectConflictDialog } from './project-conflict-dialog';
 
 const TEXTS = ['name', 'description'] as const satisfies readonly (keyof ProjectTexts)[];
 
@@ -100,6 +99,15 @@ function changedTexts(drafts: Drafts): TextKey[] {
   });
 }
 
+/** What both have changed, and not to the same text. */
+function conflictsOf(drafts: Drafts, stored: ProjectTexts): ProjectConflict[] {
+  return changedTexts(drafts).flatMap((key) => {
+    const draft = drafts[key];
+    const [mine, theirs] = [draft?.text.trim() ?? '', stored[key]];
+    return theirs === mine || draft?.known.includes(theirs) ? [] : [{ key, mine, theirs }];
+  });
+}
+
 /**
  * A field follows the stored text until the person types in it (UL-1127). Since a reconnect that no
  * read of the project has followed the form keeps its place, and only what is typed is in view;
@@ -119,8 +127,13 @@ function ProjectEditForm({
   const { isHidden } = unconfirmed;
   const [drafts, setDrafts] = useState<Drafts>({});
   const [isChecked, setIsChecked] = useState(false);
-  const [isAsking, setIsAsking] = useState(false);
+  /**
+   * The open window, or the closed one while it fades out. What it shows stays as it was when it
+   * opened: a yes is a yes to the text that was read, and the save asks again about a newer one.
+   */
+  const [asked, setAsked] = useState<{ conflicts: readonly ProjectConflict[]; isShown: boolean }>();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
 
@@ -138,17 +151,6 @@ function ProjectEditForm({
     }
     return t(`form.validation.${message as 'nameRequired'}`);
   };
-
-  /** What both have changed, and not to the same text. */
-  const conflicts = changedTexts(drafts).flatMap((key) => {
-    const draft = drafts[key];
-    const mine = draft?.text.trim() ?? '';
-    return draft?.known.includes(stored[key]) || stored[key] === mine
-      ? []
-      : [{ key, mine, theirs: stored[key] }];
-  });
-  // The colleague has taken the change back: nothing is left to ask, now or later.
-  if (isAsking && conflicts.length === 0) setIsAsking(false);
 
   const type = (key: TextKey, text: string) => {
     setDrafts((now) => ({ ...now, [key]: { text, known: now[key]?.known ?? [stored[key]] } }));
@@ -182,8 +184,15 @@ function ProjectEditForm({
         return next;
       });
     };
+    let isSent = false;
     update.mutate(
-      { changes, known: pick(({ known }) => known) },
+      {
+        changes,
+        known: pick(({ known }) => known),
+        onSend: () => {
+          isSent = true;
+        },
+      },
       {
         onSuccess: () => {
           rememberSent();
@@ -191,34 +200,35 @@ function ProjectEditForm({
         },
         onError: (error) => {
           if (!(error instanceof ProjectTextsConflictError)) {
-            // A refusal has stored nothing.
-            if (!isApiError(error) || error.status >= 500) rememberSent();
+            // Neither a failed read before the save nor a refusal has stored anything.
+            if (isSent && (!isApiError(error) || error.status >= 500)) rememberSent();
             return;
           }
-          // In the queue by which the query client tells this form of their text: it is here by then.
-          notifyManager.schedule(() => {
-            setIsAsking(true);
-          });
+          setAsked({ conflicts: conflictsOf(from, error.stored), isShown: true });
         },
       },
     );
   };
 
+  const closeWindow = () => {
+    setAsked((now) => now && { ...now, isShown: false });
+  };
+
   const saveMine = () => {
-    const seen = { ...drafts };
-    for (const { key, mine, theirs } of conflicts) {
-      seen[key] = { text: mine, known: [...(drafts[key]?.known ?? []), theirs] };
+    const agreed = { ...drafts };
+    for (const { key, mine, theirs } of asked?.conflicts ?? []) {
+      agreed[key] = { text: mine, known: [...(drafts[key]?.known ?? []), theirs] };
     }
-    setDrafts(seen);
-    setIsAsking(false);
-    save(seen);
+    setDrafts(agreed);
+    closeWindow();
+    save(agreed);
   };
 
   const keepTheirs = () => {
     const rest = { ...drafts };
-    for (const { key } of conflicts) rest[key] = undefined;
+    for (const { key } of asked?.conflicts ?? []) rest[key] = undefined;
     setDrafts(rest);
-    setIsAsking(false);
+    closeWindow();
   };
 
   if (hasApiStatus(update.error, 403)) {
@@ -230,6 +240,8 @@ function ProjectEditForm({
     );
   }
 
+  // Also once it is saved, until the page is left: what is typed by then would be lost with it.
+  const isSaving = update.isPending || update.isSuccess;
   const isSaveFailed =
     update.isError && !(update.error instanceof ProjectTextsConflictError) && !isHidden;
 
@@ -259,6 +271,7 @@ function ProjectEditForm({
                 loading={t('edit.checkingAccess')}
                 failed={t('edit.loadFailed')}
                 className="max-h-19 bg-surface"
+                retryRef={retryRef}
                 onFocusLost={() => {
                   titleRef.current?.focus({ preventScroll: true });
                 }}
@@ -284,6 +297,7 @@ function ProjectEditForm({
                 ref={nameRef}
                 name="name"
                 value={values.name}
+                readOnly={isSaving}
                 onChange={(event) => {
                   type('name', event.target.value);
                 }}
@@ -303,6 +317,7 @@ function ProjectEditForm({
               rows={3}
               name="description"
               value={values.description}
+              readOnly={isSaving}
               onChange={(event) => {
                 type('description', event.target.value);
               }}
@@ -332,17 +347,17 @@ function ProjectEditForm({
         </form>
       </Conceal>
       <ProjectConflictDialog
-        conflicts={conflicts}
-        isShown={isAsking && conflicts.length > 0}
+        conflicts={asked?.conflicts ?? []}
+        isShown={asked?.isShown === true}
         isWaiting={isHidden}
         onSaveMine={saveMine}
         onKeepTheirs={keepTheirs}
-        onClose={() => {
-          setIsAsking(false);
-        }}
+        onClose={closeWindow}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          titleRef.current?.focus({ preventScroll: true });
+          // The browser gives no focus to what is hidden.
+          if (isHidden) retryRef.current?.focus();
+          else titleRef.current?.focus({ preventScroll: true });
         }}
       />
     </>

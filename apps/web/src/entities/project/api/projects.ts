@@ -47,13 +47,18 @@ export interface ProjectTextsChange {
   changes: Partial<ProjectTexts>;
   /** The stored texts that the person has seen or sent for each of them: these are replaced unasked. */
   known: Partial<Record<keyof ProjectTexts, readonly string[]>>;
+  /** Called right before the write is sent: a failure after it may have stored the texts. */
+  onSend?: () => void;
 }
 
-/** Somebody else has changed the same text meanwhile. Nothing was sent, and the cache has theirs. */
+/** Somebody else has changed the same text meanwhile. Nothing was sent: `stored` is what is there. */
 export class ProjectTextsConflictError extends Error {
-  constructor() {
+  readonly stored: ProjectTexts;
+
+  constructor(stored: ProjectTexts) {
     super('The project has been changed by someone else');
     this.name = 'ProjectTextsConflictError';
+    this.stored = stored;
   }
 }
 
@@ -82,7 +87,7 @@ export function useUpdateProject(slug: string, key: string) {
     );
   };
   return useMutation({
-    mutationFn: async ({ changes, known }: ProjectTextsChange): Promise<ProjectTexts> => {
+    mutationFn: async ({ changes, known, onSend }: ProjectTextsChange): Promise<ProjectTexts> => {
       const session = getSessionStamp();
       const stored = await projectGetByKey(slug, key);
       assertSessionStamp(session);
@@ -93,9 +98,10 @@ export function useUpdateProject(slug: string, key: string) {
       if (changed.length === 0) return stored;
       if (changed.some((text) => !known[text]?.includes(stored[text]))) {
         show(stored);
-        throw new ProjectTextsConflictError();
+        throw new ProjectTextsConflictError(stored);
       }
       const { name, description } = { ...stored, ...changes };
+      onSend?.();
       return projectUpdate(slug, key, { name, description });
     },
     onMutate: () => ({ session: getSessionStamp() }),
