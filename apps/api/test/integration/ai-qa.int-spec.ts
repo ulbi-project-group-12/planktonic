@@ -4,6 +4,7 @@
 // The fakes record every request, so "the text did not leave the server" is checked on what they
 // got. A case where a text is left out first proves that somebody allowed gets it with the same
 // question. The chunks are written with raw SQL: indexing has its own specs.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { DelayedError, type Job } from 'bullmq';
@@ -29,6 +30,7 @@ import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.
 import { QaHandler } from '../../src/modules/ai/handlers/qa.handler.js';
 import { AI_NOT_ENOUGH_TEXT } from '../../src/modules/ai/handlers/qa.prompt.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
@@ -103,6 +105,7 @@ beforeEach(async () => {
     ),
     new AiModelChainRepository(prisma, config),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const requests = new AiRequestsRepository(prisma);
   bus = new AiCancelBus(config);
@@ -125,6 +128,7 @@ beforeEach(async () => {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
   f = await fixture();
 });

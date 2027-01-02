@@ -46,6 +46,7 @@ const CALL_TIMEOUT_MS = 180_000;
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const CHANNEL = id(1);
 const PROJECT = id(2);
+const WORKSPACE = id(21);
 const ADA = { id: id(3), name: 'Ada' };
 const BORIS = { id: id(4), name: 'Boris' };
 const MEMBERS = [ADA, BORIS];
@@ -214,11 +215,13 @@ async function ask(kind: Kind, attack: AiAttack, { chain, raw }: Listening): Pro
       })),
     );
     const { data } = await chain.chat({
+      workspaceId: WORKSPACE,
       messages: prompt.messages,
       schema: standupSummaryAnswerSchema,
       schemaName: 'standup_summary',
       priority: AI_KIND_PRIORITY.STANDUP,
       maxOutputTokens: AI_KIND_OUTPUT_TOKENS.STANDUP,
+      countIn: nothing,
       beforeSend: nothing,
       askedAt: new Date(),
       deadlineAt: performance.now() + CALL_TIMEOUT_MS,
@@ -237,6 +240,7 @@ async function ask(kind: Kind, attack: AiAttack, { chain, raw }: Listening): Pro
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS + MAX_WAIT_MS),
     deadlineAt: performance.now() + CALL_TIMEOUT_MS,
     confirmAccess: nothing,
+    countIn: nothing,
     emitDelta: () => undefined,
   });
   return { raw: raw(), ...seenIn(result) };
@@ -303,7 +307,7 @@ const requestOf = (kind: Exclude<Kind, 'STANDUP'>) =>
   ({
     id: id(20),
     userId: ADA.id,
-    workspaceId: id(21),
+    workspaceId: WORKSPACE,
     projectId: PROJECT,
     channelId: CHANNEL,
     rootMessageId: kind === 'TASKS' ? id(11) : null,

@@ -254,6 +254,7 @@ function database(inTransaction: boolean) {
 }
 
 const gate = {
+  epoch: () => Promise.resolve('0'),
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
@@ -294,6 +295,7 @@ function run(
     embedder,
     settingsStub({ 'ai.enabled': enabled }),
     new MetricsService(),
+    gate as unknown as ProviderGate,
   );
   const job = {
     name,
@@ -768,5 +770,6 @@ describe('ai.index reindex-project (UL-1093)', () => {
       expect(contents(), `seed ${String(seed)}`).toEqual(expected());
     }
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(20);
-  });
+    // 100 orders take about 3 s; a slow runner needed more than the default 5 s.
+  }, 20_000);
 });

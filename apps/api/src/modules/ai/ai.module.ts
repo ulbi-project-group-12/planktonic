@@ -10,12 +10,17 @@ import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiCitationAccess } from './ai-citation-access.js';
 import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
+import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import { AiModelBreaker } from './ai-model-breaker.js';
 import { AiModelChain } from './ai-model-chain.js';
 import { AiModelChainRepository } from './ai-model-chain.repository.js';
+import { AiModelRest } from './ai-model-rest.js';
+import { AiOwnProviders } from './ai-own-provider.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
+import { AiProviderChecks } from './ai-provider-check.js';
+import { AiProviderCheckProcessor } from './ai-provider-check.processor.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
@@ -42,6 +47,9 @@ import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 import { AiDecisionSources } from './sources/ai-decision-sources.js';
 import { AiMessageSources } from './sources/ai-message-sources.js';
 import { AiTaskSources } from './sources/ai-task-sources.js';
+import { WorkspaceAiSettingsController } from './workspace-ai-settings.controller.js';
+import { WorkspaceAiSettingsRepository } from './workspace-ai-settings.repository.js';
+import { WorkspaceAiSettingsService } from './workspace-ai-settings.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -51,25 +59,55 @@ const providerGate = {
     new ProviderGate(config.get('REDIS_URL', { infer: true }), settings),
 };
 
+/** The api only reads the breakers, for the time it tells the author of a waiting request. */
+const modelRest: Provider[] = [
+  {
+    provide: AiModelBreaker,
+    inject: [ConfigService, SettingsService],
+    useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+      new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+  },
+  AiModelChainRepository,
+  AiModelRest,
+];
+
+/** Every queue whose jobs may sleep at the gate (`AiGateWaiters`). */
+const gateQueues = QueueModule.forFeature(
+  QUEUES.aiGenerate,
+  QUEUES.standupSummarize,
+  QUEUES.aiIndex,
+);
+
 /**
- * The AI assistant's REST surface (phase 13): stores requests and enqueues `ai.generate`. The
- * worker side is `AiWorkerModule` below.
+ * The AI assistant's REST surface (phase 13): stores requests and enqueues `ai.generate`, and stores
+ * the own provider of a workspace (UL-537). The worker side is `AiWorkerModule` below.
  */
 @Module({
-  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
-  controllers: [AiRequestsController],
+  imports: [
+    AccessModule,
+    gateQueues,
+    QueueModule.forFeature(QUEUES.aiProviderCheck),
+    RateLimitModule,
+  ],
+  controllers: [AiRequestsController, WorkspaceAiSettingsController],
   providers: [
     AiRequestsService,
     AiRequestsRepository,
     AiScopeAccess,
     AiSourcesRepository,
     AiCitationAccess,
+    WorkspaceAiSettingsService,
+    WorkspaceAiSettingsRepository,
+    AiProviderChecks,
     AiCancelBus,
     providerGate,
+    AiGateWaiters,
     aiTokenBudgetProvider,
+    ...modelRest,
   ],
-  // All but the first for the standup summary (UL-407), which has a table and routes of its own.
-  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate],
+  // All but the first and the last for the standup summary (UL-407), which has a table and routes of
+  // its own; the gate and its waiters for the admin's release of a pause (UL-848).
+  exports: [AiRequestsService, AiCitationAccess, AiTokenBudget, ProviderGate, AiGateWaiters],
 })
 export class AiModule {}
 
@@ -122,14 +160,25 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   AiScopeAccess,
   AiCancelBus,
   // The model chain (UL-548): what the handlers call.
-  {
-    provide: AiModelBreaker,
-    inject: [ConfigService, SettingsService],
-    useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
-      new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
-  },
-  AiModelChainRepository,
+  ...modelRest,
   AiModelChain,
+  // The own providers of workspaces (UL-950): only the chain asks them, and the check of one (UL-1125).
+  WorkspaceAiSettingsRepository,
+  {
+    provide: AiOwnProviders,
+    inject: [WorkspaceAiSettingsRepository, ProviderGate, SettingsService, ConfigService],
+    useFactory: (
+      repository: WorkspaceAiSettingsRepository,
+      gate: ProviderGate,
+      settings: SettingsService,
+      config: ConfigService<WorkerEnv, true>,
+    ) =>
+      new AiOwnProviders(repository, gate, settings, {
+        AI_KEYS_ENCRYPTION_KEYS: config.get('AI_KEYS_ENCRYPTION_KEYS', { infer: true }),
+        AI_BYOK_ALLOWED_HOSTS: config.get('AI_BYOK_ALLOWED_HOSTS', { infer: true }),
+        AI_BYOK_CLOSED_ADDRESSES: config.get('AI_BYOK_CLOSED_ADDRESSES', { infer: true }),
+      }),
+  },
   // The search index (UL-387): a new source adds its handler to both places.
   AiChunkRepository,
   ChannelIndexHandler,
@@ -171,9 +220,21 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
  * join `AI_HANDLERS` as they land.
  */
 @Module({
-  imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
-  providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor],
+  imports: [
+    AccessModule,
+    MetricsModule,
+    gateQueues,
+    QueueModule.forFeature(QUEUES.aiProviderCheck),
+  ],
+  providers: [
+    ...AI_PIPELINE_PROVIDERS,
+    AiGenerateProcessor,
+    AiIndexProcessor,
+    AiProviderCheckProcessor,
+    AiGateWaiters,
+  ],
   // The last three for the standup summary (UL-407), whose processor is a provider of WorkerModule.
-  exports: [AiProvider, AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
+  // Not AiProvider: a text goes to a chat model through AiModelChain only.
+  exports: [AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],
 })
 export class AiWorkerModule {}

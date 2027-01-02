@@ -46,6 +46,8 @@ export const QUEUES = {
   retentionSweep: 'retention.sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
+  /** One small call to the own AI provider of a workspace, for its owner who waits (UL-1125). */
+  aiProviderCheck: 'ai.provider_check',
   /** The AI search index (UL-387): windows of channel messages → `ai_chunks`. */
   aiIndex: 'ai.index',
   /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */

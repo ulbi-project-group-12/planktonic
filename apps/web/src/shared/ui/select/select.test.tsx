@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { Conceal } from '../conceal';
 import { Select, fitChipCount, type SelectOption } from './select';
 import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
 
@@ -37,6 +38,21 @@ describe('Select (одиночный)', () => {
     expect(option).toHaveAttribute('aria-selected', 'false');
     await userEvent.click(option);
     expect(onValueChange).toHaveBeenCalledWith(['only-owner']);
+  });
+
+  it('closes when its place is hidden, and stays closed after', async () => {
+    const view = (isConcealed: boolean) => (
+      <Conceal isConcealed={isConcealed}>
+        <Select options={options} value={['owner']} onValueChange={vi.fn()} />
+      </Conceal>
+    );
+    const { rerender } = renderRu(view(false));
+    await userEvent.click(screen.getByRole('button', { name: /Владелец и админы/ }));
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    rerender(view(true));
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    rerender(view(false));
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
   it('marks the selected option with a check', async () => {

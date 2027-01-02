@@ -149,6 +149,7 @@
     "sendWaitsForUploads": "The message can be sent once the files are uploaded",
     "sendWaitsForSchedule": "The message is being scheduled",
     "sendWaitsForCheck": "Checking whether the message is already scheduled",
+    "sendWaitsForPage": "You can send once the page has loaded again",
     "tooManyFiles": "A message holds up to {max} files. Not added: {count}.",
     "uploadErrors": {
       "network": "No connection. Check the network and retry.",

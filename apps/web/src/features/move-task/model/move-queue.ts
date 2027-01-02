@@ -7,6 +7,7 @@ import {
   getTaskMoveMutationKey,
   isAccessRefusal,
   isApiError,
+  isDataHeldBack,
   taskMove,
 } from '@/shared/api';
 import { moveTarget } from '../lib/move-target';
@@ -158,11 +159,21 @@ export function moveAnswered(queryClient: QueryClient, drop: Drop, answer: MoveT
   }
 }
 
+/**
+ * Whether the board is off the screen only because no read has confirmed it since a connect
+ * (UL-1115). Nobody has refused it, so the moves are not given up without a word.
+ */
+function isBoardUnconfirmed(queryClient: QueryClient, { slug, key }: BoardAddress): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey: taskKeys.board(slug, key) });
+  return query !== undefined && isDataHeldBack(query) && !isAccessRefusal(query.state.error);
+}
+
 /** Empties the queue as soon as the board is refused or taken away, until `stop()`. */
 function watchBoard(queryClient: QueryClient, address: BoardAddress): () => void {
   const boardHash = hashKey(taskKeys.board(address.slug, address.key));
   return queryClient.getQueryCache().subscribe(({ query }) => {
     if (query.queryHash !== boardHash || loadedBoard(queryClient, address)) return;
+    if (isBoardUnconfirmed(queryClient, address)) return;
     remove(queryClient, findPending(queryClient, address));
   });
 }
@@ -172,6 +183,8 @@ export async function sendDrop(queryClient: QueryClient, drop: Drop): Promise<Mo
   if (!isQueued(queryClient, drop)) throw new MoveNotSentError();
   const board = loadedBoard(queryClient, drop);
   if (!board) {
+    // There are no neighbours to name in the request: a failure the user is told about.
+    if (isBoardUnconfirmed(queryClient, drop)) throw new ApiError(503, { code: 'server.internal' });
     remove(queryClient, findPending(queryClient, drop));
     throw new MoveNotSentError();
   }

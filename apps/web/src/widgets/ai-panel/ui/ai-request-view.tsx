@@ -2,14 +2,12 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
-import { AiAnswer } from '@/entities/ai-request';
+import { AiAnswer, type RateLimitWait, useSendFailure } from '@/entities/ai-request';
 import { useApiErrorText, type AiRequest } from '@/shared/api';
 import { Button, Spinner } from '@/shared/ui';
 import { CatchUpCoverage, CatchUpHeading } from './catch-up';
 import { PanelScroll } from './panel-scroll';
-import { useSendFailure } from './use-send-failure';
 import { focusIfLost } from '../model/focus-if-lost';
-import type { RateLimitWait } from '../model/rate-limit-wait';
 import { isRetryable } from '../model/retryable';
 
 const MINUTE_MS = 60_000;

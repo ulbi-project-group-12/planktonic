@@ -184,6 +184,7 @@ export const ErrorCode = {
   decisionwrite_forbidden: 'decision.write_forbidden',
   decisionsource_message_forbidden: 'decision.source_message_forbidden',
   decisionalready_superseded: 'decision.already_superseded',
+  decisiontoo_many_tasks: 'decision.too_many_tasks',
   decisionclient_request_id_reused: 'decision.client_request_id_reused',
   ticketkey_invalid: 'ticket.key_invalid',
   githubmanage_forbidden: 'github.manage_forbidden',
@@ -278,4 +279,8 @@ export const ErrorCode = {
   aiprovider_unreachable: 'ai.provider_unreachable',
   aiprovider_model_not_found: 'ai.provider_model_not_found',
   aiprovider_timeout: 'ai.provider_timeout',
+  aiprovider_refused: 'ai.provider_refused',
+  aiown_provider_unavailable: 'ai.own_provider_unavailable',
+  aiprovider_url_not_allowed: 'ai.provider_url_not_allowed',
+  aiprovider_key_required: 'ai.provider_key_required',
 } as const;

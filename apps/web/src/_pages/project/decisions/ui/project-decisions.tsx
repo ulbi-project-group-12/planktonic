@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { DecisionResponse } from '@app/contracts';
 import { useDecisions } from '@/entities/decision';
-import { hasApiStatus, useApiErrorText } from '@/shared/api';
+import { hasApiStatus, isAccessRefusal, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
+import { Alert, Button, KeepHeight, Skeleton, Typography } from '@/shared/ui';
 import { useLiveDecisionSources } from '../model/live-sources';
 import { buildDecisionChains, type DecisionChain, type ReplacedDecision } from '../model/chains';
+import { createTypedKeys, type TypedKeys } from '../model/typed-keys';
+import { DecisionTasks } from './decision-tasks';
 import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
 interface ProjectDecisionsProps {
@@ -126,6 +128,39 @@ function DecisionText({
 const anchorId = (id: string) => `decision-${id}`;
 const anchorClass = 'w-fit text-body-s wrap-anywhere text-brand-text hover:underline';
 
+/**
+ * A link from a task card names a decision in the address (UL-380). The browser looks for it before
+ * the list is read, so the page scrolls to it once, when it is there. A cached log may not have it
+ * yet: the read on its way is waited for, and none after it. A person who has scrolled, pressed or
+ * typed meanwhile is left where they are.
+ */
+function useScrollToAnchor(log: unknown, isFetching: boolean): void {
+  const isDoneRef = useRef(false);
+  useEffect(() => {
+    if (isDoneRef.current) return;
+    if (log !== undefined) {
+      const { hash } = window.location;
+      const named = hash.startsWith('#decision-') ? document.getElementById(hash.slice(1)) : null;
+      named?.scrollIntoView({ block: 'start' });
+      isDoneRef.current = named !== null || !isFetching;
+      if (isDoneRef.current) return;
+    }
+    const inputs = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+    // One abort takes every listener off: at the first input, before the next read, on unmount.
+    const listening = new AbortController();
+    const leave = () => {
+      isDoneRef.current = true;
+      listening.abort();
+    };
+    for (const input of inputs) {
+      window.addEventListener(input, leave, { passive: true, signal: listening.signal });
+    }
+    return () => {
+      listening.abort();
+    };
+  }, [log, isFetching]);
+}
+
 /** «Replaced» in words, right under the title, so it does not depend on colour. */
 function ReplacedLabel() {
   const t = useTranslations('project.decisions');
@@ -140,9 +175,11 @@ function ReplacedLabel() {
 function ReplacedItem({
   workspaceSlug,
   link: { decision, replacedBy },
+  typedKeys,
 }: {
   workspaceSlug: string;
   link: ReplacedDecision;
+  typedKeys: TypedKeys;
 }) {
   const t = useTranslations('project.decisions');
   return (
@@ -166,6 +203,13 @@ function ReplacedItem({
           <DecisionText workspaceSlug={workspaceSlug} decision={decision} />
         </div>
       </details>
+      <DecisionTasks
+        workspaceSlug={workspaceSlug}
+        projectKey={decision.projectKey}
+        decision={decision}
+        canAdd={false}
+        typedKeys={typedKeys}
+      />
     </li>
   );
 }
@@ -173,10 +217,12 @@ function ReplacedItem({
 function DecisionCard({
   workspaceSlug,
   chain: { current, predecessors },
+  typedKeys,
   onReplace,
 }: {
   workspaceSlug: string;
   chain: DecisionChain;
+  typedKeys: TypedKeys;
   onReplace: (decision: DecisionResponse, opener: HTMLElement) => void;
 }) {
   const t = useTranslations('project.decisions');
@@ -213,6 +259,15 @@ function DecisionCard({
           {t('replace.action')}
         </Button>
       ) : null}
+      {/* Below the button: a linked or removed task moves nothing above it (UL-836). Keyed: the
+          typed key does not pass to the decision that replaces this one. */}
+      <DecisionTasks
+        key={current.id}
+        workspaceSlug={workspaceSlug}
+        projectKey={current.projectKey}
+        decision={current}
+        typedKeys={typedKeys}
+      />
       {predecessors.length > 0 ? (
         <section className="flex flex-col gap-3 pt-2">
           <Typography as="h3" size="caption" weight="700" color="text-secondary">
@@ -220,7 +275,12 @@ function DecisionCard({
           </Typography>
           <ol className="flex flex-col gap-4">
             {predecessors.map((link) => (
-              <ReplacedItem key={link.decision.id} workspaceSlug={workspaceSlug} link={link} />
+              <ReplacedItem
+                key={link.decision.id}
+                workspaceSlug={workspaceSlug}
+                link={link}
+                typedKeys={typedKeys}
+              />
             ))}
           </ol>
         </section>
@@ -232,10 +292,23 @@ function DecisionCard({
 /**
  * The project's decisions tab (UL-377). The window that replaces a decision (UL-379) lives here
  * and not in a card or the list: both change or give way to an error when the list is read again,
- * and the typed text must not go with them.
+ * and the typed text must not go with them. Nor what is typed in the cards.
  */
 export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisionsProps) {
+  const decisions = useDecisions(workspaceSlug, projectKey);
   const [replacing, setReplacing] = useState<DecisionResponse | null>(null);
+  const [typedKeys] = useState(createTypedKeys);
+  useEffect(() => {
+    // Whatever takes the focus next ends the claim of the field that left with the log. On the way
+    // down: if it is such a field itself, its own `onFocus` comes after this.
+    const forget = () => {
+      typedKeys.setState({ focused: null });
+    };
+    document.addEventListener('focusin', forget, true);
+    return () => {
+      document.removeEventListener('focusin', forget, true);
+    };
+  }, [typedKeys]);
   // The kit's Modal has no Dialog.Trigger, so the focus is given back here once it is closed: to
   // the button, or to the page title if the button is gone: the list has changed or was refused.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -248,15 +321,22 @@ export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisions
 
   return (
     <>
-      <DecisionList
-        workspaceSlug={workspaceSlug}
-        projectKey={projectKey}
-        titleRef={titleRef}
-        onReplace={(decision, opener) => {
-          openerRef.current = opener;
-          setReplacing(decision);
-        }}
-      />
+      {/* Not for the next project: its log has not been on the screen yet. */}
+      <KeepHeight
+        key={`${workspaceSlug}/${projectKey}`}
+        isOut={decisions.data === undefined && !isAccessRefusal(decisions.error)}
+      >
+        <DecisionList
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          titleRef={titleRef}
+          typedKeys={typedKeys}
+          onReplace={(decision, opener) => {
+            openerRef.current = opener;
+            setReplacing(decision);
+          }}
+        />
+      </KeepHeight>
       {replacing ? (
         <SupersedeDecisionDialog
           workspaceSlug={workspaceSlug}
@@ -276,8 +356,10 @@ function DecisionList({
   workspaceSlug,
   projectKey,
   titleRef,
+  typedKeys,
   onReplace,
 }: ProjectDecisionsProps & {
+  typedKeys: TypedKeys;
   titleRef: RefObject<HTMLHeadingElement | null>;
   onReplace: (decision: DecisionResponse, opener: HTMLElement) => void;
 }) {
@@ -286,6 +368,7 @@ function DecisionList({
   const errorText = useApiErrorText();
   const decisions = useDecisions(workspaceSlug, projectKey);
   useLiveDecisionSources(workspaceSlug, projectKey);
+  useScrollToAnchor(decisions.data, decisions.isFetching);
 
   if (decisions.isPending) {
     return (
@@ -368,6 +451,7 @@ function DecisionList({
               key={chain.rootId}
               workspaceSlug={workspaceSlug}
               chain={chain}
+              typedKeys={typedKeys}
               onReplace={onReplace}
             />
           ))}

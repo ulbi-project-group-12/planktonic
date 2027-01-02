@@ -1,6 +1,6 @@
 // UL-539: when `POST /ai/requests` is refused because the shared provider will not answer in time.
 import type { Queue } from 'bullmq';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AiDailyRequestsExhaustedResponse,
   AiQuotaExhaustedResponse,
@@ -11,14 +11,16 @@ import {
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import type { AiGateWaiters } from './ai-gate-waiters.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import type { AiCitationAccess } from './ai-citation-access.js';
-import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
+import { AI_QUEUE_MAX_WAIT_MS, type AiGateWait, type AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
 import { AiTokenBudgetUnavailableError } from './ai-token-budget.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import type { AiModelRest } from './ai-model-rest.js';
 import type { ProviderGate, ProviderGateDecision } from './provider-gate.js';
 
 const RESET_AT = Date.parse('2026-12-22T00:00:00Z');
@@ -54,15 +56,23 @@ const repository = {
   insertOrFind: vi.fn(),
   cancel: vi.fn(),
   findOwn: vi.fn(),
+  findOwnProvider: vi.fn().mockResolvedValue(null),
+  queuePosition: vi.fn().mockResolvedValue(1),
   findSpent: vi.fn(),
   findLastReadSeq: vi.fn().mockResolvedValue(0n),
 };
 const cancelBus = { publish: vi.fn() };
-const gate = { peek: vi.fn<ProviderGate['peek']>() };
+const gate = {
+  peek: vi.fn<ProviderGate['peek']>(),
+  estimateWaitMs: vi.fn().mockResolvedValue(60_000),
+};
 const limiter = { consume: vi.fn<RateLimiter['consume']>() };
 const queue = { add: vi.fn(), getJob: vi.fn(), remove: vi.fn().mockResolvedValue(1) };
 let budget: AiTokenBudgetStub;
+const lineShortened = vi.fn();
 let service: AiRequestsService;
+/** How long the overloaded models rest. */
+let restMs = 0;
 const build = () =>
   new AiRequestsService(
     repository as unknown as AiRequestsRepository,
@@ -81,6 +91,8 @@ const build = () =>
     gate as unknown as ProviderGate,
     {} as AiCitationAccess,
     budget,
+    { lineShortened } as unknown as AiGateWaiters,
+    { leftMs: () => Promise.resolve(restMs) } as unknown as AiModelRest,
   );
 
 function closed(reason: 'minute' | 'day' | 'cooldown', retryInMs: number): ProviderGateDecision {
@@ -97,6 +109,47 @@ beforeEach(() => {
   limiter.consume.mockReset().mockResolvedValue({ allowed: true });
   queue.add.mockReset().mockResolvedValue(undefined);
   queue.getJob.mockReset().mockResolvedValue(undefined);
+});
+
+describe('AiRequestsService.getRequest of a waiting request (UL-869)', () => {
+  const read = async () => {
+    repository.findOwn.mockResolvedValue({ ...stored, status: 'QUEUED', priority: 5 });
+    return (await service.getRequest('request-1', 'user-1')).etaMs;
+  };
+  const asleep = (gate: AiGateWait) => {
+    queue.getJob.mockResolvedValue({ data: { requestId: 'request-1', gate } });
+  };
+
+  afterEach(() => {
+    restMs = 0;
+  });
+
+  it('tells how long the overloaded models rest', async () => {
+    expect(await read()).toBe(60_000);
+    restMs = 1_200_000;
+    expect(await read()).toBe(1_200_000);
+  });
+
+  it('tells how long its own job sleeps for them, though one is back', async () => {
+    asleep({ key: null, until: Date.now() + 900_000 });
+    const etaMs = await read();
+    expect(etaMs).toBeGreaterThan(890_000);
+    expect(etaMs).toBeLessThanOrEqual(900_000);
+  });
+
+  it.each<[string, AiGateWait]>([
+    ['that is over', { key: null, until: 1 }],
+    ['of an older worker', { key: null }],
+    ['for the gate, which has its own estimate', { key: 'chat:shared', until: Date.now() * 2 }],
+  ])('leaves the estimate as it is for a sleep %s', async (_name, gate) => {
+    asleep(gate);
+    expect(await read()).toBe(60_000);
+  });
+
+  it('leaves it when the queue does not answer', async () => {
+    queue.getJob.mockRejectedValue(new Error('away'));
+    expect(await read()).toBe(60_000);
+  });
 });
 
 describe('AiRequestsService.createRequest and the shared quota', () => {
@@ -423,6 +476,7 @@ describe('AiRequestsService.createRequest and the daily number of requests (UL-1
 });
 
 describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => {
+  beforeEach(() => void lineShortened.mockClear());
   const cancelled = { ...stored, status: 'CANCELLED' } as AiRequestRow;
 
   it('settles a request cancelled in the queue with what an earlier attempt spent', async () => {
@@ -433,6 +487,7 @@ describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => 
     await service.cancelRequest('request-1', 'user-1');
 
     expect(budget.calls).toEqual(['settle request-1 21']);
+    expect(lineShortened).toHaveBeenCalledTimes(1);
   });
 
   it('leaves a RUNNING one to its run', async () => {
@@ -443,5 +498,6 @@ describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => 
 
     expect(cancelBus.publish).toHaveBeenCalled();
     expect(budget.calls).toEqual([]);
+    expect(lineShortened).not.toHaveBeenCalled();
   });
 });

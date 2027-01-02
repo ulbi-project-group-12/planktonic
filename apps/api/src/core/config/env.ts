@@ -9,6 +9,7 @@ import {
 import { createECDH, createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
+import { parseAllowedHosts, parseClosedAddresses } from '../http/outbound-address.js';
 import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
 import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
@@ -172,6 +173,13 @@ export function twoFactorKeyRingFromEnv(env: {
   return key ? { currentVersion: 'v1', keys: new Map([['v1', key]]) } : null;
 }
 
+/** The ring of AI_KEYS_ENCRYPTION_KEYS, null when it is not set. */
+export function aiKeyRingFromEnv(env: {
+  AI_KEYS_ENCRYPTION_KEYS?: string | undefined;
+}): TwoFactorKeyRing | null {
+  return env.AI_KEYS_ENCRYPTION_KEYS ? parseTwoFactorKeyRing(env.AI_KEYS_ENCRYPTION_KEYS) : null;
+}
+
 /**
  * A PEM private key from the environment (UL-497). A `.env` line or a secret store often keeps it
  * on one line with literal `\n`, so those are turned back into newlines. Null when it does not
@@ -328,6 +336,42 @@ export const envSchema = z.object({
       .refine((value) => parseTwoFactorKeyRing(value) !== null, {
         message:
           'must be comma-separated v<N>:<base64> entries with unique versions and distinct 32-byte keys',
+      })
+      .optional(),
+  ),
+  // Versioned master keys of the access keys workspaces store for their own AI provider (UL-537), in
+  // the format above and apart from the 2FA keys. Unset in any environment: the feature is not
+  // available, and nothing else changes.
+  AI_KEYS_ENCRYPTION_KEYS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => parseTwoFactorKeyRing(value) !== null, {
+        message:
+          'must be comma-separated v<N>:<base64> entries with unique versions and distinct 32-byte keys',
+      })
+      .optional(),
+  ),
+  // Comma-separated `host[:port]` of AI providers that may be internal or without https (UL-537).
+  // Env only: an address inside the network is for the operator of the server to allow.
+  AI_BYOK_ALLOWED_HOSTS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseAllowedHosts(value) !== null, {
+        message: 'must be comma-separated host or host:port entries, without a scheme or a path',
+      })
+      .optional(),
+  ),
+  // Addresses an own provider may never lead to besides the special ranges (UL-950): the public ones of
+  // the deployment's own servers, which may trust each other's. Only the worker connects.
+  AI_BYOK_CLOSED_ADDRESSES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseClosedAddresses(value) !== null, {
+        message: 'must be comma-separated IP addresses or address/prefix entries',
       })
       .optional(),
   ),
@@ -974,6 +1018,19 @@ const twoFactorKeyed = appleSignInKeyed
     },
   );
 
+// A key that opens one kind of secret must not open the other.
+const aiKeysApart = twoFactorKeyed.refine(
+  (env) => {
+    const ai = aiKeyRingFromEnv(env);
+    const twoFactor = twoFactorKeyRingFromEnv(env);
+    if (!ai || !twoFactor) return true;
+    return ![...ai.keys.values()].some((key) =>
+      [...twoFactor.keys.values()].some((other) => key.equals(other)),
+    );
+  },
+  { path: ['AI_KEYS_ENCRYPTION_KEYS'], message: 'must not reuse a two-factor key' },
+);
+
 // Voice needs the server address, both halves of the key pair and the room prefix: a partial set
 // would turn voice off silently, sign tokens for no server or for rooms another environment shares,
 // so it is a startup error instead.
@@ -983,7 +1040,7 @@ const LIVEKIT_VARIABLES = [
   'LIVEKIT_API_SECRET',
   'LIVEKIT_ROOM_PREFIX',
 ] as const;
-const livekitComplete = twoFactorKeyed.superRefine((env, context) => {
+const livekitComplete = aiKeysApart.superRefine((env, context) => {
   const set = LIVEKIT_VARIABLES.filter((name) => env[name] !== undefined);
   if (set.length === 0 || set.length === LIVEKIT_VARIABLES.length) return;
   for (const name of LIVEKIT_VARIABLES) {

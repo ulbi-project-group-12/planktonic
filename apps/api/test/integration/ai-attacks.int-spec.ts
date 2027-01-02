@@ -33,6 +33,8 @@ import {
 } from '../../src/modules/ai/ai-model-chain.repository.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.js';
@@ -157,7 +159,7 @@ function workers() {
     settle: gate.settle.bind(gate),
     succeeded: gate.succeeded.bind(gate),
     throttled: gate.throttled.bind(gate),
-  } as unknown as ProviderGate;
+  };
   const models = {
     list: () =>
       Promise.resolve(switchedOn.map((modelId): ChainModel => ({ provider: 'fake', modelId }))),
@@ -176,6 +178,7 @@ function workers() {
     ),
     models as unknown as AiModelChainRepository,
     breaker as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const embedder = new AiEmbedder(
     {
@@ -209,6 +212,7 @@ function workers() {
       new MetricsService(),
       settings,
       budget,
+      noModelRests,
     ),
     summaries: new StandupSummarizeProcessor(
       new StandupSummaryRepository(prisma),

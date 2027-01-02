@@ -1,7 +1,7 @@
 import { createStore, useStore } from 'zustand';
+import type { RateLimitWait } from '@/entities/ai-request';
 import { getSessionStamp, sessionStore, tokenSessionId } from '@/shared/api';
 import { keepAnswerPreview } from './answer-preview';
-import type { RateLimitWait } from './rate-limit-wait';
 import { claimStoredRequestIds, clearAllStoredRequestIds } from './stored-request';
 
 /**

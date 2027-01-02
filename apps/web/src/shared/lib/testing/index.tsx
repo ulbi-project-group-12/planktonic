@@ -94,3 +94,5 @@ export {
 export { goOffline } from './offline';
 
 export { holdExitAnimation } from './exit-animation';
+
+export { openReconnectingList, reconnectTests, resetReconnectsAround } from './reconnect';

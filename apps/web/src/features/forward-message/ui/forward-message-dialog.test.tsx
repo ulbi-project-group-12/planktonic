@@ -1,12 +1,14 @@
 import type { ForwardMessageBody } from '@app/contracts';
 import { onlineManager } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getChannelListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { Conceal } from '@/shared/ui';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import {
   holdAnswer,
@@ -105,6 +107,46 @@ describe('ForwardMessageDialog (UL-200)', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledOnce();
     });
+    expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
+  });
+});
+
+it('hides the quote of a concealed feed, sends nothing and keeps the choice and the note (UL-1120)', async () => {
+  const posted = useApi();
+  const dialog = (isConcealed: boolean) => (
+    <Conceal isConcealed={isConcealed}>
+      <ForwardMessageDialog
+        workspaceSlug={SLUG}
+        source={{ channelId: SOURCE, type: 'PRIVATE', projectKey: 'WEB' }}
+        message={MESSAGE}
+        isShown
+        onClose={vi.fn()}
+      />
+    </Conceal>
+  );
+  const { rerender } = renderWithApi(dialog(false));
+  const user = userEvent.setup();
+  // Found anew each time: a dialog mounted again would have lost them.
+  const note = () => screen.getByPlaceholderText('Add a note (optional)');
+  const why = () => screen.getByText(/once the page has loaded again/);
+  await user.click(await screen.findByRole('button', { name: 'Send to' }));
+  await user.click(await screen.findByRole('option', { name: '# secret' }));
+  await user.type(note(), 'FYI');
+  expect(why()).toHaveClass('invisible');
+  rerender(dialog(true));
+  expect(screen.getByText('Ship on Friday')).toHaveClass('invisible');
+  expect(note()).toHaveValue('FYI');
+  expect(screen.getByRole('button', { name: 'Send to' })).toHaveTextContent('# secret');
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
+  expect(why()).not.toHaveClass('invisible');
+  fireEvent.submit(note().closest('form')!);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(posted).toEqual([]);
+  rerender(dialog(false));
+  expect(screen.getByText('Ship on Friday')).not.toHaveClass('invisible');
+  expect(note()).toHaveValue('FYI');
+  await user.click(screen.getByRole('button', { name: 'Forward' }));
+  await waitFor(() => {
     expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
   });
 });
@@ -610,5 +652,45 @@ describe('the retry of a lost try, answered after closing (UL-1036)', () => {
     await waitFor(() => {
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title }));
     });
+  });
+});
+
+it('keeps the chosen channel and the note while the lists are out after a reconnect (UL-1115)', async () => {
+  const posted = useApi();
+  const { queryClient } = renderWithApi(
+    <ForwardMessageDialog
+      workspaceSlug={SLUG}
+      source={{ channelId: SOURCE, type: 'PRIVATE', projectKey: 'WEB' }}
+      message={MESSAGE}
+      isShown
+      onClose={vi.fn()}
+    />,
+  );
+  const user = userEvent.setup();
+  const target = () => screen.getByRole('button', { name: 'Send to' });
+  await user.click(target());
+  await user.click(await screen.findByRole('option', { name: '# secret' }));
+  await user.type(screen.getByPlaceholderText('Add a note (optional)'), 'FYI');
+  expect(target()).toHaveTextContent('# secret');
+
+  const channels = queryClient
+    .getQueryCache()
+    .find({ queryKey: getChannelListQueryKey(SLUG, 'WEB') })!;
+  act(() => {
+    channels.setState({ data: undefined, status: 'pending' });
+  });
+  await waitFor(() => {
+    expect(target()).not.toHaveTextContent('secret');
+  });
+  expect(target()).not.toHaveTextContent(SECRET);
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
+
+  await act(() => channels.fetch());
+  await waitFor(() => {
+    expect(target()).toHaveTextContent('# secret');
+  });
+  await user.click(screen.getByRole('button', { name: 'Forward' }));
+  await waitFor(() => {
+    expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
   });
 });

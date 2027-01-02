@@ -6,7 +6,8 @@
   "actions": {
     "retry": "Retry",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "saveWaitsForPage": "You can save once the page has loaded again"
   },
   "errors": {
     "network": "Check your internet connection and try again.",

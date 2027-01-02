@@ -32,6 +32,17 @@ function isStatusError(error: unknown): error is StatusError {
   return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 600;
 }
 
+/**
+ * A JSON body the parser could not read. Nest answers with the text of the parser, and that quotes a
+ * piece of the body, which may be a password or a key. The request then has no parsed body.
+ */
+function isUnreadJson(host: ArgumentsHost): boolean {
+  const { body, headers } = host
+    .switchToHttp()
+    .getRequest<{ body?: unknown; headers?: { 'content-type'?: string } }>();
+  return body === undefined && /\bjson\b/i.test(headers?.['content-type'] ?? '');
+}
+
 /** The 429s whose body names the wait in `retryAfterMs`. */
 const CODES_WITH_WAIT: ReadonlySet<unknown> = new Set([
   RATE_LIMITED_CODE,
@@ -68,6 +79,12 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const response = exception.getResponse();
+      const coded = typeof response === 'object' && 'code' in response;
+      if (status === 400 && !coded && isUnreadJson(host)) {
+        const message = 'Malformed JSON body';
+        this.reply(host, errorBody(400, fallbackErrorCode(400), { message }), 400);
+        return;
+      }
       const body =
         typeof response === 'object'
           ? { ...response, code: 'code' in response ? response.code : fallbackErrorCode(status) }

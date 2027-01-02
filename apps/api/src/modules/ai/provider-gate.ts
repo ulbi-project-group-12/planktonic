@@ -22,17 +22,31 @@ export const AI_DAY_PAUSE_MS = 5 * 60_000;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_CAP_MS = 60_000;
 const BACKOFF_TTL_MS = 5 * 60_000;
+const HUNG_BASE_MS = 30_000;
+/** Less than {@link AI_DAY_PAUSE_MS}: a longer pause would spend the day. */
+const HUNG_CAP_MS = 4 * 60_000;
+/** Longer than the longest pause and the call after it. */
+const HUNG_TTL_MS = 15 * 60_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const REDIS_TIMEOUT_MS = 2_000;
 
-export type ProviderGateReason = 'minute' | 'day' | 'cooldown';
+/** Within a window the requests that wake for it do so one after another, over this time. */
+const TURN_SPREAD_MS = 250;
+
+/** How long a job sleeps that may take no slot at all: only an admin's change can help it. */
+const NO_SHARE_WINDOWS = 10;
+
+/** `models`: every model is overloaded, the key itself is free. Only the model chain says so. */
+export type ProviderGateReason = 'minute' | 'day' | 'cooldown' | 'models';
 
 export type ProviderGateDecision =
   | {
       allowed: true;
       /** The UTC day a `cost` was reserved in; {@link ProviderGate.settle} takes it back. */
       day?: number;
+      /** Of a `peek`: how many calls are left now, and when the next minute window starts. */
+      room?: { left: number; nextWindowInMs: number };
     }
   | ({ allowed: false } & ProviderGateRefusal);
 
@@ -47,13 +61,24 @@ export interface ProviderGateRefusal {
 export class ProviderGateBusyError extends Error {
   readonly retryInMs: number;
   readonly reason: ProviderGateReason;
+  /** The closed gate, or null for a wait for overloaded models, which no release ends. */
+  readonly key: string | null;
 
-  constructor({ retryInMs, reason }: ProviderGateRefusal) {
+  constructor({ retryInMs, reason }: ProviderGateRefusal, key: string | null = AI_CHAT_GATE_KEY) {
     super(`AI provider gate: busy (${reason})`);
     this.name = 'ProviderGateBusyError';
     this.retryInMs = retryInMs;
     this.reason = reason;
+    this.key = key;
   }
+}
+
+/** What a release ended. */
+export interface ProviderPause {
+  /** How long the pause would have lasted; 0 without one. */
+  pauseMs: number;
+  /** The pause was so long that the whole day counted as spent. */
+  daySpent: boolean;
 }
 
 /** Redis did not answer, so nothing may be sent: the job fails as retryable. */
@@ -89,6 +114,17 @@ export interface GateLimits {
   backgroundRpd: number;
 }
 
+/** Whether `next` lets more calls through than `before` in any of its windows. */
+export function isRaised(before: AiSharedLimits, next: AiSharedLimits): boolean {
+  const [old, now] = [before, next].map((limits) => gateLimits(limits, AI_PRIORITY.BACKGROUND)) as [
+    GateLimits,
+    GateLimits,
+  ];
+  return (['rpm', 'rpd', 'backgroundRpm', 'backgroundRpd'] as const).some(
+    (limit) => now[limit] > old[limit],
+  );
+}
+
 export function gateLimits(limits: AiSharedLimits, priority: AiPriority): GateLimits {
   const { rpm, rpd, backgroundShare } = limits;
   const share = (total: number, part: number) =>
@@ -108,6 +144,11 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
   if (!text) return undefined;
   const ms = /^\d+(\.\d+)?$/.test(text) ? Number(text) * 1000 : Date.parse(text) - now;
   return Number.isFinite(ms) && ms > 0 ? Math.min(Math.ceil(ms), DAY_MS) : undefined;
+}
+
+/** The pause after a call that ran into its time limit: 30 s, 1 min, 2 min, 4 min; `step` counts from 1. */
+export function hungPauseMs(step: number): number {
+  return Math.min(HUNG_CAP_MS, HUNG_BASE_MS * 2 ** Math.max(0, step - 1));
 }
 
 /** Exponential backoff with full jitter: up to 1 s, 2 s, 4 s … 60 s; `step` counts from 1. */
@@ -163,7 +204,13 @@ const GATE_SCRIPT = `
       add(dayKey .. ':bg', cost, ${String(DAY_MS * 2)})
     end
   end
-  return { 'ok', 0, day }
+  if consume then return { 'ok', 0, day } end
+  local left = math.min(tonumber(ARGV[4]) - count(minuteKey), tonumber(ARGV[5]) - count(dayKey))
+  if background then
+    left = math.min(left, tonumber(ARGV[6]) - count(minuteKey .. ':bg'),
+      tonumber(ARGV[7]) - count(dayKey .. ':bg'))
+  end
+  return { 'ok', (slot + 1) * window - now, day, left }
 `;
 
 // ARGV: prefix, background, delta, day ('' for today). A counter never goes below 0.
@@ -205,7 +252,17 @@ const BACKOFF_SCRIPT = `
   return step
 `;
 
-const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1])`;
+// KEYS[1] cooldown, KEYS[2] backoff, KEYS[3] epoch; ARGV: prefix. Answers what it ended. The counters
+// stay: the limits hold.
+const RELEASE_SCRIPT = `
+  local out = ARGV[1] .. ':out:' .. math.floor(redis.call('TIME')[1] * 1000 / ${String(DAY_MS)})
+  local pause = { math.max(0, redis.call('PTTL', KEYS[1])), redis.call('EXISTS', out) }
+  redis.call('DEL', KEYS[1], KEYS[2], out)
+  redis.call('INCR', KEYS[3])
+  return pause
+`;
+
+const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1], KEYS[2])`;
 
 /**
  * The provider's limits (UL-539), shared by every process through Redis: requests per minute and
@@ -294,6 +351,54 @@ export class ProviderGate implements OnApplicationShutdown {
       : Math.max(byPosition, decision.retryInMs);
   }
 
+  /**
+   * How long after a window starts the request at `place` (from 1) of the line wakes, so that each
+   * window is asked for by those it has room for, the one that has waited longest first. An estimate:
+   * a run may take more than one slot, and who finds none gets a new place.
+   */
+  turnMs(priority: AiPriority, place: number): number {
+    const limits = gateLimits(this.settings.get('ai.shared_limits'), priority);
+    const perWindow = limits.background ? limits.backgroundRpm : limits.rpm;
+    if (perWindow === 0) return NO_SHARE_WINDOWS * this.windowMs;
+    const before = Math.max(0, place - 1);
+    const order = ((before % perWindow) + Math.random()) / perWindow;
+    return Math.floor(before / perWindow) * this.windowMs + Math.floor(order * TURN_SPREAD_MS);
+  }
+
+  /**
+   * Changes whenever those who wait for `key` are to ask again; null when Redis does not say. Read
+   * before the gate is asked and again once the job sleeps (`sleepAtGate`), it shows a release that
+   * came between the two.
+   */
+  async epoch(key: string): Promise<string | null> {
+    try {
+      return (await this.run((client) => client.get(epochKey(key)))) ?? '0';
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Ends the provider's pause of `key` in one step, with the spent day it stands for. What was
+   * counted stays counted, and the provider's next 429 pauses again. Sleeping jobs do not wake by
+   * it: see `AiGateWaiters`. Returns the pause it ended.
+   */
+  async release(key: string): Promise<ProviderPause> {
+    const reply = await this.run((client) =>
+      client.eval(RELEASE_SCRIPT, {
+        keys: [`${prefix(key)}:cooldown`, `${prefix(key)}:backoff`, epochKey(key)],
+        arguments: [prefix(key)],
+      }),
+    );
+    const [pauseMs, out] = reply as [number, number];
+    return { pauseMs, daySpent: out === 1 };
+  }
+
+  /** Tells those who wait for `key` to ask again, and changes nothing else. */
+  async askAgain(key: string): Promise<void> {
+    await this.run((client) => client.incr(epochKey(key)));
+  }
+
   /** Stops every call of `key` for `ms`; a long pause also spends the day. */
   async cooldown(key: string, ms: number): Promise<void> {
     await this.run((client) =>
@@ -327,10 +432,30 @@ export class ProviderGate implements OnApplicationShutdown {
     return pause;
   }
 
-  /** A call got through: the next 429 without `Retry-After` starts from 1 s again. */
+  /**
+   * A call of `key` ran into its time limit: pauses `key` for 30 s, and twice as long after each
+   * further one, up to 4 min, until a call gets through. Never throws, as {@link throttled}.
+   */
+  async hung(key: string): Promise<void> {
+    try {
+      const step = await this.run((client) =>
+        client.eval(BACKOFF_SCRIPT, {
+          keys: [`${prefix(key)}:hung`],
+          arguments: [String(HUNG_TTL_MS)],
+        }),
+      );
+      await this.cooldown(key, hungPauseMs(Number(step)));
+    } catch {
+      this.logger.warn(`AI provider pause of ${key} was not stored`);
+    }
+  }
+
+  /** A call got through: the next 429 without `Retry-After` and the next pause start small again. */
   async succeeded(key: string): Promise<void> {
     try {
-      await this.run((client) => client.eval(CLEAR_SCRIPT, { keys: [`${prefix(key)}:backoff`] }));
+      await this.run((client) =>
+        client.eval(CLEAR_SCRIPT, { keys: [`${prefix(key)}:backoff`, `${prefix(key)}:hung`] }),
+      );
     } catch {
       // The step expires by itself.
     }
@@ -363,10 +488,20 @@ export class ProviderGate implements OnApplicationShutdown {
         ],
       }),
     );
-    // The last number is the reset time of a refusal and the day of an allowed call.
-    const [verdict, retryInMs, resetAt] = reply as [ProviderGateReason | 'ok', number, number];
-    if (verdict === 'ok')
-      return cost === undefined ? { allowed: true } : { allowed: true, day: resetAt };
+    // The third number is the reset time of a refusal and the day of an allowed call.
+    const [verdict, retryInMs, resetAt, left] = reply as [
+      ProviderGateReason | 'ok',
+      number,
+      number,
+      number?,
+    ];
+    if (verdict === 'ok') {
+      return {
+        allowed: true,
+        ...(cost === undefined ? {} : { day: resetAt }),
+        ...(left === undefined ? {} : { room: { left, nextWindowInMs: Math.max(1, retryInMs) } }),
+      };
+    }
     return {
       allowed: false,
       reason: verdict,
@@ -424,6 +559,11 @@ export class ProviderGate implements OnApplicationShutdown {
 
 function prefix(key: string): string {
   return `ai:gate:${key}`;
+}
+
+/** A sleeping job compares it with the one it fell asleep under. */
+function epochKey(key: string): string {
+  return `${prefix(key)}:epoch`;
 }
 
 function destroy(client: RedisClientType): void {

@@ -29,6 +29,7 @@ import {
   getSessionStamp,
   getSocket,
   hasApiStatus,
+  beginPartialRead,
   registerCatchUp,
   runCatchUp,
   sessionStore,
@@ -818,6 +819,27 @@ export async function catchUpThread(
 }
 
 /**
+ * The same for an open thread whose cached pages may be in doubt after a connect (UL-1120): what was
+ * missed has been read, which ends the doubt. A thread that is hidden by then, or could not be
+ * caught up, is read whole.
+ */
+async function catchUpOpenThread(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+): Promise<void> {
+  const read = beginPartialRead(queryClient, threadQueryKey(channelId, rootId));
+  try {
+    await catchUpThread(queryClient, channelId, rootId);
+  } catch (error) {
+    if (!read.isInDoubt()) throw error;
+    await read.readWhole();
+    return;
+  }
+  if (!read.confirm()) await read.readWhole();
+}
+
+/**
  * The thread events of one open channel (UL-245): they patch the thread caches and the roots'
  * thread lines in the feed, whether or not a thread is open. An edit or a delete of a root, which the
  * feed hears, reaches its cached thread too. Unsubscribing removes only these listeners; the session
@@ -872,12 +894,16 @@ export function useLiveThreads(channelId: string): void {
 export function useThreadCatchUp(channelId: string, rootId: string): void {
   const queryClient = useQueryClient();
   useEffect(() => {
-    const unregister = registerCatchUp(() => catchUpThread(queryClient, channelId, rootId));
+    const unregister = registerCatchUp(async () => {
+      // As for the feed: once the doubt about what is cached has begun.
+      await Promise.resolve();
+      await catchUpOpenThread(queryClient, channelId, rootId);
+    });
     // A thread reopened from the cache missed the events sent while it was closed (or while its
     // channel was not open): read what came after it, quietly, as a channel does when it opens.
     const isCached = queryClient.getQueryData(threadQueryKey(channelId, rootId)) !== undefined;
     if (isCached && getSocket().connected) {
-      void runCatchUp(() => catchUpThread(queryClient, channelId, rootId));
+      void runCatchUp(() => catchUpOpenThread(queryClient, channelId, rootId));
     }
     return unregister;
   }, [channelId, rootId, queryClient]);

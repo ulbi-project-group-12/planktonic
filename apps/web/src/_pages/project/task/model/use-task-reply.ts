@@ -105,6 +105,8 @@ async function send(
 export function useTaskReply(
   place: DiscussionPlace | null,
   view: TaskThreadView | null | undefined,
+  /** What shows the thread is not confirmed: nothing is sent there now. */
+  isWaiting: boolean,
 ) {
   const { text, sending, error, lost, forbiddenAt } = useDiscussionDraft(place);
   const isSending = sending !== null;
@@ -118,7 +120,7 @@ export function useTaskReply(
   // Only over a thread that shows: a refused one says so itself.
   const isForbidden = forbiddenAt !== null && !!view && view.askedAt <= forbiddenAt;
   const isTooLong = text.length > MESSAGE_BODY_MAX_LENGTH;
-  const canSend = !!view && text.trim() !== '' && !isTooLong && !isForbidden;
+  const canSend = !isWaiting && !!view && text.trim() !== '' && !isTooLong && !isForbidden;
 
   return {
     text,

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { type ComponentProps, useRef } from 'react';
@@ -85,6 +85,55 @@ describe('ChannelSettingsDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Enter a channel name')).toBeInTheDocument();
+  });
+
+  it('keeps what was typed and hides the rest while the channel is not confirmed (UL-1120)', async () => {
+    const user = userEvent.setup();
+    let patched = 0;
+    server.use(
+      http.patch(`*/api/workspaces/${SLUG}/channels/:id`, () => {
+        patched += 1;
+        return HttpResponse.json(null, { status: 503 });
+      }),
+    );
+    const settings = (isWaiting: boolean) => (
+      <SettingsFromMenu
+        workspaceSlug={SLUG}
+        channelId="0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f"
+        initialValues={{ name: 'general', description: 'Old description' }}
+        isWaiting={isWaiting}
+      />
+    );
+    const { rerender } = renderWithApi(settings(false));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const name = await screen.findByRole('textbox', { name: /Name/i });
+    const description = screen.getByRole('textbox', { name: /Description/i });
+    await user.type(name, ' talk');
+
+    rerender(settings(true));
+    expect(name).toHaveValue('general talk');
+    expect(name.closest('.invisible')).toBeNull();
+    expect(description.closest('.invisible')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // Enter sends a form past its disabled button.
+    await user.type(name, '{Enter}');
+    fireEvent.submit(name.closest('form')!);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(patched).toBe(0);
+    // Typed back to what it was: it is still what the person is typing.
+    await user.type(name, '{Backspace>5/}');
+    expect(name).toHaveValue('general');
+    expect(name.closest('.invisible')).toBeNull();
+    const why = () => screen.getByText(/once the page has loaded again/);
+    expect(why()).not.toHaveClass('invisible');
+    await user.type(name, ' talk');
+
+    rerender(settings(false));
+    // The reason keeps its place: Save and Cancel do not move.
+    expect(why()).toHaveClass('invisible');
+    expect(description.closest('.invisible')).toBeNull();
+    expect(name).toHaveValue('general talk');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('submits a PATCH and closes the dialog on success', async () => {

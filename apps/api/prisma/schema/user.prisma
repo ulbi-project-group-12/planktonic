@@ -74,6 +74,7 @@ model User {
   taskMessageLinks          TaskMessageLink[]
   taskDueReminders          TaskDueReminder[]
   decisions                 Decision[]
+  decisionTaskLinks         DecisionTask[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
   projectMemberships        ProjectMember[]
@@ -105,6 +106,7 @@ model User {
   linkedPullRequests        TaskPullRequest[]          @relation("TaskPullRequestLinkedBy")
   standupAnswers            StandupAnswer[]
   standupSummaries          StandupSummary[]
+  updatedAiSettings         WorkspaceAiSettings[]
   pushSubscriptions         PushSubscription[]
   voiceAccessStates         VoiceAccessState[]
 

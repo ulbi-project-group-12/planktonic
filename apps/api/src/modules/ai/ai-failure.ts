@@ -2,11 +2,16 @@ import { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortEr
 import type { AiRequestErrorCode } from '@app/contracts';
 import {
   AiAfterAnswerError,
+  AiAnswerLostError,
+  AiDayFullError,
   AiEmbedFailedError,
+  AiOwnProviderError,
+  AiProviderChangedError,
   AiResponseInvalidError,
   AiUnsentTimeoutError,
 } from './ai-errors.js';
 import type { AiTokens } from './ai-requests.repository.js';
+import { AiTokenBudgetUnavailableError } from './ai-token-budget.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
 export interface AiFailure {
@@ -31,6 +36,23 @@ export class AiModelUnavailableError extends Error {
   ) {
     super(`AI model ${model} is rate-limited by its upstream provider`);
     this.name = 'AiModelUnavailableError';
+  }
+}
+
+/**
+ * The provider refused this model for a reason of its own, in a status that else means our request or
+ * our key ({@link asModelRefusal}). It carries no provider text and no cause: the body of a moderation
+ * refusal quotes the prompt.
+ */
+export class AiModelRefusedError extends Error {
+  constructor(
+    readonly model: string,
+    /** `gone`: there is no such model. `moderated`: its moderation refused the text. */
+    readonly why: 'gone' | 'moderated',
+    readonly status: number,
+  ) {
+    super(`AI model ${model} was refused (${why})`);
+    this.name = 'AiModelRefusedError';
   }
 }
 
@@ -76,13 +98,22 @@ export function classifyAiFailure(error: unknown): AiFailure {
     const failure = classifyAiFailure(error.cause);
     return error.final ? { ...failure, retryable: false } : failure;
   }
-  if (error instanceof AiModelUnavailableError)
+  if (error instanceof AiModelUnavailableError || error instanceof AiProviderChangedError)
     return { code: 'ai.generation_failed', retryable: true };
+  if (error instanceof AiOwnProviderError || error instanceof AiDayFullError)
+    return { code: error.code, retryable: false };
+  if (error instanceof AiModelRefusedError) {
+    const code = error.why === 'gone' ? 'ai.provider_model_not_found' : 'ai.generation_failed';
+    return { code, retryable: false };
+  }
   if (error instanceof AiResponseInvalidError)
     return { code: 'ai.generation_failed', retryable: false };
   if (error instanceof AiEmbedFailedError) return embedFailure(error);
   // Nothing was sent: our Redis did not answer.
-  if (error instanceof ProviderGateUnavailableError)
+  if (
+    error instanceof ProviderGateUnavailableError ||
+    error instanceof AiTokenBudgetUnavailableError
+  )
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof APIConnectionTimeoutError)
     return { code: 'ai.provider_timeout', retryable: true };
@@ -145,6 +176,35 @@ export function isUpstreamThrottle(error: unknown): boolean {
   });
 }
 
+const MODERATION_TYPES: readonly unknown[] = ['content_policy_violation', 'refusal'];
+
+/**
+ * A 400 or 403 that is about `model` alone, or null for one about our request or our key, which every
+ * other model would get too:
+ *
+ * - 400 with OpenRouter's whole sentence about this very id, seen on a live answer (2027-01-01):
+ *   nothing else in the body tells it from a bad request. Another wording leaves it a bad request.
+ * - 403 whose `error.metadata` names both the provider that refused and its moderation (`reasons`, or
+ *   the `error_type` of a content policy). From OpenRouter's documentation, not seen live. A
+ *   guardrail or a budget of our account names no provider.
+ */
+export function asModelRefusal(error: unknown, model: string): AiModelRefusedError | null {
+  if (!(error instanceof APIError)) return null;
+  const { status, error: body } = error as { status?: number; error?: unknown };
+  if (status === 400 && field(body, 'message') === `${model} is not a valid model ID`)
+    return new AiModelRefusedError(model, 'gone', status);
+  if (status !== 403) return null;
+  const metadata = field(body, 'metadata');
+  const provider = field(metadata, 'provider_name');
+  const reasons = field(metadata, 'reasons');
+  const moderated =
+    (Array.isArray(reasons) && reasons.length > 0) ||
+    MODERATION_TYPES.includes(field(metadata, 'error_type'));
+  return typeof provider === 'string' && provider !== '' && moderated
+    ? new AiModelRefusedError(model, 'moderated', status)
+    : null;
+}
+
 /**
  * The failure a 200 carries in its body, as the error the same failure would be in the headers; null
  * for an answer. A provider that breaks off after the 200 was sent leaves `error` next to no
@@ -182,17 +242,19 @@ export function field(value: unknown, name: string): unknown {
  * - `upstream_throttled`: its upstream refuses, for a while.
  * - `unavailable`: the model or the route to it is down (5xx, 408, a lost connection).
  * - `timeout`: the same, but the call's whole time is gone.
- * - `gone`: the provider does not know the model (404).
+ * - `gone`: the provider does not know the model, or has nobody to run it (404).
+ * - `moderated`: it refused this text. Another model may take it, and the next text may pass here.
  * - `bad_answer`: it answered, with something that is not the JSON we asked for.
  * - `other`: not the model's fault (our limit, our configuration, the account, too small an output
  *   cap, a run that ended): another model would not help.
  */
 export type AiModelFailure =
-  'upstream_throttled' | 'unavailable' | 'gone' | 'timeout' | 'bad_answer' | 'other';
+  'upstream_throttled' | 'unavailable' | 'gone' | 'moderated' | 'timeout' | 'bad_answer' | 'other';
 
 export function classifyModelFailure(error: unknown): AiModelFailure {
   if (error instanceof AiTokensSpentError) return classifyModelFailure(error.cause);
   if (error instanceof AiModelUnavailableError) return 'upstream_throttled';
+  if (error instanceof AiModelRefusedError) return error.why;
   if (error instanceof AiResponseInvalidError)
     return error.problem === 'truncated' ? 'other' : 'bad_answer';
   if (error instanceof APIConnectionTimeoutError) return 'timeout';
@@ -213,15 +275,16 @@ export function rootOf(error: unknown): unknown {
 /**
  * Tokens a failed call spent anyway, when the error knows them. `unmetered` when there may be more
  * (UL-386): the call was on its way when we stopped waiting (our limit, a cancel, the end of the
- * run), or it was answered without `usage`. A refusal of the provider and a lost connection count as
- * nothing spent.
+ * run), its answer was lost on the way, or it came without `usage`. A refusal of the provider and a
+ * connection lost before any answer count as nothing spent.
  */
 export function spentTokens(error: unknown): AiTokens {
   const { model, tokensIn, tokensOut, unmetered } = toldTokens(error);
   const cause = rootOf(error);
   const cutShort =
     (cause instanceof APIConnectionTimeoutError && !(cause instanceof AiUnsentTimeoutError)) ||
-    cause instanceof APIUserAbortError;
+    cause instanceof APIUserAbortError ||
+    cause instanceof AiAnswerLostError;
   return {
     model,
     tokensIn,

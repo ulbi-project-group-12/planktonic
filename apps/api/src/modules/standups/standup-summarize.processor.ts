@@ -12,7 +12,14 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai/ai-context-budget.js';
-import { AiAccessLostError, AiRunLostError } from '../ai/ai-errors.js';
+import {
+  type ChatGate,
+  chatGateOf,
+  OWN_SLOT_WAIT_MS,
+  type OwnProviderPlace,
+  OwnProviderSlots,
+} from '../ai/ai-chat-gate.js';
+import { AiAccessLostError, AiOwnSlotBusyError, AiRunLostError } from '../ai/ai-errors.js';
 import {
   type AiFailure,
   AiTokensSpentError,
@@ -31,8 +38,10 @@ import {
   AiSwitchUnknownError,
 } from '../ai/ai-switch.js';
 import { AiTokenBudget, reserveTokensOf } from '../ai/ai-token-budget.js';
-import { AI_CHAT_GATE_KEY, ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
-import { untilAborted } from '../ai/until-aborted.js';
+import { countInDay } from '../ai/ai-request-limits.js';
+import { sleepAtGate, wakeIfElsewhere } from '../ai/gate-sleep.js';
+import { ProviderGate, ProviderGateBusyError } from '../ai/provider-gate.js';
+import { endedByAbort, untilAborted } from '../ai/until-aborted.js';
 import { maySummarize, type SummaryPlace } from './standup-summary-access.js';
 import { settleOverdueStarts, summaryBudgetId } from './standup-summary-budget.js';
 import {
@@ -59,6 +68,8 @@ export type StandupSummarizeResult = 'READY' | 'NONE' | 'ERROR' | 'SKIPPED' | 'S
 const DELAY_JITTER_MS = 250;
 /** How long a job waits for a worker that cannot tell what the settings say now. */
 const SETTINGS_WAIT_MS = 5_000;
+/** How many of the 2 jobs of a worker may ask the own providers of workspaces at once. */
+const OWN_PROVIDER_JOBS = 1;
 
 /** Every answer of the day has gone since the press. */
 class NoAnswersError extends Error {}
@@ -73,6 +84,12 @@ interface Work {
   claimedAt: Date | null;
   /** The claim is certain: then only this run knows what the start costs. */
   owned: boolean;
+  /** Where it waits: at the gate of its workspace's own provider (UL-950) or at the shared one. */
+  chat: ChatGate;
+  /** Its place among the jobs that ask own providers; taken once it needs one. */
+  slot: OwnProviderPlace;
+  /** The releases of the gate before it was asked: one after that wakes the job. */
+  epoch: string | null;
 }
 
 /**
@@ -85,7 +102,7 @@ interface Work {
  *   token and the switch `ai.enabled`. They are compared again when the result is stored.
  * - While the provider gate is closed, or nobody knows the switch, the job sleeps without spending an
  *   attempt, until the last moment a start may begin: `ai.queue_timeout`. Once a model was called, the
- *   same spends the attempt.
+ *   same spends the attempt. A release of the gate ends the sleep early (`AiGateWaiters`).
  * - The last failure is always stored. A dead worker's start counts as failed after its time.
  * - The daily limits (UL-1114): the reservation of the press is settled once the start has ended, by
  *   its run if it had one, also when the row was taken from it, and otherwise by whoever ended it.
@@ -99,6 +116,7 @@ export class StandupSummarizeProcessor
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private timer: NodeJS.Timeout | undefined;
+  private readonly ownSlots = new OwnProviderSlots(OWN_PROVIDER_JOBS);
 
   constructor(
     private readonly repository: StandupSummaryRepository,
@@ -161,7 +179,11 @@ export class StandupSummarizeProcessor
       );
     }
     const { projectId, project } = row.run.config;
+    const chat = chatGateOf(project.workspaceId, project.workspace.aiSettings);
     const work: Work = {
+      chat,
+      slot: this.ownSlots.placeOf(project.workspaceId),
+      epoch: await this.gate.epoch(chat.key),
       row,
       requestedById: row.requestedById,
       place: { workspaceId: project.workspaceId, projectId, channelId },
@@ -175,7 +197,9 @@ export class StandupSummarizeProcessor
       if (error instanceof DelayedError || !isLastAttempt(job)) throw error;
       const why = error instanceof Error ? error.name : 'unknown';
       this.logger.warn(`Standup summary of ${runId}: its last attempt failed (${why})`);
-      return this.fail(work, channelId, 'ai.generation_failed');
+      return await this.fail(work, channelId, 'ai.generation_failed');
+    } finally {
+      work.slot.leave();
     }
   }
 
@@ -193,10 +217,24 @@ export class StandupSummarizeProcessor
     if (Date.now() > lastStartOf(row)) {
       return this.fail(work, place.channelId, 'ai.queue_timeout');
     }
-    if (aiSwitch === 'unknown') return this.sleep(job, token, row, SETTINGS_WAIT_MS);
+    if (aiSwitch === 'unknown') return this.sleep(job, token, work, SETTINGS_WAIT_MS);
+    if (work.chat.own && !work.slot.take()) {
+      return this.sleep(job, token, work, OWN_SLOT_WAIT_MS);
+    }
+    return this.start(job, token, work);
+  }
+
+  private async start(
+    job: Job<StandupSummaryJob>,
+    token: string | undefined,
+    work: Work,
+  ): Promise<StandupSummarizeResult> {
+    const { row, chat } = work;
     // Asked before the claim: a job that cannot run now reads no answers.
-    const gate = await this.gate.peek(AI_CHAT_GATE_KEY, AI_KIND_PRIORITY.STANDUP);
-    if (!gate.allowed) return this.sleep(job, token, row, gate.retryInMs);
+    const gate = await this.gate.peek(chat.key, AI_KIND_PRIORITY.STANDUP, {
+      limits: chat.limits,
+    });
+    if (!gate.allowed) return this.sleep(job, token, work, gate.retryInMs);
 
     const startedAt = new Date();
     // Before the claim: should only its answer be lost, the failure still finds the row.
@@ -217,11 +255,19 @@ export class StandupSummarizeProcessor
   private async sleep(
     job: Job<StandupSummaryJob>,
     token: string | undefined,
-    row: StandupSummaryRow,
+    { row, chat, epoch, place: { workspaceId } }: Work,
     waitMs: number,
   ): Promise<never> {
-    const wakeAt = Date.now() + waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
-    await job.moveToDelayed(Math.min(wakeAt, lastStartOf(row) + 1), token);
+    const ms = waitMs + Math.floor(Math.random() * DELAY_JITTER_MS);
+    const leftMs = lastStartOf(row) + 1 - Date.now();
+    await sleepAtGate(job, token, Math.min(ms, leftMs), this.gate, {
+      key: chat.key,
+      epoch,
+    });
+    await wakeIfElsewhere(job, async () => {
+      const stored = await this.repository.findOwnProvider(workspaceId);
+      return chatGateOf(workspaceId, stored).key !== chat.key;
+    });
     throw new DelayedError();
   }
 
@@ -254,16 +300,18 @@ export class StandupSummarizeProcessor
       if (prompt.used.length === 0) throw new NoAnswersError();
       // From memory and last: nothing waits between it and the send.
       const now = aiSwitchNow(this.settings);
-      if (now === 'on') {
-        sent = true;
-        return;
-      }
+      if (now === 'on') return;
       stopped = now;
       throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
     };
     try {
-      const { data, ...usage } = await this.chain.chat({
-        messages: () => prompt?.messages ?? [],
+      const run = this.chain.chat({
+        workspaceId: place.workspaceId,
+        messages: () => {
+          // Asked for after the last look of the chain, which comes after `beforeSend`.
+          sent = true;
+          return prompt?.messages ?? [];
+        },
         schema: standupSummaryAnswerSchema,
         schemaName: 'standup_summary',
         priority: AI_KIND_PRIORITY.STANDUP,
@@ -271,8 +319,26 @@ export class StandupSummarizeProcessor
         deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
         maxOutputTokens: AI_KIND_OUTPUT_TOKENS.STANDUP,
         signal,
+        countIn: async (own) => {
+          // The workspace may have got its provider after this job was let in for the shared one.
+          if (own) work.slot.require();
+          await countInDay(
+            this.budget,
+            this.settings,
+            {
+              id: summaryBudgetId(row.runToken),
+              userId: work.requestedById,
+              workspaceId: place.workspaceId,
+              kind: 'STANDUP',
+            },
+            own,
+            before.tokensIn + before.tokensOut,
+            () => untilAborted(signal, this.repository.isRunning(row, startedAt)),
+          );
+        },
         beforeSend: () => untilAborted(signal, prepare()),
       });
+      const { data, ...usage } = await endedByAbort(signal, run);
       work.spent = await this.charged(row, before, usage);
       if (signal.aborted) {
         return await this.fail(work, place.channelId, 'ai.provider_timeout');
@@ -332,6 +398,13 @@ export class StandupSummarizeProcessor
     const { row, place, spent } = work;
     const { channelId } = place;
     const cause = rootOf(how.error);
+    // The last look of the model chain may find the switch as well.
+    const stopped =
+      cause instanceof AiDisabledError
+        ? 'off'
+        : cause instanceof AiSwitchUnknownError
+          ? 'unknown'
+          : how.stopped;
     if (how.timedOut) return this.fail(work, channelId, 'ai.provider_timeout');
     if (cause instanceof AiRunLostError) {
       await this.settle(row, spent);
@@ -343,13 +416,17 @@ export class StandupSummarizeProcessor
       if (dropped) await this.announce(row, channelId, 'NONE');
       return dropped ? 'NONE' : 'SKIPPED';
     }
-    if (how.stopped === 'off') return this.fail(work, channelId, 'ai.disabled');
+    if (stopped === 'off') return this.fail(work, channelId, 'ai.disabled');
     // Free only when this run has cost nothing: going back after a paid call could pay for it without
     // end. The tokens do not tell, as an answer without `usage` counts none.
     const paid = how.error instanceof AiTokensSpentError ? how.error : null;
     const busy = cause instanceof ProviderGateBusyError ? cause : null;
-    const unknown = how.stopped === 'unknown';
-    const waitMs = busy && !paid ? busy.retryInMs : unknown && !how.sent ? SETTINGS_WAIT_MS : null;
+    const unknown = stopped === 'unknown';
+    const noSlot = cause instanceof AiOwnSlotBusyError;
+    let waitMs: number | null = null;
+    if (busy && !paid) waitMs = busy.retryInMs;
+    else if (noSlot && !paid) waitMs = OWN_SLOT_WAIT_MS;
+    else if (unknown && !how.sent) waitMs = SETTINGS_WAIT_MS;
     const failure: AiFailure = how.answered
       ? { code: 'ai.generation_failed', retryable: false }
       : busy || unknown
@@ -365,7 +442,7 @@ export class StandupSummarizeProcessor
     }
     work.claimedAt = null;
     work.owned = false;
-    if (waitMs !== null) return this.sleep(job, token, row, waitMs);
+    if (waitMs !== null) return this.sleep(job, token, work, waitMs);
     // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
     throw new Error(`Standup summary of ${row.runId} failed (${failure.code}), retrying`);
   }

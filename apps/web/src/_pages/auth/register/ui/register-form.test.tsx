@@ -1,3 +1,4 @@
+import { PRODUCT_SLUG } from '@app/config/product';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -24,6 +25,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const PASSWORD = 'correct-horse-battery';
+const PROJECT_REPOSITORY_URL = `https://github.com/ulbi-project-group-12/${PRODUCT_SLUG}`;
 
 async function fill(user: UserEvent, overrides: Partial<Record<string, string>> = {}) {
   const values = {
@@ -307,6 +309,13 @@ describe('RegisterForm', () => {
   const termsDialog = () => screen.getByRole('dialog');
   const termsDialogQuery = () => screen.queryByRole('dialog');
   const acceptButton = () => screen.getByRole('button', { name: 'Принимаю условия' });
+  const closeButton = () => {
+    const button = screen
+      .getAllByRole('button', { name: 'Закрыть' })
+      .find((element) => element.textContent === 'Закрыть');
+    expect(button).toBeDefined();
+    return button!;
+  };
   const termsCheckbox = () => screen.getByRole('checkbox', { name: /условиями/ });
 
   it('opens the terms dialog without toggling the checkbox or submitting the form', async () => {
@@ -343,6 +352,12 @@ describe('RegisterForm', () => {
     await user.click(termsLink());
 
     expect(termsDialog()).toHaveAccessibleName('Условия использования');
+    expect(screen.getByText('Версия 1.1 · вступает в силу 1 января 2027 г.')).toBeVisible();
+    expect(screen.getByText(/Оператором сервиса является сообщество участников/)).toBeVisible();
+    expect(screen.getByText(/не выбирают конкретную юрисдикцию/)).toBeVisible();
+    const repository = screen.getByRole('link', { name: 'репозиторий проекта' });
+    expect(repository).toHaveAttribute('href', PROJECT_REPOSITORY_URL);
+    expect(repository).toHaveAttribute('target', '_blank');
     expect(
       screen.getByRole('heading', { name: '1. Назначение и возможности сервиса' }),
     ).toBeVisible();
@@ -359,9 +374,25 @@ describe('RegisterForm', () => {
     const items = within(termsDialog()).getAllByRole('listitem');
     expect(items).toHaveLength(6);
     expect(items[0]).toHaveTextContent('нарушать применимое законодательство');
+    expect(items[1]).toHaveTextContent('вредный или оскорбительный контент');
     expect(items[5]).toHaveTextContent('публиковать чужие персональные данные');
 
     expect(screen.getByText(/Контент, созданный совместно/)).toBeVisible();
+    expect(screen.getByText(/направив запрос через репозиторий проекта/)).toBeVisible();
+    expect(screen.getByText(/Обращения в репозитории видны всем/)).toBeVisible();
+  });
+
+  it('closes without accepting when clicking "Закрыть"', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user, { terms: 'no' });
+    await user.click(termsLink());
+    await user.click(closeButton());
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+
+    expect(termsCheckbox()).not.toBeChecked();
+    expect(submit()).toBeDisabled();
   });
 
   it('accepts the terms and preserves form values when clicking "Принимаю условия"', async () => {
@@ -501,6 +532,14 @@ describe('in English', () => {
     await user.click(screen.getByRole('button', { name: 'terms of use' }));
 
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Terms of Use');
+    expect(screen.getByText('Version 1.1 · effective January 1, 2027')).toBeVisible();
+    expect(
+      screen.getByText(/The operator of the Service is the community of contributors/),
+    ).toBeVisible();
+    expect(screen.getByText(/do not select a governing jurisdiction/)).toBeVisible();
+    const repository = screen.getByRole('link', { name: 'project repository' });
+    expect(repository).toHaveAttribute('href', PROJECT_REPOSITORY_URL);
+    expect(repository).toHaveAttribute('target', '_blank');
     expect(
       screen.getByRole('heading', { name: '1. Purpose and features of the Service' }),
     ).toBeVisible();
@@ -520,5 +559,9 @@ describe('in English', () => {
     expect(items[5]).toHaveTextContent('post another person’s personal data');
 
     expect(screen.getByText(/Content created collaboratively/)).toBeVisible();
+    expect(
+      screen.getByText(/through the project repository linked at the beginning of these terms/),
+    ).toBeVisible();
+    expect(screen.getByText(/Requests in the repository are visible to everyone/)).toBeVisible();
   });
 });

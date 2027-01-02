@@ -10,6 +10,7 @@ import type { DecisionGetById200SourceThread } from './decisionGetById200SourceT
 import type { DecisionGetById200Status } from './decisionGetById200Status';
 import type { DecisionGetById200SupersededBy } from './decisionGetById200SupersededBy';
 import type { DecisionGetById200Supersedes } from './decisionGetById200Supersedes';
+import type { DecisionGetById200TasksItem } from './decisionGetById200TasksItem';
 
 export type DecisionGetById200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -31,4 +32,5 @@ export type DecisionGetById200 = {
   supersedeReason: string | null;
   /** @nullable */
   supersededBy: DecisionGetById200SupersededBy;
+  tasks: DecisionGetById200TasksItem[];
 };

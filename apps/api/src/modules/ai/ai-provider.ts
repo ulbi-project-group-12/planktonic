@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
+import OpenAI, { APIConnectionTimeoutError, APIError } from 'openai';
 import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import type { AiEnv } from '../../core/config/worker-env.js';
@@ -9,6 +9,7 @@ import {
   estimateTokens,
 } from './ai-context-budget.js';
 import {
+  AiAnswerLostError,
   AiNotConfiguredError,
   AiPromptTooLongError,
   AiResponseInvalidError,
@@ -17,6 +18,7 @@ import {
 import {
   AiModelUnavailableError,
   AiTokensSpentError,
+  asModelRefusal,
   asProviderThrottle,
   failureInBody,
   field,
@@ -25,7 +27,15 @@ import {
 } from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
 import type { AiTokens } from './ai-requests.repository.js';
-import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
+import {
+  AI_CHAT_GATE_KEY,
+  type AiSharedLimits,
+  type ProviderGate,
+  ProviderGateBusyError,
+} from './provider-gate.js';
+
+/** What a call needs of its gate. */
+export type AiCallGate = Pick<ProviderGate, 'acquire' | 'settle' | 'throttled' | 'succeeded'>;
 
 /**
  * Output cap of one answer when the call names none. Free OpenRouter models spend `max_tokens`
@@ -87,6 +97,10 @@ export interface AiProviderConfig {
   baseURL: string;
   apiKey: string;
   defaultModel: string;
+  /** Of its gate; `ai.shared_limits` when omitted. */
+  limits?: AiSharedLimits | undefined;
+  /** How it connects, for an address that is not the operator's (UL-950). */
+  fetch?: typeof fetch;
   /** Tests only: a lower ceiling than AI_CHAT_TIMEOUT_MS. */
   timeoutMs?: number;
 }
@@ -116,14 +130,16 @@ export class AiProvider {
   private readonly client: OpenAI | null;
   private readonly defaultModel: string | null;
   private readonly timeoutMs: number;
+  private readonly limits: AiSharedLimits | undefined;
 
   constructor(
     config: AiProviderConfig | null,
-    private readonly gate: ProviderGate,
+    private readonly gate: AiCallGate,
     readonly gateKey: string = AI_CHAT_GATE_KEY,
   ) {
     this.defaultModel = config?.defaultModel ?? null;
     this.timeoutMs = config?.timeoutMs ?? AI_CHAT_TIMEOUT_MS;
+    this.limits = config?.limits;
     this.client =
       config === null
         ? null
@@ -138,6 +154,7 @@ export class AiProvider {
             maxRetries: 0,
             timeout: AI_CHAT_TIMEOUT_MS,
             logLevel: 'off',
+            fetch: config.fetch,
           });
   }
 
@@ -174,8 +191,11 @@ export class AiProvider {
     // For the whole call, the wait before it included.
     const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
     // The cost of any call without one; named, so that the slot says which day it was taken from.
-    const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
-    if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    const slot = await this.gate.acquire(this.gateKey, request.priority, {
+      cost: 1,
+      ...(this.limits && { limits: this.limits }),
+    });
+    if (!slot.allowed) throw new ProviderGateBusyError(slot, this.gateKey);
     let params: ChatCompletionCreateParamsNonStreaming;
     try {
       await request.beforeSend?.();
@@ -226,13 +246,13 @@ export class AiProvider {
         `chat failed model=${model} status=${status} error=${kind} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`,
       );
       const throttle = asProviderThrottle(error);
-      if (throttle === null) throw withTokens(error);
+      if (throttle === null) throw withTokens(asModelRefusal(error, model) ?? error);
       // After a 200 it can only be the upstream's: our key was let through.
       if (request.fallback === true && (failedIn200 || isUpstreamThrottle(error))) {
         throw withTokens(new AiModelUnavailableError(model, throttle.retryAfterMs));
       }
       const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
-      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }));
+      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }, this.gateKey));
     } finally {
       clearTimeout(timer);
     }
@@ -242,12 +262,13 @@ export class AiProvider {
     const choice = firstChoice(completion);
     const cutOff = field(choice, 'finish_reason') === 'length';
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
+    const content = textOf(field(field(choice, 'message'), 'content'));
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
-      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues);
+      const isProse = problem === 'truncated' && !beginsLikeJson(content);
+      return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues, isProse);
     };
 
-    const content = textOf(field(field(choice, 'message'), 'content'));
     if (content.trim() === '') {
       throw reject(cutOff ? 'truncated' : 'empty');
     }
@@ -280,8 +301,9 @@ function failureOf(
   // The status came before the limit; only the body of the error did not.
   if (caught instanceof APIError && typeof caught.status === 'number') return caught;
   if (deadline.aborted) return new APIConnectionTimeoutError();
-  // A connection lost in the body, or a body cut short. No cause: it may quote the answer.
-  return caught instanceof APIError ? caught : new APIConnectionError({});
+  // The SDK lets what breaks in the body of a 200 through as it is: undici's TypeError, or the
+  // SyntaxError of a body cut short. No cause: it may quote the answer.
+  return caught instanceof APIError ? caught : new AiAnswerLostError();
 }
 
 /**
@@ -355,6 +377,21 @@ function withoutCodeFence(content: string): string {
   const info = trimmed.slice(3, firstLineEnd).trim().toLowerCase();
   if (info !== '' && info !== 'json') return content;
   return trimmed.slice(firstLineEnd + 1, -3);
+}
+
+/**
+ * Whether an answer that was cut off could have become the JSON object asked for, bare or in a fence
+ * that {@link withoutCodeFence} drops: nothing was written yet, or only its beginning.
+ */
+function beginsLikeJson(content: string): boolean {
+  const text = content.trimStart();
+  if ('```'.startsWith(text)) return true;
+  if (!text.startsWith('```')) return text.startsWith('{');
+  const firstLineEnd = text.indexOf('\n');
+  if (firstLineEnd === -1) return 'json'.startsWith(text.slice(3).trim().toLowerCase());
+  const info = text.slice(3, firstLineEnd).trim().toLowerCase();
+  const body = text.slice(firstLineEnd + 1).trimStart();
+  return (info === '' || info === 'json') && (body === '' || body.startsWith('{'));
 }
 
 function durationSince(startedAt: number): string {

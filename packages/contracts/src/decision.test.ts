@@ -6,6 +6,8 @@ import {
   DECISION_TITLE_MAX_LENGTH,
   DecisionIdParamsSchema,
   DecisionResponseSchema,
+  DecisionTaskParamsSchema,
+  ListTaskDecisionsResponseSchema,
   DecisionStatusSchema,
   SupersedeDecisionRequestSchema,
 } from './decision.js';
@@ -31,6 +33,7 @@ const decision = {
   supersedes: null,
   supersedeReason: null,
   supersededBy: null,
+  tasks: [],
 } as const;
 
 describe('decision contracts', () => {
@@ -188,5 +191,18 @@ describe('decision contracts', () => {
     expect(
       DecisionIdParamsSchema.safeParse({ slug: 'team', key: 'WEB', decisionId: 'nope' }).success,
     ).toBe(false);
+  });
+
+  it('carries the linked tasks and names a task in the path (UL-380)', () => {
+    const tasks = [{ key: 'WEB-1', title: 'Move the data', status: 'IN_PROGRESS' }];
+    expect(DecisionResponseSchema.parse({ ...decision, tasks }).tasks).toEqual(tasks);
+    expect(DecisionResponseSchema.safeParse({ ...decision, tasks: undefined }).success).toBe(false);
+    const params = { slug: 'team', key: 'WEB', decisionId: decision.id };
+    expect(DecisionTaskParamsSchema.safeParse({ ...params, taskKey: 'WEB-12' }).success).toBe(true);
+    for (const taskKey of ['web-12', 'WEB-0', '12', '']) {
+      expect(DecisionTaskParamsSchema.safeParse({ ...params, taskKey }).success).toBe(false);
+    }
+    const linked = [{ id: decision.id, title: 'Use PostgreSQL', status: 'SUPERSEDED' }];
+    expect(ListTaskDecisionsResponseSchema.parse(linked)).toEqual(linked);
   });
 });

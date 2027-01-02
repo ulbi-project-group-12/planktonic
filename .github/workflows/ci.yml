@@ -87,8 +87,9 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-24.04
-    # Takes 8 to 13 min depending on the runner; one run was cancelled at the former 15.
-    timeout-minutes: 20
+    # Takes 8 to 13 min depending on the runner; on a slow one without a cache the web suite alone
+    # took 1159 s (2027-01-01).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,10 +154,10 @@ jobs:
       # A failed part must not hide what the other ones find.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
-    # The whole suite took about 14 min of tests in one job on 2026-12-24. If a part nears this
-    # limit, add a number to the matrix.
+    # With three parts the longest took 7 to 10 min on 2027-01-01. If a part nears this limit, add
+    # a number to the matrix.
     timeout-minutes: 12
     services:
       postgres:

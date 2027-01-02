@@ -1,4 +1,4 @@
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
+import type { Mutation, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 import { getSessionStamp, runCatchUp } from '@/shared/api';
 
 /** The task queries being refreshed, and those a change reached while they were. */
@@ -128,4 +128,15 @@ export function takeOutAndRefresh<T>(
   // Not `setQueryData`: it would clear the error of a failed read.
   if (query.state.data !== undefined) query.setState({ data: takeOut(query.state.data as T) });
   return refreshTaskQuery(queryClient, queryKey);
+}
+
+/**
+ * Whether own changes of the task of this card are on their way. Each of them names the query of the
+ * card in its mutation key or as `card` in its variables, and has it read again once it is answered.
+ */
+export function isTaskBeingChanged(queryClient: QueryClient, { queryKey: [url] }: Query): boolean {
+  const predicate = ({ options, state }: Mutation) =>
+    options.mutationKey?.includes(url) === true ||
+    (state.variables as { card?: unknown } | undefined)?.card === url;
+  return queryClient.isMutating({ predicate }) > 0;
 }

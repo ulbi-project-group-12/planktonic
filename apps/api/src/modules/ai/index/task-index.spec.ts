@@ -74,6 +74,7 @@ const database = {
 };
 
 const gate = {
+  epoch: () => Promise.resolve('0'),
   acquire: () => Promise.resolve({ allowed: true, day: 1 }),
   settle: () => Promise.resolve(),
   succeeded: () => Promise.resolve(),
@@ -108,6 +109,7 @@ function run(client: AiEmbedder = embedder) {
     client,
     settingsStub(),
     new MetricsService(),
+    gate,
   );
   const job = { name: 'reindex-task', data: { taskId: TASK }, updateData: () => Promise.resolve() };
   return processor.process(job as unknown as Job<Record<string, string>>);

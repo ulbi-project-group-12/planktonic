@@ -7,7 +7,16 @@ import { useProjects } from '@/entities/project';
 import { TaskStatusChip, useTasks } from '@/entities/task';
 import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Field, Input, Modal, Select, Typography } from '@/shared/ui';
+import {
+  Alert,
+  Field,
+  Input,
+  Modal,
+  Select,
+  Typography,
+  useIsConcealed,
+  WaitingNote,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useLinkMessage } from '../model/linked-messages';
 import { matchTasks } from '../model/match-tasks';
@@ -38,6 +47,9 @@ export function LinkMessageToTaskDialog({
 }: LinkMessageToTaskDialogProps) {
   const t = useTranslations('task.linkMessage');
   const tCommon = useTranslations('common');
+  const tComposer = useTranslations('chat.composer');
+  // The message is not confirmed since a reconnect (UL-1120).
+  const isConcealed = useIsConcealed();
   const errorText = useApiErrorText();
   const router = useRouter();
   const [chosenProjectKey, setChosenProjectKey] = useState(channelProjectKey ?? '');
@@ -105,6 +117,7 @@ export function LinkMessageToTaskDialog({
             </Field>
           )
         ) : null}
+        <WaitingNote isShown={isConcealed}>{tComposer('sendWaitsForPage')}</WaitingNote>
         {projectKey ? (
           <>
             <Field label={t('search')}>
@@ -139,7 +152,7 @@ export function LinkMessageToTaskDialog({
                     <button
                       type="button"
                       className="flex w-full cursor-pointer items-center gap-3 rounded-button px-3 py-2 text-left hover:bg-sunken disabled:cursor-default disabled:opacity-45"
-                      disabled={linkingKey !== undefined}
+                      disabled={linkingKey !== undefined || isConcealed}
                       aria-busy={linkingKey === task.key}
                       onClick={() => {
                         void onPick(task.key);

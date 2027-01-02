@@ -4,9 +4,9 @@ import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { MY_MENTION_EXCERPT_LENGTH, type MyMention } from '@app/contracts';
-import { getMentionListMineQueryKey, useIsQueryInvalidated } from '@/shared/api';
+import { getMentionListMineQueryKey, isAccessRefusal, useIsQueryInvalidated } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
+import { Alert, Button, KeepHeight, Skeleton, Typography } from '@/shared/ui';
 import { isRefusal, useMyMentions } from '../api/my-mentions';
 
 interface MyMentionsSectionProps {
@@ -72,6 +72,16 @@ function MentionRow({ workspaceSlug, mention }: { workspaceSlug: string; mention
  * read and deleted messages; this only renders the pages.
  */
 export function MyMentionsSection({ workspaceSlug }: MyMentionsSectionProps) {
+  const list = useMyMentions(workspaceSlug);
+  return (
+    // Not for the next workspace: it has not been on the screen yet.
+    <KeepHeight key={workspaceSlug} isOut={list.data === undefined && !isAccessRefusal(list.error)}>
+      <MyMentionsSectionBody workspaceSlug={workspaceSlug} />
+    </KeepHeight>
+  );
+}
+
+function MyMentionsSectionBody({ workspaceSlug }: MyMentionsSectionProps) {
   const t = useTranslations('task.myWork');
   const tCommon = useTranslations('common.actions');
   const mentions = useMyMentions(workspaceSlug);

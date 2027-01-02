@@ -6,9 +6,9 @@ import type { BoardColumnWithTasks, BoardResponse, BoardTask } from '@app/contra
 import { dueAtTimeZone, useBoard } from '@/entities/task';
 import { useShownBoard } from '@/features/move-task';
 import { KanbanBoard } from '@/widgets/kanban-board';
-import { hasApiStatus, useApiErrorText } from '@/shared/api';
+import { hasApiStatus, isAccessRefusal, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Typography } from '@/shared/ui';
+import { Alert, Button, KeepHeight, Typography } from '@/shared/ui';
 import { hasBoardFilters, matchesBoardFilters } from '../model/board-filters';
 import { useBoardFilters } from '../model/use-board-filters';
 import { useDueClock } from '../model/use-due-clock';
@@ -31,6 +31,19 @@ const linkClass = 'w-fit text-brand-text hover:underline';
  * changed by events and moved on stays whole.
  */
 export function ProjectBoard({ workspaceSlug, projectKey }: ProjectBoardProps) {
+  const list = useBoard(workspaceSlug, projectKey);
+  return (
+    // Not for the next project: it has not been on the screen yet.
+    <KeepHeight
+      key={`${workspaceSlug}/${projectKey}`}
+      isOut={list.data === undefined && !isAccessRefusal(list.error)}
+    >
+      <ProjectBoardBody workspaceSlug={workspaceSlug} projectKey={projectKey} />
+    </KeepHeight>
+  );
+}
+
+function ProjectBoardBody({ workspaceSlug, projectKey }: ProjectBoardProps) {
   const t = useTranslations('task');
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();

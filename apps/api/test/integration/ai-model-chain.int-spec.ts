@@ -4,6 +4,8 @@
 // A model whose upstream refuses, or that is down, costs the user nothing: the same job asks the
 // next one, and a breaker in Redis keeps every worker off the first for a while. Our own key's
 // limit is not a model's fault: the job waits and no other model is asked.
+import type { OwnProvider } from '../../src/modules/ai/ai-own-provider.js';
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
@@ -36,8 +38,11 @@ import {
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AI_CATALOG_SYNC_EVERY_MS } from '../../src/modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
+import { AiRequestsService } from '../../src/modules/ai/ai-requests.service.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { AiModelRest } from '../../src/modules/ai/ai-model-rest.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import {
@@ -47,7 +52,9 @@ import {
   fails,
   failsIn200,
   key429,
+  moderated,
   says,
+  unknownModel,
   upstream429,
 } from '../fixtures/fake-chat.js';
 import { useStand } from './support/stand.js';
@@ -113,7 +120,12 @@ const openRouter = {
 } as unknown as ConfigService<WorkerEnv, true>;
 
 /** A chain as one worker has it: with Redis clients of its own. */
-function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiModelChain {
+function chain(
+  breakerUrl = redisUrl(),
+  rpm?: number,
+  timeoutMs?: number,
+  own: OwnProvider | null = null,
+): AiModelChain {
   const settings = settingsStub({
     'ai.breaker': { failureThreshold: 5, cooldownSeconds: COOLDOWN_MS / 1000 },
   });
@@ -125,23 +137,23 @@ function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiMod
     provider(undefined, undefined, rpm, timeoutMs),
     new AiModelChainRepository(prisma(), openRouter),
     breaker,
+    ownProvidersStub(own),
   );
 }
 
-function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
-  return from.chat(
-    {
-      messages: [{ role: 'user', content: PROMPT }],
-      schema: z.object({ text: z.string() }),
-      schemaName: 'answer',
-      priority: AI_PRIORITY.INTERACTIVE,
-      askedAt: new Date(),
-      deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
-      beforeSend: () => Promise.resolve(),
-      signal,
-    },
-    own,
-  );
+function ask(from: AiModelChain, signal?: AbortSignal) {
+  return from.chat({
+    workspaceId: randomUUID(),
+    messages: [{ role: 'user', content: PROMPT }],
+    schema: z.object({ text: z.string() }),
+    schemaName: 'answer',
+    priority: AI_PRIORITY.INTERACTIVE,
+    askedAt: new Date(),
+    deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
+    countIn: () => Promise.resolve(),
+    beforeSend: () => Promise.resolve(),
+    signal,
+  });
 }
 
 /** A switched-on model of the catalog; the first added comes first. */
@@ -176,7 +188,7 @@ async function swallow(calls: number, from: AiModelChain): Promise<void> {
   for (let i = 0; i < calls; i += 1) await ask(from).catch(() => undefined);
 }
 
-function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
+function processor(using: AiModelChain): AiGenerateProcessor {
   const app = stand.apps[0]!;
   const rows = new AiRequestsRepository(prisma());
   const bus = new AiCancelBus(app.get(ConfigService));
@@ -191,20 +203,19 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
     [
       {
         kind: 'CATCHUP',
-        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
-          const { data, ...usage } = await using.chat(
-            {
-              messages: [{ role: 'user', content: PROMPT }],
-              schema: z.object({ text: z.string() }),
-              schemaName: 'answer',
-              priority: request.priority as AiPriority,
-              askedAt: request.createdAt,
-              deadlineAt,
-              signal,
-              beforeSend: confirmAccess,
-            },
-            own,
-          );
+        run: async ({ request, signal, deadlineAt, confirmAccess, countIn }) => {
+          const { data, ...usage } = await using.chat({
+            workspaceId: request.workspaceId,
+            messages: [{ role: 'user', content: PROMPT }],
+            schema: z.object({ text: z.string() }),
+            schemaName: 'answer',
+            priority: request.priority as AiPriority,
+            askedAt: request.createdAt,
+            deadlineAt,
+            signal,
+            countIn,
+            beforeSend: confirmAccess,
+          });
           return { ...usage, result: { text: data.text, sufficient: true, citations: [] } };
         },
       },
@@ -213,6 +224,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
 }
 
@@ -230,7 +242,7 @@ function startWorker(using: AiModelChain): void {
 }
 
 /** A stored request of the seeded author over a channel they read. */
-async function request(): Promise<string> {
+async function request(priority: AiPriority = AI_PRIORITY.INTERACTIVE): Promise<string> {
   const slug = `ul548-${randomUUID().slice(0, 8)}`;
   const member = { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' as const } };
   const workspace = await stand.prisma.workspace.create({
@@ -267,18 +279,14 @@ async function request(): Promise<string> {
     scope,
     question: null,
     clientRequestId: randomUUID(),
-    priority: AI_PRIORITY.INTERACTIVE,
+    priority,
   });
   return row.id;
 }
 
-async function enqueue(): Promise<string> {
-  const id = await request();
-  await queue().add(
-    AI_GENERATE_JOB,
-    { requestId: id },
-    aiGenerateJobOptions(id, AI_PRIORITY.INTERACTIVE),
-  );
+async function enqueue(priority: AiPriority = AI_PRIORITY.INTERACTIVE): Promise<string> {
+  const id = await request(priority);
+  await queue().add(AI_GENERATE_JOB, { requestId: id }, aiGenerateJobOptions(id, priority));
   return id;
 }
 
@@ -366,7 +374,7 @@ describe('an upstream refusal with no other model left', () => {
     const worker = chain();
 
     const error = await ask(worker).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ reason: 'cooldown' });
+    expect(error).toMatchObject({ reason: 'models' });
     const { retryInMs } = error as { retryInMs: number };
     expect(retryInMs).toBeGreaterThan(50_000);
     expect(retryInMs).toBeLessThanOrEqual(100_000);
@@ -547,6 +555,120 @@ describe('a model the provider no longer has', () => {
   });
 });
 
+describe('a refusal that is about one model (UL-869)', () => {
+  it('an unknown id takes the model out until the next catalog sync', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, unknownModel(ONE));
+    const worker = chain();
+
+    expect((await ask(worker)).model).toBe(TWO);
+    expect(await openFor(ONE)).toBeGreaterThan(AI_CATALOG_SYNC_EVERY_MS - 60_000);
+
+    await ask(worker);
+    expect(shared.asked).toEqual([ONE, TWO, TWO]);
+  });
+
+  it('a flagged text goes to the next model, and nobody else loses the first', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, ...Array.from({ length: 5 }, () => moderated(PROMPT)));
+    const worker = chain();
+
+    for (let i = 0; i < 5; i += 1) expect((await ask(worker)).model).toBe(TWO);
+
+    expect(await breakerKeys()).toEqual([]);
+    expect((await ask(worker)).model).toBe(ONE);
+  });
+
+  it.each([400, 403])('a plain %i is ours: no other model is asked', async (status) => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, fails(status));
+    const id = await request();
+
+    expect(await processor(chain()).process(job(id))).toBe('ERROR');
+
+    expect(shared.asked).toEqual([ONE]);
+    expect(await breakerKeys()).toEqual([]);
+  });
+});
+
+describe('the time told while every model rests (UL-869)', () => {
+  const etaOf = async (id: string) =>
+    (await stand.apps[0]!.get(AiRequestsService).getRequest(id, DEFAULT_AUTHOR_ID)).etaMs ?? 0;
+
+  it(
+    'is the rest of the models, for those in the line too, and then the sleep of the job itself',
+    async () => {
+      await model(ONE);
+      await model(TWO);
+      shared.script(ONE, upstream429('busy', 1_500));
+      shared.script(TWO, upstream429('busy', 1_200));
+      startWorker(chain());
+      const asleep = await enqueue(AI_PRIORITY.USER_ACTION);
+      await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
+      // Stored, and its job has not run.
+      const inLine = await request(AI_PRIORITY.USER_ACTION);
+
+      for (const id of [asleep, inLine]) {
+        const etaMs = await etaOf(id);
+        expect(etaMs).toBeGreaterThan(1_100_000);
+        // The sleeping one adds a random part of up to 250 ms.
+        expect(etaMs).toBeLessThanOrEqual(1_200_250);
+      }
+
+      // A question waits no longer than its limit of ten minutes, and is told no more.
+      const question = await etaOf(await request());
+      expect(question).toBeGreaterThan(500_000);
+      expect(question).toBeLessThanOrEqual(600_000);
+
+      // One is back, but nothing wakes the job.
+      await elapse(TWO);
+      const left = await etaOf(asleep);
+      expect(left).toBeGreaterThan(1_100_000);
+      expect(left).toBeLessThanOrEqual(1_200_250);
+      expect(await etaOf(inLine)).toBeLessThanOrEqual(120_000);
+    },
+    caseTimeout(2),
+  );
+
+  it('counts only a rest that a request would wait for', async () => {
+    await model(ONE);
+    await model(TWO);
+    const rest = stand.apps[0]!.get(AiModelRest);
+    expect(await rest.leftMs()).toBe(0);
+
+    // Gone, then overloaded: the wait is for the second.
+    await stand.redis.set(key(ONE, 'open'), 'gone', { PX: 6_000_000 });
+    expect(await rest.leftMs()).toBe(0);
+    await stand.redis.set(key(TWO, 'open'), 'upstream', { PX: 600_000 });
+    expect(await rest.leftMs()).toBeGreaterThan(500_000);
+    expect(await rest.leftMs()).toBeLessThanOrEqual(600_000);
+
+    // Down or gone: the next request asks the model all the same, and is answered or fails.
+    await stand.redis.set(key(TWO, 'open'), '1', { PX: 600_000 });
+    expect(await rest.leftMs()).toBe(0);
+    await stand.redis.set(key(TWO, 'open'), 'gone', { PX: 600_000 });
+    expect(await rest.leftMs()).toBe(0);
+  });
+});
+
+describe('an answer lost on the way (UL-869)', () => {
+  it('keeps the reservation of the request, as nobody knows what it cost', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, { ...says('{"text":"half"}'), ends: 'cut' });
+    const keep = vi.spyOn(stand.apps[0]!.get(AiTokenBudget), 'keep');
+    const id = await request();
+
+    expect(await processor(chain()).process(job(id))).toBe('DONE');
+
+    expect(keep).toHaveBeenCalledWith(id);
+    expect(await stored(id)).toMatchObject({ model: TWO });
+  });
+});
+
 describe('a bad answer before a model that is down', () => {
   it('ends the request at once: a second attempt would pay for it again', async () => {
     await model(ONE);
@@ -677,7 +799,7 @@ describe('the breaker', () => {
     });
     expect((await ask(first)).model).toBe(ONE);
 
-    expect(refusal).toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
+    expect(refusal).toMatchObject({ reason: 'models', retryInMs: 10_000 });
     expect(shared.countOf(ONE)).toBe(2);
     expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
   });
@@ -814,10 +936,17 @@ describe('a workspace’s own provider', () => {
     await own.start();
     cleanups.push(() => own.stop());
     const id = await request();
-    const ownProvider = provider(own.baseURL, `chat:ws:${randomUUID()}`);
+    const client = provider(own.baseURL, `chat:ws:${randomUUID()}`);
+    const ownProvider: OwnProvider = {
+      version: 'v1',
+      dailyTokenBudget: null,
+      chat: (call) => client.chat(call),
+    };
 
     // The last attempt: the first one would put the request back for a retry.
-    expect(await processor(chain(), ownProvider).process(job(id, 1))).toBe('ERROR');
+    expect(
+      await processor(chain(undefined, undefined, undefined, ownProvider)).process(job(id, 1)),
+    ).toBe('ERROR');
 
     expect(own.asked).toEqual([ENV_MODEL]);
     expect(shared.asked).toEqual([]);
@@ -836,7 +965,7 @@ describe('a cancel', () => {
       return fails(503);
     });
 
-    await expect(ask(chain(), undefined, controller.signal)).rejects.toThrow();
+    await expect(ask(chain(), controller.signal)).rejects.toThrow();
 
     expect(shared.asked).toEqual([ONE]);
     expect(await breakerKeys()).toEqual([]);
@@ -868,7 +997,14 @@ describe('the text of a request', () => {
     expect(JSON.stringify(lines)).not.toContain(PROMPT);
     const keys = await stand.redis.keys('ai:*');
     expect(keys.join()).toContain(key(ONE, 'open'));
-    const values = await Promise.all(keys.map((name) => stand.redis.get(name)));
-    expect([...keys, ...values].join()).not.toContain(PROMPT);
+    const values = await Promise.all(
+      // The reservation of a request is a hash.
+      keys.map(async (name) =>
+        (await stand.redis.type(name)) === 'hash'
+          ? stand.redis.hGetAll(name)
+          : stand.redis.get(name),
+      ),
+    );
+    expect(JSON.stringify([keys, values])).not.toContain(PROMPT);
   });
 });

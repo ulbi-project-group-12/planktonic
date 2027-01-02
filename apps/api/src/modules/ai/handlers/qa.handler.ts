@@ -63,7 +63,7 @@ export class QaHandler implements AiHandler {
   ) {}
 
   async run(context: AiHandlerContext): Promise<AiHandlerOutput> {
-    const { request, signal, deadlineAt, confirmAccess } = context;
+    const { request, signal, deadlineAt, confirmAccess, countIn } = context;
     const { userId, workspaceId, question } = request;
     if (question === null) throw new Error(`AI request ${request.id}: it has no question`);
     // Read first: a failure here costs no paid answer.
@@ -107,6 +107,7 @@ export class QaHandler implements AiHandler {
     let answer;
     try {
       answer = await this.chain.chat({
+        workspaceId,
         messages: () => prompt?.messages ?? [],
         schema: qaAnswerSchema,
         schemaName: 'qa_answer',
@@ -115,6 +116,7 @@ export class QaHandler implements AiHandler {
         deadlineAt,
         maxOutputTokens: AI_KIND_OUTPUT_TOKENS.QA,
         signal,
+        countIn,
         beforeSend: () => untilAborted(signal, prepare()),
       });
     } catch (error) {

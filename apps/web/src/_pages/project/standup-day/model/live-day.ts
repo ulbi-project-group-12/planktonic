@@ -3,6 +3,10 @@ import { useEffect } from 'react';
 import {
   CHANNEL_REMOVED_EVENT,
   ChannelRemovedEvent,
+  PROJECT_REMOVED_EVENT,
+  ProjectRemovedEvent,
+  STANDUP_SUMMARY_EVENT,
+  StandupSummaryEvent,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
@@ -17,6 +21,7 @@ import {
   registerCatchUp,
   type StandupRunDetail,
 } from '@/shared/api';
+import { dropStandupSummary, rereadStandupSummary, standupSummaryKey } from '@/entities/standup';
 
 export interface StandupDayAddress {
   workspaceSlug: string;
@@ -33,7 +38,8 @@ const CATCH_UP_SPREAD_MS = 1_000;
 
 /**
  * Keeps an open standup day live (UL-374): a new, edited or deleted reply in its thread, a lost
- * channel and every `connect` read the day and its thread again. The events only say that something
+ * channel or project, an event of its summary (UL-408) and every `connect` read the day, its thread
+ * and its summary again. The events only say that something
  * changed: who has answered comes from the api, behind its own access check.
  *
  * One read at a time, and answers that come one after another share reads: the first is read at
@@ -49,6 +55,7 @@ export function subscribeToStandupDay(
   const session = getSessionStamp();
   const queryKey = getStandupGetRunQueryKey(workspaceSlug, projectKey, localDate);
   const day = () => queryClient.getQueryData<StandupRunDetail>(queryKey);
+  const summaryKey = standupSummaryKey(workspaceSlug, projectKey, localDate);
   let stopped = false;
   let reading = false;
   let lastReadAt = -Infinity;
@@ -75,6 +82,8 @@ export function subscribeToStandupDay(
     const before = day();
     await Promise.all([
       queryClient.invalidateQueries({ queryKey }),
+      // An edited or deleted answer takes the summary with it, without an event of its own.
+      rereadStandupSummary(queryClient, summaryKey),
       ...(before?.channelId && before.threadRootId
         ? [
             queryClient.invalidateQueries({
@@ -134,7 +143,22 @@ export function subscribeToStandupDay(
     const parsed = ChannelRemovedEvent.safeParse(payload);
     const channelId = day()?.channelId;
     // At once: names the reader may no longer see are on screen.
-    if (parsed.success && channelId && parsed.data.channelIds.includes(channelId)) readIn(0);
+    if (!parsed.success || !channelId || !parsed.data.channelIds.includes(channelId)) return;
+    void dropStandupSummary(queryClient, summaryKey);
+    readIn(0);
+  };
+  const onProjectRemoved = (payload: unknown) => {
+    const parsed = ProjectRemovedEvent.safeParse(payload);
+    if (!parsed.success) return;
+    const { workspaceSlug: slug, projectKey: key } = parsed.data;
+    if (slug !== workspaceSlug || key !== projectKey) return;
+    void dropStandupSummary(queryClient, summaryKey);
+    readIn(0);
+  };
+  const onSummary = (payload: unknown) => {
+    const parsed = StandupSummaryEvent.safeParse(payload);
+    // The event names its project by id, which the page does not have: the date has to match.
+    if (parsed.success && parsed.data.localDate === localDate) readSoon();
   };
 
   const unregisterCatchUp = registerCatchUp(catchUp);
@@ -142,6 +166,8 @@ export function subscribeToStandupDay(
   socket.on(THREAD_REPLY_UPDATED_EVENT, onReply);
   socket.on(THREAD_REPLY_DELETED_EVENT, onReply);
   socket.on(CHANNEL_REMOVED_EVENT, onChannelRemoved);
+  socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
+  socket.on(STANDUP_SUMMARY_EVENT, onSummary);
   return () => {
     stopped = true;
     clearTimeout(timer);
@@ -151,6 +177,8 @@ export function subscribeToStandupDay(
     socket.off(THREAD_REPLY_UPDATED_EVENT, onReply);
     socket.off(THREAD_REPLY_DELETED_EVENT, onReply);
     socket.off(CHANNEL_REMOVED_EVENT, onChannelRemoved);
+    socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
+    socket.off(STANDUP_SUMMARY_EVENT, onSummary);
   };
 }
 

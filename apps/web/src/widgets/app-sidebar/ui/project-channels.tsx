@@ -4,8 +4,9 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock } from 'lucide-react';
 import { useChannels } from '@/entities/channel';
+import { isAccessRefusal } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Skeleton } from '@/shared/ui';
+import { KeepHeight, Skeleton } from '@/shared/ui';
 import { NavItem } from './nav-item';
 import { UnreadBadge } from './unread-badge';
 
@@ -21,6 +22,15 @@ interface ProjectChannelsProps {
  * state is on the channel page itself.
  */
 export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsProps) {
+  const channels = useChannels(workspaceSlug, projectKey);
+  return (
+    <KeepHeight isExact isOut={!channels.isSuccess && !isAccessRefusal(channels.error)}>
+      <ChannelLinks workspaceSlug={workspaceSlug} projectKey={projectKey} />
+    </KeepHeight>
+  );
+}
+
+function ChannelLinks({ workspaceSlug, projectKey }: ProjectChannelsProps) {
   const t = useTranslations('channel.sidebar');
   const tChannel = useTranslations('channel');
   const pathname = usePathname();

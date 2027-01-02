@@ -33,6 +33,7 @@ import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -160,6 +161,7 @@ function startWorker(providerGate: ProviderGate, concurrency: number) {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
   const worker = new Worker<AiGenerateJob>(
     QUEUES.aiGenerate,

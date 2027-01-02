@@ -66,5 +66,7 @@ model AiRequest {
 
   @@unique([userId, clientRequestId])
   @@index([workspaceId])
+  // The line (UL-848): places in it and the sweep of lost jobs. Few rows are QUEUED at a time.
+  @@index([priority, createdAt, id], map: "ai_requests_queued_idx", where: raw("(status = 'QUEUED'::ai_request_status)"))
   @@map("ai_requests")
 }

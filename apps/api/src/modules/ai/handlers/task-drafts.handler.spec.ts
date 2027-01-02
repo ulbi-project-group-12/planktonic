@@ -82,12 +82,14 @@ function setup({
   const controller = new AbortController();
   const { signal } = controller;
   const confirmAccess = vi.fn().mockResolvedValue(undefined);
+  const countIn = vi.fn(() => Promise.resolve());
   const run = (row = request) =>
     handler.run({
       request: row,
       signal,
       deadlineAt: 190_000,
       confirmAccess,
+      countIn,
       emitDelta: () => undefined,
     });
   const prompt = () => {

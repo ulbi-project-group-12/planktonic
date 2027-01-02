@@ -1,4 +1,4 @@
-import type { InfiniteData } from '@tanstack/react-query';
+import { focusManager, type InfiniteData } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
@@ -20,10 +20,14 @@ import {
   resetConnectionStore,
   resetSocket,
   type MessagesList200,
+  useUnconfirmedState,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import { beforeEach } from 'vitest';
+import { noteReactionChange } from './message-copies';
+import { getNewMessagesStore } from './new-messages';
+import { threadQueryKey, useThread, useThreadCatchUp } from './thread';
 import { messagesQueryKey, subscribeToChannelMessages, useChannelMessages } from './messages';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
@@ -34,6 +38,7 @@ beforeEach(() => {
 });
 
 const CHANNEL = '00000000-0000-7000-8000-000000000101';
+const NOW = '2026-11-18T12:00:00.000Z';
 const AUTHOR = '00000000-0000-7000-8000-000000000102';
 
 function msg(seq: number): MessageResponse {
@@ -110,6 +115,18 @@ function fakeSocket() {
 
 function feedData(messages: MessageResponse[]): InfiniteData<MessagesList200, null> {
   return { pages: [{ messages, hasMore: false }], pageParams: [null] };
+}
+
+function StateProbe() {
+  useChannelMessages(CHANNEL, AUTHOR);
+  const state = useUnconfirmedState(messagesQueryKey(CHANNEL));
+  return createElement('output', { 'data-testid': 'state' }, state ?? 'shown');
+}
+
+function ThreadProbe({ rootId }: { rootId: string }) {
+  useThread(CHANNEL, rootId);
+  useThreadCatchUp(CHANNEL, rootId);
+  return null;
 }
 
 function MessagesProbe() {
@@ -313,6 +330,392 @@ describe('reconnect catch-up integration (UL-186)', () => {
     expect(page?.messages).toEqual([edited, tombstone]);
 
     unsubscribe();
+    unsubscribeAccess();
+  });
+
+  it.each([
+    ['the newest page', null, 'connect'],
+    ['a page of history', { beforeSeq: '3', endOffset: 0 }, 'connect'],
+    ['a page of history', { beforeSeq: '3', endOffset: 0 }, 'focus'],
+  ])(
+    'hides %s when its catch-up fails, and shows the same rows after a good one (UL-1120): %j, %s',
+    async (_name, pageParam, means) => {
+      let isDown = false;
+      const stored = [msg(1), msg(2), msg(3), msg(4)];
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+          if (isDown) return HttpResponse.json(null, { status: 503 });
+          const { searchParams } = new URL(request.url);
+          const before = BigInt(searchParams.get('beforeSeq') ?? 5);
+          const after = BigInt(searchParams.get('afterSeq') ?? 0);
+          const messages = stored.filter(({ seq }) => BigInt(seq) < before && BigInt(seq) > after);
+          return HttpResponse.json({ messages, hasMore: false });
+        }),
+      );
+      const transport = fakeSocket();
+      vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+      const socket = getSocket();
+      const queryClient = createQueryClient({ retry: false });
+      const rows = pageParam === null ? stored : stored.slice(0, 2);
+      const opened = {
+        pages: [{ messages: rows, hasMore: false, offset: 0 }],
+        pageParams: [pageParam],
+      };
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), opened);
+      const state = () => screen.getByTestId('state').textContent;
+      renderWithApi(createElement(StateProbe), { queryClient });
+      const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+      const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+      const shownSeqs = () =>
+        queryClient
+          .getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
+          ?.pages.flatMap((page) => page.messages.map(({ seq }) => seq));
+      const reconnect = async () => {
+        act(() => {
+          transport.drop();
+          transport.accept();
+        });
+        await waitFor(() => {
+          expect(getConnectionState()).toBe('connected');
+        });
+        await waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+        });
+      };
+      await reconnect();
+      // Scrolled there now: a channel that is opened starts at its newest page.
+      act(() => {
+        queryClient.setQueryData(messagesQueryKey(CHANNEL), opened);
+      });
+      // Nothing has been counted here, so its first catch-up has nothing to ask for but the rows.
+      await reconnect();
+      expect(state()).toBe('shown');
+      isDown = true;
+      await reconnect();
+      await waitFor(() => {
+        expect(state()).toBe('failed');
+      });
+      expect(shownSeqs()).toEqual(rows.map(({ seq }) => seq));
+      isDown = false;
+      if (means === 'connect') await reconnect();
+      else {
+        // The window is looked at again.
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      }
+      await waitFor(() => {
+        expect(state()).toBe('shown');
+      });
+      expect(shownSeqs()).toEqual(rows.map(({ seq }) => seq));
+      unsubscribe();
+      unsubscribeAccess();
+    },
+  );
+
+  /**
+   * A reader deep in the history and more than a page missed. Random rows are edited and deleted
+   * meanwhile, also past what one request brings of a page.
+   */
+  it.each([
+    // The last one: how many requests bring the rows back, and how many read a confirmed page again.
+    ['a live page that the read pins', { sizes: [50], isPinned: false, asks: [2, 1], missed: 120 }],
+    [
+      'a live page pinned during the read',
+      { sizes: [50], isPinned: false, asks: [2, 1], missed: 0 },
+    ],
+    [
+      'a pinned page longer than one answer',
+      { sizes: [70], isPinned: true, asks: [3, 1], missed: 120 },
+    ],
+    ['two pinned pages', { sizes: [50, 50], isPinned: true, asks: [4, 2], missed: 120 }],
+  ])('brings no unread row of %s back (UL-1120)', async (_name, example) => {
+    const { sizes, isPinned, asks, missed } = example;
+    for (const seed of [1, 2, 3, 4]) {
+      let random = seed * 7919;
+      const below = (n: number) => {
+        random = (Math.imul(random, 1103515245) + 12345) & 0x7fffffff;
+        return (random >> 8) % n;
+      };
+      const size = sizes.reduce((sum, rows) => sum + rows, 0);
+      const opened = Array.from({ length: size }, (_, index) => msg(index + 1));
+      const stored = new Map(opened.map((message) => [message.seq, message]));
+      let isDown = false;
+      let asked = 0;
+      let onRead: () => unknown = () => undefined;
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+          if (isDown) return HttpResponse.json(null, { status: 503 });
+          const { searchParams } = new URL(request.url);
+          if (!searchParams.has('afterSeq')) {
+            asked += 1;
+            onRead();
+          }
+          const limit = Number(searchParams.get('limit'));
+          const after = searchParams.get('afterSeq');
+          const before = BigInt(searchParams.get('beforeSeq') ?? 100_000);
+          const rows = [...stored.values()].filter(
+            ({ seq }) => BigInt(seq) < before && BigInt(seq) > BigInt(after ?? 0),
+          );
+          return HttpResponse.json({
+            messages: after === null ? rows.slice(-limit) : rows.slice(0, limit),
+            hasMore: rows.length > limit,
+          });
+        }),
+      );
+      const queryClient = createQueryClient({ retry: false });
+      const queryKey = messagesQueryKey(CHANNEL);
+      const pin = { beforeSeq: String(size + 1), endOffset: size };
+      const pages = sizes.map((rows, index) => {
+        const end = size - index * rows;
+        return {
+          messages: opened.slice(end - rows, end),
+          hasMore: end > rows,
+          offset: index * rows,
+        };
+      });
+      const older = pages.slice(1).map(({ offset }) => ({
+        beforeSeq: String(size - offset + 1),
+        endOffset: offset,
+      }));
+      queryClient.setQueryData(queryKey, { pages, pageParams: [isPinned ? pin : null, ...older] });
+      resetConnectionStore();
+      resetSocket();
+      const transport = fakeSocket();
+      vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+      const unsubscribeAccess = subscribeToChannelAccess(queryClient, getSocket());
+      const view = renderWithApi(createElement(StateProbe), { queryClient });
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      getNewMessagesStore(queryClient, CHANNEL).setState({
+        isReadingHistory: true,
+        seenThrough: BigInt(size),
+      });
+      isDown = true;
+      act(() => {
+        transport.accept();
+      });
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      await waitFor(() => {
+        expect(screen.getByTestId('state')).toHaveTextContent('failed');
+      });
+
+      const changed = Array.from({ length: 6 }, (_, index) => {
+        const seq = index === 0 ? 1 : 1 + below(size);
+        const change = index % 2 === 0 ? { body: 'edited' } : { body: '', deletedAt: NOW };
+        const message = { ...msg(seq), ...change, version: 2 + index };
+        stored.set(message.seq, message);
+        return message.seq;
+      });
+      for (let seq = size + 1; seq <= size + missed; seq += 1) stored.set(String(seq), msg(seq));
+      isDown = false;
+      asked = 0;
+      if (missed === 0) {
+        onRead = () => {
+          onRead = () => undefined;
+          queryClient.setQueryData(queryKey, { pages, pageParams: [pin] });
+        };
+      }
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      await waitFor(() => {
+        expect(screen.getByTestId('state')).toHaveTextContent('shown');
+      });
+      expect(asked).toBe(asks[0]);
+      const rows = queryClient
+        .getQueryData<InfiniteData<MessagesList200>>(queryKey)!
+        .pages.toReversed()
+        .flatMap((page) => page.messages);
+      // The reader's place has not moved.
+      expect(rows.map(({ seq }) => seq)).toEqual(opened.map(({ seq }) => seq));
+      for (const seq of changed) {
+        expect(rows.find((row) => row.seq === seq)).toMatchObject(stored.get(seq)!);
+      }
+      asked = 0;
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      expect(asked).toBe(asks[1]);
+      view.unmount();
+      unsubscribeAccess();
+    }
+  });
+
+  /**
+   * A pinned window of two pages, 1..3 and 4..6, hidden after a reconnect. A full read of it asks for
+   * the first page, for every row by its number, then for the second page: `onAnswer` runs as each
+   * answer leaves the server.
+   */
+  async function readHiddenWindow(
+    stored: Map<string, MessageResponse>,
+    onAnswer: (asked: number, queryClient: ReturnType<typeof createQueryClient>) => void,
+  ) {
+    let isDown = false;
+    let asked = 0;
+    const queryClient = createQueryClient({ retry: false });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        if (isDown) return HttpResponse.json(null, { status: 503 });
+        const { searchParams } = new URL(request.url);
+        if (searchParams.has('afterSeq'))
+          return HttpResponse.json({ messages: [], hasMore: false });
+        const before = BigInt(searchParams.get('beforeSeq') ?? 100);
+        const limit = Number(searchParams.get('limit'));
+        const rows = [...stored.values()].filter(({ seq }) => BigInt(seq) < before);
+        const answer = { messages: rows.slice(-limit), hasMore: rows.length > limit };
+        asked += 1;
+        onAnswer(asked, queryClient);
+        return HttpResponse.json(answer);
+      }),
+    );
+    const queryKey = messagesQueryKey(CHANNEL);
+    const opened = [...stored.values()];
+    queryClient.setQueryData(queryKey, {
+      pages: [
+        { messages: opened.slice(3, 6), hasMore: true, offset: 3 },
+        { messages: opened.slice(0, 3), hasMore: false, offset: 0 },
+      ],
+      pageParams: [
+        { beforeSeq: '7', endOffset: 6, limit: 3 },
+        { beforeSeq: '4', endOffset: 3 },
+      ],
+    });
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, getSocket());
+    renderWithApi(createElement(StateProbe), { queryClient });
+    isDown = true;
+    act(() => {
+      transport.accept();
+    });
+    await act(() => queryClient.refetchQueries({ queryKey }));
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('failed');
+    });
+    isDown = false;
+    asked = 0;
+    await act(() => queryClient.refetchQueries({ queryKey }));
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('shown');
+    });
+    unsubscribeAccess();
+    const rows = queryClient
+      .getQueryData<InfiniteData<MessagesList200>>(queryKey)!
+      .pages.flatMap((page) => page.messages);
+    return { asked, row: (seq: number) => rows.find((row) => row.seq === String(seq)) };
+  }
+
+  const withCount = (seq: number, count: number): MessageResponse => ({
+    ...msg(seq),
+    reactions: [{ emoji: '👍', count, mine: false }],
+    thread: { replyCount: count, lastReplyAt: NOW, recentReplierIds: [] },
+  });
+  const six = (row = msg) =>
+    new Map([1, 2, 3, 4, 5, 6].map((seq) => [String(seq), row(seq)] as const));
+
+  it.each([
+    // Row 5 is in the first answer, row 2 in the last one.
+    ['after the page was read', 5, 1],
+    ['after the rows were read by number', 2, 2],
+  ])(
+    'keeps the copy asked for last when its version is the same: changed %s (UL-1120)',
+    async (_name, seq, changedAfter) => {
+      const stored = six((n) => withCount(n, 1));
+      const { asked, row } = await readHiddenWindow(stored, (answer, queryClient) => {
+        if (answer !== changedAfter) return;
+        // One more reaction is heard, and then another is missed.
+        const reactions = [{ emoji: '👍', count: 2 }];
+        noteReactionChange(queryClient, CHANNEL, { messageId: msg(seq).id, reactions });
+        stored.set(String(seq), withCount(seq, 3));
+      });
+      expect(asked).toBe(3);
+      expect(row(seq)?.thread?.replyCount).toBe(3);
+      // Heard after the last request was sent, a count would be the newer one.
+      expect(row(seq)?.reactions).toEqual([{ emoji: '👍', count: 3, mine: false }]);
+    },
+  );
+
+  it('keeps the window it has read by number until the read has ended (UL-1120)', async () => {
+    const stored = six();
+    const { asked, row } = await readHiddenWindow(stored, (answer, queryClient) => {
+      if (answer !== 3) return;
+      // Another window would have rows that nobody has read.
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [...six().values(), msg(7)], hasMore: false, offset: 0 }],
+        pageParams: [{ beforeSeq: '8', endOffset: 7 }],
+      });
+    });
+    expect(asked).toBe(3);
+    expect(row(6)).toBeDefined();
+    expect(row(7)).toBeUndefined();
+  });
+
+  it('asks only for what a page of history missed while all is well (UL-1120)', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        asked.push(new URL(request.url).searchParams.has('afterSeq') ? 'missed' : 'whole');
+        return HttpResponse.json({ messages: [], hasMore: false });
+      }),
+    );
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(createElement(StateProbe), { queryClient });
+    // As in the app: the channel registers its catch-up before the listeners of the whole page.
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    act(() => {
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [msg(1), msg(2)], hasMore: false, offset: 0 }],
+        pageParams: [{ beforeSeq: '3', endOffset: 0 }],
+      });
+      getNewMessagesStore(queryClient, CHANNEL).setState({ seenThrough: 4n });
+    });
+    asked.length = 0;
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(asked).toEqual(['missed']);
+    expect(screen.getByTestId('state')).toHaveTextContent('shown');
+    unsubscribeAccess();
+    unsubscribe();
+  });
+
+  it('reads an open thread once while all is well (UL-1120)', async () => {
+    const root = { ...msg(1), thread: { replyCount: 1, lastReplyAt: null, recentReplierIds: [] } };
+    let asked = 0;
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages/:id/replies`, () => {
+        asked += 1;
+        const replies = [{ ...msg(2), parentId: root.id, threadSeq: 1 }];
+        return HttpResponse.json({ root, replies, hasMore: false });
+      }),
+    );
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(createElement(ThreadProbe, { rootId: root.id }), { queryClient });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(threadQueryKey(CHANNEL, root.id))).toBeDefined();
+    });
+    // The thread's catch-up is registered first, as when its page mounts with the app.
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    asked = 0;
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(asked).toBe(1);
     unsubscribeAccess();
   });
 });

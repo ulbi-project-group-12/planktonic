@@ -3,6 +3,7 @@
 // `pnpm test:integration`.
 //
 // The fake records every request, so "the text did not leave the server" is checked on what it got.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
@@ -23,6 +24,7 @@ import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repositor
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { CatchupHandler } from '../../src/modules/ai/handlers/catchup.handler.js';
 import {
   AI_CATCHUP_MAX_MESSAGES,
@@ -75,6 +77,7 @@ beforeEach(async () => {
     ),
     new AiModelChainRepository(prisma, config),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const requests = new AiRequestsRepository(prisma);
   const sources = new AiSourcesRepository(prisma);
@@ -89,6 +92,7 @@ beforeEach(async () => {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
   f = await fixture();
   reader = await member(f);

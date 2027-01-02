@@ -1723,8 +1723,8 @@ describe('subscribeToChannelAccess', () => {
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
     });
-    // Only the lists: the feeds refetch on their own connect.
-    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(false);
+    // An open feed refetches on its own connect; one that is not open is read when it opens (UL-1120).
+    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(true);
     unsubscribe();
   });
 
@@ -1920,9 +1920,9 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryState(standupRuns)).toBeUndefined();
       expect(queryClient.getQueryState(otherProjectTasks)).toBeUndefined();
       expect(queryClient.getQueryState(otherProjectTaskDetail)).toBeUndefined();
-      // Unrelated channel/DM data is not touched.
+      // An open conversation is not touched; a list that nobody sees waits for its next read.
       expect(queryClient.getQueryData(unrelatedDm)).toEqual({ cached: true });
-      expect(queryClient.getQueryData(unrelatedDmList)).toEqual({ cached: true });
+      expect(queryClient.getQueryData(unrelatedDmList)).toBeUndefined();
     });
     unsubscribe();
   });
@@ -2190,7 +2190,7 @@ describe('subscribeToChannelAccess', () => {
     const refused = await observe(getBoardGetQueryKey('team', 'WEB'), () =>
       Promise.reject(new ApiError(404, { statusCode: 404, code: 'project.not_found' })),
     );
-    const failed = await observe(getDecisionListQueryKey('team', 'WEB'), () =>
+    const failed = await observe(getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'), () =>
       Promise.reject(new ApiError(500, undefined)),
     );
     const hanging = await observe(
@@ -2209,11 +2209,84 @@ describe('subscribeToChannelAccess', () => {
       });
       expect(failed.observer.getCurrentResult().status).toBe('error');
     });
-    // A server failure on a reconnect is no refusal: what is loaded stays.
+    // A server failure on a reconnect is no refusal: an open card stays, with its typed text.
     expect(failed.observer.getCurrentResult().data).toEqual({ title: 'Loaded' });
     expect(hanging.observer.getCurrentResult().fetchStatus).toBe('fetching');
     unsubscribe();
     for (const { stop } of [refused, failed, hanging]) stop();
+  });
+
+  it('takes a list away when its read fails while the connection is down (UL-1115)', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = getBoardGetQueryKey('team', 'WEB');
+    const queryFn = vi
+      .fn<() => Promise<unknown>>(() => Promise.reject(new ApiError(503, undefined)))
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second');
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toBe('first');
+    });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    await runRegisteredCatchUp();
+    expect(queryClient.getQueryData(queryKey)).toBe('second');
+
+    // Connected, it stays: a loss of access would have been heard.
+    await observer.refetch();
+    expect(queryClient.getQueryData(queryKey)).toBe('second');
+
+    emit('disconnect');
+    expect(queryClient.getQueryData(queryKey)).toBe('second');
+    await observer.refetch();
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+    unsubscribe();
+    stop();
+  });
+
+  it('keeps a list whose read fails after a remount on a live connection (UL-1115)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = getBoardGetQueryKey('team', 'WEB');
+    const queryFn = vi
+      .fn<() => Promise<unknown>>(() => Promise.reject(new ApiError(503, undefined)))
+      .mockResolvedValueOnce('board');
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toBe('board');
+    });
+    const unsubscribe = subscribeToChannelAccess(queryClient, {
+      ...fakeSocket().socket,
+      connected: true,
+    });
+    await vi.waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    await observer.refetch();
+    expect(observer.getCurrentResult().status).toBe('error');
+    expect(queryClient.getQueryData(queryKey)).toBe('board');
+    unsubscribe();
+    stop();
+  });
+
+  it('takes nothing away once it is unsubscribed (UL-1115)', async () => {
+    const { socket } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const queryKey = getBoardGetQueryKey('team', 'WEB');
+    subscribeToChannelAccess(queryClient, socket)();
+    queryClient.setQueryData(queryKey, 'board');
+
+    await queryClient
+      .query({
+        queryKey,
+        staleTime: 0,
+        queryFn: () => Promise.reject(new ApiError(503, undefined)),
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(queryKey)?.status).toBe('error');
+    expect(queryClient.getQueryData(queryKey)).toBe('board');
   });
 
   it('runs the catch-up quietly when it subscribes on a live connection', async () => {
@@ -2999,4 +3072,51 @@ describe('first connect (UL-845)', () => {
       stop();
     },
   );
+});
+
+describe('the titles that tie decisions to tasks (UL-380)', () => {
+  const LOG = getDecisionListQueryKey('team', 'WEB');
+  const log = [{ id: 'd1', tasks: [{ key: 'WEB-1', title: 'Secret', status: 'TODO' }] }];
+  const stripped = [{ id: 'd1', tasks: [] }];
+
+  /** A log on screen: one read succeeds, every later one fails or hangs. */
+  async function shown(later: () => Promise<unknown>) {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi.fn<() => Promise<unknown>>(later).mockResolvedValueOnce(log);
+    const observer = new QueryObserver(queryClient, { queryKey: LOG, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(LOG)).toEqual(log);
+    });
+    return { queryClient, queryFn, stop };
+  }
+
+  it('leave when the read after a reconnect fails', async () => {
+    const { queryClient, stop } = await shown(() =>
+      Promise.reject(new ApiError(500, { statusCode: 500 })),
+    );
+    const unsubscribe = subscribeToChannelAccess(queryClient, {
+      on: vi.fn(),
+      off: vi.fn(),
+      connected: false,
+    });
+
+    await Promise.all([...connectionMocks.tasks].map((task) => task()));
+
+    // With the whole log (UL-1115).
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(LOG)).toBeUndefined();
+    });
+    unsubscribe();
+    stop();
+  });
+
+  it('leave at once on project:removed, also while the page asks first', async () => {
+    const { queryClient, stop } = await shown(() => new Promise<unknown>(() => undefined));
+
+    void applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryData(LOG)).toEqual(stripped);
+    stop();
+  });
 });

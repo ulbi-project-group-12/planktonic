@@ -24,6 +24,13 @@ export {
   ListDecisionsResponseSchema,
   type SupersedeDecisionRequest,
   SupersedeDecisionRequestSchema,
+  DECISION_TASKS_MAX,
+  type DecisionTaskParams,
+  DecisionTaskParamsSchema,
+  type TaskDecision,
+  TaskDecisionSchema,
+  type ListTaskDecisionsResponse,
+  ListTaskDecisionsResponseSchema,
 } from './decision.js';
 export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
@@ -163,6 +170,7 @@ export {
   TaskFileParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  TaskKeySchema,
   type TaskPullRequestParams,
   TaskPullRequestParamsSchema,
   type TaskLinkedMessage,
@@ -1103,6 +1111,13 @@ export {
   AdminUserActionRequestSchema,
 } from './admin-users.js';
 export {
+  type AdminAiGateRelease,
+  type AdminAiGateReleaseRequest,
+  AdminAiGateReleaseRequestSchema,
+  AdminAiGateReleaseSchema,
+  AiGateKey,
+} from './admin-ai-gate.js';
+export {
   type AdminTransferWorkspaceRequest,
   AdminTransferWorkspaceRequestSchema,
   ADMIN_WORKSPACES_CURSOR_MAX_LENGTH,
@@ -1182,3 +1197,23 @@ export {
   RepoRuleTargetsSchema,
   type RepoRuleTargets,
 } from './github.js';
+export {
+  AI_PROVIDER_CHECK_ERROR_CODES,
+  AI_PROVIDER_DAILY_TOKENS_MAX,
+  AI_PROVIDER_KEY_MAX_LENGTH,
+  AI_PROVIDER_MODEL_MAX_LENGTH,
+  AI_PROVIDER_RPM_MAX,
+  AI_PROVIDER_URL_MAX_LENGTH,
+  type AiProviderCheckErrorCode,
+  AiProviderKeySchema,
+  AiProviderModelSchema,
+  AiProviderUrlSchema,
+  type UpdateWorkspaceAiSettingsRequest,
+  UpdateWorkspaceAiSettingsRequestSchema,
+  type WorkspaceAiProvider,
+  WorkspaceAiProviderSchema,
+  type WorkspaceAiSettingsResponse,
+  WorkspaceAiSettingsResponseSchema,
+  type WorkspaceAiSettingsTestResponse,
+  WorkspaceAiSettingsTestResponseSchema,
+} from './workspace-ai-settings.js';

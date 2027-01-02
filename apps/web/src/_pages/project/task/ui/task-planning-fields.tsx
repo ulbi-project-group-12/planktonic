@@ -22,7 +22,8 @@ interface TaskPlanningFieldsProps {
 /**
  * Priority and deadline of the task card (UL-279), edited in place through the shared field
  * mutation (UL-277): optimistic, merged or reported on a 409, kept with Retry on failure.
- * Both pickers save on a single gesture, so the base is the card's state at that moment.
+ * A priority is saved on a single gesture, so its base is the card's state at that moment; the
+ * deadline is typed, and its base is from the start of that.
  */
 export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlanningFieldsProps) {
   const t = useTranslations('task');
@@ -55,9 +56,8 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
         <TaskDueField
           task={task}
           disabled={dueAt.state.status === 'saving'}
-          onChange={(value) => {
-            dueAt.save(value, dueAt.baseOf(task));
-          }}
+          baseOf={() => dueAt.baseOf(task)}
+          onChange={dueAt.save}
         />
         <TaskFieldSaveStatus
           fieldName={t('edit.fieldNames.dueAt')}

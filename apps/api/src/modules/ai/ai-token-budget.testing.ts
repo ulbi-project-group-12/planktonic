@@ -14,6 +14,9 @@ export class AiTokenBudgetStub extends AiTokenBudget {
   decision: AiBudgetDecision | Error = { allowed: true };
   /** false: Redis does not confirm a `keep`. */
   keeps = true;
+  /** The answer to a `move`. */
+  moveDecision: AiBudgetDecision | Error = { allowed: true };
+  readonly moved: (AiBudgetReservation & AiBudgetLimits & { spent: number })[] = [];
   readonly reserved: (AiBudgetReservation & AiBudgetLimits)[] = [];
   /** The limits of the number of requests, one entry a `reserve`. */
   readonly requestLimits: AiRequestLimits[] = [];
@@ -34,6 +37,19 @@ export class AiTokenBudgetStub extends AiTokenBudget {
     return this.decision instanceof Error
       ? Promise.reject(this.decision)
       : Promise.resolve(this.decision);
+  }
+
+  override move(
+    reservation: AiBudgetReservation,
+    limits: AiBudgetLimits,
+    requests: AiRequestLimits,
+    spent: number,
+  ): Promise<AiBudgetDecision> {
+    this.moved.push({ ...reservation, ...limits, spent });
+    this.requestLimits.push(requests);
+    return this.moveDecision instanceof Error
+      ? Promise.reject(this.moveDecision)
+      : Promise.resolve(this.moveDecision);
   }
 
   override keep(id: string): Promise<boolean> {

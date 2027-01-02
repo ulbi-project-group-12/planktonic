@@ -7,6 +7,7 @@ import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { LinkMessageToTaskDialog } from './link-message-to-task-dialog';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { Conceal } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
@@ -168,5 +169,31 @@ describe('an answer after the session ended', () => {
     });
 
     expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+it('links nothing while the feed of the message is concealed, and says why (UL-1120)', async () => {
+  const linked = useApi();
+  const dialog = (isConcealed: boolean) => (
+    <Conceal isConcealed={isConcealed}>
+      <LinkMessageToTaskDialog
+        workspaceSlug={SLUG}
+        messageId={MESSAGE_ID}
+        channelProjectKey="WEB"
+        isShown
+        onClose={vi.fn()}
+      />
+    </Conceal>
+  );
+  const { rerender } = renderWithApi(dialog(false));
+  const task = () => screen.findByRole('button', { name: /Login page/ });
+  expect(await task()).toBeEnabled();
+  rerender(dialog(true));
+  expect(await task()).toBeDisabled();
+  expect(screen.getByText(/once the page has loaded again/)).not.toHaveClass('invisible');
+  rerender(dialog(false));
+  await userEvent.click(await task());
+  await waitFor(() => {
+    expect(linked()).toBe(`WEB-1:${MESSAGE_ID}`);
   });
 });

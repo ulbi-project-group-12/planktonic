@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { ProjectKeyParamsSchema } from './project.js';
+import { TaskKeySchema, TaskMentionSchema } from './task.js';
 
 export const DECISION_TITLE_MAX_LENGTH = 120;
 export const DECISION_BODY_MAX_LENGTH = 4_000;
 export const DECISION_SUPERSEDE_REASON_MAX_LENGTH = 1_000;
+/** How many tasks one decision may be linked to (UL-380): the list is sent with the decision. */
+export const DECISION_TASKS_MAX = 50;
 
 const NUL = '\u0000';
 
@@ -147,6 +150,11 @@ export const DecisionResponseSchema = z.object({
   supersedeReason: z.string().nullable(),
   /** The decision that replaced this one, or `null` while it is current. */
   supersededBy: DecisionLinkSchema.nullable(),
+  /**
+   * The linked tasks of the project (UL-380), in the order they were linked. Empty for a reader
+   * without the right to read tasks.
+   */
+  tasks: z.array(TaskMentionSchema),
 });
 
 export type DecisionResponse = z.infer<typeof DecisionResponseSchema>;
@@ -160,3 +168,18 @@ export type ListDecisionsResponse = z.infer<typeof ListDecisionsResponseSchema>;
 export const DecisionIdParamsSchema = ProjectKeyParamsSchema.extend({ decisionId: z.uuid() });
 
 export type DecisionIdParams = z.infer<typeof DecisionIdParamsSchema>;
+
+/** Path params of `.../decisions/:decisionId/tasks/:taskKey` (UL-380): link and unlink. */
+export const DecisionTaskParamsSchema = DecisionIdParamsSchema.extend({ taskKey: TaskKeySchema });
+
+export type DecisionTaskParams = z.infer<typeof DecisionTaskParamsSchema>;
+
+/** What the task card shows of a decision linked to its task (UL-380). */
+export const TaskDecisionSchema = DecisionLinkSchema.extend({ status: DecisionStatusSchema });
+
+export type TaskDecision = z.infer<typeof TaskDecisionSchema>;
+
+/** The decisions linked to one task, newest first. */
+export const ListTaskDecisionsResponseSchema = z.array(TaskDecisionSchema);
+
+export type ListTaskDecisionsResponse = z.infer<typeof ListTaskDecisionsResponseSchema>;

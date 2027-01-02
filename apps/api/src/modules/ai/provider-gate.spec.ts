@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import { AI_PRIORITY } from './ai-priority.js';
 import {
+  AI_DAY_PAUSE_MS,
   backoffMs,
+  hungPauseMs,
   gateLimits,
+  isRaised,
   parseRetryAfter,
   ProviderGate,
   ProviderGateUnavailableError,
@@ -40,6 +43,58 @@ describe('gateLimits', () => {
   });
 });
 
+describe('isRaised', () => {
+  it.each([
+    ['more per minute', { rpm: 21 }, true],
+    ['more per day', { rpd: 1001 }, true],
+    ['a larger background share', { backgroundShare: 0.5 }, true],
+    ['one up and one down', { rpm: 10, rpd: 2000 }, true],
+    ['the same', {}, false],
+    ['less of everything', { rpm: 19, rpd: 999, backgroundShare: 0.1 }, false],
+  ])('%s', (_name, change, raised) => {
+    expect(isRaised(DEFAULTS, { ...DEFAULTS, ...change })).toBe(raised);
+  });
+});
+
+describe('ProviderGate.turnMs', () => {
+  const gate = new ProviderGate(
+    'redis://127.0.0.1:1',
+    settingsStub({ 'ai.shared_limits': { rpm: 20, rpd: 1000, backgroundShare: 0.3 } }),
+  );
+  const { INTERACTIVE, BACKGROUND } = AI_PRIORITY;
+
+  it.each([
+    [INTERACTIVE, 1, 0],
+    [INTERACTIVE, 5, 0],
+    [INTERACTIVE, 20, 0],
+    [INTERACTIVE, 21, 1],
+    [INTERACTIVE, 25, 1],
+    [INTERACTIVE, 200, 9],
+    // 6 of the 20.
+    [BACKGROUND, 6, 0],
+    [BACKGROUND, 7, 1],
+    // The calls left now are more than those before it.
+    [INTERACTIVE, -3, 0],
+  ])('priority %i at place %i waits %i windows more', (priority, place, windows) => {
+    const ms = gate.turnMs(priority, place);
+    expect(Math.floor(ms / 60_000)).toBe(windows);
+    expect(ms % 60_000).toBeLessThan(250);
+  });
+
+  it('wakes those of one window in their order', () => {
+    const times = Array.from({ length: 40 }, (_, i) => gate.turnMs(INTERACTIVE, i + 1));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it('lets a job without any share sleep long', () => {
+    const none = new ProviderGate(
+      'redis://127.0.0.1:1',
+      settingsStub({ 'ai.shared_limits': { ...DEFAULTS, backgroundShare: 0 } }),
+    );
+    expect(none.turnMs(BACKGROUND, 1)).toBe(600_000);
+  });
+});
+
 describe('parseRetryAfter', () => {
   const now = Date.parse('2026-12-21T12:00:00Z');
 
@@ -68,6 +123,15 @@ describe('backoffMs', () => {
     ]);
     expect(backoffMs(3, () => 0.5)).toBe(2000);
     expect(backoffMs(3, () => 0)).toBe(1);
+  });
+});
+
+describe('hungPauseMs', () => {
+  it('doubles from 30 s and never gets so long that it would spend the day', () => {
+    expect([1, 2, 3, 4, 5, 30].map(hungPauseMs)).toEqual([
+      30_000, 60_000, 120_000, 240_000, 240_000, 240_000,
+    ]);
+    expect(hungPauseMs(1_000)).toBeLessThan(AI_DAY_PAUSE_MS);
   });
 });
 

@@ -16,6 +16,7 @@ function decision(id: string, supersedes?: string): DecisionResponse {
     supersedes: supersedes === undefined ? null : { id: supersedes, title: supersedes },
     supersedeReason: supersedes === undefined ? null : `${supersedes} was wrong`,
     supersededBy: null,
+    tasks: [],
   };
 }
 

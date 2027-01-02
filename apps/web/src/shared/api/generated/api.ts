@@ -49,6 +49,13 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminReleaseAiGate200,
+  AdminReleaseAiGate400,
+  AdminReleaseAiGate401,
+  AdminReleaseAiGate403,
+  AdminReleaseAiGate404,
+  AdminReleaseAiGate503,
+  AdminReleaseAiGateBody,
   AdminRestoreSetting200,
   AdminRestoreSetting400,
   AdminRestoreSetting401,
@@ -476,6 +483,12 @@ import type {
   DecisionGetById401,
   DecisionGetById403,
   DecisionGetById404,
+  DecisionLinkTask200,
+  DecisionLinkTask400,
+  DecisionLinkTask401,
+  DecisionLinkTask403,
+  DecisionLinkTask404,
+  DecisionLinkTask409,
   DecisionList200Item,
   DecisionList400,
   DecisionList401,
@@ -488,6 +501,11 @@ import type {
   DecisionSupersede404,
   DecisionSupersede409,
   DecisionSupersedeBody,
+  DecisionUnlinkTask200,
+  DecisionUnlinkTask400,
+  DecisionUnlinkTask401,
+  DecisionUnlinkTask403,
+  DecisionUnlinkTask404,
   DndClear200,
   DndClear401,
   DndGet200,
@@ -888,6 +906,11 @@ import type {
   TaskListAssignees401,
   TaskListAssignees403,
   TaskListAssignees404,
+  TaskListDecisions200Item,
+  TaskListDecisions400,
+  TaskListDecisions401,
+  TaskListDecisions403,
+  TaskListDecisions404,
   TaskListEvents200,
   TaskListEvents400,
   TaskListEvents401,
@@ -978,6 +1001,30 @@ import type {
   WorkHoursSet400,
   WorkHoursSet401,
   WorkHoursSetBody,
+  WorkspaceAiSettingsGet200,
+  WorkspaceAiSettingsGet400,
+  WorkspaceAiSettingsGet401,
+  WorkspaceAiSettingsGet403,
+  WorkspaceAiSettingsGet404,
+  WorkspaceAiSettingsRemove400,
+  WorkspaceAiSettingsRemove401,
+  WorkspaceAiSettingsRemove403,
+  WorkspaceAiSettingsRemove404,
+  WorkspaceAiSettingsSave200,
+  WorkspaceAiSettingsSave400,
+  WorkspaceAiSettingsSave401,
+  WorkspaceAiSettingsSave403,
+  WorkspaceAiSettingsSave404,
+  WorkspaceAiSettingsSave409,
+  WorkspaceAiSettingsSave503,
+  WorkspaceAiSettingsSaveBody,
+  WorkspaceAiSettingsTest200,
+  WorkspaceAiSettingsTest400,
+  WorkspaceAiSettingsTest401,
+  WorkspaceAiSettingsTest403,
+  WorkspaceAiSettingsTest404,
+  WorkspaceAiSettingsTest409,
+  WorkspaceAiSettingsTest503,
   WorkspaceChangeMemberRole200,
   WorkspaceChangeMemberRole400,
   WorkspaceChangeMemberRole401,
@@ -6667,6 +6714,135 @@ export const useAuthUnlinkGithub = <
   return useMutation(getAuthUnlinkGithubMutationOptions(options), queryClient);
 };
 
+export const getAdminReleaseAiGateUrl = () => {
+  return `/api/admin/ai/gate/release`;
+};
+
+/**
+ * What was counted today stays counted. When the provider is still overloaded, its next refusal pauses it again.
+ * @summary End the pause of a shared AI provider and wake the waiting jobs (journaled)
+ */
+export const adminReleaseAiGate = async (
+  adminReleaseAiGateBody: AdminReleaseAiGateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminReleaseAiGate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminReleaseAiGate200>(getAdminReleaseAiGateUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminReleaseAiGateBody),
+  });
+};
+
+export const getAdminReleaseAiGateMutationKey = () => ['adminReleaseAiGate'] as const;
+
+export const getAdminReleaseAiGateMutationOptions = <
+  TError = ErrorType<
+    | AdminReleaseAiGate400
+    | AdminReleaseAiGate401
+    | AdminReleaseAiGate403
+    | AdminReleaseAiGate404
+    | AdminReleaseAiGate503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminReleaseAiGate>>,
+    TError,
+    AdminReleaseAiGateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminReleaseAiGate>>,
+  TError,
+  AdminReleaseAiGateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminReleaseAiGateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminReleaseAiGate>>,
+    AdminReleaseAiGateMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminReleaseAiGate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminReleaseAiGateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminReleaseAiGate>>
+>;
+export type AdminReleaseAiGateMutationBody = AdminReleaseAiGateBody;
+export type AdminReleaseAiGateMutationError = ErrorType<
+  | AdminReleaseAiGate400
+  | AdminReleaseAiGate401
+  | AdminReleaseAiGate403
+  | AdminReleaseAiGate404
+  | AdminReleaseAiGate503
+>;
+export type AdminReleaseAiGateMutationVariables = { data: AdminReleaseAiGateBody };
+
+/**
+ * What was counted today stays counted. When the provider is still overloaded, its next refusal pauses it again.
+ * @summary End the pause of a shared AI provider and wake the waiting jobs (journaled)
+ */
+export const useAdminReleaseAiGate = <
+  TError = ErrorType<
+    | AdminReleaseAiGate400
+    | AdminReleaseAiGate401
+    | AdminReleaseAiGate403
+    | AdminReleaseAiGate404
+    | AdminReleaseAiGate503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminReleaseAiGate>>,
+      TError,
+      AdminReleaseAiGateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminReleaseAiGate>>,
+  TError,
+  AdminReleaseAiGateMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminReleaseAiGateMutationOptions(options), queryClient);
+};
+
 export const getAdminModeUrl = () => {
   return `/api/admin/mode`;
 };
@@ -9020,6 +9196,536 @@ export const useAiRequestCancel = <
   TContext
 > => {
   return useMutation(getAiRequestCancelMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsGetUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export const workspaceAiSettingsGet = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsGet200> => {
+  return apiFetch<WorkspaceAiSettingsGet200>(getWorkspaceAiSettingsGetUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getWorkspaceAiSettingsGetQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/ai-settings`] as const;
+};
+
+export const getWorkspaceAiSettingsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getWorkspaceAiSettingsGetQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof workspaceAiSettingsGet>>> = ({ signal }) =>
+    workspaceAiSettingsGet(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type WorkspaceAiSettingsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+>;
+export type WorkspaceAiSettingsGetQueryError = ErrorType<
+  | WorkspaceAiSettingsGet400
+  | WorkspaceAiSettingsGet401
+  | WorkspaceAiSettingsGet403
+  | WorkspaceAiSettingsGet404
+>;
+
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceAiSettingsGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model.
+ * @summary Get the own AI provider of a workspace, without its access key
+ */
+export function useWorkspaceAiSettingsGet<
+  TData = Awaited<ReturnType<typeof workspaceAiSettingsGet>>,
+  TError = ErrorType<
+    | WorkspaceAiSettingsGet400
+    | WorkspaceAiSettingsGet401
+    | WorkspaceAiSettingsGet403
+    | WorkspaceAiSettingsGet404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceAiSettingsGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getWorkspaceAiSettingsGetQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getWorkspaceAiSettingsSaveUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * @summary Save the own AI provider of a workspace
+ */
+export const workspaceAiSettingsSave = async (
+  slug: string,
+  workspaceAiSettingsSaveBody: WorkspaceAiSettingsSaveBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsSave200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<WorkspaceAiSettingsSave200>(getWorkspaceAiSettingsSaveUrl(slug), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workspaceAiSettingsSaveBody),
+  });
+};
+
+export const getWorkspaceAiSettingsSaveMutationKey = () => ['workspaceAiSettingsSave'] as const;
+
+export const getWorkspaceAiSettingsSaveMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsSave400
+    | WorkspaceAiSettingsSave401
+    | WorkspaceAiSettingsSave403
+    | WorkspaceAiSettingsSave404
+    | WorkspaceAiSettingsSave409
+    | WorkspaceAiSettingsSave503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+    TError,
+    WorkspaceAiSettingsSaveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+  TError,
+  WorkspaceAiSettingsSaveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsSaveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+    WorkspaceAiSettingsSaveMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return workspaceAiSettingsSave(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsSaveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>
+>;
+export type WorkspaceAiSettingsSaveMutationBody = WorkspaceAiSettingsSaveBody;
+export type WorkspaceAiSettingsSaveMutationError = ErrorType<
+  | WorkspaceAiSettingsSave400
+  | WorkspaceAiSettingsSave401
+  | WorkspaceAiSettingsSave403
+  | WorkspaceAiSettingsSave404
+  | WorkspaceAiSettingsSave409
+  | WorkspaceAiSettingsSave503
+>;
+export type WorkspaceAiSettingsSaveMutationVariables = {
+  slug: string;
+  data: WorkspaceAiSettingsSaveBody;
+};
+
+/**
+ * While `enabled`, this provider answers the AI requests of the workspace, and the shared one of the server never does. The search index still uses the shared embedding model. Without `apiKey` the stored key stays, for the same `baseUrl` only.
+ * @summary Save the own AI provider of a workspace
+ */
+export const useWorkspaceAiSettingsSave = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsSave400
+    | WorkspaceAiSettingsSave401
+    | WorkspaceAiSettingsSave403
+    | WorkspaceAiSettingsSave404
+    | WorkspaceAiSettingsSave409
+    | WorkspaceAiSettingsSave503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+      TError,
+      WorkspaceAiSettingsSaveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsSave>>,
+  TError,
+  WorkspaceAiSettingsSaveMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsSaveMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsRemoveUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings`;
+};
+
+/**
+ * @summary Remove the own AI provider of a workspace and its access key
+ */
+export const workspaceAiSettingsRemove = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getWorkspaceAiSettingsRemoveUrl(slug), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getWorkspaceAiSettingsRemoveMutationKey = () => ['workspaceAiSettingsRemove'] as const;
+
+export const getWorkspaceAiSettingsRemoveMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsRemove400
+    | WorkspaceAiSettingsRemove401
+    | WorkspaceAiSettingsRemove403
+    | WorkspaceAiSettingsRemove404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+    TError,
+    WorkspaceAiSettingsRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+  TError,
+  WorkspaceAiSettingsRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+    WorkspaceAiSettingsRemoveMutationVariables
+  > = (props) => {
+    const { slug } = props ?? {};
+
+    return workspaceAiSettingsRemove(slug, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>
+>;
+
+export type WorkspaceAiSettingsRemoveMutationError = ErrorType<
+  | WorkspaceAiSettingsRemove400
+  | WorkspaceAiSettingsRemove401
+  | WorkspaceAiSettingsRemove403
+  | WorkspaceAiSettingsRemove404
+>;
+export type WorkspaceAiSettingsRemoveMutationVariables = { slug: string };
+
+/** @summary Remove the own AI provider of a workspace and its access key */
+export const useWorkspaceAiSettingsRemove = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsRemove400
+    | WorkspaceAiSettingsRemove401
+    | WorkspaceAiSettingsRemove403
+    | WorkspaceAiSettingsRemove404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+      TError,
+      WorkspaceAiSettingsRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsRemove>>,
+  TError,
+  WorkspaceAiSettingsRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsRemoveMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceAiSettingsTestUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/ai-settings/test`;
+};
+
+/**
+ * Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.
+ * @summary Check the connection to the own AI provider of a workspace
+ */
+export const workspaceAiSettingsTest = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceAiSettingsTest200> => {
+  return apiFetch<WorkspaceAiSettingsTest200>(getWorkspaceAiSettingsTestUrl(slug), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getWorkspaceAiSettingsTestMutationKey = () => ['workspaceAiSettingsTest'] as const;
+
+export const getWorkspaceAiSettingsTestMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsTest400
+    | WorkspaceAiSettingsTest401
+    | WorkspaceAiSettingsTest403
+    | WorkspaceAiSettingsTest404
+    | WorkspaceAiSettingsTest409
+    | RateLimitedResponse
+    | WorkspaceAiSettingsTest503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+    TError,
+    WorkspaceAiSettingsTestMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+  TError,
+  WorkspaceAiSettingsTestMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceAiSettingsTestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+    WorkspaceAiSettingsTestMutationVariables
+  > = (props) => {
+    const { slug } = props ?? {};
+
+    return workspaceAiSettingsTest(slug, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceAiSettingsTestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>
+>;
+
+export type WorkspaceAiSettingsTestMutationError = ErrorType<
+  | WorkspaceAiSettingsTest400
+  | WorkspaceAiSettingsTest401
+  | WorkspaceAiSettingsTest403
+  | WorkspaceAiSettingsTest404
+  | WorkspaceAiSettingsTest409
+  | RateLimitedResponse
+  | WorkspaceAiSettingsTest503
+>;
+export type WorkspaceAiSettingsTestMutationVariables = { slug: string };
+
+/**
+ * Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.
+ * @summary Check the connection to the own AI provider of a workspace
+ */
+export const useWorkspaceAiSettingsTest = <
+  TError = ErrorType<
+    | WorkspaceAiSettingsTest400
+    | WorkspaceAiSettingsTest401
+    | WorkspaceAiSettingsTest403
+    | WorkspaceAiSettingsTest404
+    | WorkspaceAiSettingsTest409
+    | RateLimitedResponse
+    | WorkspaceAiSettingsTest503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+      TError,
+      WorkspaceAiSettingsTestMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceAiSettingsTest>>,
+  TError,
+  WorkspaceAiSettingsTestMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceAiSettingsTestMutationOptions(options), queryClient);
 };
 
 export const getAdminStartImpersonationUrl = () => {
@@ -26163,6 +26869,384 @@ export const useDecisionSupersede = <
 > => {
   return useMutation(getDecisionSupersedeMutationOptions(options), queryClient);
 };
+
+export const getDecisionLinkTaskUrl = (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Link a task of the project to a decision
+ */
+export const decisionLinkTask = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionLinkTask200> => {
+  return apiFetch<DecisionLinkTask200>(getDecisionLinkTaskUrl(slug, key, decisionId, taskKey), {
+    ...options,
+    method: 'PUT',
+  });
+};
+
+export const getDecisionLinkTaskMutationKey = () => ['decisionLinkTask'] as const;
+
+export const getDecisionLinkTaskMutationOptions = <
+  TError = ErrorType<
+    | DecisionLinkTask400
+    | DecisionLinkTask401
+    | DecisionLinkTask403
+    | DecisionLinkTask404
+    | DecisionLinkTask409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionLinkTask>>,
+    TError,
+    DecisionLinkTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionLinkTask>>,
+  TError,
+  DecisionLinkTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionLinkTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionLinkTask>>,
+    DecisionLinkTaskMutationVariables
+  > = (props) => {
+    const { slug, key, decisionId, taskKey } = props ?? {};
+
+    return decisionLinkTask(slug, key, decisionId, taskKey, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionLinkTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decisionLinkTask>>
+>;
+
+export type DecisionLinkTaskMutationError = ErrorType<
+  | DecisionLinkTask400
+  | DecisionLinkTask401
+  | DecisionLinkTask403
+  | DecisionLinkTask404
+  | DecisionLinkTask409
+>;
+export type DecisionLinkTaskMutationVariables = {
+  slug: string;
+  key: string;
+  decisionId: string;
+  taskKey: string;
+};
+
+/** @summary Link a task of the project to a decision */
+export const useDecisionLinkTask = <
+  TError = ErrorType<
+    | DecisionLinkTask400
+    | DecisionLinkTask401
+    | DecisionLinkTask403
+    | DecisionLinkTask404
+    | DecisionLinkTask409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionLinkTask>>,
+      TError,
+      DecisionLinkTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionLinkTask>>,
+  TError,
+  DecisionLinkTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionLinkTaskMutationOptions(options), queryClient);
+};
+
+export const getDecisionUnlinkTaskUrl = (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Unlink a task from a decision
+ */
+export const decisionUnlinkTask = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionUnlinkTask200> => {
+  return apiFetch<DecisionUnlinkTask200>(getDecisionUnlinkTaskUrl(slug, key, decisionId, taskKey), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDecisionUnlinkTaskMutationKey = () => ['decisionUnlinkTask'] as const;
+
+export const getDecisionUnlinkTaskMutationOptions = <
+  TError = ErrorType<
+    DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionUnlinkTask>>,
+    TError,
+    DecisionUnlinkTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>,
+  TError,
+  DecisionUnlinkTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionUnlinkTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionUnlinkTask>>,
+    DecisionUnlinkTaskMutationVariables
+  > = (props) => {
+    const { slug, key, decisionId, taskKey } = props ?? {};
+
+    return decisionUnlinkTask(slug, key, decisionId, taskKey, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionUnlinkTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>
+>;
+
+export type DecisionUnlinkTaskMutationError = ErrorType<
+  DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+>;
+export type DecisionUnlinkTaskMutationVariables = {
+  slug: string;
+  key: string;
+  decisionId: string;
+  taskKey: string;
+};
+
+/** @summary Unlink a task from a decision */
+export const useDecisionUnlinkTask = <
+  TError = ErrorType<
+    DecisionUnlinkTask400 | DecisionUnlinkTask401 | DecisionUnlinkTask403 | DecisionUnlinkTask404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionUnlinkTask>>,
+      TError,
+      DecisionUnlinkTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionUnlinkTask>>,
+  TError,
+  DecisionUnlinkTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionUnlinkTaskMutationOptions(options), queryClient);
+};
+
+export const getTaskListDecisionsUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/decisions`;
+};
+
+/**
+ * @summary List the decisions linked to a task
+ */
+export const taskListDecisions = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListDecisions200Item[]> => {
+  return apiFetch<TaskListDecisions200Item[]>(getTaskListDecisionsUrl(slug, key, taskKey), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListDecisionsQueryKey = (slug: string, key: string, taskKey: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}/decisions`] as const;
+};
+
+export const getTaskListDecisionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListDecisionsQueryKey(slug, key, taskKey);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListDecisions>>> = ({ signal }) =>
+    taskListDecisions(slug, key, taskKey, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListDecisionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof taskListDecisions>>
+>;
+export type TaskListDecisionsQueryError = ErrorType<
+  TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+>;
+
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof taskListDecisions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof taskListDecisions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions linked to a task */
+export function useTaskListDecisions<
+  TData = Awaited<ReturnType<typeof taskListDecisions>>,
+  TError = ErrorType<
+    TaskListDecisions400 | TaskListDecisions401 | TaskListDecisions403 | TaskListDecisions404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListDecisions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListDecisionsQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

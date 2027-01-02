@@ -14,11 +14,19 @@ import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
 import { Alert, Button, Input, Select, Typography } from '@/shared/ui';
 
+/** The chosen person and the invitation: kept above a roster that may leave the window (UL-1115). */
+export function useChannelInviteDraft() {
+  const [recipientId, setRecipientId] = useState('');
+  const invite = useChannelCreateInvite();
+  return { recipientId, setRecipientId, invite };
+}
+
 interface ChannelInviteFormProps {
   workspaceSlug: string;
   channelId: string;
   candidates: { userId: string; name: string }[];
   revokedInviteIds: string[];
+  draft: ReturnType<typeof useChannelInviteDraft>;
 }
 
 export function ChannelInviteForm({
@@ -26,13 +34,12 @@ export function ChannelInviteForm({
   channelId,
   candidates,
   revokedInviteIds,
+  draft: { recipientId, setRecipientId, invite },
 }: ChannelInviteFormProps) {
   const t = useTranslations('channel');
   const selectId = useId();
-  const [recipientId, setRecipientId] = useState('');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
-  const invite = useChannelCreateInvite();
   const selected = candidates.find((candidate) => candidate.userId === recipientId);
   const failure = invite.isError ? (
     <Alert palette="danger" title={t('createInviteFailed')} description={errorText(invite.error)} />

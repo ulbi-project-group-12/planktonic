@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Input, Modal } from '@/shared/ui';
+import { Input, Modal, WaitingNote } from '@/shared/ui';
 import {
   fromLocalInputValue,
   isValidSendAt,
@@ -19,6 +19,8 @@ interface ScheduleTimeDialogProps {
   pending?: boolean;
   /** The time can no longer be set; the dialog can still be closed. */
   confirmDisabled?: boolean;
+  /** Nothing is scheduled for now (UL-1120). Given, the dialog keeps a place for the reason. */
+  isWaiting?: boolean;
   /** The server's refusal, if the last attempt failed. */
   error?: string;
   onConfirm: (sendAt: Date) => void;
@@ -40,12 +42,14 @@ function ScheduleTimeForm({
   initial,
   pending = false,
   confirmDisabled = false,
+  isWaiting,
   error,
   onConfirm,
   onClose,
 }: ScheduleTimeDialogProps) {
   const t = useTranslations('chat.schedule');
   const tCommon = useTranslations('common.actions');
+  const tComposer = useTranslations('chat.composer');
   const [value, setValue] = useState(() => {
     const now = new Date();
     return toLocalInputValue(
@@ -64,7 +68,7 @@ function ScheduleTimeForm({
       title={title}
       primaryAction={{
         label: confirmLabel,
-        disabled: pending || confirmDisabled,
+        disabled: pending || confirmDisabled || isWaiting,
         onClick: () => {
           const picked = fromLocalInputValue(value);
           const valid = picked !== null && isValidSendAt(picked, new Date());
@@ -86,6 +90,9 @@ function ScheduleTimeForm({
           setInvalid(false);
         }}
       />
+      {isWaiting === undefined ? null : (
+        <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
+      )}
     </Modal>
   );
 }

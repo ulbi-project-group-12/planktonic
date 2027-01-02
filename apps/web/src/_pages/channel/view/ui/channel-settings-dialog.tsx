@@ -11,13 +11,18 @@ import {
   useUpdateChannel,
 } from '@/entities/channel';
 import { getApiIssues, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
-import { Alert, Button, Field, Input, Modal, Textarea, Typography } from '@/shared/ui';
+import { Alert, Button, Field, Input, Modal, Textarea, Typography, WaitingNote } from '@/shared/ui';
 import { type DialogOpener, useExternalOpen } from './use-external-open';
 
 interface ChannelSettingsDialogProps {
   workspaceSlug: string;
   channelId: string;
   initialValues: ChannelFormValues;
+  /**
+   * The values are not confirmed since a reconnect (UL-1120): an open form keeps what was typed,
+   * shows nothing else and is not saved.
+   */
+  isWaiting?: boolean;
   /** The header's `⋯` menu opens the dialog (UL-1081). */
   openRef: RefObject<DialogOpener | null>;
 }
@@ -30,10 +35,12 @@ export function ChannelSettingsDialog({
   workspaceSlug,
   channelId,
   initialValues,
+  isWaiting = false,
   openRef,
 }: ChannelSettingsDialogProps) {
   const t = useTranslations('channel.settings');
   const tCommon = useTranslations('common');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const fieldError = useChannelFieldError();
   const [isOpen, setIsOpen] = useState(false);
@@ -55,6 +62,15 @@ export function ChannelSettingsDialog({
     defaultValues: initialValues,
   });
 
+  // Not `dirtyFields`: text typed back to what it was would go from under the cursor.
+  const [typed, setTyped] = useState<readonly string[]>([]);
+  const noteTyped = (event: { target: { name: string } }) => {
+    const { name } = event.target;
+    setTyped((names) => (names.includes(name) ? names : [...names, name]));
+  };
+  const untypedClass = (field: keyof ChannelFormValues) =>
+    isWaiting && !typed.includes(field) ? 'invisible' : undefined;
+
   const close = () => {
     setIsOpen(false);
     setConfirmArchive(false);
@@ -74,13 +90,14 @@ export function ChannelSettingsDialog({
     if (isOpen && !wasOpenRef.current) {
       dialogSessionRef.current += 1;
       reset(initialValues);
+      setTyped([]);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialValues, reset]);
 
   const onSubmit = handleSubmit(
     async (values) => {
-      if (update.isPending) return;
+      if (update.isPending || isWaiting) return;
       const requestSession = dialogSessionRef.current;
       setErrorShownOnField(false);
       try {
@@ -138,12 +155,14 @@ export function ChannelSettingsDialog({
             ? {
                 label: t('archive.confirm'),
                 palette: 'danger',
+                disabled: isWaiting,
                 onClick: () => {
                   void handleArchive();
                 },
               }
             : {
                 label: tCommon('actions.save'),
+                disabled: isWaiting,
                 onClick: () => {
                   void onSubmit();
                 },
@@ -193,10 +212,17 @@ export function ChannelSettingsDialog({
               className="flex flex-col gap-5"
             >
               <Field label={t('nameLabel')} error={fieldError(errors.name)}>
-                <Input {...register('name')} />
+                <Input
+                  {...register('name', { onChange: noteTyped })}
+                  className={untypedClass('name')}
+                />
               </Field>
               <Field label={t('descriptionLabel')} error={fieldError(errors.description)}>
-                <Textarea rows={3} {...register('description')} />
+                <Textarea
+                  rows={3}
+                  {...register('description', { onChange: noteTyped })}
+                  className={untypedClass('description')}
+                />
               </Field>
               <Button
                 type="button"
@@ -210,6 +236,7 @@ export function ChannelSettingsDialog({
               </Button>
             </form>
           )}
+          <WaitingNote isShown={isWaiting}>{tComposer('sendWaitsForPage')}</WaitingNote>
         </div>
       </Modal>
     </>

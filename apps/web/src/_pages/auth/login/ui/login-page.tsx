@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { AppleSignIn } from '@/features/apple-sign-in';
 import { GoogleSignIn } from '@/features/google-sign-in';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
-import { routes, type SignInProviders } from '@/shared/config';
+import { GITHUB_TERMS_URL, routes, type SignInProviders } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
@@ -73,10 +73,10 @@ export function LoginPage({
             {t.rich('github.terms', {
               terms: (chunks) => (
                 <Link
-                  href="https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+                  href={GITHUB_TERMS_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  variant="inline"
+                  variant="external"
                   className="text-body-xs"
                 >
                   {chunks}

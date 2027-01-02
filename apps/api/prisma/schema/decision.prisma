@@ -43,10 +43,28 @@ model Decision {
   sourceThreadRoot Message? @relation("DecisionSourceThread", fields: [sourceThreadRootId], references: [id], onDelete: Restrict)
   supersedes    Decision? @relation("DecisionSupersedes", fields: [supersedesId], references: [id], onDelete: Restrict)
   supersededBy  Decision? @relation("DecisionSupersedes")
+  taskLinks     DecisionTask[]
 
   @@unique([authorId, clientRequestId])
   @@index([projectId, createdAt])
   @@index([sourceMessageId])
   @@index([sourceThreadRootId])
   @@map("decisions")
+}
+
+/// A task of the decision's own project that the decision is linked to (UL-380). A deleted task
+/// takes its links with it; the key shown is always the task's current one.
+model DecisionTask {
+  decisionId  String   @map("decision_id") @db.Uuid
+  taskId      String   @map("task_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  decision  Decision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdBy User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@id([decisionId, taskId])
+  @@index([taskId])
+  @@map("decision_tasks")
 }

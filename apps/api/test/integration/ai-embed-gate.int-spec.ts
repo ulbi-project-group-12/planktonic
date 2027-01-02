@@ -157,13 +157,21 @@ it('pauses its key after a 429, keeps the reservation and leaves chat alone', as
   fake.failures = [{ status: 429, retryAfter: 30 }];
   const embed = () => embedder().embed({ inputs: ['a'.repeat(200)], priority: INTERACTIVE });
 
-  await expect(embed()).rejects.toMatchObject({ name: 'ProviderGateBusyError', retryInMs: 30_000 });
   await expect(embed()).rejects.toMatchObject({
     name: 'ProviderGateBusyError',
+    key: AI_EMBED_GATE_KEY,
+    retryInMs: 30_000,
+  });
+  await expect(embed()).rejects.toMatchObject({
+    name: 'ProviderGateBusyError',
+    key: AI_EMBED_GATE_KEY,
     reason: 'cooldown',
   });
 
   expect(fake.requests).toHaveLength(1);
   expect(await counters(AI_EMBED_GATE_KEY)).toEqual({ day: 100, background: 0, minute: 1 });
-  expect(await gate.peek(AI_CHAT_GATE_KEY, INTERACTIVE)).toEqual({ allowed: true });
+  expect(await gate.peek(AI_CHAT_GATE_KEY, INTERACTIVE)).toEqual({
+    allowed: true,
+    room: { left: 3, nextWindowInMs: expect.any(Number) as number },
+  });
 });

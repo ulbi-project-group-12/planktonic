@@ -22,13 +22,45 @@ interface ProjectTasksProps {
 
 const columnClass = 'mx-auto flex w-full max-w-5xl flex-col gap-6 p-8';
 
-/** Project task list (UL-275): the flat project-local list; board grouping is a later slice. */
+/**
+ * Project task list (UL-275): the flat project-local list; board grouping is a later slice. The
+ * create window lives here and not in the list: that gives way to a loading or an error state
+ * (UL-1115), and the typed text must not go with it.
+ */
 export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
+  const [createOpen, setCreateOpen] = useState(false);
+  return (
+    <>
+      <TaskList
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        onCreate={() => {
+          setCreateOpen(true);
+        }}
+      />
+      <CreateTaskDialog
+        // The text typed for one project is not for another.
+        key={`${workspaceSlug}/${projectKey}`}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        isShown={createOpen}
+        onClose={() => {
+          setCreateOpen(false);
+        }}
+      />
+    </>
+  );
+}
+
+function TaskList({
+  workspaceSlug,
+  projectKey,
+  onCreate,
+}: ProjectTasksProps & { onCreate: () => void }) {
   const t = useTranslations('task');
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const tasks = useTasks(workspaceSlug, projectKey);
-  const [createOpen, setCreateOpen] = useState(false);
 
   if (tasks.isPending) {
     return (
@@ -42,8 +74,7 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
   const notFound = tasks.isError && hasApiStatus(tasks.error, 404);
   const forbidden = tasks.isError && hasApiStatus(tasks.error, 403);
   // The full-page error is for a list that never loaded, or for a project the user lost. A failed
-  // background refetch (focus, staleTime) keeps the loaded list and, above all, the mounted
-  // create dialog with whatever the user is typing in it.
+  // background refetch (focus, staleTime) keeps the loaded list.
   if (tasks.isError && (tasks.data === undefined || notFound || forbidden)) {
     return (
       <main className={columnClass}>
@@ -92,12 +123,7 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
             {t('list.subtitle', { project: projectKey })}
           </Typography>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setCreateOpen(true);
-          }}
-        >
+        <Button type="button" onClick={onCreate}>
           {t('create.open')}
         </Button>
       </div>
@@ -183,16 +209,6 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
             width: 150,
           },
         ]}
-      />
-      <CreateTaskDialog
-        // The text typed for one project is not for another.
-        key={`${workspaceSlug}/${projectKey}`}
-        workspaceSlug={workspaceSlug}
-        projectKey={projectKey}
-        isShown={createOpen}
-        onClose={() => {
-          setCreateOpen(false);
-        }}
       />
     </main>
   );

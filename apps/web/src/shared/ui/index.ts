@@ -45,8 +45,10 @@ export {
   type DropdownItemProps,
   type DropdownProps,
 } from './dropdown';
+export { Conceal, useIsConcealed, WaitingNote } from './conceal';
 export { Field, type FieldProps } from './field';
 export { GithubMark } from './github-mark';
+export { KeepHeight } from './keep-height';
 export { Input } from './input';
 export { Label, type LabelProps } from './label';
 export { Link, linkVariants, type LinkProps, type LinkVariant } from './link';
@@ -116,3 +118,4 @@ export {
   type TypographySize,
   type TypographyWeight,
 } from './typography';
+export { UnconfirmedNotice } from './unconfirmed-notice';

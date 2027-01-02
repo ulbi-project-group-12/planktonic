@@ -417,5 +417,13 @@
     "mentionHere": "Mentioned everyone in the channel",
     "mentionDirect": "Direct message",
     "mentionGroup": "Group conversation"
+  },
+  "decisions": {
+    "title": "Decisions",
+    "loading": "Loading decisions…",
+    "empty": "No decisions are linked to this task.",
+    "refreshFailed": "Couldn’t refresh the decisions.",
+    "loadFailed": "Couldn’t load the decisions.",
+    "replaced": "Replaced"
   }
 }

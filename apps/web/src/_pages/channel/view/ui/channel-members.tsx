@@ -9,7 +9,7 @@ import {
   useUpdateChannelMemberRole,
 } from '@/entities/channel';
 import { getApiErrorCode, useApiErrorText, hasApiStatus } from '@/shared/api';
-import { ChannelInviteForm } from './channel-invite-form';
+import { ChannelInviteForm, useChannelInviteDraft } from './channel-invite-form';
 import { ChannelPendingInvites } from './channel-pending-invites';
 import { type DialogOpener, useExternalOpen } from './use-external-open';
 import {
@@ -51,6 +51,7 @@ export function ChannelMembers({
     name: string;
     blocked?: true;
   } | null>(null);
+  const inviteDraft = useChannelInviteDraft();
   const roster = useChannelMembersToManage(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
   const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
@@ -68,6 +69,8 @@ export function ChannelMembers({
           setOpen(false);
           setPendingRemoval(null);
           setRevokedInviteIds([]);
+          inviteDraft.setRecipientId('');
+          inviteDraft.invite.reset();
           if (!removeMember.isPending) removeMember.reset();
           if (!updateRole.isPending) updateRole.reset();
         }}
@@ -162,6 +165,7 @@ export function ChannelMembers({
                 channelId={channelId}
                 candidates={roster.data.inviteCandidates}
                 revokedInviteIds={revokedInviteIds}
+                draft={inviteDraft}
               />
             ) : null}
             {open && roster.data.canInvite ? (

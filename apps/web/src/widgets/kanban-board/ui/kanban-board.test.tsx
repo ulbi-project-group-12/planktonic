@@ -1027,6 +1027,7 @@ function fakeSocket() {
         listeners.get(event)?.delete(listener);
       },
       io: { on: vi.fn(), off: vi.fn() },
+      connected: true,
       connect: vi.fn(),
       disconnect: vi.fn(),
     };

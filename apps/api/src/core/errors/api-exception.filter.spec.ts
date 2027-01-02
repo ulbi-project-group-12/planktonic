@@ -108,6 +108,18 @@ it('codes an unknown route and a malformed JSON body', async () => {
   expect(await response.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
 });
 
+it('does not quote a malformed JSON body: it may hold a password or a key', async () => {
+  const response = await fetch(`${base}/echo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{"k":unit-secret}',
+  });
+  expect(response.status).toBe(400);
+  const text = await response.text();
+  expect(text).toContain('Malformed JSON');
+  expect(text).not.toContain('unit');
+});
+
 it.each([
   'ai.quota_exhausted',
   'ai.token_budget_exhausted',

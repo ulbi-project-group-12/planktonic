@@ -6,6 +6,7 @@ import { io } from 'socket.io-client';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_DELTA_EVENT, errorMessage, type AiRequestErrorCode } from '@app/contracts';
+import { startRateLimitWait } from '@/entities/ai-request';
 import {
   ensureSocketSession,
   resetConnectionStore,
@@ -18,7 +19,6 @@ import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { getAnswerPreview } from '../model/answer-preview';
 import { getAskDraft, resetAskDrafts, updateAskDraft } from '../model/ask-drafts';
-import { startRateLimitWait } from '../model/rate-limit-wait';
 import { readStoredRequestId, storeRequestId } from '../model/stored-request';
 import { useAiQuestion } from '../model/use-ai-question';
 import { AskAi } from './ask-ai';

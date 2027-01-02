@@ -13,7 +13,16 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn, uuidv7 } from '@/shared/lib';
-import { Alert, Button, Field, Modal, Select, Textarea } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Field,
+  Modal,
+  Select,
+  Textarea,
+  useIsConcealed,
+  WaitingNote,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { doubtAfter, outcomeOf, pairOf } from '../model/forward-attempts';
 import { useForwardTargets } from '../model/forward-targets';
@@ -44,6 +53,7 @@ export function ForwardMessageDialog({
 }: ForwardMessageDialogProps) {
   const t = useTranslations('chat.forward');
   const tCommon = useTranslations('common');
+  const tComposer = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const router = useRouter();
   // `always`: offline, the default would queue the request and send it later, also after the
@@ -57,6 +67,7 @@ export function ForwardMessageDialog({
   const keysRef = useRef(new Map<string, string>());
   // The pairs that got no clear answer: their copy may exist.
   const [doubtful, setDoubtful] = useState<ReadonlySet<string>>(() => new Set());
+  const isConcealed = useIsConcealed();
   const [error, setError] = useState<string>();
   // Goes up when the dialog is closed or removed: an answer to an earlier visit has no dialog.
   const visitRef = useRef(0);
@@ -68,6 +79,9 @@ export function ForwardMessageDialog({
   );
 
   const available = targets.filter((target) => target.unavailable === undefined);
+  // The lists may leave while the dialog is open (UL-1115). The choice is kept, but nothing is sent
+  // to a channel whose name is not on screen.
+  const isTargetKnown = available.some(({ channelId }) => channelId === targetId);
   const hidesPublic = targets.some((target) => target.unavailable === 'closedToPublic');
   const tooLong = note.length > MESSAGE_BODY_MAX_LENGTH;
   // The copy shows the original's text, never the note of a copy that was forwarded on.
@@ -89,7 +103,7 @@ export function ForwardMessageDialog({
 
   const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!targetId || tooLong || forward.isPending) return;
+    if (!targetId || !isTargetKnown || tooLong || forward.isPending || isConcealed) return;
     setError(undefined);
     // Nothing leaves the browser, so nothing new is in doubt.
     if (!navigator.onLine) {
@@ -147,7 +161,13 @@ export function ForwardMessageDialog({
         <Alert palette="danger" title={t('failed')} description={error} className="mb-4" />
       ) : null}
       <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-5">
-        <blockquote className="line-clamp-4 border-l-2 border-line pl-3 text-body-s text-fg-secondary wrap-anywhere">
+        <blockquote
+          className={cn(
+            'line-clamp-4 border-l-2 border-line pl-3 text-body-s text-fg-secondary wrap-anywhere',
+            // The note stays, the quote of an unconfirmed feed does not (UL-1120).
+            isConcealed && 'invisible',
+          )}
+        >
           {preview}
         </blockquote>
         <Field label={t('target')} hint={hidesPublic ? t('closedToPublicHint') : undefined}>
@@ -156,7 +176,7 @@ export function ForwardMessageDialog({
             aria-label={t('target')}
             searchable
             options={available.map((target) => ({ value: target.channelId, label: target.label }))}
-            value={targetId ? [targetId] : []}
+            value={targetId && isTargetKnown ? [targetId] : []}
             onValueChange={(value) => {
               // A list opened before the request can still be picked from.
               if (forward.isPending) return;
@@ -203,11 +223,16 @@ export function ForwardMessageDialog({
             />
           </div>
         ) : null}
+        <WaitingNote isShown={isConcealed}>{tComposer('sendWaitsForPage')}</WaitingNote>
         <div className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={forward.isPending} disabled={!targetId || tooLong}>
+          <Button
+            type="submit"
+            loading={forward.isPending}
+            disabled={!isTargetKnown || tooLong || isConcealed}
+          >
             {t('submit')}
           </Button>
         </div>

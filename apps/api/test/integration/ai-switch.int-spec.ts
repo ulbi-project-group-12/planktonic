@@ -6,6 +6,7 @@
 // the chain does not ask the second. Nothing is retried. A call that has left cannot be taken back:
 // its answer is stored and shown. Settings too old to trust send nothing either, and the request
 // waits.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -32,10 +33,8 @@ import type { RealtimePublisher } from '../../src/core/realtime/realtime-publish
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
-import {
-  AI_MAX_SLEEP_MS,
-  AiGenerateProcessor,
-} from '../../src/modules/ai/ai-generate.processor.js';
+import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
+import { AI_MAX_SLEEP_MS } from '../../src/modules/ai/gate-sleep.js';
 import { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
 import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
 import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
@@ -45,6 +44,7 @@ import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FAKE_USAGE, FakeChat, fails, says } from '../fixtures/fake-chat.js';
@@ -180,6 +180,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     ),
     new AiModelChainRepository(prisma, openRouter),
     breaker,
+    ownProvidersStub(),
   );
   return new AiGenerateProcessor(
     rows,
@@ -189,8 +190,9 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     [
       {
         kind,
-        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
+        run: async ({ request, signal, deadlineAt, confirmAccess, countIn }) => {
           const { data, ...usage } = await chain.chat({
+            workspaceId: request.workspaceId,
             messages: [{ role: 'user', content: 'int-prompt-ul868' }],
             schema: z.object({ text: z.string() }),
             schemaName: 'answer',
@@ -198,6 +200,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
             askedAt: request.createdAt,
             deadlineAt,
             signal,
+            countIn,
             beforeSend: confirmAccess,
           });
           return { ...usage, result: { text: data.text, sufficient: true, citations: [] } };
@@ -208,6 +211,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
 }
 

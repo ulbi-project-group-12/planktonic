@@ -2,7 +2,11 @@ import { act, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { aroundSplit, isStaleCopy, type MessageResponse } from '@app/contracts';
-import { createQueryClient, getChannelListDirectMessagesQueryKey } from '@/shared/api';
+import {
+  createQueryClient,
+  getChannelListDirectMessagesQueryKey,
+  getChannelListQueryKey,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
 import { noteMessageChange, READ_CHANGES_LIMIT } from './message-copies';
@@ -451,6 +455,42 @@ describe('useUnreadWindowTarget', () => {
     await waitFor(() => {
       expect(target).toMatchObject({ pending: false, aroundSeq: '101' });
     });
+  });
+
+  it('does not go back to loading when the list leaves the cache later (UL-1115)', async () => {
+    const list = getChannelListQueryKey(SLUG, 'WEB');
+    let reads = 0;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/WEB/channels`, () => {
+        reads += 1;
+        return HttpResponse.json([]);
+      }),
+    );
+    const seen: boolean[] = [];
+    const { queryClient } = renderWithApi(
+      <TargetProbe
+        channelId={CHANNEL}
+        projectKey="WEB"
+        observe={({ pending }) => {
+          seen.push(pending);
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(seen.at(-1)).toBe(false);
+    });
+    seen.length = 0;
+    await act(async () => {
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: list })
+        ?.setState({ data: undefined, status: 'pending' });
+      // React Query tells its observers in the next macrotask.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(reads).toBe(1);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(true);
   });
 
   it('decides "no window" when the list fails', async () => {

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { MessageRow } from '@/entities/message';
 import {
   formatStandupDate,
@@ -11,18 +11,27 @@ import {
   useStandupThread,
 } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, type StandupRun, useAuthMe } from '@/shared/api';
+import {
+  getApiErrorCode,
+  getSessionStamp,
+  hasApiStatus,
+  type StandupRun,
+  useAuthMe,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } from '@/shared/ui';
 import { useLiveStandupDay } from '../model/live-day';
 import { AnswerStandupForm } from './answer-standup-form';
 import { StandupParticipants } from './standup-participants';
+import { StandupSummaryBlock } from './standup-summary';
 import { UnsentAnswer } from './unsent-answer';
 
 interface StandupDayProps {
   workspaceSlug: string;
   projectKey: string;
   localDate: string;
+  /** The AI assistant is switched on for this deployment, as on the channel page (UL-405). */
+  aiAssistant?: boolean;
 }
 
 const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
@@ -31,7 +40,12 @@ const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
  * One standup day (UL-375): the questions asked that day and the answers in its thread. The
  * answers come from the thread `GET` of the channel, so they keep the channel's own access check.
  */
-export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayProps) {
+export function StandupDay({
+  workspaceSlug,
+  projectKey,
+  localDate,
+  aiAssistant = false,
+}: StandupDayProps) {
   const t = useTranslations('project.standupDay');
   const tStandups = useTranslations('project.standups');
   const locale = useLocale();
@@ -47,6 +61,10 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   const focusHeading = () => {
     headingRef.current?.focus();
   };
+  // The day whose summary a support session was refused, and in whose session: the api writes an
+  // audit record for each refusal, so nothing asks again while this page is open.
+  const [refusedSummary, setRefusedSummary] = useState<string | null>(null);
+  const summaryKeyNow = `${localDate} ${getSessionStamp()}`;
 
   if (run.isPending) {
     return (
@@ -119,6 +137,27 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
           thread={thread}
         />
       </section>
+      {/* Last, so that nothing of it moves the form; not before the answers, which would push it.
+          Only for a reader of the answers, whose text it is (UL-408). */}
+      {aiAssistant &&
+        run.data.channelId !== null &&
+        run.data.threadRootId !== null &&
+        !isChannelClosed &&
+        !thread.isPending &&
+        !isStandupRunRefused(thread.error) &&
+        refusedSummary !== summaryKeyNow && (
+          <StandupSummaryBlock
+            // Not the bare id: the form above has that key, and they are siblings.
+            key={`summary-${run.data.id}`}
+            workspaceSlug={workspaceSlug}
+            projectKey={projectKey}
+            localDate={run.data.localDate}
+            onGone={focusHeading}
+            onSupportSession={() => {
+              setRefusedSummary(summaryKeyNow);
+            }}
+          />
+        )}
     </main>
   );
 }

@@ -5,6 +5,7 @@
 // writes nothing else to the database. A thread the author cannot read is refused at POST; access
 // lost while the request waited ends it before anything reaches the provider, which records every
 // request it gets. What the draft cites is checked again on every read.
+import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -31,6 +32,7 @@ import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.js';
 import { TaskDraftsHandler } from '../../src/modules/ai/handlers/task-drafts.handler.js';
 import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
+import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { exactAiRequest } from './support/ai-request.js';
@@ -120,6 +122,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     provider,
     new AiModelChainRepository(prisma, app.get(ConfigService)),
     undefined as unknown as AiModelBreaker,
+    ownProvidersStub(),
   );
   const bus = new AiCancelBus(app.get(ConfigService));
   buses.push(bus);
@@ -133,6 +136,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     new MetricsService(),
     app.get(SettingsService),
     app.get(AiTokenBudget),
+    noModelRests,
   );
 }
 

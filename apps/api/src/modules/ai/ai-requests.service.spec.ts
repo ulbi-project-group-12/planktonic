@@ -7,6 +7,7 @@ import type { RateLimitBucket } from '../../core/rate-limit/rate-limit.store.js'
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import type { AiGateWaiters } from './ai-gate-waiters.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import type { AiCitationAccess } from './ai-citation-access.js';
 import type { AiGenerateJob } from './ai-priority.js';
@@ -15,6 +16,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { storedAnswer } from './ai-stored-answer.js';
 import type { AiScopeAccess, AskedAiScope } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
+import { noModelRests } from './ai-model-rest.testing.js';
 import type { ProviderGate } from './provider-gate.js';
 
 const CHANNEL: AskedAiScope = {
@@ -49,6 +51,7 @@ function setup(settings = settingsStub()) {
     insertOrFind,
     listOpenIdsOf,
     findLastReadSeq,
+    findOwnProvider: () => Promise.resolve(null),
     findOwn: (id: string) =>
       Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
     findByClientRequestId: (_userId: string, key: string) => Promise.resolve(rows.get(key) ?? null),
@@ -81,6 +84,8 @@ function setup(settings = settingsStub()) {
     { peek } as unknown as ProviderGate,
     { load } as unknown as AiCitationAccess,
     budget,
+    {} as AiGateWaiters,
+    noModelRests,
   );
   return {
     service,

@@ -139,9 +139,10 @@ describe('AppleSignIn', () => {
     renderWithApi(<AppleSignIn mode="signup" />, { locale: 'en' });
     expect(await screen.findByRole('button', { name: /Sign up with Apple/ })).toBeInTheDocument();
     const terms = screen.getByRole('link', { name: 'terms of use' });
-    expect(terms).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/itunes/');
+    expect(terms).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/icloud/');
     expect(terms).toHaveAttribute('target', '_blank');
     expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms).toHaveAttribute('data-variant', 'external');
     expect(terms.parentElement).toHaveTextContent(
       'By continuing with Apple, you accept the terms of use',
     );

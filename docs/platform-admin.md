@@ -143,6 +143,26 @@ button in the web admin yet.
 - Audit action: `admin.workspace.ownership_transfer`, with the ids of both owners and the reason. Both
   people get the `workspace:changed` event; no letter is sent.
 
+## End a mistaken pause of the AI provider (UL-848)
+
+`POST /admin/ai/gate/release` with `{ key, reason }` ends the pause that the provider's last 429 asked
+for. `key` is `chat:shared` (answers and summaries) or `embed:shared` (the search index). It needs Admin
+Mode and a reason of 3 to 500 characters, and asks for the admin's rights again inside the transaction
+of its first record, like a ban. There is no button in the web admin yet.
+
+- Use it when the pause is wrong, for example a `Retry-After` of a day for a limit of a minute. If the
+  provider still refuses, its next 429 pauses the key again; nothing else happens.
+- The answer tells what was ended (`pauseMs`, `daySpent`) and how many waiting jobs were woken (`woken`).
+- The counted requests of the day stay. When our own daily limit is used up, raise `ai.shared_limits`
+  instead: the waiting jobs wake at once.
+- A repeat, or two admins at once, is harmless: each ends what is left, and has records of its own.
+- `503 service.unavailable` means that Redis did not answer: send it again.
+- The audit journal gets two records. `admin.ai_gate.release_requested` (who, the key, the reason) is
+  stored before Redis is asked; without it nothing is released. Then comes `admin.ai_gate.release` with
+  the pause that was ended, or `admin.ai_gate.release_failed` when Redis did not confirm; in rare cases
+  Redis has ended the pause all the same. Both name the first record in `meta.requestAuditId`. A
+  request without a second record means that its outcome is not known.
+
 ## Index a channel for the AI search
 
 Set the `EMBED_*` variables on a server only once every api and every worker there runs a version with

@@ -209,6 +209,8 @@ variable and the rule, never the value, and the process exits 1.
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
+| `AI_KEYS_ENCRYPTION_KEYS`                                                     | key ring of the access keys workspaces store (UL-537): the format of `TWO_FACTOR_ENCRYPTION_KEYS`, no key in common with it                                                                                                         | unset: no own provider, `503` on a save                   |
+| `AI_BYOK_ALLOWED_HOSTS`                                                       | comma-separated `host[:port]` of own AI providers that may be internal or without https; with http the key and the texts travel unencrypted                                                                                         | unset: public https only                                  |
 | `EMBED_BASE_URL`, `EMBED_API_KEY`, `AI_EMBED_MODEL`, `EMBED_DIM`              | worker only (UL-387): an OpenAI-compatible embedding endpoint, its key, the model (`bge-m3`) and its vector size, which must be 1024; all four or none                                                                              | off (nothing is indexed)                                  |
 | `AI_EMBED_BATCH_SIZE`, `AI_SHARED_EMBED_TPD`, `AI_SHARED_EMBED_RPM`           | worker only (UL-387): texts per request (1–100), tokens per UTC day (at least 100000 and 2500 per text of a batch) and requests per minute                                                                                          | `10`, `9000000`, `300`                                    |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
@@ -1013,6 +1015,37 @@ calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**A long pause, turns and the release (UL-848).** A 429 whose `Retry-After` is over 5 minutes counts as
+a spent day: besides the pause itself the gate notes the key as used up until midnight UTC
+(`ai:gate:<key>:out:<day>`). Until then a new interactive request is refused with 429
+`ai.quota_exhausted`, one that already waits ends with `ai.queue_timeout` after its 10 minutes, and
+user actions, background jobs and index jobs sleep on, in steps of at most 10 minutes.
+
+- **Turns.** Requests refused for the minute do not all wake when the next one opens: each wakes in the
+  window its place in the line gives it (with 20 a minute the 25th wakes one window after the 5th), a
+  little after the one before it. The place is a guess of when to ask; the gate still decides. A
+  request at its first start that finds more waiting ahead than there are calls left joins the line,
+  once. Standup summaries and index jobs keep the plain wake-up with jitter.
+- **Release.** When the provider's pause was a mistake, a platform admin in Admin Mode sends
+  `POST /admin/ai/gate/release` with `{ key, reason }`, `key` being `chat:shared` or `embed:shared`. It
+  ends the pause and the spent day the provider named and wakes the jobs that sleep for that key: a
+  request notes in its job which gate it waits for. The counters stay: a day we spent ourselves is
+  opened by a higher limit only. In a real outage the jobs ask again and the first 429 pauses the key
+  once more. The journal has the request before Redis is touched, and then what came of it
+  (`docs/platform-admin.md`).
+- **Limits.** Raising anything in `ai.shared_limits` wakes the jobs that wait for the chat key at once;
+  lowering wakes nobody. It does not end a pause of the provider. Limits that come from the
+  environment (`SETTING_AI__SHARED_LIMITS`, `AI_SHARED_EMBED_*`) need a restart; a job asleep for
+  a day then asks at its next step, within 10 minutes. Only a request that waits for the embeddings
+  (a question) sleeps until the day or the pause ends or its own 10-minute limit is over, when it ends
+  with `ai.queue_timeout`, unless the key is released.
+- **Cancels.** A cancelled request leaves its place to those behind it: 10 seconds later, once for all
+  cancels of that time in one api process, the waiting requests wake and get new places. Not during a
+  pause or on a spent day, when places decide nothing.
+- **No lost wake-up.** All three add 1 to `ai:gate:<key>:epoch` before they look for sleeping
+  jobs. A job reads it before it asks the gate and again once it sleeps, and wakes itself when it
+  changed: use `sleepAtGate` for any new job that waits for the gate.
+
 **Token budgets and the ceiling of a prompt (UL-386).** `ai.token_budgets` limits the tokens of one
 user (300,000) and of one workspace (3,000,000) per UTC day; `null` is no limit, and the variable
 `SETTING_AI__TOKEN_BUDGETS` (JSON) locks both. A new `POST /ai/requests` reserves one full prompt and
@@ -1052,10 +1085,11 @@ failure does:
 | 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job   |
 | any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked |
 | 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                      |
-| 404: the provider does not have the model                                                        | out for 6 h (the catalog sync's interval); next model   |
+| 404, or a 400 that says this id "is not a valid model ID": no such model, or nobody runs it      | out for 6 h (the catalog sync's interval); next model   |
+| 403 of the model's own moderation (`provider_name` with `reasons` or a policy `error_type`)      | next model; the breaker hears nothing                   |
 | our own timeout, the body included                                                               | counted; the job's second attempt is left               |
 | an answer that is empty or not the JSON asked for                                                | one more try on the next model, then final              |
-| 400, 401, 402, 403, `insufficient_quota`, a truncated answer, a cancel, lost access              | the call fails; no other model                          |
+| any other 400 or 403, 401, 402, `insufficient_quota`, a truncated answer, a cancel, lost access  | the call fails; no other model                          |
 
 The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
 after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
@@ -1071,8 +1105,13 @@ answers: it uses the same `REDIS_URL` and is asked before every run, so without 
 called at all.
 
 A failure counts the same wherever it comes: in the status, in the body of a 200 (`error`, or
-`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. A bad
-answer is final after its second try, because another attempt would pay for the same one again.
+`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. What a
+body that broke off cost is not known, so the request keeps at least its reservation. A bad answer is
+final after its second try, because another attempt would pay for the same one again.
+
+The live answers of 2027-01-01 gave the 400 and the 404. The moderation 403 and the error inside a 200
+are read as OpenRouter documents them. A moderation refusal never opens a breaker: one person's text
+would take the model away from everybody. When it is all that the models answered, the request ends.
 
 When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
 limit: until 30 minutes after the request was made (10 for an interactive one), then it fails
@@ -1082,7 +1121,13 @@ attempt. No further model is asked when less than 60 s of the run are left, or w
 slot after a failure of another kind: that failure then ends the call. A pause of our key makes the
 job wait after such a failure too, except after a bad answer.
 
-A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
+While such a wait lasts, `etaMs` of a waiting request is at least the time until the first model may be
+tried (`AiModelRest`, also for a request whose turn has not come) and until its own job wakes, which no
+recovery of a model brings forward. Without Redis there is no such addition. An interactive request is
+never told more than is left of its 10 minutes in the queue, whatever it waits for: it ends
+`ai.queue_timeout` then.
+
+The own provider of a workspace gets one call and never falls back ("Own AI provider of a workspace").
 
 **The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
 into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
@@ -1523,6 +1568,115 @@ curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
 
+## Own AI provider of a workspace
+
+`GET`, `PUT` and `DELETE /workspaces/:slug/ai-settings` (UL-537) keep the address, the model and the
+access key of an OpenAI-compatible provider, for the owner and admins of the workspace. While they are
+switched on, that provider answers every AI request of the workspace (UL-950): questions, catch-ups,
+task drafts and standup summaries.
+
+- **The key** is sealed as it arrives (`ai-key-secrets.ts`, AES-256-GCM under
+  `AI_KEYS_ENCRYPTION_KEYS`) and comes back in no response, log or audit record; the answer has its last
+  four characters. It is sealed for one workspace and one address, so a changed row does not open it.
+- **A save without `apiKey`** keeps the stored key for the same `baseUrl` only. Another address needs the
+  key again (`ai.provider_key_required`): a key never goes to a host it was not given for.
+- **No ring, or `ai.byok_enabled` off:** `available: false`, a save answers
+  `503 ai.own_provider_unavailable`; reading and removing still work.
+- **A ring that cannot open the stored key:** `apiKeyUsable: false`. The settings can be switched off or
+  removed, or saved with the key entered again. To rotate, put the new version first and keep the old
+  one: nothing seals the stored keys again by itself.
+- **The address** (`core/http/outbound-address.ts`): https, a public name or IP address, port 443 or from
+  1024 up, no credentials, query or fragment. Hosts of `AI_BYOK_ALLOWED_HOSTS` may be internal and use
+  http; **with http the access key and the texts travel unencrypted**, so list such a host only inside a
+  network you trust. Only the operator can, not a workspace. A name is not resolved at the save: the worker checks the address when it connects.
+- **Lost updates:** `base` is the `version` the form was loaded with; another stored version is
+  `409 request.conflict`.
+
+How the worker uses them (`AiOwnProviders`, asked by `AiModelChain` only):
+
+- **Who answers** is decided for each call, and looked at again as the last thing before the text leaves.
+  The settings stored at that last look count, for requests that wait as well: after a save, a switch or
+  a removal they go to the provider stored now, a text that has left is not called back. Requests
+  and standup summaries that sleep are woken by the change, and one that goes to sleep during it looks at
+  the settings once more.
+- **No fallback.** When the own provider fails, its key cannot be opened, `ai.byok_enabled` is off or its
+  address is no longer allowed, the request fails with a code. The shared provider never gets the text.
+- **Embeddings stay shared.** The search index and the search of a question use the server's embedding
+  provider (`EMBED_*`) for every workspace: it gets the text of messages, tasks, decisions and standup
+  answers of the index, and each question. Only the chat model is the workspace's own. So a pause or a
+  spent day of the shared embedding provider still holds the questions of these workspaces.
+- **The key** is opened in the worker for one call; no client is kept.
+- **The connection** (`core/http/outbound-fetch.ts`) is a new one for each call. Every address the name
+  resolves to has to be public and not in `AI_BYOK_CLOSED_ADDRESSES`, and the socket goes to one of
+  those; hosts of `AI_BYOK_ALLOWED_HOSTS` skip this check. The certificate has to match the name.
+  Redirects are refused, an answer is cut off at 2 MB, and connecting may take 10 s. Every call ends, by
+  the end of its connection at the latest.
+- **Its own gate**, `chat:ws:<workspace>:<version>`: `rpmLimit` and the provider's 429 hold only this
+  workspace, and a spent day, a pause or resting models of the shared one do not hold it. New settings
+  start with an open gate. Its requests have a line of their own, with `etaMs` only while its gate is closed.
+- **Its own day:** `dailyTokenBudget` (none when empty) is the workspace's budget. The limits of a person
+  stay, counted apart from the shared ones; `ai.user_limits.perWorkspacePerDay` does not apply. Before a
+  call the request is counted in the day of the provider that is to answer: one asked for under other
+  settings is moved there, its spent tokens stay where they were spent. A request that waited so long that
+  its reservation has expired (an hour after its day) is counted anew in the current day, with the shared
+  provider too. Its row says whether it is still to be answered: one that is over is not counted again.
+  When that day is full, it ends
+  with the code of the limit (`ai.daily_requests_exhausted`, `ai.token_budget_exhausted` and the two of
+  the workspace), and nothing is sent.
+- **The worker** runs at most 2 of its 4 `ai.generate` jobs, and 1 of its 2 standup summaries, for own
+  providers at a time, one per workspace: a slow one does not hold up the others. A free place goes to the
+  workspace that has waited longest. A job that finds its workspace with an own provider only after it has
+  started needs a place as well; without one it waits: nothing goes to a chat model, and no attempt is
+  spent. A question let in as a shared one may have sent its text to the shared embeddings before that. A
+  call that ran into its time limit pauses the gate of its workspace for 30 s, and twice as long after
+  each further one, up to 4 min, until a call gets through or the settings are saved anew. A run that does
+  not end 5 s after its time or a cancel is left behind.
+- **Codes:** `ai.provider_unauthorized` (401, 403, an unreadable key; also stored as `lastCheckError`
+  until a later call goes well), `ai.provider_model_not_found`, `ai.provider_refused` (400, 402, 413, 422,
+  moderation, no credit; also a server without JSON schema support), `ai.provider_unreachable`,
+  `ai.provider_timeout`.
+
+**Check of the connection** (UL-1125): `POST /workspaces/:slug/ai-settings/test` sends one small request to
+the stored provider and answers `{ error }`: `null` when it works, else `ai.provider_unauthorized`,
+`ai.provider_unreachable`, `ai.provider_model_not_found`, `ai.provider_timeout` or `ai.provider_refused`. The
+rights are those of a save; 5 a minute and 30 an hour for each person; the journal says who asked.
+
+- **What it tests:** the settings as stored, switched on or not, so an owner can save, check and then
+  switch on. The call is that of a real request (same connection rules, a JSON schema, no fallback), with
+  a fixed text, nothing of the workspace and at most 128 tokens of output. A 429, or an answer that is not
+  the JSON asked for, is `ai.provider_refused`; a 5xx is `ai.provider_unreachable`. An answer cut off by
+  the 128 tokens counts as working when it is empty or begins like JSON, bare or in a code fence, and is
+  `ai.provider_refused` when it is prose. A long answer may still fail later: the check proves the
+  connection only.
+- **How:** the key is opened in the worker only, so the api adds a job to a queue of its own
+  (`ai.provider_check`, 10 at a time in each worker) and looks at the job every 250 ms. It waits for no
+  long request and takes no place of one. One check of a workspace runs at a time, whichever api was
+  asked; who asks meanwhile gets the same outcome. An outcome is given only while the settings it is about
+  are still the stored ones; else the new ones are checked, or it is a 409 after a removal. The worker
+  looks at the settings every second of a call: after a save or a removal it gives the call up, so the new
+  settings are checked at once and not after a provider that hangs at the old address. One press checks at
+  most three versions of the settings, then it ends as `ai.provider_timeout`.
+- **The wait for the check is at most 15 s**, then `ai.provider_timeout`, also when no worker runs. The
+  looks at the rights and the journal around it have no limit of their own, as in every other route. The
+  job holds the time the owner stops waiting: with less than 6.5 s left nothing is sent, so a late job
+  never asks the provider. Api and worker compare their clocks here. After a crash of the worker during a
+  check, checks of that workspace may time out for about a minute.
+- **The gate and the budget** of the workspace are neither asked nor changed: a check goes through during a
+  pause or a spent day, a good one does not end the pause, and its tokens are not counted. So "works" may
+  stand beside requests that still wait.
+- **`lastCheckedAt` and `lastCheckError`** in `GET` are of the call that was asked last, a check or a real
+  request (which stores a good answer and a rejected key only). `version` stays. A check that sent nothing
+  or was given up stores nothing, except for a key that cannot be opened or an address that is no longer
+  allowed.
+- **When it cannot be made:** `409 request.conflict` without stored settings, `503 ai.own_provider_unavailable`
+  without a ring or with `ai.byok_enabled` off, `503 ai.disabled` with `ai.enabled` off,
+  `503 service.unavailable` when Redis refuses the job or the worker's database fails. A Redis that does not
+  answer, or that the api was never connected to, ends as `ai.provider_timeout`.
+
+**First rollout:** a worker older than UL-950 ignores the settings. Set `AI_KEYS_ENCRYPTION_KEYS` only
+when every api and worker runs this version, and before a rollback to an older one switch
+`ai.enabled` off or remove the settings. Api and worker need the same ring.
+
 ## Checking answer quality
 
 One command asks ten reference questions about an invented team chat and prints how they were
@@ -1787,7 +1941,8 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
 
-The worker also serves `ai_gate_delayed_total{key, reason}` and `ai_queue_wait_seconds{key}`
+The worker also serves `ai_gate_delayed_total{key, reason}` (`reason` is `models` while every model is
+overloaded, else the limit of the key: `minute`, `day` or `cooldown`) and `ai_queue_wait_seconds{key}`
 (UL-539), `ai_requests_swept_total{outcome}` (UL-847) and `retention_deleted_total{table}` (UL-910).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
@@ -1851,7 +2006,8 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  before the logging middleware runs: it gets no `x-request-id` and no log line, and for malformed JSON
+  a fixed message, because the parser's own text quotes the body (UL-537). The GitHub webhook
   is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
   with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.

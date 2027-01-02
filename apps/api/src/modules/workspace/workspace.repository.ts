@@ -63,6 +63,26 @@ async function lockActor(tx: Prisma.TransactionClient, actorId: string): Promise
 }
 
 /**
+ * The role of an acting member with an active account, read under the row locks of both for a second
+ * check inside a write (UL-747); null for anybody else. The locks follow the order above.
+ */
+export async function lockActorRole(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  actorId: string,
+): Promise<WsRole | null> {
+  await lockActor(tx, actorId);
+  const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+    SELECT wm.role FROM workspace_members wm
+    JOIN users u ON u.id = wm.user_id
+    WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${actorId}::uuid
+      AND u.deactivated_at IS NULL
+    FOR UPDATE OF wm
+  `;
+  return membership?.role ?? null;
+}
+
+/**
  * UL-772: the database clock, one for every api replica. Read right after a project membership is
  * written, under its row lock, so an end is never later than the start of the next membership.
  */
@@ -127,17 +147,9 @@ export class WorkspaceRepository {
     canUpdate: (role: WsRole | null) => boolean,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      // Match the lock order of workspace member removal.
-      await lockActor(tx, userId);
-      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT wm.role FROM workspace_members wm
-        JOIN users u ON u.id = wm.user_id
-        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
-          AND u.deactivated_at IS NULL
-        FOR UPDATE OF wm
-      `;
-      if (!membership) return undefined;
-      if (!canUpdate(membership.role)) return 'forbidden' as const;
+      const role = await lockActorRole(tx, workspaceId, userId);
+      if (!role) return undefined;
+      if (!canUpdate(role)) return 'forbidden' as const;
       return tx.workspace.update({
         where: { id: workspaceId },
         data: { name },

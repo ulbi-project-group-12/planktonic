@@ -20,6 +20,7 @@ import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js'
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCitationAccess } from '../ai/ai-citation-access.js';
+import { chatGateOf } from '../ai/ai-chat-gate.js';
 import { AI_KIND_PRIORITY } from '../ai/ai-priority.js';
 import { dailyRefusal, spentDayRefusal, takeAiRequestPlace } from '../ai/ai-request-limits.js';
 import { AiTokenBudget } from '../ai/ai-token-budget.js';
@@ -203,14 +204,20 @@ export class StandupSummaryService {
     // First: what a lost start of this day still holds may be the room this one needs.
     await settleOverdueStarts(this.repository, this.budget, runId);
     const id = summaryBudgetId(runToken);
+    const chat = chatGateOf(workspaceId, await this.repository.findOwnProvider(workspaceId));
     const refusal =
-      (await spentDayRefusal(this.gate, AI_KIND_PRIORITY.STANDUP, STANDUP_SUMMARY_LAST_START_MS)) ??
-      (await dailyRefusal(this.budget, this.settings, {
-        id,
-        userId,
-        workspaceId,
-        kind: 'STANDUP',
-      }));
+      (await spentDayRefusal(
+        this.gate,
+        chat,
+        AI_KIND_PRIORITY.STANDUP,
+        STANDUP_SUMMARY_LAST_START_MS,
+      )) ??
+      (await dailyRefusal(
+        this.budget,
+        this.settings,
+        { id, userId, workspaceId, kind: 'STANDUP' },
+        chat,
+      ));
     if (refusal) return this.joinOrThrow(refusal, runId);
 
     let counted: AttemptReceipt | null = null;
