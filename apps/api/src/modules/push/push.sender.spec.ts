@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PushPayload, PushProvider } from './push-provider.js';
 import type { PushProviders } from './push-providers.js';
@@ -49,6 +50,7 @@ describe('PushSender', () => {
       sent: 2,
       failed: 1,
       removed: 1,
+      reached: ['u1', 'u2'],
     });
     expect(repository.findDeliverableDevices).toHaveBeenCalledWith(['u1', 'u2'], expect.any(Date));
     expect(repository.deleteDead).toHaveBeenCalledExactlyOnceWith([ios('d2', 'dead')]);
@@ -63,8 +65,51 @@ describe('PushSender', () => {
       sent: 1,
       failed: 0,
       removed: 0,
+      reached: ['u1'],
     });
     expect(repository.deleteDead).toHaveBeenCalledWith([]);
+  });
+
+  it('reaches only the users of whom a device accepted it', async () => {
+    const { sender } = setup([ios('d1', 'flaky'), android('d2', 'ok'), android('d3', 'dead')], {
+      IOS: provider('IOS', { flaky: 'failed' }),
+      ANDROID: provider('ANDROID', { dead: 'dead' }),
+    });
+
+    const { reached } = await sender.sendToUsers(['u1', 'u2'], payload);
+    expect(reached).toEqual(['u2']);
+  });
+
+  it('still reports whom it reached when the clean-up fails, and cleans up at the next push', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { sender, repository } = setup([ios('d1', 'ok'), android('d2', 'gone-token')], {
+      IOS: provider('IOS', {}),
+      ANDROID: provider('ANDROID', { 'gone-token': 'dead' }),
+    });
+    repository.deleteDead.mockRejectedValueOnce(new Error('bad value gone-token'));
+
+    await expect(sender.sendToUsers(['u1', 'u2'], payload)).resolves.toEqual({
+      sent: 1,
+      failed: 0,
+      removed: 0,
+      reached: ['u1'],
+    });
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('gone-token');
+    warn.mockRestore();
+    await expect(sender.sendToUsers(['u1', 'u2'], payload)).resolves.toMatchObject({ removed: 1 });
+  });
+
+  it('can reach only who has a live device of a platform with keys', async () => {
+    const { sender, repository } = setup([ios('d1', 'ok'), android('d2', 'fcm')], {
+      IOS: provider('IOS', {}),
+    });
+
+    await expect(sender.reachable(['u3', 'u2', 'u1'])).resolves.toEqual(['u1']);
+    expect(repository.findDeliverableDevices).toHaveBeenCalledWith(
+      ['u3', 'u2', 'u1'],
+      expect.any(Date),
+    );
   });
 
   it('does nothing at all without any keys', async () => {
@@ -75,6 +120,7 @@ describe('PushSender', () => {
       sent: 0,
       failed: 0,
       removed: 0,
+      reached: [],
     });
     expect(repository.findDeliverableDevices).not.toHaveBeenCalled();
   });

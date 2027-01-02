@@ -39,8 +39,8 @@ export class WorkHoursController {
   @ApiOperation({
     summary: 'Set or clear the working hours of the current user',
     description:
-      'Times are wall-clock times in the user time zone. Outside them Telegram and push wait; ' +
-      'the in-app notification center fills as usual. null clears them ("always allowed").',
+      'Times are wall-clock times in the user time zone. Outside them Telegram waits and ' +
+      'push about new messages is not sent; the in-app notification center fills as usual. null clears them ("always allowed").',
     operationId: 'WorkHours_set',
   })
   @ApiZodResponse(200, 'Stored working hours', WorkHoursResponseSchema)

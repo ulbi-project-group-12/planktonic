@@ -2,11 +2,18 @@ import { Module } from '@nestjs/common';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../core/config/env.js';
+import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
-import { PushMessageProcessor } from './push-message.processor.js';
+import { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
+import {
+  PRESENCE_SERVICE_TIMINGS,
+  PRESENCE_TIMINGS_TOKEN,
+} from '../../core/realtime/presence/presence.timings.js';
+import { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
+import { PushMarks } from './push-marks.js';
+import { PushLateProcessor, PushMessageProcessor } from './push-message.processor.js';
 import { createPushProviders, PUSH_PROVIDERS } from './push-providers.js';
-import { NoPushSuppression, PUSH_SUPPRESSION } from './push-suppression.js';
 import { PushProducer } from './push.producer.js';
 import { PushRepository } from './push.repository.js';
 // Native push (APNs/FCM); web push has its own `PushSender` in push-sender.ts.
@@ -20,7 +27,7 @@ import { PushService } from './push.service.js';
 
 /** Api side (UL-497): enqueues a push job per new message. Imported by MessagesModule. */
 @Module({
-  imports: [QueueModule.forFeature(QUEUES.pushMessage)],
+  imports: [QueueModule.forFeature(QUEUES.pushMessage, QUEUES.pushLate)],
   providers: [PushProducer],
   exports: [PushProducer],
 })
@@ -31,7 +38,12 @@ export class PushProducerModule {}
  * processor. Imported by WorkerModule only, so the api never holds push credentials or takes a job.
  */
 @Module({
-  imports: [QueueModule.forFeature(QUEUES.pushMessage)],
+  // The producer too: the processor puts off the push of somebody who is online (UL-724).
+  imports: [
+    QueueModule.forFeature(QUEUES.pushMessage, QUEUES.pushLate),
+    PushProducerModule,
+    MetricsModule,
+  ],
   providers: [
     {
       provide: PUSH_PROVIDERS,
@@ -49,10 +61,15 @@ export class PushProducerModule {}
           FCM_PRIVATE_KEY: config.get('FCM_PRIVATE_KEY', { infer: true }),
         }),
     },
-    { provide: PUSH_SUPPRESSION, useClass: NoPushSuppression },
     PushRepository,
+    NotificationLevelRepository,
+    PushMarks,
+    // Who is online, read from the api's presence keys: nothing in the worker writes them (UL-724).
+    { provide: PRESENCE_TIMINGS_TOKEN, useValue: PRESENCE_SERVICE_TIMINGS },
+    PresenceConnection,
     NativePushSender,
     PushMessageProcessor,
+    PushLateProcessor,
     PushSubscriptionsRepository,
   ],
   // For the hourly sweep of WorkerModule (ExpiredLinksSweepProcessor).

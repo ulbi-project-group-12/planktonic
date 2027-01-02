@@ -1972,7 +1972,7 @@ realtime-specific metrics are a separate task.
 
 The worker also serves `ai_gate_delayed_total{key, reason}` (`reason` is `models` while every model is
 overloaded, else the limit of the key: `minute`, `day` or `cooldown`) and `ai_queue_wait_seconds{key}`
-(UL-539), `ai_requests_swept_total{outcome}` (UL-847) and `retention_deleted_total{table}` (UL-910).
+(UL-539), `ai_requests_swept_total{outcome}` (UL-847), `retention_deleted_total{table}` (UL-910) and `push_decisions_total{decision, reason}` (UL-724).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
 (`http://127.0.0.1:9465/metrics` in host development), switched by the same

@@ -19,7 +19,7 @@
     "forHour": "For 1 hour",
     "untilMorning": "Until morning (9:00)",
     "untilTime": "Until a time…",
-    "hint": "Telegram and push wait; the notification center keeps everything.",
+    "hint": "Telegram waits; push about new messages is not sent at all. Everything stays in the app.",
     "dialogTitle": "Do not disturb until",
     "timeLabel": "Date and time",
     "timeHint": "In your time zone, {tz}. At most 7 days ahead.",

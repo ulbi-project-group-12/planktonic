@@ -7,6 +7,8 @@ export interface PushReport {
   sent: number;
   failed: number;
   removed: number;
+  /** The users of whom at least one device accepted it. */
+  reached: string[];
 }
 
 /**
@@ -27,8 +29,17 @@ export class PushSender implements OnApplicationShutdown {
     return Object.keys(this.providers).length > 0;
   }
 
+  /** The users among `userIds` with a device a push can go to now: a live session, a platform with keys. */
+  async reachable(userIds: string[]): Promise<string[]> {
+    const devices = await this.repository.findDeliverableDevices(userIds, new Date());
+    const users = new Set(
+      devices.filter(({ platform }) => this.providers[platform]).map(({ userId }) => userId),
+    );
+    return userIds.filter((userId) => users.has(userId));
+  }
+
   async sendToUsers(userIds: string[], payload: PushPayload): Promise<PushReport> {
-    const report: PushReport = { sent: 0, failed: 0, removed: 0 };
+    const report: PushReport = { sent: 0, failed: 0, removed: 0, reached: [] };
     if (!this.enabled || userIds.length === 0) return report;
     const devices = await this.repository.findDeliverableDevices(userIds, new Date());
     const outcomes = await Promise.all(
@@ -38,18 +49,37 @@ export class PushSender implements OnApplicationShutdown {
       }),
     );
     const dead: DeliverableDevice[] = [];
+    const reached = new Set<string>();
     for (const entry of outcomes) {
       if (!entry) continue;
       const [device, outcome] = entry;
-      if (outcome === 'sent') report.sent += 1;
-      else if (outcome === 'dead') dead.push(device);
+      if (outcome === 'sent') {
+        report.sent += 1;
+        reached.add(device.userId);
+      } else if (outcome === 'dead') dead.push(device);
       else report.failed += 1;
     }
-    report.removed = await this.repository.deleteDead(dead);
-    if (report.removed > 0) {
-      this.logger.log(`Removed ${String(report.removed)} dead push token(s)`);
-    }
+    report.reached = [...reached];
+    report.removed = await this.removeDead(dead);
     return report;
+  }
+
+  /**
+   * Never throws: the pushes are out, and the caller has to learn whom they reached. A token left
+   * behind is called dead again at the next push. Of the error only the name is logged, as its
+   * message may quote a token.
+   */
+  private async removeDead(dead: DeliverableDevice[]): Promise<number> {
+    try {
+      const removed = await this.repository.deleteDead(dead);
+      if (removed > 0) this.logger.log(`Removed ${String(removed)} dead push token(s)`);
+      return removed;
+    } catch (error) {
+      this.logger.warn(
+        `${String(dead.length)} dead push token(s) not removed: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return 0;
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
