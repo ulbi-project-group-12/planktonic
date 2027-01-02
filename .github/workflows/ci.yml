@@ -141,7 +141,8 @@ jobs:
 
   # api integration suite (UL-132) on real Postgres, Redis and S3 (SeaweedFS, UL-260), in parallel
   # parts (UL-911); the required check is the `integration` job below. Each part has its own
-  # services. Vitest splits the suite by whole files, and inside a part they still run one by one.
+  # services. The suite is split by whole files into parts of about the same measured time
+  # (UL-1131, apps/api/integration-shards.ts), and inside a part they still run one by one.
   # `pnpm test` (the test job) stays service-free. The images and digests are the ones in
   # compose.yaml; keep them in step.
   # Credentials are throwaway literals for a container that lives only as long as this job.
@@ -156,8 +157,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
-    # With three parts the longest took 7 to 10 min on 2027-01-01. If a part nears this limit, add
-    # a number to the matrix.
+    # The files took about 22 min together on 2027-01-01, so a part is about 5.5 min of tests plus
+    # 1 min of setup, longer on a slow runner. If the parts drift apart, renew the times
+    # (apps/api/AGENTS.md "Tests"); if all of them near this limit, add a number to the matrix.
     timeout-minutes: 12
     services:
       postgres:

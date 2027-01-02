@@ -8,7 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     setupFiles: ['test/no-telegram.setup.ts'],
-    include: ['src/**/*.spec.ts', 'load/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
+    include: ['src/**/*.spec.ts', 'load/**/*.spec.ts', 'test/*.spec.ts', 'test/**/*.e2e-spec.ts'],
     // UL-764: the e2e specs boot the whole AppModule in beforeAll. With every spec file running
     // in its own worker the cold boot does not fit the 10 s default hookTimeout on a slow machine
     // (Windows especially), while it passes in isolation and in CI. The timeout bounds nothing the
