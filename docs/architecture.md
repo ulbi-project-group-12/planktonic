@@ -100,7 +100,8 @@ events go on changing what is hidden and bring nothing back. A page of history k
 the feed is read, so it comes back only once each of them has been read by number. The task card
 does the same with the card, its discussion, linked messages and pull requests (`useUnconfirmed`,
 `shared/ui/unconfirmed-notice`, UL-1123): what was typed stays and saving waits. While an own change
-of the task is on its way, the card is not reread; the change ends with a read of its own. The
+of the task is on its way, the card is not reread; the change ends with a read of its own. The AI
+settings of a workspace are hidden the same way (UL-538). The
 standup day and the project's settings still keep old data after such a failure and lose it on `403`
 and `404` only.
 

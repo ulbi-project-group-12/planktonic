@@ -45,7 +45,7 @@
   },
   "settings": {
     "title": "Workspace settings",
-    "subtitle": "Name and address of the workspace",
+    "subtitle": "Name, address and other settings of the workspace",
     "name": "Name",
     "address": "Address",
     "saved": "Saved",
@@ -57,6 +57,86 @@
     "validation": {
       "nameRequired": "Enter a workspace name",
       "nameTooLong": "Name must be {max} characters or fewer"
+    }
+  },
+  "aiModel": {
+    "title": "AI model",
+    "loading": "Loading the AI model settings…",
+    "loadFailed": "Couldn’t load the AI model settings",
+    "current": {
+      "shared": "In use now: the shared model of this server",
+      "own": "In use now: your own model",
+      "broken": "Your own model is on but cannot be used: AI requests fail"
+    },
+    "detail": {
+      "none": "No own model is saved.",
+      "on": "{model} · {url}",
+      "off": "Saved and switched off: {model} · {url}"
+    },
+    "sharedHint": "The shared model is free. The limits of the shared model are for the whole server, so answers may be slower.",
+    "unavailable": "Own models are switched off by the platform administrator.",
+    "savedKey": "Saved key: ••••{last4}",
+    "savedKeyShort": "A key is saved.",
+    "notice": {
+      "title": "Before you switch it on",
+      "data": "Messages of this workspace go to the provider you choose. Check how it stores them.",
+      "search": "Search still uses the shared embedding model: message text is sent to it for indexing.",
+      "openRouter": "With OpenRouter and your own key, switch off training and choose “ZDR only” in your OpenRouter account."
+    },
+    "baseUrl": "API address",
+    "baseUrlHint": "An OpenAI-compatible address. A new address needs the key again.",
+    "chatModel": "Chat model",
+    "chatModelHint": "The name the provider gives the model.",
+    "apiKey": "Access key",
+    "apiKeyNewHint": "Sent to the server once and never shown again.",
+    "apiKeyKeepHint": "Saved key: ••••{last4}. Leave empty to keep it. A new address needs the key again.",
+    "apiKeyKeepShortHint": "A key is saved. Leave empty to keep it. A new address needs the key again.",
+    "apiKeyUnusableHint": "The server can no longer read the saved key. Enter it again.",
+    "dailyTokenBudget": "Daily token budget (optional)",
+    "dailyTokenBudgetHint": "Empty means no limit of its own.",
+    "rpmLimit": "Requests per minute (optional)",
+    "rpmLimitHint": "Empty means no limit of its own.",
+    "enabled": "Use own model",
+    "order": "The check tests the saved settings: save first, check the connection, then switch on and save.",
+    "check": "Check connection",
+    "disconnect": "Disconnect",
+    "saved": "Saved",
+    "disconnected": "Disconnected",
+    "conflict": "The settings changed meanwhile. They were read again and your changes are kept; enter the key again if you typed one, check and save.",
+    "saveUnknown": "No answer from the server. The settings may have been saved: check them before you save again.",
+    "removeUnknown": "No answer from the server. The model may have been disconnected: check what is in use now.",
+    "disconnectDialog": {
+      "title": "Disconnect your own model?",
+      "body": "The address, model and key are removed. AI requests of this workspace go back to the shared model of the server.",
+      "waits": "You can disconnect once the page has loaded again"
+    },
+    "result": {
+      "checking": "Checking the connection. It takes up to 15 seconds…",
+      "works": "Works: the provider answered in the expected format.",
+      "failed": "Couldn’t check the connection: {reason}",
+      "nothingStored": "The settings are no longer stored. They were read again.",
+      "retrySeconds": "Too many checks. Try again in {count} s.",
+      "retryMinutes": "Too many checks. Try again in {count} min."
+    },
+    "advice": {
+      "unauthorized": "Enter the key again and save.",
+      "unreachable": "Check the address.",
+      "model_not_found": "Check the model name; a wrong path in the address gives this too.",
+      "timeout": "Try again.",
+      "refused": "The account may have no credit, be over a rate limit or moderation, or the model may lack JSON schema support."
+    },
+    "lastContact": "Last contact: {time} — {outcome}",
+    "worked": "it worked",
+    "noContact": "No contact with the provider since the settings were saved.",
+    "validation": {
+      "baseUrlRequired": "Enter the address",
+      "baseUrl": "The address is too long",
+      "chatModelRequired": "Enter the model name",
+      "chatModel": "Up to 200 characters, without control characters",
+      "apiKeyRequired": "Enter the access key",
+      "apiKey": "A key has no spaces and only Latin characters",
+      "dailyTokenBudget": "A whole number from 1 to 1,000,000,000",
+      "rpmLimit": "A whole number from 1 to 100,000"
     }
   }
 }
