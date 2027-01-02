@@ -133,6 +133,10 @@ with `retryAfterMs`; nothing is stored or sent.
 A route with an idempotency key (group conversation, scheduled message) counts after the lookup of
 the stored one, so a retry is answered and costs nothing.
 
+Two caps, both counted under a lock of their own: a channel holds 100 pins
+(`409 pin.limit_reached`), a person has 100 pending scheduled messages
+(`409 scheduled_message.limit_reached`). Rows above a cap stay.
+
 ## Layout
 
 ```

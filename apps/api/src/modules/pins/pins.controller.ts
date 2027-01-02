@@ -41,6 +41,7 @@ export class PinsController {
   @ApiZodResponse(400, 'The channel id or message id failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Pinning in this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel, or no such active message in it', HttpErrorResponse)
+  @ApiZodResponse(409, 'The channel already holds the most pins it may', HttpErrorResponse)
   pin(
     @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
     @CurrentUser() user: AuthenticatedUser,

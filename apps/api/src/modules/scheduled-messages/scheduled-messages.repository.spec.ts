@@ -1,3 +1,4 @@
+import { SCHEDULED_MESSAGES_PENDING_MAX } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -106,6 +107,8 @@ describe('ScheduledMessagesRepository.create when its key is a message already (
     const steps: string[] = [];
     const create = vi.fn().mockResolvedValue({ id: ID });
     const tx = {
+      // The lock and the count of the cap (UL-920), far below it here.
+      $executeRaw: vi.fn(),
       $queryRaw: vi.fn((sql: TemplateStringsArray) => {
         steps.push(sql.join('?'));
         return Promise.resolve([]);
@@ -116,7 +119,7 @@ describe('ScheduledMessagesRepository.create when its key is a message already (
           return Promise.resolve(found);
         }),
       },
-      scheduledMessage: { create },
+      scheduledMessage: { count: vi.fn().mockResolvedValue(0), create },
     };
     const repository = new ScheduledMessagesRepository({
       $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
@@ -261,5 +264,45 @@ describe('ScheduledMessagesRepository: only the claimed version is marked (UL-59
     await expect(repository.markSentIn(transaction(0).tx, claimed)).rejects.toBeInstanceOf(
       SendSupersededError,
     );
+  });
+});
+
+describe('ScheduledMessagesRepository.create at the most pending ones (UL-920)', () => {
+  const data = {
+    channelId: '019a8f00-0000-7000-8000-0000000000bb',
+    authorId: AUTHOR,
+    clientMsgId: ID,
+    body: 'one more',
+    sendAt: NEXT_WEEK,
+  };
+
+  function at(pending: number) {
+    const create = vi.fn().mockResolvedValue({ id: ID });
+    const tx = {
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn(),
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      // The first count is of the pending ones, the second of the stored key: none.
+      scheduledMessage: {
+        create,
+        count: vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(0),
+      },
+    };
+    const repository = new ScheduledMessagesRepository({
+      $transaction: (run: (client: unknown) => unknown) => run(tx),
+    } as unknown as PrismaService);
+    return { repository, create, lock: tx.$executeRaw };
+  }
+
+  it('stores the last one that fits, counted under the lock', async () => {
+    const { repository, create, lock } = at(SCHEDULED_MESSAGES_PENDING_MAX - 1);
+    await expect(repository.create(data)).resolves.toMatchObject({ created: true });
+    expect(lock).toHaveBeenCalledBefore(create);
+  });
+
+  it('stores nothing over the cap', async () => {
+    const { repository, create } = at(SCHEDULED_MESSAGES_PENDING_MAX);
+    await expect(repository.create(data)).resolves.toBe('limit');
+    expect(create).not.toHaveBeenCalled();
   });
 });

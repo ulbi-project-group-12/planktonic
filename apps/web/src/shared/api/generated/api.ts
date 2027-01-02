@@ -673,6 +673,7 @@ import type {
   PinsPin400,
   PinsPin403,
   PinsPin404,
+  PinsPin409,
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
@@ -22676,7 +22677,7 @@ export const pinsPin = async (
 export const getPinsPinMutationKey = () => ['pinsPin'] as const;
 
 export const getPinsPinMutationOptions = <
-  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | RateLimitedResponse>,
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -22714,12 +22715,12 @@ export const getPinsPinMutationOptions = <
 export type PinsPinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsPin>>>;
 
 export type PinsPinMutationError = ErrorType<
-  PinsPin400 | PinsPin403 | PinsPin404 | RateLimitedResponse
+  PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse
 >;
 export type PinsPinMutationVariables = { channelId: string; messageId: string };
 
 export const usePinsPin = <
-  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | RateLimitedResponse>,
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse>,
   TContext = unknown,
 >(
   options?: {

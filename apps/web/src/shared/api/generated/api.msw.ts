@@ -655,6 +655,7 @@ import type {
   PinsPin400,
   PinsPin403,
   PinsPin404,
+  PinsPin409,
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
@@ -21986,6 +21987,27 @@ export const getPinsPinResponseMock403 = (
 export const getPinsPinResponseMock404 = (
   overrideResponse: Partial<Extract<PinsPin404, object>> = {},
 ): PinsPin404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPinsPinResponseMock409 = (
+  overrideResponse: Partial<Extract<PinsPin409, object>> = {},
+): PinsPin409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -53317,6 +53339,30 @@ export const getPinsPinMockHandler404 = (
             : overrideResponse
           : getPinsPinResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPinsPinMockHandler409 = (
+  overrideResponse?:
+    | PinsPin409
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<PinsPin409> | PinsPin409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/pins/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPinsPinResponseMock409(),
+        { status: 409 },
       );
     },
     options,

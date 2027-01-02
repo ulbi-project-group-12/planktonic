@@ -245,6 +245,7 @@
       "not_found": "Notification not found."
     },
     "scheduled_message": {
+      "limit_reached": "You already have {maximum} scheduled messages waiting. Delete one or wait until one is sent.",
       "not_found": "Scheduled message not found: it may have been sent or deleted already.",
       "send_at_invalid": "Pick a time in the future, at most a year ahead.",
       "sending": "The message is being sent right now. Refresh the list.",
@@ -267,6 +268,7 @@
       "nested_reply": "Replies go to the thread of the original message, not to a reply."
     },
     "pin": {
+      "limit_reached": "This channel already has {maximum} pinned messages. Unpin one first.",
       "forbidden": "You cannot pin or unpin messages in this channel."
     },
     "admin": {

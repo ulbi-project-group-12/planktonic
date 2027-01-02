@@ -1429,6 +1429,7 @@ export * from './pinsPin400IssuesItem';
 export * from './pinsPin400StatusCode';
 export * from './pinsPin403';
 export * from './pinsPin404';
+export * from './pinsPin409';
 export * from './pinsUnpin400';
 export * from './pinsUnpin400Code';
 export * from './pinsUnpin400IssuesItem';

@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { SCHEDULED_MESSAGES_PENDING_MAX } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, ScheduledMessageStatus } from '../../generated/prisma/client.js';
 import { SCHEDULE_ALREADY_SENT, wasSentWith } from '../messages/scheduled-key.js';
@@ -84,6 +85,11 @@ export class ScheduledMessagesRepository {
    * (UL-1039). Then the row is stored settled, sent or failed, and never waits for a time (UL-1051).
    * The channel row is locked against the insert of a message: either that insert settles this row,
    * or this one sees its message.
+   *
+   * `'limit'` when the author has `SCHEDULED_MESSAGES_PENDING_MAX` pending ones (UL-920). They are
+   * counted under a lock of the author's creates, so two at once cannot both take the last place. A
+   * stored key is not refused: it adds nothing. Only a create is capped: a failed one moved to a new
+   * time waits again whatever the count.
    */
   async create(data: {
     channelId: string;
@@ -91,9 +97,21 @@ export class ScheduledMessagesRepository {
     clientMsgId: string;
     body: string;
     sendAt: Date;
-  }): Promise<{ row: ScheduledMessageRow; created: boolean }> {
+  }): Promise<{ row: ScheduledMessageRow; created: boolean } | 'limit'> {
     try {
       const row = await this.prisma.$transaction(async (tx) => {
+        // Taken first, and by this method only, so it closes no cycle with the row locks below.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`scheduled_pending:${data.authorId}`}))`;
+        const pending = await tx.scheduledMessage.count({
+          where: { authorId: data.authorId, status: ScheduledMessageStatus.PENDING },
+        });
+        if (pending >= SCHEDULED_MESSAGES_PENDING_MAX) {
+          const stored = await tx.scheduledMessage.count({
+            where: { authorId: data.authorId, clientMsgId: data.clientMsgId },
+          });
+          // A stored key goes on to the insert, which meets the unique index as any repeat does.
+          if (stored === 0) return 'limit' as const;
+        }
         await tx.$queryRaw`SELECT id FROM channels WHERE id = ${data.channelId}::uuid FOR SHARE`;
         const message = await tx.message.findUnique({
           where: {
@@ -118,7 +136,7 @@ export class ScheduledMessagesRepository {
           },
         });
       });
-      return { row, created: true };
+      return row === 'limit' ? row : { row, created: true };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const row = await this.prisma.scheduledMessage.findUnique({
