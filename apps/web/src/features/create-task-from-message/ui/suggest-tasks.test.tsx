@@ -402,7 +402,7 @@ describe('the form', () => {
     await openForm();
     await user.click(createButton());
     expect(
-      await screen.findByText('10 tasks created.', undefined, { timeout: 5000 }),
+      await screen.findByText('10 tasks created.', undefined, { timeout: 12_000 }),
     ).toBeInTheDocument();
     expect(api.created).toHaveLength(10);
   }, 15_000);

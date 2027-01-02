@@ -1,4 +1,8 @@
-import type { UpdateWorkspaceAiSettingsRequest, WorkspaceAiProvider } from '@app/contracts';
+import type {
+  UpdateWorkspaceAiSettingsRequest,
+  WorkspaceAiSettingsResponse,
+  WorkspaceAiProvider,
+} from '@app/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -17,12 +21,14 @@ import {
   startTestSession,
 } from '@/shared/lib/testing';
 import { toast } from '@/shared/ui/toast';
+import workspaceMessages from '../../../../../messages/en/workspace.json';
 import { WorkspaceAiSection } from './workspace-ai-section';
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const SLUG = 'ai-team';
 const WORKSPACE_URL = `*/api/workspaces/${SLUG}`;
+const messages = workspaceMessages.aiModel;
 const SETTINGS_URL = `*/api/workspaces/${SLUG}/ai-settings`;
 /** Made up: no secret scanner takes it for a real one. */
 const TYPED_KEY = 'test-key-not-real-0000';
@@ -464,6 +470,175 @@ describe('WorkspaceAiSection (UL-538)', () => {
       expect(state.saves[1]).toMatchObject({ base: NEXT_VERSION });
     },
   );
+
+  /** A change whose answer is held while the server and the cache move on. */
+  async function heldChange(change: 'save' | 'disconnect') {
+    const state = serve({ own: aiProviderMock() });
+    const held = holdAnswer(() =>
+      change === 'save'
+        ? HttpResponse.json(aiSettingsMock(aiProviderMock({ version: NEXT_VERSION })))
+        : new HttpResponse(null, { status: 204 }),
+    );
+    server.use(http[change === 'save' ? 'put' : 'delete'](SETTINGS_URL, held.handler));
+    const page = show();
+    await shown();
+    if (change === 'save') {
+      await page.user.click(enable());
+      await page.user.click(save());
+    } else {
+      await page.user.click(disconnect());
+      await page.user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+      );
+    }
+    await held.asked;
+    const cached = () =>
+      page.queryClient.getQueryData<WorkspaceAiSettingsResponse>(
+        getWorkspaceAiSettingsGetQueryKey(SLUG),
+      )?.own;
+    const answer = async () => {
+      held.answer();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalled();
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    };
+    return { ...page, state, cached, answer };
+  }
+
+  it.each(['save', 'disconnect'] as const)(
+    'does not put a late %s answer over settings read since it was sent',
+    async (change) => {
+      vi.mocked(toast).mockClear();
+      const { state, queryClient, cached, answer } = await heldChange(change);
+      state.own = aiProviderMock({ version: VERSION(3), chatModel: 'newer' });
+      await reread(queryClient);
+      await answer();
+      expect(cached()).toMatchObject({ chatModel: 'newer' });
+      expect(model()).toHaveValue('newer');
+    },
+  );
+
+  it('keeps its own save when what was read since it was sent is older, and cannot reread', async () => {
+    vi.mocked(toast).mockClear();
+    const { user, state, queryClient, cached, answer } = await heldChange('save');
+    await reread(queryClient);
+    server.use(http.get(SETTINGS_URL, () => coded(500, 'server.internal')));
+    await answer();
+    expect(cached()).toMatchObject({ version: NEXT_VERSION });
+    // The next edit is based on the own save, which must not look like a colleague's.
+    server.use(
+      http.put(SETTINGS_URL, async ({ request }) => {
+        state.saves.push((await request.json()) as UpdateWorkspaceAiSettingsRequest);
+        return coded(500, 'server.internal');
+      }),
+    );
+    await user.type(model(), '-more');
+    await user.click(save());
+    await waitFor(() => {
+      expect(state.saves).toHaveLength(1);
+    });
+    expect(state.saves[0]).toMatchObject({ base: NEXT_VERSION });
+  });
+
+  it('reads again when a late answer gives up a read that was on its way', async () => {
+    vi.mocked(toast).mockClear();
+    const { state, queryClient, answer } = await heldChange('save');
+    state.own = aiProviderMock({ version: VERSION(3), chatModel: 'newer' });
+    const read = holdAnswer(() => HttpResponse.json(aiSettingsMock(state.own)));
+    server.use(http.get(SETTINGS_URL, read.handler, { once: true }));
+    void queryClient.invalidateQueries({ queryKey: getWorkspaceAiSettingsGetQueryKey(SLUG) });
+    await read.asked;
+    await answer();
+    await waitFor(() => {
+      expect(model()).toHaveValue('newer');
+    });
+    read.answer();
+  });
+
+  const gateway = (status: number) => () =>
+    new HttpResponse('<html>Bad gateway</html>', {
+      status,
+      headers: { 'content-type': 'text/html' },
+    });
+
+  it.each([
+    ['502', gateway(502), true],
+    ['504', gateway(504), false],
+    ['500 of the api', () => coded(500, 'server.internal'), true],
+  ] as const)(
+    'takes a save answered by a %s as unclear and reads again',
+    async (_, response, isApplied) => {
+      const state = serve({ own: aiProviderMock() });
+      server.use(
+        http.put(SETTINGS_URL, () => {
+          if (isApplied) state.own = aiProviderMock({ version: NEXT_VERSION, chatModel: 'mine' });
+          return response();
+        }),
+      );
+      const { user } = show();
+      await shown();
+      await user.clear(model());
+      await user.type(model(), 'mine');
+      await user.type(keyField(), TYPED_KEY);
+      const before = state.reads;
+      await user.click(save());
+      expect(await screen.findByText(/may have been saved/)).toBeVisible();
+      await waitFor(() => {
+        expect(state.reads).toBeGreaterThan(before);
+      });
+      expect(keyField()).toHaveValue(TYPED_KEY);
+    },
+  );
+
+  it.each([
+    ['502', true],
+    ['504', false],
+  ] as const)(
+    'takes a disconnect answered by a %s as unclear and reads again',
+    async (status, isApplied) => {
+      const state = serve({ own: aiProviderMock() });
+      server.use(
+        http.delete(SETTINGS_URL, () => {
+          if (isApplied) state.own = null;
+          return gateway(Number(status))();
+        }),
+      );
+      const { user } = show();
+      await shown();
+      const before = state.reads;
+      await user.click(disconnect());
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disconnect' }),
+      );
+      expect(
+        await screen.findByText(new RegExp(messages.removeUnknown.slice(0, 20))),
+      ).toBeVisible();
+      await waitFor(() => {
+        expect(state.reads).toBeGreaterThan(before);
+      });
+    },
+  );
+
+  it('hides the settings on the refusal of a check that a save has outdated', async () => {
+    serve({ own: aiProviderMock() });
+    const held = holdAnswer(() => coded(403, 'workspace.forbidden'));
+    server.use(http.post(`${SETTINGS_URL}/test`, held.handler));
+    const { user } = show();
+    await shown();
+    await user.click(check());
+    await held.asked;
+    await user.click(enable());
+    await user.click(save());
+    await waitFor(() => {
+      expect(save()).toBeDisabled();
+    });
+    server.use(http.get(SETTINGS_URL, () => coded(403, 'workspace.forbidden')));
+    held.answer();
+    await waitFor(() => {
+      expect(screen.queryByLabelText('API address')).not.toBeInTheDocument();
+    });
+  });
 
   it('says a lost save may have gone through, keeps the key typed and reads again', async () => {
     const state = serve({ own: aiProviderMock() });

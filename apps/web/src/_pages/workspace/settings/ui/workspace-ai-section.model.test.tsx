@@ -10,7 +10,7 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceAiSection } from './workspace-ai-section';
 
 // Random orders of typing, saves, checks, disconnects, reads and another admin's changes, with
-// answers that are late, lost or failed, with the page left and opened again (UL-538).
+// answers that are late, lost, failed or a gateway's, with the page left and opened again (UL-538).
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
@@ -22,6 +22,7 @@ const STEPS = 14;
 const version = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const coded = (status: number, code: string, extra: object = {}) =>
   HttpResponse.json({ statusCode: status, code, message: code, ...extra }, { status });
+const badGateway = () => new HttpResponse('Bad gateway', { status: 502 });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function random(seed: number) {
@@ -112,8 +113,11 @@ async function run(seed: number): Promise<string[]> {
         version: version(++versions),
       });
       const answer = aiSettingsMock(own);
-      await noise();
-      return next() < 0.1 ? HttpResponse.error() : HttpResponse.json(answer);
+      // Sometimes late: after reads and others' changes.
+      await (next() < 0.25 ? sleep(80) : noise());
+      const end = next();
+      if (end < 0.1) return HttpResponse.error();
+      return end < 0.18 ? badGateway() : HttpResponse.json(answer);
     }),
     http.post(`${URL}/test`, async () => {
       await noise();
@@ -126,8 +130,11 @@ async function run(seed: number): Promise<string[]> {
       await noise();
       const roll = next();
       if (roll < 0.1) return HttpResponse.error();
+      if (roll < 0.16) return badGateway();
       own = null;
-      return roll < 0.2 ? HttpResponse.error() : new HttpResponse(null, { status: 204 });
+      await (next() < 0.25 ? sleep(80) : noise());
+      if (roll < 0.26) return HttpResponse.error();
+      return roll < 0.34 ? badGateway() : new HttpResponse(null, { status: 204 });
     }),
   );
 

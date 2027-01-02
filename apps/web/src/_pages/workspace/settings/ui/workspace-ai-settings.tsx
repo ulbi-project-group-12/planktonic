@@ -72,6 +72,15 @@ interface WorkspaceAiSettingsProps {
   onClosedHidden: () => void;
 }
 
+/**
+ * No answer, or a server's or a gateway's failure: the change may have been made. The refusals the
+ * api gives on purpose with a 5xx have a code of the AI settings.
+ */
+function isUnclear(error: unknown): boolean {
+  if (!isApiError(error)) return true;
+  return error.status >= 500 && getApiErrorCode(error)?.code.startsWith('ai.') !== true;
+}
+
 export function WorkspaceAiSettings({
   workspaceSlug,
   settings: { available, own },
@@ -204,22 +213,38 @@ export function WorkspaceAiSettings({
       queryKey: getWorkspaceGetBySlugQueryKey(workspaceSlug),
     });
   };
+  const readCount = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+  const cachedVersion = () =>
+    queryClient.getQueryData<WorkspaceAiSettingsResponse>(queryKey)?.own?.version ?? null;
   /**
    * Puts the answer of a change into the cache, unless the next account is there by now, or the
-   * form has gone: the one there now reads what the server holds.
+   * form has gone: the one there now reads what the server holds. Nor over what was read since the
+   * change was sent, unless that is what the change stored or what it replaced: otherwise it may be
+   * newer than the answer.
    */
   const write = async (
     next: WorkspaceAiSettingsResponse,
     session: ReturnType<typeof getSessionStamp>,
+    sent: { reads: number; replaced: string | null },
   ) => {
+    // A read that is given up here is asked again below: it may hold more than the answer.
+    const wasReading = queryClient.isFetching({ queryKey, exact: true }) > 0;
     await queryClient.cancelQueries({ queryKey, exact: true });
     if (session !== getSessionStamp()) return false;
     if (!isMountedRef.current) {
       void reread();
       return false;
     }
+    const version = cachedVersion();
+    const isNewest =
+      readCount() === sent.reads ||
+      version === (next.own?.version ?? null) ||
+      (sent.replaced !== null && version === sent.replaced);
     // Only while the section is there: nothing is put back once it has gone.
-    queryClient.setQueryData<WorkspaceAiSettingsResponse>(queryKey, (before) => before && next);
+    if (isNewest) {
+      queryClient.setQueryData<WorkspaceAiSettingsResponse>(queryKey, (before) => before && next);
+    }
+    if (wasReading || !isNewest) void reread();
     return true;
   };
 
@@ -228,12 +253,11 @@ export function WorkspaceAiSettings({
    * person is told about. Without that read it stays on its old one, and the api refuses it again.
    */
   const rebase = async (change: number, session: ReturnType<typeof getSessionStamp>) => {
-    const count = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
-    const before = count();
+    const before = readCount();
     await reread();
     if (change !== changeRef.current || session !== getSessionStamp()) return;
     const now = queryClient.getQueryData<WorkspaceAiSettingsResponse>(queryKey);
-    if (!now || count() === before) {
+    if (!now || readCount() === before) {
       setNotice({ palette: 'danger', title: t('conflictUnread') });
       return;
     }
@@ -293,10 +317,11 @@ export function WorkspaceAiSettings({
     setProblems({});
     setNotice(null);
     forgetCheck();
+    const sent = { reads: readCount(), replaced: request.body.base };
     try {
       // Not a mutation: its variables, the key among them, would stay in the cache.
       const saved = await workspaceAiSettingsSave(workspaceSlug, request.body);
-      if (session !== getSessionStamp() || !(await write(saved, session))) return;
+      if (session !== getSessionStamp() || !(await write(saved, session, sent))) return;
       clearForm();
       toast({ palette: 'success', title: t('saved') });
       focusBackRef.current = 'check';
@@ -309,8 +334,8 @@ export function WorkspaceAiSettings({
         clearKey();
         setNotice({ palette: 'warning', title: t('conflictReading') });
         afterwards = () => rebase(change, session);
-      } else if (!isApiError(error)) {
-        // No answer: the api may have stored it.
+      } else if (isUnclear(error)) {
+        // The api may have stored it.
         setNotice({ palette: 'danger', title: t('saveUnknown') });
         afterwards = reread;
       } else {
@@ -359,11 +384,13 @@ export function WorkspaceAiSettings({
       if (isLate()) return;
       setOutcome({ version: own.version, error });
     } catch (error) {
-      if (isLate()) return;
+      if (session !== getSessionStamp()) return;
+      // Also of a check that a save has outdated since.
       if (isRefusal(error)) {
         refused();
         return;
       }
+      if (isLate()) return;
       setOutcome({ failure: failureText(error) });
     } finally {
       if (asked === checkRef.current) setIsChecking(false);
@@ -381,17 +408,18 @@ export function WorkspaceAiSettings({
     setPending('remove');
     setNotice(null);
     forgetCheck();
+    const sent = { reads: readCount(), replaced: cachedVersion() };
     try {
       await workspaceAiSettingsRemove(workspaceSlug);
-      if (session !== getSessionStamp() || !(await write({ available, own: null }, session)))
-        return;
+      if (session !== getSessionStamp()) return;
+      if (!(await write({ available, own: null }, session, sent))) return;
       clearForm();
       toast({ palette: 'success', title: t('disconnected') });
     } catch (error) {
       if (session !== getSessionStamp()) return;
       toHeadingRef.current = false;
       if (isRefusal(error)) refused();
-      else if (!isApiError(error)) {
+      else if (isUnclear(error)) {
         setNotice({ palette: 'danger', title: t('removeUnknown') });
         isUnanswered = true;
       } else setNotice({ palette: 'danger', title: errorText(error) });
