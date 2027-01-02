@@ -25,6 +25,7 @@ import {
   SubmitStandupAnswerRequestSchema,
   type StandupSettingsResponse,
   StandupSettingsResponseSchema,
+  StandupVersionConflictResponseSchema,
   type UpdateStandupConfigRequest,
   UpdateStandupConfigRequestSchema,
   ValidationErrorResponse,
@@ -73,18 +74,23 @@ export class StandupsController {
   @Put('projects/:key/standup')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
-    summary: 'Create or replace the standup settings of a project',
+    summary: 'Create the standup settings of a project, or change what is sent of them',
     operationId: 'Standup_updateSettings',
   })
   @ApiZodResponse(200, 'The saved settings', StandupSettingsResponseSchema)
   @ApiZodResponse(
     400,
-    'Invalid settings, workspace slug or project key; or the channel is not an active public channel of the project',
+    'Invalid settings, workspace slug or project key; a first save without all the fields; or the channel is not an active public channel of the project',
     ValidationErrorResponse,
   )
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Standup settings change forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'A part holds neither an expected value nor the new one',
+    StandupVersionConflictResponseSchema,
+  )
   updateSettings(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: UpdateStandupConfigRequestSchema }) body: UpdateStandupConfigRequest,

@@ -242,6 +242,7 @@ export const ERROR_MESSAGES = {
   'github.notify_channel_invalid': 'Pick an active channel of this project that you can read',
 
   'standup.manage_forbidden': 'Standup settings change forbidden',
+  'standup.version_conflict': 'The standup settings have been changed by someone else',
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',
   'standup.days_duplicate': 'Days must not repeat',

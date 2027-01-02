@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   HttpErrorResponse,
   StandupSettingsResponseSchema,
+  StandupVersionConflictResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
@@ -327,5 +328,203 @@ describe('standup settings (UL-370)', () => {
         'validation.too_few_items',
       ]),
     );
+  });
+});
+
+describe('two admins change the standup settings (UL-1042)', () => {
+  const texts = ['Что сделал?', 'Что планируешь?', 'Что мешает?'];
+  const schedule = { localTime: '10:00', days: [1, 2, 3, 4, 5], tz: 'Europe/Moscow' };
+
+  async function configured() {
+    const made = await fixture();
+    const { slug, people, channels } = made;
+    const first = await putSettings(slug, people.projectAdmin.id, settings(channels.daily.id));
+    expect(first.status).toBe(200);
+    const config = async () =>
+      (
+        await stand.prisma.standupConfig.findMany({
+          where: { projectId: made.project.id },
+          omit: { updatedAt: true, updatedById: true },
+        })
+      )[0];
+    return { ...made, config };
+  }
+
+  it('changes only what is sent, and keeps what a colleague has saved meanwhile', async () => {
+    const { slug, people, config } = await configured();
+    const before = await config();
+
+    const theirs = await putSettings(slug, people.workspaceAdmin.id, {
+      enabled: false,
+      expected: { enabled: [true] },
+    });
+    const mine = await putSettings(slug, people.projectAdmin.id, {
+      ...schedule,
+      localTime: '11:00',
+      expected: { schedule: [{ ...schedule, days: [5, 4, 3, 2, 1] }] },
+    });
+
+    expect([theirs.status, mine.status]).toEqual([200, 200]);
+    expect(StandupSettingsResponseSchema.parse(await mine.json()).config).toMatchObject({
+      enabled: false,
+      localTime: '11:00',
+    });
+    expect(await config()).toEqual({ ...before, enabled: false, localTime: '11:00' });
+  });
+
+  it.each([
+    ['questions', { questions: [{ text: 'Моё?' }], expected: { questions: [texts] } }],
+    ['schedule', { ...schedule, tz: 'UTC', expected: { schedule: [schedule] } }],
+    ['the switch', { enabled: false, expected: { enabled: [false] } }],
+    [
+      'one part of two',
+      { enabled: false, questions: [{ text: 'Моё?' }], expected: { questions: [texts] } },
+    ],
+  ])('saves nothing over what the person has not seen: %s', async (_part, body) => {
+    const { slug, people, channels, config } = await configured();
+    const theirs = {
+      questions: [{ text: 'Их вопрос?' }],
+      localTime: '12:00',
+      days: [1],
+      tz: 'Asia/Tokyo',
+    };
+    expect((await putSettings(slug, people.workspaceAdmin.id, theirs)).status).toBe(200);
+    const before = await config();
+
+    const response = await putSettings(slug, people.projectAdmin.id, body);
+
+    expect(response.status).toBe(409);
+    const conflict = StandupVersionConflictResponseSchema.parse(await response.json());
+    expect(conflict.settings).toMatchObject({
+      config: {
+        ...theirs,
+        channelId: channels.daily.id,
+        questions: [{ text: 'Их вопрос?' }],
+        enabled: true,
+      },
+      canManage: true,
+    });
+    expect(await config()).toEqual(before);
+  });
+
+  it('takes a save sent again after its answer was lost, and keeps the ids', async () => {
+    const { slug, people, config } = await configured();
+    const body = {
+      questions: [{ text: 'Новый?' }, { text: texts[0] }],
+      expected: { questions: [texts] },
+    };
+    expect((await putSettings(slug, people.projectAdmin.id, body)).status).toBe(200);
+    const saved = await config();
+
+    expect((await putSettings(slug, people.projectAdmin.id, body)).status).toBe(200);
+    expect(await config()).toEqual(saved);
+  });
+
+  it('lets exactly one of two saves at the same moment win', async () => {
+    const { slug, people, config } = await configured();
+    let seen = '10:00';
+    for (let round = 0; round < 5; round += 1) {
+      const times = [`0${String(round)}:01`, `0${String(round)}:02`];
+      const answers = await Promise.all(
+        [people.projectAdmin, people.workspaceAdmin].map(({ id }, index) =>
+          putSettings(slug, id, {
+            ...schedule,
+            localTime: times[index],
+            expected: { schedule: [{ ...schedule, localTime: seen }] },
+          }),
+        ),
+      );
+      expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+      seen = times[answers.findIndex(({ status }) => status === 200)]!;
+      expect(await config()).toMatchObject({ localTime: seen });
+    }
+  });
+
+  it('lets one of two first saves win when both have seen no settings', async () => {
+    const { slug, project, people, channels } = await fixture();
+    const nothing = { enabled: [], channelId: [], schedule: [], questions: [] };
+    const answers = await Promise.all(
+      [people.projectAdmin, people.workspaceAdmin].map(({ id }, index) =>
+        putSettings(
+          slug,
+          id,
+          settings(channels.daily.id, { localTime: `1${String(index)}:30`, expected: nothing }),
+        ),
+      ),
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(await stand.prisma.standupConfig.count({ where: { projectId: project.id } })).toBe(1);
+  });
+
+  it('names what a first save lacks', async () => {
+    const { slug, project, people } = await fixture();
+    const response = await putSettings(slug, people.projectAdmin.id, { enabled: true });
+    expect(response.status).toBe(400);
+    const { issues } = ValidationErrorResponse.parse(await response.json());
+    expect(issues.map(({ path, code }) => [path, code])).toEqual(
+      ['channelId', 'questions', 'localTime', 'days', 'tz'].map((path) => [
+        path,
+        'validation.required',
+      ]),
+    );
+    expect(await stand.prisma.standupConfig.count({ where: { projectId: project.id } })).toBe(0);
+  });
+
+  it('tells nobody without the right what is stored, whatever they expect', async () => {
+    const { slug, people, config } = await configured();
+    const before = await config();
+    const body = { enabled: false, expected: { enabled: [false] } };
+    for (const [person, status] of [
+      [people.projectMember, 403],
+      [people.outsider, 404],
+    ] as const) {
+      const response = await putSettings(slug, person.id, body);
+      expect(response.status).toBe(status);
+      expect(await response.json()).not.toHaveProperty('settings');
+    }
+    expect(await config()).toEqual(before);
+  });
+
+  it('says nothing of a stored channel hidden from the admin: any save asks for another', async () => {
+    const { slug, people, channels, config } = await configured();
+    await stand.prisma.channel.update({
+      where: { id: channels.daily.id },
+      data: { type: 'PRIVATE' },
+    });
+    const other = await stand.prisma.channel.create({
+      data: {
+        workspaceId: channels.daily.workspaceId,
+        projectId: channels.daily.projectId,
+        type: 'PUBLIC',
+        name: 'another',
+        createdById: people.projectAdmin.id,
+      },
+    });
+    const { id } = people.projectAdmin;
+
+    const withoutChannel = await putSettings(slug, id, { enabled: false });
+    expect(withoutChannel.status).toBe(400);
+    expect(ValidationErrorResponse.parse(await withoutChannel.json()).issues).toEqual([
+      expect.objectContaining({ path: 'channelId', code: 'standup.channel_invalid' }),
+    ]);
+
+    // A conflict about something else hides the channel too.
+    const conflict = await putSettings(slug, id, {
+      channelId: other.id,
+      enabled: false,
+      expected: { channelId: [randomUUID()], enabled: [false] },
+    });
+    expect(conflict.status).toBe(409);
+    const text = await conflict.text();
+    expect(JSON.parse(text)).toMatchObject({ settings: { config: { channelId: null } } });
+    for (const trace of [channels.daily.id, channels.daily.name]) expect(text).not.toContain(trace);
+
+    // Whatever was expected of it, the answer is the same: nothing is learnt by trying ids.
+    const saved = await putSettings(slug, id, {
+      channelId: other.id,
+      expected: { channelId: [randomUUID()] },
+    });
+    expect(saved.status).toBe(200);
+    expect(await config()).toMatchObject({ channelId: other.id, enabled: true });
   });
 });

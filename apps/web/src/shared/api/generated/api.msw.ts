@@ -820,6 +820,7 @@ import type {
   StandupUpdateSettings401,
   StandupUpdateSettings403,
   StandupUpdateSettings404,
+  StandupUpdateSettings409,
   StandupUpdateSettingsBody,
   TaskChecklistAdd201,
   TaskChecklistAdd400,
@@ -23710,6 +23711,60 @@ export const getStandupUpdateSettingsResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock409 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings409, object>> = {},
+): StandupUpdateSettings409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['standup.version_conflict'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  settings: {
+    config: faker.helpers.arrayElement([
+      {
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        questions: Array.from(
+          { length: faker.number.int({ min: 1, max: 10 }) },
+          (_, i) => i + 1,
+        ).map(() => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        })),
+        localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+          () => faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        ),
+        tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        enabled: faker.datatype.boolean(),
+        updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      },
+      null,
+    ]),
+    channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        id: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        archivedAt: faker.helpers.arrayElement([
+          faker.date.past().toISOString().slice(0, 19) + 'Z',
+          null,
+        ]),
+      }),
+    ),
+    canManage: faker.datatype.boolean(),
+  },
   ...overrideResponse,
 });
 
@@ -54926,6 +54981,36 @@ export const getStandupUpdateSettingsMockHandler404 = (
             : overrideResponse
           : getStandupUpdateSettingsResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler409 = (
+  overrideResponse?:
+    | StandupUpdateSettings409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings409> | StandupUpdateSettings409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock409(),
+        { status: 409 },
       );
     },
     options,

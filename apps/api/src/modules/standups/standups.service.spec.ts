@@ -192,7 +192,7 @@ describe('who learns the configured standup channel (UL-856)', () => {
     const answer = await settingsService(PRIVATE, { projectRole: 'ADMIN' }).updateSettings(
       'team',
       'WEB',
-      {} as never,
+      {},
       ada.id,
     );
 
@@ -204,5 +204,101 @@ describe('who learns the configured standup channel (UL-856)', () => {
     const answer = await settingsService(null).getSettings('team', 'WEB', ada.id);
 
     expect(answer.config?.channelId).toBeNull();
+  });
+});
+
+describe('a save of the standup settings next to a colleague’s (UL-1042)', () => {
+  const config = {
+    id: ids.run,
+    channelId: ids.channel,
+    questions: [{ id: ids.root, text: 'Theirs?' }],
+    localTime: '10:00',
+    days: [1],
+    tz: 'UTC',
+    enabled: true,
+    updatedAt: new Date('2026-12-10T12:00:00.000Z'),
+  };
+  const body = { enabled: false, expected: { enabled: [true] } };
+
+  function setupSave(result: object, allowed: { read?: boolean; manage?: boolean } = {}) {
+    const { read = true, manage = true } = allowed;
+    const saveConfig = vi.fn().mockResolvedValue(result);
+    const sync = vi.fn();
+    const channel = {
+      id: ids.channel,
+      name: 'hidden-name',
+      type: 'PRIVATE',
+      workspaceId: ids.workspace,
+      projectId: ids.project,
+      archivedAt: null,
+    };
+    const may: Record<string, boolean> = { 'project.read': read, 'project.standup.manage': manage };
+    const service = new StandupsService(
+      {
+        findWorkspaceBySlug: () => ({ id: ids.workspace }),
+        findProjectByKey: () => ({ id: ids.project }),
+        listChannels: () => [channel],
+        saveConfig,
+      } as never,
+      { can: (_user: unknown, permission: string) => may[permission] ?? false } as never,
+      { sync } as never,
+      {} as never,
+    );
+    const save = async () => {
+      const error: unknown = await service
+        .updateSettings('team', 'WEB', body, ada.id)
+        .catch((thrown: unknown) => thrown);
+      return error as { getStatus: () => number; getResponse: () => unknown };
+    };
+    return { save, saveConfig, sync };
+  }
+
+  it('answers a conflict with what is stored, as this caller may see it', async () => {
+    const { save, sync } = setupSave({ status: 'conflict', config });
+    const error = await save();
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      statusCode: 409,
+      code: 'standup.version_conflict',
+      message: 'The standup settings have been changed by someone else',
+      error: 'Conflict',
+      settings: {
+        config: {
+          channelId: null,
+          questions: config.questions,
+          localTime: '10:00',
+          days: [1],
+          tz: 'UTC',
+          enabled: true,
+          updatedAt: '2026-12-10T12:00:00.000Z',
+        },
+        channels: [],
+        canManage: true,
+      },
+    });
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ read: false }, 404],
+    [{ manage: false }, 403],
+  ])('compares nothing for somebody without the right: %j', async (allowed, status) => {
+    const { save, saveConfig } = setupSave({ status: 'conflict', config }, allowed);
+    const error = await save();
+    expect(error.getStatus()).toBe(status);
+    expect(JSON.stringify(error.getResponse())).not.toContain('Theirs?');
+    expect(saveConfig).not.toHaveBeenCalled();
+  });
+
+  it('names the fields that a first save lacks', async () => {
+    const { save } = setupSave({ status: 'incomplete', missing: ['channelId', 'tz'] });
+    expect((await save()).getResponse()).toMatchObject({
+      statusCode: 400,
+      code: 'validation.failed',
+      issues: [
+        { path: 'channelId', code: 'validation.required' },
+        { path: 'tz', code: 'validation.required' },
+      ],
+    });
   });
 });

@@ -204,6 +204,7 @@
     },
     "standup": {
       "manage_forbidden": "Only project and workspace admins can change the standup settings.",
+      "version_conflict": "The standup settings were changed elsewhere. Review them and try again.",
       "channel_invalid": "Pick an active public channel of this project.",
       "local_time_invalid": "Enter a time like 09:30.",
       "days_duplicate": "Days must not repeat.",
