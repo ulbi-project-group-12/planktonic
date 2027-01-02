@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HttpErrorResponse } from '../errors.js';
+import { RegistrationConsentSchema } from '../legal.js';
 
 /**
  * Sign-in with an external identity provider that hands the client a signed ID token: Google
@@ -40,6 +41,7 @@ export const ExternalIdTokenSignInRequestSchema = z.strictObject({
     description: 'The provider ID token (a JWT) obtained with the nonce of the nonce route.',
     writeOnly: true,
   }),
+  consent: RegistrationConsentSchema.optional(),
 });
 
 export type ExternalIdTokenSignInRequest = z.infer<typeof ExternalIdTokenSignInRequestSchema>;

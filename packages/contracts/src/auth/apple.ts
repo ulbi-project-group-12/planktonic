@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RegistrationConsentSchema } from '../legal.js';
 import { EXTERNAL_ID_TOKEN_MAX_LENGTH, EXTERNAL_NONCE_PATTERN } from './external.js';
 
 /**
@@ -57,6 +58,7 @@ export const AppleSignInRequestSchema = z.strictObject({
       description:
         'The name Apple shared on the first authorization (it never sends it again); names a new account only.',
     }),
+  consent: RegistrationConsentSchema.optional(),
 });
 
 export type AppleSignInRequest = z.infer<typeof AppleSignInRequestSchema>;
@@ -75,7 +77,10 @@ const PkceChallenge = z
   .regex(/^[A-Za-z0-9_-]{43}$/)
   .meta({ description: 'base64url(SHA-256(code_verifier)) without padding (PKCE S256).' });
 
-export const AppleAndroidStartRequestSchema = z.strictObject({ codeChallenge: PkceChallenge });
+export const AppleAndroidStartRequestSchema = z.strictObject({
+  codeChallenge: PkceChallenge,
+  consent: RegistrationConsentSchema.optional(),
+});
 
 export type AppleAndroidStartRequest = z.infer<typeof AppleAndroidStartRequestSchema>;
 

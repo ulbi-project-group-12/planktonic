@@ -929,6 +929,8 @@ export {
   GithubNativeLinkRefusedResponseSchema,
   type GithubNativeRefusedResponse,
   GithubNativeRefusedResponseSchema,
+  type GithubNativeSignInStartRequest,
+  GithubNativeSignInStartRequestSchema,
   type GithubNativeStartRequest,
   GithubNativeStartRequestSchema,
   type GithubNativeStartResponse,
@@ -985,6 +987,14 @@ export {
   type RegisterResponse,
   RegisterResponseSchema,
 } from './auth/register.js';
+export {
+  PRIVACY_POLICY_VERSION,
+  PRIVACY_POLICY_VERSIONS,
+  type RegistrationConsent,
+  RegistrationConsentSchema,
+  TERMS_VERSION,
+  TERMS_VERSIONS,
+} from './legal.js';
 export {
   DEFAULT_LOCALE,
   Locale,
