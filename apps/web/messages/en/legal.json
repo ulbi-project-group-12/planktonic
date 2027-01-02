@@ -12,7 +12,7 @@
       "account": {
         "title": "1. Account",
         "paragraph1": "Your account holds your name, email address, time zone and interface language and, if you set them, your working hours and do-not-disturb time. A password is stored only as a hash, from which the password itself cannot be read.",
-        "paragraph2": "If you sign in through GitHub, Google or Apple, we store your identifier with that provider and the username or email address it gave us. For Apple we also store its token in encrypted form.",
+        "paragraph2": "If you sign in through GitHub, Google or Apple, we store your identifier with that provider and the username or email address it gave us. For Apple we also store its token in encrypted form. If you disconnect GitHub, we keep the identifier, so that the account is not linked again by itself.",
         "paragraph3": "If you turn on two-factor authentication, we store its secret in encrypted form and the recovery codes as hashes. For a passkey we store its public key and its name.",
         "paragraph4": "When you accept the terms of use and this policy during registration, we store the versions of both texts, the time, whether you registered by email or through a provider, and the language. We do not store your IP address or browser with this record."
       },
@@ -25,22 +25,29 @@
       "content": {
         "title": "3. What you create",
         "paragraph1": "We store what you write and upload: messages and files, tasks and their history, reactions, decisions, standup answers, saved, pinned and scheduled messages. It is shown to people who have access to the place where you posted it.",
-        "paragraph2": "Messages are not end-to-end encrypted: the server stores their text, so the people who maintain the server can technically reach it.",
-        "paragraph3": "Administrators of the Service see the list of accounts with names and email addresses. If support sign-in is turned on, an administrator can open the Service on your behalf for reading only. Private channels, direct messages and group conversations stay closed to them in this mode."
+        "paragraph2": "We also store which workspaces, projects and channels you are in, your role there, how far you have read each channel, and your notification settings. Members of your workspaces see whether you are online and when you are typing.",
+        "paragraph3": "Messages are not end-to-end encrypted: the server stores their text, so the people who maintain the server can technically reach it.",
+        "paragraph4": "Administrators of the Service see the name, email address, time zone and language of each account, the time of its last activity, its current sign-ins, the ways of signing in, and its workspaces. They can close an account; the reason is stored with it.",
+        "paragraph5": "If support sign-in is turned on, an administrator can open the Service on your behalf for reading only. Private channels, direct messages and group conversations stay closed to them in this mode. We store who did this, when and why."
       },
       "recipients": {
         "title": "4. Where data goes outside the Service",
-        "paragraph1": "The database and the uploaded files are kept on the same server as the Service. Traffic to it passes through an external protective proxy, which sees IP addresses and the traffic itself.",
-        "paragraph2": "Emails are sent through a mail delivery service: it receives your address and the text of the email.",
-        "paragraph3": "If you turn on notifications on a phone, we store the address of the device, and notifications go through the push service of Apple or Google. A notification of a direct message or a group conversation contains the name of the author and the beginning of the text.",
-        "paragraph4": "If you connect Telegram, we store the identifier of your chat and send notifications there: with names, titles of tasks and, for a mention in a public channel, up to 200 characters of the message. The text of private channels and direct messages is not sent there.",
-        "paragraph5": "If a project is connected to a GitHub repository, we store data about its pull requests: titles and the GitHub usernames of authors and reviewers.",
-        "paragraph6": "When sign-in through Google or Apple is offered, the sign-in and registration pages load a script from that company, so it receives your IP address even if you sign in another way."
+        "paragraph1": "The database and the uploaded files are kept on the same server as the Service. Traffic of the site and the apps passes through an external protective proxy, which sees IP addresses and the traffic itself. The sound and the screen of calls do not go through it.",
+        "paragraph2": "In a voice room, the sound of your microphone and, if you share it, your screen with its sound go directly between your device and the project’s own media server, which passes them to the other participants with your name. The Service has no function to record calls. To set up the connection, your device also asks an external service for its public address, so that service sees your IP address.",
+        "paragraph3": "When you set a new password, we check whether it is known from data leaks. An external service receives the first five characters of a hash of the password. It does not receive the password, your name or your email address.",
+        "paragraph4": "Emails are sent through a mail delivery service: it receives your address and the text of the email.",
+        "paragraph5": "If you turn on notifications on a phone, we store the address of the device and the version of the app, and notifications go through the push service of Apple or Google. A notification of a direct message or a group conversation contains the name of the author and the beginning of the text. If you turn them on in a browser, we store the address the browser gave for them and the browser’s details, and use the push service of the browser’s maker.",
+        "paragraph6": "If you connect Telegram, we store the identifier of your chat and send notifications there. They contain names of people, projects, repositories and channels, private channels too, and titles of tasks and pull requests. A mention in a public channel also brings up to 200 characters of the message. The text of private channels, direct messages and group conversations is not sent there.",
+        "paragraph7": "If a project is connected to a GitHub repository, we store data about its pull requests: titles, names of branches, and the GitHub usernames of authors and reviewers. We also receive events from GitHub. They can contain descriptions of pull requests and texts of reviews; stored events are deleted about 30 days after they are handled.",
+        "paragraph8": "When sign-in through Google or Apple is offered, the sign-in and registration pages load a script from that company, so it receives your IP address even if you sign in another way."
       },
       "ai": {
         "title": "5. AI features",
-        "paragraph1": "When AI features are on, your question and the excerpts needed to answer it go to an external model provider, or to the one your workspace has set up. The excerpts come from messages, tasks, decisions and standup answers that you may read, and contain the names of their authors.",
-        "paragraph2": "For search by meaning, the texts of open and closed channels, tasks, decisions and standup answers are also processed by an external service. Direct messages and group conversations are not sent to AI providers, unless you put their text into a question yourself."
+        "paragraph1": "When AI features are on, they send texts to an external model provider, or to the one your workspace has set up. The names of the authors go with the texts.",
+        "paragraph2": "What is sent depends on the feature. For an answer: the question and fitting excerpts of messages, tasks, decisions and standup answers that the person asking may read. For a summary of missed messages: the messages of the channel from that time. For task suggestions: the discussion, and the names and account identifiers of up to 100 members of the project. For a standup summary: the answers of the team for that day.",
+        "paragraph3": "So your texts can be sent when a colleague uses one of these features, not only when you do.",
+        "paragraph4": "For search by meaning, an external service also processes the texts of public and private channels, tasks, decisions and standup answers, and the questions to AI. This happens automatically, without anybody pressing a button.",
+        "paragraph5": "Messages of direct and group conversations are not sent to AI providers, even when they are forwarded to a channel. If somebody copies their text into a channel, a task or a question, it is treated as any other text there."
       },
       "browser": {
         "title": "6. Cookies, browser storage and logs",
@@ -50,9 +57,9 @@
       },
       "retention": {
         "title": "7. How long data is kept",
-        "paragraph1": "Notifications are deleted after 90 days. Questions to AI and the answers are deleted 30 days after they are finished. Records of sign-ins are deleted 30 days after the sign-in ends; some stay longer, for example your latest one.",
+        "paragraph1": "Notifications are deleted after 90 days. Requests to AI and its answers are deleted 30 days after they are finished. Records of sign-ins are deleted 30 days after the sign-in ends; some stay longer, for example your latest one.",
         "paragraph2": "Requests for a sign-in link or a password reset are deleted about a day after the link expires. Requests to confirm an email address and the journal of security events have no set period.",
-        "paragraph3": "When a message is deleted, its text is erased and a mark that it existed remains. Its files are not deleted automatically, and copies that were forwarded elsewhere remain. The rest of the content has no set period and is kept while the Service needs it to work."
+        "paragraph3": "When a message is deleted, its text is erased and a mark that it existed remains. Its files are not deleted automatically, and copies that were forwarded elsewhere remain. The rest of the content, standup summaries included, has no set period and is kept while the Service needs it to work."
       },
       "choices": {
         "title": "8. What you can do",

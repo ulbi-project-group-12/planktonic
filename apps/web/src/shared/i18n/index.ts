@@ -3,6 +3,7 @@
 // reads them from ./messages, tests from `@/shared/lib/testing`, Storybook directly. Only the
 // small `errors` catalogs are, for global-error.
 export {
+  clientMessages,
   DEFAULT_LOCALE,
   isLocale,
   LOCALE_COOKIE,

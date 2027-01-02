@@ -23,7 +23,7 @@ vi.mock('next/navigation', () => ({
  * of a version people have already accepted.
  */
 const TEXT_HASHES: Record<(typeof PRIVACY_POLICY_VERSIONS)[number], string> = {
-  '2027-01-02': '8e0de22e6553122bd5f7106514cb0883d37f432925d19f9f4fbd41674488bd5f',
+  '2027-01-02': '919bb915b142b8c242d3c0dedf99914603893c30119b6cb685500fbab659ea5d',
 };
 
 const policyText = () => LOCALES.map((locale) => texts[locale].privacy);
