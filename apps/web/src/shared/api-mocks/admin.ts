@@ -715,14 +715,18 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
     return page;
   };
 
-  const writable = (key: string): MockSetting | ReturnType<typeof HttpResponse.json> => {
+  const writable = (
+    key: string,
+    removes = false,
+  ): MockSetting | ReturnType<typeof HttpResponse.json> => {
     const setting = settings.find((item) => item.key === key);
     if (!setting) return httpError(404, 'settings.unknown_key', 'Unknown setting');
     if (setting.storage === 'ENV')
       return httpError(409, 'settings.env_only', 'Set only in the environment');
     if (setting.lockedByEnv)
       return httpError(409, 'settings.locked_by_env', 'Locked by the environment');
-    if (setting.notApplied)
+    // As in the api: a value is refused, removing a stored one is not.
+    if (setting.notApplied && !removes)
       return httpError(409, 'settings.not_applied', 'Nothing reads this setting yet');
     return setting;
   };
@@ -859,7 +863,7 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       ) {
         return httpError(409, 'settings.not_restorable', 'Not a restorable settings record');
       }
-      const target = writable(entry.targetId);
+      const target = writable(entry.targetId, !state.overridden);
       if (target instanceof HttpResponse) return target;
       if (target.requiresReason && !parsed.data.reason) {
         return httpError(400, 'settings.reason_required', 'A reason is required for this key');

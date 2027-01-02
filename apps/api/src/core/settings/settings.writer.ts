@@ -70,14 +70,21 @@ export class SettingsWriter {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  private writable(key: string): { key: SettingKey; definition: DbDefinition } {
+  /** `next`: the state to write, or null when only a value can come (`update`). */
+  private writable(
+    key: string,
+    next: SettingState | null = null,
+  ): { key: SettingKey; definition: DbDefinition } {
     if (!isSettingKey(key)) throw apiError(404, 'settings.unknown_key');
     const definition = definitionOf(key);
     if (definition.storage === 'ENV') throw apiError(409, 'settings.env_only');
     if (this.settings.describe(key).lockedByEnv) throw apiError(409, 'settings.locked_by_env');
     // Nothing reads the key (UL-919): a saved value would sit in the database pretending to
-    // work, so the write is refused until the first reader lands and the mark leaves.
-    if (definition.notApplied === true) throw apiError(409, 'settings.not_applied');
+    // work, so the write is refused until the first reader lands and the mark leaves. Removing an
+    // override stored before the mark stays possible: otherwise it would wait in the database and
+    // start to apply with that first reader.
+    const removes = next?.overridden === false;
+    if (definition.notApplied === true && !removes) throw apiError(409, 'settings.not_applied');
     return { key, definition };
   }
 
@@ -118,6 +125,10 @@ export class SettingsWriter {
   /**
    * `POST /admin/settings/restore`: writes back the `before` state of a settings audit record, as
    * a new change that is journaled itself (`settings.restore`, with the record it came from).
+   *
+   * For a key marked `notApplied` only a record with no override before it can be restored: that
+   * removes the stored value. The key's first change is always such a record. Should it be missing
+   * from the journal, the key's env variable (`envNameOf`) overrides the stored value.
    */
   async restore(actor: SettingsActor, auditId: string, reason?: string): Promise<SettingKey> {
     const record = await this.repository.findAuditRecord(auditId);
@@ -131,7 +142,7 @@ export class SettingsWriter {
     ) {
       throw apiError(409, 'settings.not_restorable');
     }
-    const target = this.writable(record.targetId);
+    const target = this.writable(record.targetId, before);
     if (target.definition.requiresReason && !reason)
       throw apiError(400, 'settings.reason_required');
     const state: SettingState = before.overridden

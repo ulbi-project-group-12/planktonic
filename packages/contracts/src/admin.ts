@@ -165,7 +165,7 @@ export const SystemSettingSchema = z.object({
   readOnly: z.boolean().meta({ description: 'ENV keys and keys locked by env.' }),
   notApplied: z.boolean().meta({
     description:
-      'No code reads this setting yet: it changes nothing, and saving it is rejected (409 settings.not_applied).',
+      'No code reads this setting yet: it changes nothing, and saving a value is rejected (409 settings.not_applied). Restoring a record with no override before it still removes a stored value.',
   }),
   secret: z.boolean(),
   isSet: z.boolean().meta({ description: 'For ENV keys: the variable has a value.' }),

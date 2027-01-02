@@ -283,7 +283,52 @@ describe('SettingsWriter.restore', () => {
     });
   });
 
-  it('answers 409 settings.not_applied when the record is about a key nothing reads yet', async () => {
+  it('removes the stored value of a key nothing reads yet, with the hook and the journal', async () => {
+    const { writer, repository, audit, tx } = setup({
+      current: 'invite_only',
+      audit: record({ overridden: false }, { targetId: 'access.registration_mode' }),
+    });
+    const hook = vi.fn(() => Promise.resolve());
+    writer.registerHook('access.registration_mode', hook);
+    await expect(writer.restore(actor, 'audit-0')).resolves.toBe('access.registration_mode');
+    expect(repository.remove).toHaveBeenCalledWith(tx, 'access.registration_mode');
+    expect(repository.write).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledOnce();
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'settings.restore',
+        before: { overridden: true, value: 'invite_only' },
+        after: { overridden: false },
+      }),
+    );
+    expect(hook).toHaveBeenCalledWith(tx, { overridden: false });
+  });
+
+  it.each([
+    ['an unknown key', 'nope.nothing', [], 404, 'settings.unknown_key'],
+    ['an ENV key', 'retention.audit_log_days', [], 409, 'settings.env_only'],
+    [
+      'a key env locks',
+      'access.registration_mode',
+      ['access.registration_mode'],
+      409,
+      'settings.locked_by_env',
+    ],
+    ['a missing reason', 'retention.message_days', [], 400, 'settings.reason_required'],
+  ] as [string, string, SettingKey[], number, string][])(
+    'still refuses to remove a stored value for %s',
+    async (_name, targetId, locked, status, code) => {
+      const { writer, repository } = setup({
+        locked,
+        audit: record({ overridden: false }, { targetId }),
+      });
+      await expect(rejection(writer.restore(actor, 'audit-0'))).resolves.toEqual({ status, code });
+      expect(repository.transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers 409 settings.not_applied when the record holds a value of a key nothing reads yet', async () => {
     // A restore is a write too: even for an override stored before the key was marked, writing
     // it back would pretend again that the value does something.
     const { writer, repository } = setup({

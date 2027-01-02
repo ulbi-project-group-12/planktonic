@@ -86,7 +86,7 @@ export class AdminSettingsController {
   @ApiZodResponse(403, 'Two-factor authentication or Admin Mode required', HttpErrorResponse)
   @ApiZodResponse(
     409,
-    'Not a restorable settings record, or the key is locked or read by nothing yet',
+    'Not a restorable settings record, the key is locked, or the record holds a value of a key read by nothing yet',
     HttpErrorResponse,
   )
   restore(

@@ -262,6 +262,49 @@ describe('what the admin cannot change', () => {
     expect(await stand.prisma.auditLog.count({ where: { action: 'settings.restore' } })).toBe(0);
   });
 
+  it('removes an override written before the mark when its first change is restored', async () => {
+    const auth = await admin();
+    const key = 'access.registration_mode';
+    await stand.prisma.systemSetting.create({ data: { key, value: 'invite_only' } });
+    const first = await stand.prisma.auditLog.create({
+      data: {
+        actorKind: 'USER',
+        actorUserId: DEFAULT_AUTHOR_ID,
+        action: 'settings.update',
+        targetType: 'setting',
+        targetId: key,
+        before: { overridden: false },
+        after: { overridden: true, value: 'invite_only' },
+      },
+      select: { id: true },
+    });
+    await reloadAll();
+    expect(await listed(stand.apps[0]!, auth, key)).toMatchObject({
+      value: 'invite_only',
+      source: 'db',
+      notApplied: true,
+    });
+
+    const restored = await call(stand.apps[0]!, 'POST', '/admin/settings/restore', auth, {
+      auditId: first.id,
+    });
+    expect(restored.status).toBe(200);
+    expect(SystemSettingSchema.parse(await restored.json())).toMatchObject({
+      value: 'open',
+      source: 'default',
+    });
+    expect(await stand.prisma.systemSetting.count({ where: { key } })).toBe(0);
+    const records = await stand.prisma.auditLog.findMany({
+      where: { action: 'settings.restore', targetId: key },
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      before: { overridden: true, value: 'invite_only' },
+      after: { overridden: false },
+      meta: { fromAuditId: first.id },
+    });
+  });
+
   it('lists the notApplied mark on the keys nothing reads, and not on the read ones', async () => {
     const auth = await admin();
     const response = await call(stand.apps[0]!, 'GET', '/admin/settings', auth);
