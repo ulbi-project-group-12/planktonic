@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChannelUnread } from '@app/contracts';
+import { isOwnForUnread } from '@/entities/channel';
 import { firstUnreadInLoaded, type SeqAndAuthor, uniqueBySeq } from './unread-window';
 import { VISIBLE_SHARE } from './visible-share';
 
@@ -118,9 +119,8 @@ function loadedAbove(
   currentUserId: string,
 ): { foreign: number; own: number; newest: bigint } {
   const pointer = BigInt(unread.lastReadSeq);
-  const me = currentUserId.toLowerCase();
   const above = uniqueBySeq(messages, currentUserId).filter(({ seq }) => BigInt(seq) > pointer);
-  const own = above.filter(({ authorId }) => authorId.toLowerCase() === me).length;
+  const own = above.filter((message) => isOwnForUnread(message, currentUserId)).length;
   return { foreign: above.length - own, own, newest: BigInt(above.at(-1)?.seq ?? pointer) };
 }
 
@@ -182,11 +182,12 @@ export function createUnreadAboveCounter({
   /** Foreign messages from each covered position to the live end, newest first. */
   const foreignFromEnd: number[] = [];
   let newest: bigint | undefined;
-  const me = currentUserId?.toLowerCase();
+  const isForeign = (message: SeqAndAuthor) =>
+    currentUserId !== undefined && !isOwnForUnread(message, currentUserId);
   const loaded = currentUserId === undefined ? [] : uniqueBySeq(messages, currentUserId);
   /** Loaded foreign unread positions, oldest first. */
   const loadedForeign = loaded
-    .filter((message) => message.authorId.toLowerCase() !== me)
+    .filter(isForeign)
     .map((message) => BigInt(message.seq))
     .filter((seq) => seq > pointer);
   if (liveReachesEnd) {
@@ -195,7 +196,7 @@ export function createUnreadAboveCounter({
       const seq = BigInt(message.seq);
       newest ??= seq;
       if (seq <= pointer || newest - seq !== BigInt(foreignFromEnd.length)) break;
-      if (message.authorId.toLowerCase() !== me) foreign += 1;
+      if (isForeign(message)) foreign += 1;
       foreignFromEnd.push(foreign);
     }
   }

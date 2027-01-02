@@ -101,7 +101,12 @@ import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
 import { useUnconfirmed } from '../model/unconfirmed';
 import { useReaderScroll } from '../model/reader-scroll';
-import { unreadWindowKey, useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
+import {
+  ownSeqs,
+  unreadWindowKey,
+  useUnreadWindow,
+  useUnreadWindowTarget,
+} from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -547,17 +552,10 @@ export function ChannelMessages({
     () => (windowMessages ? [...confirmed, ...windowMessages] : confirmed),
     [confirmed, windowMessages],
   );
-  const loadedOwnSeqs = useMemo(() => {
-    if (currentUserId === undefined) return [];
-    const me = currentUserId.toLowerCase();
-    return [
-      ...new Set(
-        loadedUnreadRows
-          .filter((message) => message.authorId.toLowerCase() === me)
-          .map((message) => message.seq),
-      ),
-    ];
-  }, [currentUserId, loadedUnreadRows]);
+  const loadedOwnSeqs = useMemo(
+    () => (currentUserId === undefined ? [] : ownSeqs(loadedUnreadRows, currentUserId)),
+    [currentUserId, loadedUnreadRows],
+  );
   // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
   // in the unread window, whichever is shown. Nothing is read before the window decision is made
   // (UL-233): a mark sent first would move the pointer the decision is made from.

@@ -66,7 +66,10 @@ describe('what a reader missed after a position (UL-405)', () => {
         { ...row('mine', 10n), own: true },
       ],
     });
-    expect(count.mock.calls).toEqual([[{ where: others }]]);
+    // A message about a pull request counts whoever signs it (UL-1044), and is in neither list.
+    expect(count.mock.calls).toEqual([
+      [{ where: { ...after, OR: [{ authorId: { not: 'me' } }, { kind: 'GITHUB' }] } }],
+    ]);
     expect(findMany.mock.calls).toEqual([
       [list(others, 3)],
       [list({ ...after, authorId: 'me' }, 1)],

@@ -26,14 +26,26 @@ function upsertReadPointer(source: Prisma.Sql) {
 }
 
 /**
- * The exact foreign unread count: seq positions above `readSeq`, less `userId`'s own rows there.
+ * The one rule of what is a person's own and so never unread to them: what they wrote. A pull request
+ * message is not (UL-1044): nobody wrote it, `author_id` is a stand-in (UL-330), and to that person it
+ * is as new as to every other reader. `message` (a table alias) and `userId` are SQL of the caller's
+ * query. The unread counts and the pointer moved by a send have to agree, so all of them ask here.
+ */
+export function isOwnForUnread(message: Prisma.Sql, userId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(${message}.author_id = ${userId} AND ${message}.kind <> 'GITHUB')`;
+}
+
+/**
+ * The exact foreign unread count: seq positions above `readSeq`, less `userId`'s own rows there
+ * (`isOwnForUnread`).
  * `channel`, `lastSeq` and `readSeq` are column expressions of the caller's query
  * (`Prisma.raw`, as in AccessRepository):
  * SQL has no way to parametrize identifiers. `seq` is gapless, so the number of positions above the
  * pointer minus these own rows is the exact foreign unread count, with no display cap; a
  * soft-deleted foreign message still holds its position, exactly as it did in the old arithmetic.
  * The cost is one `(channel_id, author_id, seq)` index range, proportional to the caller's own
- * rows in the unread span rather than to every row of the span or the channel (UL-787).
+ * rows in the unread span rather than to every row of the span or the channel (UL-787). For the
+ * stand-in of pull request messages that range also holds the unread ones of those.
  */
 export function unreadCountExcludingOwn(
   userId: string,
@@ -43,7 +55,8 @@ export function unreadCountExcludingOwn(
 ): Prisma.Sql {
   return Prisma.sql`GREATEST(${lastSeq} - ${readSeq} - (
     SELECT count(*) FROM messages om
-    WHERE om.channel_id = ${channel} AND om.author_id = ${userId}::uuid
+    WHERE om.channel_id = ${channel}
+      AND ${isOwnForUnread(Prisma.raw('om'), Prisma.sql`${userId}::uuid`)}
       AND om.seq > ${readSeq}
   ), 0)`;
 }
@@ -81,7 +94,8 @@ export async function markOwnMessageRead(
     WHERE EXCLUDED.last_read_seq > rs.last_read_seq
       AND NOT EXISTS (
         SELECT 1 FROM messages fm
-        WHERE fm.channel_id = rs.channel_id AND fm.author_id <> rs.user_id
+        WHERE fm.channel_id = rs.channel_id
+          AND NOT ${isOwnForUnread(Prisma.raw('fm'), Prisma.raw('rs.user_id'))}
           AND fm.seq > rs.last_read_seq
           AND fm.seq < EXCLUDED.last_read_seq
       )`);
