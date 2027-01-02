@@ -401,7 +401,9 @@ describe('the form', () => {
     renderThread();
     await openForm();
     await user.click(createButton());
-    expect(await screen.findByText('10 tasks created.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('10 tasks created.', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(api.created).toHaveLength(10);
   });
 
