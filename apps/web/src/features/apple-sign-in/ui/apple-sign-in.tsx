@@ -1,5 +1,6 @@
 'use client';
 
+import type { RegistrationConsent } from '@app/contracts';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithApple, useApiErrorText } from '@/shared/api';
@@ -88,10 +89,13 @@ function sharedName(user: AppleSignInSuccess['user']) {
 export function AppleSignIn({
   next,
   mode,
+  consent,
   renderTwoFactor,
 }: {
   next?: string;
   mode: 'signin' | 'signup';
+  /** The legal texts the page asked to accept with this button; leave it out when it did not ask. */
+  consent?: RegistrationConsent;
   /** The code form outside a `TwoFactorStepScope`; inside one the scope shows its own. */
   renderTwoFactor?: RenderTwoFactorStep;
 }) {
@@ -205,6 +209,7 @@ export function AppleSignIn({
           identityToken: answer.authorization.id_token,
           authorizationCode: answer.authorization.code,
           ...(name ? { name } : {}),
+          ...(consent ? { consent } : {}),
         });
         // The api has the account now; the name is not needed again.
         rememberedName = undefined;
@@ -269,8 +274,7 @@ export function AppleSignIn({
           {mode === 'signup' ? t('apple.signUp') : t('apple.signIn')}
         </Button>
       )}
-      {/* Like the GitHub and Google buttons, an Apple sign-in creates the account when none
-          matches: the click is the consent, named by this line. */}
+      {/* Apple's own terms; the page names ours. */}
       <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
         {t.rich('apple.terms', {
           terms: (chunks) => (

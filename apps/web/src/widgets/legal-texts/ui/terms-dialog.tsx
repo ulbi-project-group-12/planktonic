@@ -3,25 +3,28 @@
 import { useTranslations } from 'next-intl';
 import { PROJECT_REPOSITORY_URL } from '@/shared/config';
 import { Link, Modal, Typography } from '@/shared/ui';
+import { PrivacyLink } from './privacy-link';
 
 interface TermsDialogProps {
   isShown: boolean;
   onClose: () => void;
-  onAccept: () => void;
+  /** Without it the dialog is only for reading. */
+  onAccept?: () => void;
 }
 
 /**
- * The full Terms of Use for email registration. The text lives in the auth message catalog
+ * The full Terms of Use. The text lives in the auth message catalog
  * so both languages stay in sync; the dialog only renders the agreed structure (headings,
  * paragraphs and the acceptable-use list) inside the existing Modal.
  *
- * The primary action accepts the terms: the caller is expected to check the checkbox and close
- * the dialog. Closing without it — by the secondary action, Esc, overlay click or the cross icon —
+ * The primary action accepts the terms and, as the box of the registration form does, the privacy
+ * policy: its label and the note above it say so. The caller is expected to check the checkbox and
+ * close the dialog. Closing without it — by the secondary action, Esc, overlay click or the cross icon —
  * keeps the checkbox state unchanged.
  *
  * Any change to the text of the terms needs a new version and date in `termsDialog.revision`, in
  * both languages, and the version at the front of `TERMS_VERSIONS` in the contracts: a consent is
- * stored with it.
+ * stored with it. The note about the policy is not a part of the terms.
  */
 export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
   const t = useTranslations('auth');
@@ -33,10 +36,9 @@ export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
       onClose={onClose}
       title={t('register.termsDialog.title')}
       size="l"
-      primaryAction={{
-        label: t('register.termsDialog.acceptAction'),
-        onClick: onAccept,
-      }}
+      primaryAction={
+        onAccept && { label: t('register.termsDialog.acceptAction'), onClick: onAccept }
+      }
       secondaryAction={{
         label: tModal('close'),
         onClick: onClose,
@@ -163,6 +165,18 @@ export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
         <Typography as="p" size="body-s" color="text-secondary">
           {t('register.termsDialog.section8.paragraph2')}
         </Typography>
+        {onAccept ? (
+          <Typography
+            as="p"
+            size="body-s"
+            color="text-secondary"
+            className="border-t border-line pt-3"
+          >
+            {t.rich('register.termsDialog.policyNote', {
+              policy: (chunks) => <PrivacyLink>{chunks}</PrivacyLink>,
+            })}
+          </Typography>
+        ) : null}
       </div>
     </Modal>
   );

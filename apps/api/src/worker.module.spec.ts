@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { OUTBOX_EVENTS } from './core/outbox/outbox-events.js';
 import { QUEUES } from './core/queue/queue-names.js';
+import { PresenceConnection } from './core/realtime/presence/presence.connection.js';
 import { AccountLetterProcessor } from './modules/admin/account-letter.processor.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
@@ -28,7 +29,7 @@ import { MentionNotificationProcessor } from './modules/notifications/mention-no
 import { NotificationDeliveryProcessor } from './modules/notifications/delivery/notification-delivery.processor.js';
 import { TelegramSendProcessor } from './modules/notifications/delivery/telegram-send.processor.js';
 import { ThreadDigestProcessor } from './modules/notifications/thread-digest.processor.js';
-import { PushMessageProcessor } from './modules/push/push-message.processor.js';
+import { PushLateProcessor, PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { RetentionSweepProcessor } from './modules/retention/retention-sweep.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
@@ -92,6 +93,7 @@ describe('processor registration', () => {
       NotificationDeliveryProcessor,
       TelegramSendProcessor,
       PushMessageProcessor,
+      PushLateProcessor,
       AiGenerateProcessor,
       AiIndexProcessor,
       AiProviderCheckProcessor,
@@ -99,6 +101,15 @@ describe('processor registration', () => {
       AccountLetterProcessor,
     ]);
   });
+});
+
+// UL-724: the worker asks the api's presence keys whether a recipient is online.
+it('reads presence in the worker, where an unreachable Redis is an error and not a hang', async () => {
+  const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+  opened.push(moduleRef);
+
+  const presence = moduleRef.get(PresenceConnection, { strict: false });
+  await expect(presence.run((store) => store.online(['somebody']))).rejects.toThrow();
 });
 
 // UL-382: only the worker holds the LLM client and its key.

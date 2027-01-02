@@ -9,7 +9,7 @@ import { AppHostLink } from './app-host-link';
 const footerLinkClassName =
   'rounded-md px-2 py-1 text-body-s leading-5 text-fg-secondary outline-none transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring';
 
-/** The landing footer: the wordmark, the entry links and the product line. */
+/** The landing footer: the wordmark, the entry links, the privacy policy and the product line. */
 export function LandingFooter({ links }: Readonly<{ links: LandingLinks }>) {
   const t = useTranslations('landing.footer');
   return (
@@ -21,7 +21,7 @@ export function LandingFooter({ links }: Readonly<{ links: LandingLinks }>) {
             {t('tagline', { product: PRODUCT_DISPLAY_NAME })}
           </Typography>
         </div>
-        <nav aria-label={t('navLabel')} className="flex items-center gap-1">
+        <nav aria-label={t('navLabel')} className="flex flex-wrap items-center gap-1">
           <AppHostLink href={links.login} external={links.external} className={footerLinkClassName}>
             {t('logIn')}
           </AppHostLink>
@@ -31,6 +31,13 @@ export function LandingFooter({ links }: Readonly<{ links: LandingLinks }>) {
             className={footerLinkClassName}
           >
             {t('register')}
+          </AppHostLink>
+          <AppHostLink
+            href={links.privacy}
+            external={links.external}
+            className={footerLinkClassName}
+          >
+            {t('privacy')}
           </AppHostLink>
         </nav>
       </div>

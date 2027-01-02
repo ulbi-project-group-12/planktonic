@@ -33,6 +33,7 @@ export const NAMESPACES = [
   'errors',
   'landing',
   'auth',
+  'legal',
   'account',
   'invite',
   'workspace',
@@ -47,6 +48,16 @@ export const NAMESPACES = [
 ] as const;
 
 export type Namespace = (typeof NAMESPACES)[number];
+
+/** Read by server components only; too long to send to the browser with every page. */
+const SERVER_ONLY_NAMESPACES: ReadonlySet<string> = new Set<Namespace>(['legal']);
+
+/** The messages the browser gets: a client component cannot read a server-only namespace. */
+export function clientMessages<T extends object>(messages: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(messages).filter(([namespace]) => !SERVER_ONLY_NAMESPACES.has(namespace)),
+  ) as Partial<T>;
+}
 
 /** The `<html lang>` / BCP 47 tag and the og:locale for each locale. */
 export const LOCALE_TAGS: Record<Locale, { lang: string; ogLocale: string }> = {

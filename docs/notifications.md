@@ -316,6 +316,9 @@ re-checked by A5 when it runs. The row is visible in the center at once.
 - Waiting for quiet time to end is not lateness: nothing is dropped for its age, also after a weekend.
 - A `standup_reminder` waits like the rest, and is skipped when its day is over by then (A5). The
   standup's zone says when to remind, the person's quiet time when Telegram may speak.
+- A push about a new message is not a notification row, and quiet time drops it instead (UL-724): a
+  "new message" hours later is noise, and the unread counter keeps the message. See
+  [Native message push](#native-message-push).
 
 **A7. Closed channels and DMs never leak text outside.** For a private channel or a direct
 message, Telegram and push get only "New mention in #channel" or "New mention in a direct
@@ -351,6 +354,14 @@ the list could not be loaded. A read that fails while the socket is down takes t
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both
 is their delivery settings, not a duplicate.
+
+## Native message push
+
+A new message in a direct message or a group goes to the phones of the other members without a
+notification row, so the rules above do not govern it, apart from the level (A4) and the reading of
+everything right before the send (A5). `shouldPush` (`apps/api/src/modules/push/should-push.ts`)
+decides; [push.md](push.md#flow) describes the jobs. A mention in a channel is a `mention`
+notification and takes the way of the next section.
 
 ## Delivery outside the app
 

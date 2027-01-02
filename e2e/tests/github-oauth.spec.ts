@@ -20,7 +20,11 @@ test('the register screen links to the GitHub sign-in start', async ({ page }) =
 
   const button = page.getByRole('link', { name: t('auth.register.github') });
   await expect(button).toBeVisible();
-  await expect(button).toHaveAttribute('href', '/api/auth/github');
+  // The page asks for the consent, so the link carries the versions of both texts (UL-956).
+  await expect(button).toHaveAttribute(
+    'href',
+    /^\/api\/auth\/github\?privacyPolicyVersion=[\d-]+&termsVersion=[\d.]+$/,
+  );
 });
 
 test('the return address rides the start link', async ({ page }) => {

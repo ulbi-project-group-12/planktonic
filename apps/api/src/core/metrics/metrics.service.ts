@@ -101,6 +101,14 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** What the worker decided about a push to one person (UL-724): send, delay or skip, and why. */
+  readonly pushDecisions = new Counter<'decision' | 'reason'>({
+    name: 'push_decisions_total',
+    help: 'Decisions about a phone notification, per person, by reason',
+    labelNames: ['decision', 'reason'],
+    registers: [this.registry],
+  });
+
   /** From storing an AI request to its first start. */
   readonly aiQueueWait = new Histogram<'key'>({
     name: 'ai_queue_wait_seconds',

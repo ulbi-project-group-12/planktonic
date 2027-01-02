@@ -26,6 +26,9 @@ describe('LandingPage in English (the default)', () => {
     expect(screen.getAllByRole('button', { name: 'Sign up' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Log in' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+    expect(
+      within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy policy' }),
+    ).toHaveAttribute('href', '/privacy');
     // The theme switch lives only in the app; the landing follows the system theme (UL-584).
     expect(screen.queryByRole('button', { name: 'Color theme' })).not.toBeInTheDocument();
   });
@@ -141,13 +144,15 @@ describe('LandingPage on its own host', () => {
   it('links every entry point to the app host and does not ask for a session', () => {
     const login = 'https://app.example.com/workspaces';
     const register = 'https://app.example.com/register';
-    renderWithIntl(<LandingPage links={{ login, register, external: true }} />);
+    const privacy = 'https://app.example.com/privacy';
+    renderWithIntl(<LandingPage links={{ login, register, privacy, external: true }} />);
 
     const hrefs = (name: string) =>
       screen.getAllByRole('link', { name }).map((link) => link.getAttribute('href'));
     // The header, the hero and the footer; the sign-up is also in the closing section.
     expect(hrefs('Log in')).toEqual([login, login, login]);
     expect(hrefs('Sign up')).toEqual([register, register, register, register]);
+    expect(hrefs('Privacy policy')).toEqual([privacy]);
     expect(screen.queryByRole('button', { name: 'Sign up' })).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });

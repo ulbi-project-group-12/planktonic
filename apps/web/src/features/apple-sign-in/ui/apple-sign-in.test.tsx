@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -135,6 +136,17 @@ describe('AppleSignIn', () => {
     ]);
   });
 
+  it('sends the consent the page asked for together with the token (UL-956)', async () => {
+    const consent = { privacyPolicyVersion: PRIVACY_POLICY_VERSION, termsVersion: TERMS_VERSION };
+    renderWithApi(<AppleSignIn mode="signup" consent={consent} />, { locale: 'en' });
+
+    await clickApple(/Sign up with Apple/);
+
+    await waitFor(() => {
+      expect(sent).toEqual([expect.objectContaining({ identityToken: 'apple.id.token', consent })]);
+    });
+  });
+
   it('labels the button for sign-up on the register page', async () => {
     renderWithApi(<AppleSignIn mode="signup" />, { locale: 'en' });
     expect(await screen.findByRole('button', { name: /Sign up with Apple/ })).toBeInTheDocument();
@@ -144,7 +156,7 @@ describe('AppleSignIn', () => {
     expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
     expect(terms).toHaveAttribute('data-variant', 'external');
     expect(terms.parentElement).toHaveTextContent(
-      'By continuing with Apple, you accept the terms of use',
+      'By continuing with Apple, you accept its terms of use',
     );
   });
 

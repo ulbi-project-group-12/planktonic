@@ -95,6 +95,7 @@ it('sends to live sessions only: an expired session’s device is skipped', asyn
     sent: 1,
     failed: 0,
     removed: 0,
+    reached: [live.userId],
   });
   expect(ios.send).toHaveBeenCalledExactlyOnceWith('a'.repeat(64), payload);
   expect(android.send).not.toHaveBeenCalled();
@@ -111,6 +112,7 @@ it('deletes a token the push service called dead and keeps the others', async ()
     sent: 1,
     failed: 0,
     removed: 1,
+    reached: [bob.userId],
   });
   const rows = await stand.prisma.pushDevice.findMany();
   expect(rows.map((row) => row.token)).toEqual(['fcm-live']);
