@@ -32,6 +32,7 @@ const progress = 'The search index is rebuilt and the results page is out.';
 let question: string;
 let theirs: string;
 let myAnswer: StandupAnswer | null;
+let canGenerate: boolean;
 let sent: unknown[];
 let removeStyles: () => void;
 
@@ -84,6 +85,7 @@ beforeEach(() => {
   question = 'Old first?';
   theirs = 'Their old answer';
   myAnswer = null;
+  canGenerate = true;
   sent = [];
   server.use(
     http.get('*/api/workspaces/team/members', () =>
@@ -119,7 +121,7 @@ const open = async () => {
         url: `/api/channels/${channelId}/messages/${rootId}/replies`,
         body: () => ({ root: {}, replies: [reply()], hasMore: false }),
       },
-      summary: { url: `${runUrl}/summary`, body: () => standupSummaryMock({ canGenerate: true }) },
+      summary: { url: `${runUrl}/summary`, body: () => standupSummaryMock({ canGenerate }) },
     },
     ready: 'Old second?',
   });
@@ -234,22 +236,17 @@ describe('the standup day after a reconnect (UL-1126)', () => {
     expect(sent).toEqual([{ answers: [{ questionId: done, text: value.trim() }], base: null }]);
   }, 15_000);
 
-  it('an empty field keeps the focus that it has, and goes without it', async () => {
+  it('a field that is hidden with the focus gets it back', async () => {
     const page = await open();
     await page.user.click(field(blocked));
     await page.lose();
-    expect(field(blocked)).toHaveFocus();
-    expect(isInView(field(blocked))).toBe(true);
-    expect(isInView(field())).toBe(false);
-    await page.user.type(field(blocked), 'x');
-    await page.user.clear(field(blocked));
-    expect(field(blocked)).toHaveFocus();
+    expect(isInView(field(blocked))).toBe(false);
+    // What the browser does with a hidden field.
     act(() => {
       field(blocked).blur();
     });
     await page.bringBack();
-    // Nothing is left to be asked about: it says what is saved.
-    expect(screen.queryByText('Discard my changes')).not.toBeInTheDocument();
+    expect(field(blocked)).toHaveFocus();
   }, 15_000);
 
   it('a text taken back while the page is hidden is no draft over an answer saved since', async () => {
@@ -298,6 +295,8 @@ describe('the standup day after a reconnect (UL-1126)', () => {
   }, 15_000);
 
   it('a late summary is hidden alone, and a press asks for it again without making a new one', async () => {
+    // Nothing to make anew: the press is for the read alone.
+    canGenerate = false;
     const page = await open();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     page.api.modes.summary = 'held';

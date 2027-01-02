@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useId, useRef, type SyntheticEvent } from 'react';
 import { STANDUP_ANSWER_MAX_LENGTH } from '@app/contracts';
 import { cn } from '@/shared/lib';
 import { Alert, Button, Field, Textarea, Typography, WaitingNote } from '@/shared/ui';
@@ -57,9 +57,6 @@ export function AnswerStandupView({
   const tComposer = useTranslations('chat.composer');
   const headingId = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  // An empty field says nothing old, and the person may be about to type in it.
-  const [focusedId, setFocusedId] = useState<string>();
-  const isKept = (id: string) => typedIds.includes(id) || (focusedId === id && !texts[id]);
 
   const focusField = (questionId?: string) => {
     const selector = questionId === undefined ? 'textarea' : `textarea[name="${questionId}"]`;
@@ -142,16 +139,9 @@ export function AnswerStandupView({
               rows={3}
               value={texts[question.id] ?? ''}
               readOnly={closed}
-              className={cn(isKept(question.id) && 'visible')}
+              className={cn(typedIds.includes(question.id) && 'visible')}
               // Its label, the question, is hidden with the day.
               aria-label={isWaiting ? t('unsentLabel', { number: index + 1 }) : undefined}
-              onFocus={() => {
-                setFocusedId(question.id);
-              }}
-              onBlur={(event) => {
-                // The window that loses the focus keeps it here for when it is back.
-                if (document.activeElement !== event.target) setFocusedId(undefined);
-              }}
               onChange={(event) => {
                 onChange(question.id, event.target.value);
               }}

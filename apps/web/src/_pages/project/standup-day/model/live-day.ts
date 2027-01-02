@@ -98,7 +98,6 @@ export function subscribeToStandupDay(
       // `invalidate` alone joins a first load.
       const keys = [queryKey, ...threadKeys];
       await Promise.all(keys.map((key) => queryClient.cancelQueries({ queryKey: key })));
-      if (own !== last) return;
     }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey }),

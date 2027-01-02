@@ -6,6 +6,7 @@ import {
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
+import { StandupsRepository } from '../../src/modules/standups/standups.repository.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -482,6 +483,25 @@ describe('two admins change the standup settings (UL-1042)', () => {
       expect(response.status).toBe(status);
       expect(await response.json()).not.toHaveProperty('settings');
     }
+    expect(await config()).toEqual(before);
+  });
+
+  it('compares nothing for somebody whose right went after the first check', async () => {
+    const { project, people, config } = await configured();
+    const before = await config();
+    const repository = new StandupsRepository(
+      stand.prisma as unknown as ConstructorParameters<typeof StandupsRepository>[0],
+    );
+    const save = (userId: string) =>
+      repository.saveConfig(
+        project.workspaceId,
+        project.id,
+        userId,
+        { enabled: false, expected: { enabled: [false] } },
+        () => false,
+      );
+    expect(await save(people.projectMember.id)).toEqual({ status: 'forbidden' });
+    expect(await save(people.workspaceAdmin.id)).toEqual({ status: 'not_found' });
     expect(await config()).toEqual(before);
   });
 

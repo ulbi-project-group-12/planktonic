@@ -349,9 +349,16 @@ describe('a save of the standup settings next to a colleague’s (UL-1042)', () 
     expect(screen.getByText('Standup settings saved')).toBeInTheDocument();
   });
 
-  it('asks again when the colleague has changed it once more meanwhile', async () => {
+  it.each([
+    ['', false],
+    [', which the page has read', true],
+  ])('asks again when the colleague has changed it once more meanwhile%s', async (_, isRead) => {
     const { page, answer } = await conflict();
     write({ questions: [{ id: idOf(201), text: 'Theirs again?' }] });
+    // Also when this page has read it: the window still shows, and asks about, what it opened with.
+    if (isRead) page.hear(PROJECT_CHANGED_EVENT, changed);
+    await page.settled();
+    expect(window()).not.toHaveTextContent('Theirs again?');
     await answer('Save mine');
     await saved(page);
     await waitFor(() => {
@@ -495,6 +502,19 @@ describe('a save of the standup settings next to a colleague’s (UL-1042)', () 
     await waitFor(() => {
       expect(sent).toEqual([{ channelId: random, expected: { channelId: [] } }]);
     });
+  });
+
+  it('goes to the first field that keeps a save from being sent, at each press', async () => {
+    await open();
+    set(question(2), ' ');
+    for (let press = 0; press < 2; press += 1) {
+      fireEvent.click(save());
+      expect(question(2)).toHaveFocus();
+      act(() => {
+        question(2).blur();
+      });
+    }
+    expect(sent).toEqual([]);
   });
 
   it('a conflict whose answer cannot be read is a failed save', async () => {

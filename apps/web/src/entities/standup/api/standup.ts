@@ -82,15 +82,12 @@ export function useUpdateStandupSettings(slug: string, key: string) {
       }
     },
     onMutate: () => ({ session: getSessionStamp(), reads: state()?.dataUpdateCount }),
-    onSuccess: async (saved, _data, sent) => {
-      // Before the cancel too: it would stop the next person's first load.
+    onSuccess: (saved, _data, sent) => {
       if (sent.session !== getSessionStamp()) return;
-      // One that has ended meanwhile, or that the cancel gives up, may know of a later change.
+      // One that has ended meanwhile may know of a later change; one still on its way may have been
+      // answered before the save, and the reread replaces it.
       const isReadMeanwhile =
         state()?.fetchStatus !== 'idle' || state()?.dataUpdateCount !== sent.reads;
-      // A GET that started before the save would land afterwards with the older settings.
-      await queryClient.cancelQueries({ queryKey });
-      if (sent.session !== getSessionStamp()) return;
       // Writing data would also clear a refusal and show the settings again.
       if (!isStandupRunRefused(state()?.error)) {
         queryClient.setQueryData<StandupGetSettings200>(queryKey, (cached) => cached && saved);
