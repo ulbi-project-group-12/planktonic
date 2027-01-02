@@ -544,9 +544,12 @@ describe('WorkspaceAiSection (UL-538)', () => {
     expect(check()).toBeDisabled();
   });
 
-  it('drops the answer of a check asked before a save', async () => {
+  it.each([
+    ['its outcome', () => HttpResponse.json({ error: 'ai.provider_unreachable' }), 'unreachable'],
+    ['its failure', () => coded(503, 'service.unavailable'), 'Couldn’t check'],
+  ])('drops %s when a check was asked before a save', async (_name, answer, text) => {
     const state = serve({ own: aiProviderMock() });
-    const held = holdAnswer(() => HttpResponse.json({ error: 'ai.provider_unreachable' }));
+    const held = holdAnswer(answer);
     server.use(http.post(`${SETTINGS_URL}/test`, held.handler));
     const { user } = show();
     await shown();
@@ -557,12 +560,12 @@ describe('WorkspaceAiSection (UL-538)', () => {
     await waitFor(() => {
       expect(state.saves).toHaveLength(1);
     });
+    // The old check is over for the screen at once: a press checks the new settings.
+    expect(result()).not.toHaveTextContent('Checking');
+    expect(check()).not.toHaveAttribute('aria-busy');
     held.answer();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(result()).not.toHaveTextContent('unreachable');
-    await waitFor(() => {
-      expect(check()).not.toHaveAttribute('aria-busy');
-    });
+    expect(result()).not.toHaveTextContent(text);
   });
 
   it('drops an outcome once other settings are stored', async () => {
