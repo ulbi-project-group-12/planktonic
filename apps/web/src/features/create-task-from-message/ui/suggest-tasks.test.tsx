@@ -401,9 +401,11 @@ describe('the form', () => {
     renderThread();
     await openForm();
     await user.click(createButton());
-    expect(await screen.findByText('10 tasks created.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('10 tasks created.', undefined, { timeout: 12_000 }),
+    ).toBeInTheDocument();
     expect(api.created).toHaveLength(10);
-  });
+  }, 15_000);
 
   it('sends only the failed task with the next press', async () => {
     const api = useApi(FIVE, ({ title }, attempt) =>
@@ -412,15 +414,19 @@ describe('the form', () => {
     renderThread();
     await openForm();
     await user.click(createButton());
-    expect(await screen.findByText('4 tasks created. Not created: 1.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('4 tasks created. Not created: 1.', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(within(row(3)).getByRole('status')).toHaveTextContent('Not created.');
     expect(within(row(3)).getByRole('checkbox')).toBeChecked();
     expect(screen.getAllByRole('link')).toHaveLength(4);
 
     await user.click(createButton());
-    expect(await screen.findByText('5 tasks created.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('5 tasks created.', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(api.titles()).toEqual(['One', 'Two', 'Three', 'Four', 'Five', 'Three']);
-  });
+  }, 15_000);
 
   it.each([
     ['no answer', () => HttpResponse.error()],

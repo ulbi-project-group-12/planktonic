@@ -142,12 +142,16 @@ function isUnconfirmedList(query: Query): boolean {
   );
 }
 
+/** The own AI provider of a workspace: a form with old settings (UL-538). */
+const WORKSPACE_AI_SETTINGS_KEY = /^\/api\/workspaces\/[^/]+\/ai-settings$/;
+
 /**
  * The same for pages with a text field (UL-1120): their data stays in the cache, and the page hides
  * it. The channel, its feed, which answers for a window of older messages too, and its threads; the
  * task card with its discussion, linked messages and pull requests (UL-1123); the answers of the AI
  * panel, whose question and place in the answer stay (UL-1128); the project with its members, the
- * people to add and the person's own notification level (UL-1127).
+ * people to add and the person's own notification level (UL-1127); the AI settings of a workspace
+ * (UL-538).
  */
 function isUnconfirmedPage(query: Query): boolean {
   const key = firstKey(query);
@@ -160,7 +164,8 @@ function isUnconfirmedPage(query: Query): boolean {
     key === 'thread' ||
     // `taskThreadKey` of the task card: `['task-thread', channelId, rootId]`.
     key === 'task-thread' ||
-    isAiAnswer(query)
+    isAiAnswer(query) ||
+    WORKSPACE_AI_SETTINGS_KEY.test(key)
   );
 }
 
@@ -938,6 +943,7 @@ function invalidateChannelAccessQueries(
         CHANNEL_DETAIL_KEY.test(key) ||
         PROJECT_DETAIL_KEY.test(key) ||
         CHANNEL_MEMBERS_KEY.test(key) ||
+        WORKSPACE_AI_SETTINGS_KEY.test(key) ||
         isProtected(query))
     );
   };

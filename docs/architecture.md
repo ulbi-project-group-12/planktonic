@@ -108,8 +108,9 @@ and its members do it too (UL-1127). Saving the settings reads the project first
 texts, so one the person has not changed goes as it is stored now, and one that a colleague has
 changed meanwhile is replaced only after a question. That protects only what this read has returned:
 a save of a colleague between it and the `PATCH` is still overwritten (UL-1129). The notification
-level is not read while the person's own change of it is unanswered. The standup day still keeps old
-data after such a failure and loses it on `403` and `404` only.
+level is not read while the person's own change of it is unanswered. The AI settings of a workspace
+are hidden the same way (UL-538). The standup day still keeps old data after such a failure and
+loses it on `403` and `404` only.
 
 ## Where access is checked
 
