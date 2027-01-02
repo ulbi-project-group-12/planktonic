@@ -72,6 +72,13 @@ services:
       # The landing's buttons lead to APP_HOST, but LANDING_HOST still serves every page of the app
       # (old links, sessions opened there), so /api and /socket.io answer there too.
       - traefik.http.routers.api.rule=(Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/socket.io/`))
+      - traefik.http.routers.api-github-webhook.rule=(Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)) && PathRegexp(`(?i)^/api/github/webhooks/?$$`)
+      # The webhook's limit counts the second address from the right of X-Forwarded-For (UL-1067):
+      # this Traefik sees `<what the sender wrote>, <sender>, <Cloudflare node>`. Not excludedIPs
+      # with CLOUDFLARE_IPS: a sender that is itself in those ranges (a Worker) would be skipped
+      # and name itself in the header. A hop added or removed in front must change this number.
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.sourcecriterion.ipstrategy.depth=2
+      - traefik.http.middlewares.github-webhook-inflight.inflightreq.sourcecriterion.ipstrategy.depth=2
 
 networks:
   public:
