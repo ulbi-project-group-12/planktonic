@@ -44,6 +44,9 @@ shape instead of inventing a new one.
    `ERROR_MESSAGES` in `packages/contracts/src/errors.ts`; add it there first. The api speaks
    English only and returns codes; web turns them into text.
 6. Run `pnpm gen:api` and commit the generated files.
+7. Write the negative access test and add the route to the table of
+   [`docs/access-audit.md`](../../docs/access-audit.md): `core/access/access-audit.spec.ts` fails
+   for a route that is not there.
 
 ## Access (the most important rule of the product)
 
