@@ -58,6 +58,7 @@ import { useReadSince } from '../model/thread-read';
 import { useRepeatedLink } from '../model/repeated-link';
 import { useRecoverHidden, useUnconfirmed } from '../model/unconfirmed';
 import { useThreadFollow } from '../model/use-thread-follow';
+import { FailedSendNotice, useWaitStatus } from './failed-send-notice';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { leftEditClass, leftEditFieldsClass } from './message-editor';
 
@@ -127,6 +128,7 @@ export function ThreadPanel({
   const isLeft = useIsLeftEdit(draftKey, editing !== null);
   useShowsEditOf(draftKey);
   const pendingSends = usePendingChannelSends(draftKey);
+  const waitStatus = useWaitStatus(pendingSends);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Opening the thread moves focus into it: on narrow screens the panel covers the feed, and the
@@ -297,6 +299,7 @@ export function ThreadPanel({
         />
       );
     }
+    const captionId = `outgoing-failure-${row.clientMsgId}`;
     return (
       <MessageRow
         key={row.key}
@@ -305,37 +308,33 @@ export function ThreadPanel({
         authorName={ownName}
         isOwnMessage
         timeAccessories={
-          <Typography as="span" size="caption" color="danger">
+          <Typography as="span" size="caption" color="danger" id={captionId}>
             {tFeed('notSent', { reason: failureText(row) })}
           </Typography>
         }
       >
-        <div className="flex items-center gap-2">
-          {row.failure.retryable ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="s"
-              disabled={isHidden}
-              onClick={() => {
-                // Flips the row to pending synchronously: a double click starts one request.
-                if (!retryPendingChannelSend(draftKey, row.clientMsgId)) return;
-                send.mutate({ channelId, rootId, clientMsgId: row.clientMsgId, body: row.body });
-                composerRef.current?.focus();
-              }}
-            >
-              {tCommon('retry')}
-            </Button>
-          ) : (
+        <FailedSendNotice
+          failure={row.failure}
+          captionId={captionId}
+          disabled={isHidden}
+          onRetry={() => {
+            // Flips the row to pending synchronously: a double click starts one request.
+            if (!retryPendingChannelSend(draftKey, row.clientMsgId)) return;
+            send.mutate({ channelId, rootId, clientMsgId: row.clientMsgId, body: row.body });
+            composerRef.current?.focus();
+          }}
+          instead={
             <Typography as="span" size="caption" color="text-muted">
               {tFeed('retryWontHelp')}
             </Typography>
-          )}
+          }
+        >
           {/* A send that may have reached the server can only be hidden, as in the feed. */}
           <Button
             type="button"
             variant="subtle"
             size="s"
+            aria-describedby={captionId}
             onClick={() => {
               removePendingChannelSend(draftKey, row.clientMsgId);
               if (row.failure.outcomeUnknown) void thread.refetch();
@@ -343,7 +342,7 @@ export function ThreadPanel({
           >
             {row.failure.outcomeUnknown ? tFeed('hide') : tFeed('dismiss')}
           </Button>
-        </div>
+        </FailedSendNotice>
       </MessageRow>
     );
   };
@@ -566,6 +565,10 @@ export function ThreadPanel({
           />
         ) : null}
       </Conceal>
+      {/* Always there, or a live region that appears filled may stay unread. */}
+      <p role="status" aria-label={tFeed('sendStatus')} className="sr-only">
+        {waitStatus}
+      </p>
       <p role="status" className="sr-only">
         {isHidden
           ? t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading')

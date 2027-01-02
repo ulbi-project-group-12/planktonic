@@ -44,6 +44,7 @@
       "sent": "Message sent.",
       "sending": "Sending message…",
       "failedRetryable": "Message not sent: {reason}. Press Retry to try again.",
+      "failedWaiting": "Message not sent: {reason}. Retry in {seconds} s.",
       "failedFinal": "Message not sent: {reason}. Retrying won't help."
     },
     "failure": {
@@ -53,6 +54,7 @@
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",
+      "rate_limited": "you are sending too fast",
       "notFound": "the channel was not found",
       "keyReused": "this message key was already used for another message",
       "tooLarge": "the message is too large",

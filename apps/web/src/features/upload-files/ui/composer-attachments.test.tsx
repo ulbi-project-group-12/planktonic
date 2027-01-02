@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent, screen, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startRateLimitWait } from '@/shared/lib';
 import { renderWithIntl } from '@/shared/lib/testing';
 import type { ComposerUpload } from '../model/file-uploads';
 import { ComposerAttachments } from './composer-attachments';
@@ -103,7 +104,7 @@ describe('ComposerAttachments, the line of failed files (UL-855)', () => {
       name: `${localId}.txt`,
       size: 5,
       status: 'error',
-      failure: { reason: 'rate_limited', retryAt: Date.now() + seconds * 1000 },
+      failure: { reason: 'rate_limited', wait: startRateLimitWait(seconds * 1000) },
     });
     renderWithIntl(
       <ComposerAttachments
@@ -132,12 +133,15 @@ describe('ComposerAttachments, the line of failed files (UL-855)', () => {
   });
 });
 
-const failedRow = (localId: string, retryAt?: number): ComposerUpload => ({
+const failedRow = (localId: string, waitMs?: number): ComposerUpload => ({
   localId,
   name: `${localId}.txt`,
   size: 5,
   status: 'error',
-  failure: retryAt === undefined ? { reason: 'network' } : { reason: 'rate_limited', retryAt },
+  failure:
+    waitMs === undefined
+      ? { reason: 'network' }
+      : { reason: 'rate_limited', wait: startRateLimitWait(waitMs) },
 });
 const ready: ComposerUpload = {
   localId: 'a',
@@ -376,7 +380,7 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
   });
 
   it('waits while a rate limit holds every file', () => {
-    show([failedRow('a', NOW + 40_000), failedRow('b', NOW + 30_000)]);
+    show([failedRow('a', 40_000), failedRow('b', 30_000)]);
     expect(retryAll()).toBeDisabled();
     // The texts around it may be cut on a phone.
     expect(retryAll()).toHaveTextContent('In 30 s');
@@ -390,7 +394,7 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
   });
 
   it('names the wait before the other reasons under the list', () => {
-    show([tooLarge, failedRow('a', NOW + 3_400_000)]);
+    show([tooLarge, failedRow('a', 3_400_000)]);
     expect(screen.getByTestId('failed-files').lastElementChild?.lastElementChild).toHaveTextContent(
       /^Retry in 57 min/,
     );
@@ -404,7 +408,7 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
   });
 
   it('is enabled when one of the files need not wait', () => {
-    show([failedRow('a', NOW + 30_000), failedRow('b')]);
+    show([failedRow('a', 30_000), failedRow('b')]);
     expect(retryAll()).toBeEnabled();
   });
 
@@ -416,12 +420,12 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
     [60_000, 'en', 'Retry in 60 s:'],
     [45_000, 'en', 'Retry in 45 s:'],
   ] as const)('names a wait of %i ms in %s', (wait, locale, text) => {
-    show([failedRow('a', NOW + wait)], locale);
+    show([failedRow('a', wait)], locale);
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
   it('counts a long wait down to the end', () => {
-    show([failedRow('a', NOW + 3_400_000)]);
+    show([failedRow('a', 3_400_000)]);
     const retry = screen.getByRole('button', { name: 'Retry uploading a.txt' });
     act(() => {
       vi.advanceTimersByTime(3_340_000);
@@ -436,6 +440,22 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
       vi.advanceTimersByTime(5000);
     });
     expect(retry).toBeEnabled();
+  });
+
+  it('tells the alert the starting number once, and counts for the eyes only (UL-419)', () => {
+    show([failedRow('a', 45_000)]);
+    const alert = screen.getByRole('alert');
+    const said = alert.querySelector('.sr-only');
+    const count = alert.querySelector('[aria-hidden]');
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(count).toHaveTextContent('Retry in 40 s:');
+    expect(said).toHaveTextContent('Retry in 45 s:');
+    act(() => {
+      vi.advanceTimersByTime(41_000);
+    });
+    expect(alert).toHaveTextContent(/^Too many uploads. You can retry now.$/);
   });
 
   it('keeps one line under a single file in every state', () => {

@@ -1,5 +1,6 @@
 import type { ErrorParams } from '@app/contracts';
-import { getApiErrorCode, isApiError } from '@/shared/api';
+import { getApiErrorCode, isApiError, rateLimitWaitMs } from '@/shared/api';
+import { type RateLimitWait, startRateLimitWait } from '@/shared/lib';
 
 /**
  * Why an upload failed, as the user sees it (UL-272). Who notices each one:
@@ -19,8 +20,8 @@ export interface UploadFailure {
   /** The api's code, shown with its translation from the `errors` dictionary when present. */
   code?: string;
   params?: ErrorParams;
-  /** For `rate_limited`: when a retry may start, in ms since the epoch. */
-  retryAt?: number;
+  /** For `rate_limited`: until when a retry may not start. */
+  wait?: RateLimitWait;
 }
 
 /**
@@ -41,18 +42,6 @@ export function canRetry(failure: UploadFailure): boolean {
   return UPLOAD_FAILURES[failure.reason].retry;
 }
 
-/** The wait a 429 names: `retryAfterMs` (architecture §4.7) or `retryAfterSeconds`. */
-function retryAfterMsOf(body: unknown): number {
-  if (typeof body === 'object' && body !== null) {
-    const { retryAfterMs, retryAfterSeconds } = body as Record<string, unknown>;
-    if (typeof retryAfterMs === 'number' && retryAfterMs > 0) return retryAfterMs;
-    if (typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0) {
-      return retryAfterSeconds * 1000;
-    }
-  }
-  return 1000;
-}
-
 const API_REASONS: Partial<Record<number, UploadFailureReason>> = {
   403: 'forbidden',
   404: 'forbidden',
@@ -61,12 +50,13 @@ const API_REASONS: Partial<Record<number, UploadFailureReason>> = {
 };
 
 /** An error the api answered: its status picks the reason, its code the text. */
-export function apiUploadFailure(error: unknown, now: number = Date.now()): UploadFailure | null {
+export function apiUploadFailure(error: unknown): UploadFailure | null {
   if (!isApiError(error)) return null;
   const coded = getApiErrorCode(error);
   const base = { code: coded?.code, params: coded?.params };
-  if (error.status === 429) {
-    return { ...base, reason: 'rate_limited', retryAt: now + retryAfterMsOf(error.body) };
+  const waitMs = rateLimitWaitMs(error);
+  if (waitMs !== null) {
+    return { ...base, reason: 'rate_limited', wait: startRateLimitWait(waitMs) };
   }
   return { ...base, reason: API_REASONS[error.status] ?? 'failed' };
 }

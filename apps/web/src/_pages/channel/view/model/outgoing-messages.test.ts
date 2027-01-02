@@ -329,10 +329,20 @@ describe('classifySendError', () => {
     expect(failure.outcomeUnknown).toBe(true);
   });
 
-  it.each([408, 429])('treats %i as retryable unavailable', (status) => {
-    const failure = classifySendError(new ApiError(status, {}));
+  it('treats 408 as retryable unavailable', () => {
+    const failure = classifySendError(new ApiError(408, {}));
     expect(failure.retryable).toBe(true);
     expect(failure.reason).toBe('unavailable');
+    expect(failure.outcomeUnknown).toBeUndefined();
+  });
+
+  it('a 429 leaves the message failed with reason rate_limited and the wait from the body', () => {
+    const failure = classifySendError(
+      new ApiError(429, { code: 'request.rate_limited', retryAfterMs: 4_000 }),
+    );
+    expect(failure).toMatchObject({ retryable: true, reason: 'rate_limited', status: 429 });
+    expect(failure.wait?.ms).toBe(4_000);
+    // Refused before it was stored: the row may be deleted.
     expect(failure.outcomeUnknown).toBeUndefined();
   });
 

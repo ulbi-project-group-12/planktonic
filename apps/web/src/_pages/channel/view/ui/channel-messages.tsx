@@ -76,6 +76,7 @@ import {
 } from '../model/messages';
 import {
   dropOutgoingHistory,
+  isRepeatedRefusal,
   nextOutgoingHistory,
   type OutgoingHistory,
 } from '../model/outgoing-messages';
@@ -87,6 +88,7 @@ import {
 } from '../model/composer-drafts';
 import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { openThread, useLiveThreads } from '../model/thread';
+import { FailedSendNotice, useRetryReady } from './failed-send-notice';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
@@ -193,10 +195,13 @@ function failureCaptionId(row: Extract<FeedRow, { status: 'failed' }>): string {
 function announcementText(
   t: ReturnType<typeof useTranslations<'chat.feed'>>,
   errorText: ReturnType<typeof useApiErrorText>,
-  announcement: SendAnnouncement,
+  announcement: Exclude<SendAnnouncement, { kind: 'ready' }>,
 ): string {
   if (announcement.kind !== 'failed') return t(`announce.${announcement.kind}`);
   const reason = failureText(t, errorText, announcement.failure);
+  const { wait } = announcement.failure;
+  // The number the wait began with: the text must not change as it runs.
+  if (wait) return t('announce.failedWaiting', { reason, seconds: Math.ceil(wait.ms / 1000) });
   return announcement.failure.retryable
     ? t('announce.failedRetryable', { reason })
     : t('announce.failedFinal', { reason });
@@ -227,6 +232,7 @@ export function ChannelMessages({
   const tTask = useTranslations('task');
   const tDecision = useTranslations('project.decisions');
   const tPins = useTranslations('chat.pins');
+  const tWait = useTranslations('common.rateLimit');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const me = useAuthMe();
@@ -857,10 +863,20 @@ export function ChannelMessages({
       answeredSends,
     );
     if (nextAnnouncement) {
-      setAnnouncement((current) => ({ value: nextAnnouncement, id: current.id + 1, channelId }));
+      setAnnouncement((current) =>
+        isRepeatedRefusal(current.value, nextAnnouncement)
+          ? current
+          : { value: nextAnnouncement, id: current.id + 1, channelId },
+      );
     }
     outgoingHistoryRef.current = next;
   }, [pendingSends, confirmed, answeredSends, channelId]);
+  useRetryReady(
+    pendingSends,
+    useCallback(() => {
+      setAnnouncement((current) => ({ value: { kind: 'ready' }, id: current.id + 1, channelId }));
+    }, [channelId]),
+  );
 
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
@@ -1668,49 +1684,45 @@ export function ChannelMessages({
           </Typography>
         }
       >
-        <div className="flex items-center gap-2">
-          {row.failure.retryable ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="s"
-              disabled={isHidden}
-              aria-describedby={captionId}
-              onClick={() => {
-                // Flips the row to pending synchronously: a double click starts one request.
-                if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
-                send.mutate({
-                  channelId,
-                  data: {
-                    clientMsgId: row.clientMsgId,
-                    body: row.body,
-                    ...(row.attachmentIds === undefined
-                      ? {}
-                      : { attachmentIds: [...row.attachmentIds] }),
-                  },
-                });
-                focusComposer();
-              }}
-            >
-              {tCommon('retry')}
-            </Button>
-          ) : row.draft ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="s"
-              aria-describedby={captionId}
-              onClick={() => {
-                void copyTyped(row.draft?.text ?? row.body);
-              }}
-            >
-              {tEditor('copyText')}
-            </Button>
-          ) : (
-            <Typography as="span" size="caption" color="text-muted">
-              {t('retryWontHelp')}
-            </Typography>
-          )}
+        <FailedSendNotice
+          failure={row.failure}
+          captionId={captionId}
+          disabled={isHidden}
+          onRetry={() => {
+            // Flips the row to pending synchronously: a double click starts one request.
+            if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
+            send.mutate({
+              channelId,
+              data: {
+                clientMsgId: row.clientMsgId,
+                body: row.body,
+                ...(row.attachmentIds === undefined
+                  ? {}
+                  : { attachmentIds: [...row.attachmentIds] }),
+              },
+            });
+            focusComposer();
+          }}
+          instead={
+            row.draft ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="s"
+                aria-describedby={captionId}
+                onClick={() => {
+                  void copyTyped(row.draft?.text ?? row.body);
+                }}
+              >
+                {tEditor('copyText')}
+              </Button>
+            ) : (
+              <Typography as="span" size="caption" color="text-muted">
+                {t('retryWontHelp')}
+              </Typography>
+            )
+          }
+        >
           <Button
             type="button"
             variant="subtle"
@@ -1728,7 +1740,7 @@ export function ChannelMessages({
             {/* The server may have stored a send whose answer was lost: only hide that row. */}
             {t(row.failure.outcomeUnknown ? 'hide' : 'dismiss')}
           </Button>
-        </div>
+        </FailedSendNotice>
       </MessageRow>
     );
   };
@@ -1738,7 +1750,11 @@ export function ChannelMessages({
   const statusRegion = (
     <p role="status" aria-label={t('sendStatus')} className="sr-only">
       {announcement.value && announcement.channelId === channelId ? (
-        <span key={announcement.id}>{announcementText(t, errorText, announcement.value)}</span>
+        <span key={announcement.id}>
+          {announcement.value.kind === 'ready'
+            ? tWait('ready')
+            : announcementText(t, errorText, announcement.value)}
+        </span>
       ) : null}
     </p>
   );

@@ -1,10 +1,10 @@
 'use client';
 
 import { useFormatter, useTranslations } from 'next-intl';
-import { useCallback, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useSyncExternalStore } from 'react';
 import { isApiError, useApiErrorText } from '@/shared/api';
+import { type RateLimitWait, useSecondsLeft } from '@/shared/lib';
 import { quotaReset } from '../model/quota-reset';
-import { useSecondsLeft, type RateLimitWait } from '../model/rate-limit-wait';
 
 const HOUR_S = 3600;
 /** The longest waits told in minutes and in hours; the rest is told in days. */
@@ -39,6 +39,7 @@ function useCurrentMinute(ticking: boolean): number {
 /** What to say of a question the server did not take, sent from the form or asked again. */
 export function useSendFailure(error: unknown, wait: RateLimitWait | null) {
   const t = useTranslations('ai.form');
+  const tWait = useTranslations('common.rateLimit');
   const errorText = useApiErrorText();
   const format = useFormatter();
   const seconds = useSecondsLeft(wait);
@@ -46,12 +47,23 @@ export function useSendFailure(error: unknown, wait: RateLimitWait | null) {
   const now = useCurrentMinute(reset !== null);
   // The refusal is an alert once; how long it lasts changes, so it is a quiet status next to it.
   let errorMessage: string | undefined;
-  let waitMessage: string | undefined;
+  let waitMessage: ReactNode;
   if (wait !== null) {
     errorMessage = t('rateLimited');
     if (seconds === 0) waitMessage = t('waitOver');
-    else if (seconds < 60) waitMessage = t('waitSoon');
-    else if (seconds <= MINUTES_UP_TO_S)
+    else if (seconds < 60) {
+      // The seconds are for the eyes: a live status would read out each of them. It is told the
+      // starting number, or no number when the wait began longer than a minute.
+      const start = Math.ceil(wait.ms / 1000);
+      waitMessage = (
+        <>
+          <span aria-hidden>{tWait('retryIn', { seconds })}</span>
+          <span className="sr-only">
+            {start < 60 ? tWait('retryIn', { seconds: start }) : t('waitSoon')}
+          </span>
+        </>
+      );
+    } else if (seconds <= MINUTES_UP_TO_S)
       waitMessage = t('waitMinutes', { minutes: Math.ceil(seconds / 60) });
     else if (seconds <= HOURS_UP_TO_S)
       waitMessage = t('waitHours', { hours: Math.ceil(seconds / HOUR_S) });

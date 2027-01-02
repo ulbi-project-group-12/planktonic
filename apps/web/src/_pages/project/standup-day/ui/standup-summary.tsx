@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { type StandupSummary, type StandupSummaryItem } from '@app/contracts';
@@ -18,6 +19,7 @@ import {
   useGenerateStandupSummary,
   useStandupSummary,
 } from '@/entities/standup';
+import { recheckAiOffered } from '@/entities/workspace';
 import {
   getApiErrorCode,
   getSessionStamp,
@@ -95,7 +97,10 @@ export function StandupSummaryBlock({
   const sectionRef = useFocusKeeper(onGone);
   const contentRef = useFocusKeeper(() => headingRef.current?.focus());
   const summary = useStandupSummary(workspaceSlug, projectKey, localDate, { enabled: true });
-  const generate = useGenerateStandupSummary();
+  const queryClient = useQueryClient();
+  const generate = useGenerateStandupSummary((error, slug) => {
+    recheckAiOffered(queryClient, slug, error);
+  });
   const [wait, setWait] = useState<RateLimitWait | null>(null);
   // The reader pressed and has not seen the end of it.
   const [asked, setAsked] = useState(false);

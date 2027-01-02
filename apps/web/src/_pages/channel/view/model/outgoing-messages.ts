@@ -1,5 +1,6 @@
 import type { MessageResponse } from '@app/contracts';
-import { ApiError, NetworkError, SessionRefreshError } from '@/shared/api';
+import { ApiError, NetworkError, rateLimitWaitMs, SessionRefreshError } from '@/shared/api';
+import { type RateLimitWait, remainingWaitMs, startRateLimitWait } from '@/shared/lib';
 import type { MentionPick } from './mention-input';
 
 /** Why a send did not go through, as shown on its row. */
@@ -11,6 +12,7 @@ export type OutgoingFailureReason =
   | 'network'
   | 'timeout'
   | 'unavailable'
+  | 'rate_limited'
   | 'notFound'
   | 'keyReused'
   | 'tooLarge'
@@ -33,6 +35,11 @@ export interface OutgoingMessageFailure {
    * certainly did not go through (offline before the request, a 4xx rejection).
    */
   readonly outcomeUnknown?: boolean;
+  /**
+   * For `rate_limited`: until when Retry is off. Not kept over a reload: a row read back from the
+   * storage may be retried at once.
+   */
+  readonly wait?: RateLimitWait;
 }
 
 /** What the author had in the field, mentions as `@Name`. */
@@ -210,7 +217,26 @@ export function buildFeedRows<M extends ConfirmedMessage = MessageResponse>(
 export type SendAnnouncement =
   | { readonly kind: 'sending' }
   | { readonly kind: 'sent' }
-  | { readonly kind: 'failed'; readonly failure: OutgoingMessageFailure };
+  | { readonly kind: 'failed'; readonly failure: OutgoingMessageFailure }
+  /** The wait of a rate limit is over. */
+  | { readonly kind: 'ready' };
+
+/**
+ * Whether `next` would only say again that sends are refused for now: in a burst only the first
+ * refusal is read out. A send started in between is announced, and so is its refusal.
+ */
+export function isRepeatedRefusal(
+  current: SendAnnouncement | null,
+  next: SendAnnouncement,
+): boolean {
+  return (
+    current?.kind === 'failed' &&
+    next.kind === 'failed' &&
+    next.failure.wait !== undefined &&
+    current.failure.wait !== undefined &&
+    remainingWaitMs(current.failure.wait) > 0
+  );
+}
 
 const NONE_ANSWERED: ReadonlySet<string> = new Set();
 
@@ -250,8 +276,10 @@ export function sendAnnouncement(
   for (const row of next) {
     const old = before.get(keyOf(row.clientMsgId));
     if (old?.status === row.status && (row.status !== 'failed' || old === row)) continue;
-    said =
+    const news: SendAnnouncement =
       row.status === 'pending' ? { kind: 'sending' } : { kind: 'failed', failure: row.failure };
+    // Several refusals in one render are a burst too.
+    if (!isRepeatedRefusal(said, news)) said = news;
   }
 
   return said;
@@ -323,8 +351,14 @@ function rejectedReason(status: number | undefined): OutgoingFailureReason {
 
 function apiFailure(error: ApiError): OutgoingMessageFailure {
   const { status, body } = error;
-  if (status >= 500 || status === 408 || status === 429) {
-    // A 5xx may come from a proxy after the API already stored the message; 408/429 were refused.
+  const waitMs = rateLimitWaitMs(error);
+  if (waitMs !== null) {
+    // Refused before it was stored.
+    const wait = startRateLimitWait(waitMs);
+    return { retryable: true, reason: 'rate_limited', status, wait };
+  }
+  if (status >= 500 || status === 408) {
+    // A 5xx may come from a proxy after the API already stored the message; a 408 was refused.
     return status >= 500
       ? { retryable: true, reason: 'unavailable', status, outcomeUnknown: true }
       : { retryable: true, reason: 'unavailable', status };

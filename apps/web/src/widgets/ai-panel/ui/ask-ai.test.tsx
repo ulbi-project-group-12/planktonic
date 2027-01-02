@@ -806,6 +806,25 @@ describe('AskAi', () => {
     expect(calls.posts()[1]?.body).toEqual(calls.posts()[0]?.body);
   });
 
+  it('counts the last minute down for the eyes, and tells a screen reader once (UL-419)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(http.post('*/api/ai/requests', () => rateLimited(3_000)));
+    render();
+    await ask(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
+
+    const count = await screen.findByText('Retry in 3 s', { selector: '[aria-hidden]' });
+    const said = screen.getByText('Retry in 3 s', { selector: '.sr-only' });
+    expect(said.parentElement).toHaveRole('status');
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(count).toHaveTextContent('Retry in 2 s');
+    expect(said).toHaveTextContent('Retry in 3 s');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText('You can ask again now.')).toHaveRole('status');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
   it.each([
     ['en', 7_200_000, 'in 120 minutes.'],
     ['en', 7_201_000, 'in 3 hours.'],

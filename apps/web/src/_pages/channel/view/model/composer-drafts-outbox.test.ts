@@ -159,6 +159,19 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(second.drafts.getPendingChannelSend(OTHER_CHANNEL, ID_A)).toBeUndefined();
   });
 
+  it('brings a send refused by a rate limit back without its wait, so Retry is on (UL-419)', async () => {
+    const first = await openPage();
+    const wait = { wallEnd: Date.now() + 60_000, monotonicEnd: 90_000, ms: 60_000 };
+    const failure = { retryable: true, reason: 'rate_limited', status: 429 } as const;
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'hello', 100));
+    first.drafts.failPendingChannelSend(CHANNEL, ID_A, { ...failure, wait });
+    await closePage(first);
+
+    const second = await openPage();
+    expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({ failure });
+    expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).not.toHaveProperty('failure.wait');
+  });
+
   it('turns a send that was in flight into a failed one with an unknown outcome', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'in flight', 100));

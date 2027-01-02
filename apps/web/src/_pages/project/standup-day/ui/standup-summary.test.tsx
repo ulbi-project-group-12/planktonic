@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StandupSummary } from '@app/contracts';
-import { getSocket, getStandupGetRunQueryKey } from '@/shared/api';
+import { getSocket, getStandupGetRunQueryKey, getWorkspaceGetBySlugQueryKey } from '@/shared/api';
 import { noStandupSummaryMock, standupSummaryMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -39,6 +39,8 @@ const run = {
   canAnswer: true,
   participation: null,
 };
+
+const isSameKey = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function refusal(status: number, code: string, extra: object = {}) {
   return HttpResponse.json({ statusCode: status, code, message: code, ...extra }, { status });
@@ -397,6 +399,20 @@ describe('asking for one', () => {
       expect(button.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     },
   );
+
+  it('ai.disabled re-reads the workspace details once (UL-419)', async () => {
+    const state = serve(noStandupSummaryMock());
+    state.post = () => refusal(503, 'ai.disabled');
+    const { queryClient } = show();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await userEvent.click(await findButton('Summarize'));
+    await screen.findByText(/switched off/);
+
+    const workspace = getWorkspaceGetBySlugQueryKey(slug);
+    expect(
+      invalidate.mock.calls.filter(([filter]) => isSameKey(filter?.queryKey, workspace)),
+    ).toHaveLength(1);
+  });
 
   it('points to no message below when nothing stands between it and the button', async () => {
     const state = serve(noStandupSummaryMock());

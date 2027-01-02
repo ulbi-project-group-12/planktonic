@@ -17,6 +17,7 @@ export {
 } from './ai-requests';
 export { mockMoveTask, mockPositionBetween } from './board';
 export { noStandupSummaryMock, standupSummaryMock } from './standup-summary';
+export { rateLimited } from './rate-limit';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
 export {
   createApiHandlers,

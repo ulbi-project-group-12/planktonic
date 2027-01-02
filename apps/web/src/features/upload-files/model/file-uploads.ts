@@ -9,7 +9,7 @@ import {
   type UploadUrlResponse,
 } from '@app/contracts';
 import { filesComplete, filesCreateUploadUrl, getApiErrorCode, isApiError } from '@/shared/api';
-import { uuidv7 } from '@/shared/lib';
+import { type RateLimitWait, remainingWaitMs, uuidv7 } from '@/shared/lib';
 import { apiUploadFailure, canRetry, type UploadFailure } from './upload-errors';
 
 /**
@@ -236,7 +236,7 @@ export class FileTooLargeError extends Error {
  * by its status only (S3 answers XML, not the api's JSON): no answer is the network, 403 an
  * expired or broken signature; the api's errors by status and code.
  */
-export function failureOf(error: unknown, now: number = Date.now()): UploadFailure {
+export function failureOf(error: unknown): UploadFailure {
   if (error instanceof FileTooLargeError) {
     return {
       reason: 'too_large',
@@ -253,7 +253,7 @@ export function failureOf(error: unknown, now: number = Date.now()): UploadFailu
   }
   // fetch rejects with a TypeError when the api cannot be reached at all; no answer in time is the
   // network's too.
-  return apiUploadFailure(error, now) ?? { reason: 'network' };
+  return apiUploadFailure(error) ?? { reason: 'network' };
 }
 
 export interface FileUploadsOptions {
@@ -294,7 +294,7 @@ export function useFileUploads(
   const filesRef = useRef(new Map<string, File>());
   // The rows whose failure a retry can fix, with when it may start: read by `retry` and
   // `retryAll` without depending on the list.
-  const retryableRef = useRef(new Map<string, number | undefined>());
+  const retryableRef = useRef(new Map<string, RateLimitWait | undefined>());
   // The rows of the list, ahead of the next render: two `add` calls in a row must not pass `max`.
   const listedRef = useRef(new Set<string>());
 
@@ -368,7 +368,7 @@ export function useFileUploads(
             // A removed file or a left owner: nothing to show.
             if (error instanceof UploadAbortedError) return;
             const failure = failureOf(error);
-            if (canRetry(failure)) retryableRef.current.set(localId, failure.retryAt);
+            if (canRetry(failure)) retryableRef.current.set(localId, failure.wait);
             update(() => ({ ...base, status: 'error', failure }));
           },
         )
@@ -439,10 +439,9 @@ export function useFileUploads(
 
   /** Uploads every failed file a retry can help again, except those a rate limit still holds. */
   const retryAll = useCallback(() => {
-    const now = Date.now();
     restart(
       [...retryableRef.current]
-        .filter(([, retryAt]) => retryAt === undefined || retryAt <= now)
+        .filter(([, wait]) => wait === undefined || remainingWaitMs(wait) === 0)
         .map(([localId]) => localId),
     );
   }, [restart]);

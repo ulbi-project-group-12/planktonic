@@ -1,11 +1,17 @@
 'use client';
 
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useRef } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { AlertCircle, Check, FileText, LoaderCircle, RotateCw, X } from 'lucide-react';
 import { useApiErrorText } from '@/shared/api';
 import { fileSizeParts } from '@/shared/i18n';
-import { cn, MOVED_PRESS_GUARD_MS } from '@/shared/lib';
+import {
+  cn,
+  MOVED_PRESS_GUARD_MS,
+  type RateLimitWait,
+  remainingWaitMs,
+  useSecondsLeft,
+} from '@/shared/lib';
 import { Button, Progress } from '@/shared/ui';
 import type { ComposerUpload } from '../model/file-uploads';
 import { canRetry, type UploadFailure } from '../model/upload-errors';
@@ -28,33 +34,6 @@ interface ComposerAttachmentsProps {
   compact?: boolean;
 }
 
-const MINUTE_MS = 60_000;
-
-/**
- * Whole seconds until `at`; 0 when it is past or unset. Counts down once a second in the last
- * minute and every ten seconds before it, where only minutes are shown.
- */
-function useSecondsUntil(at: number | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (at === undefined) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const current = Date.now();
-      setNow(current);
-      const left = at - current;
-      if (left <= 0) return;
-      timer = setTimeout(tick, left > MINUTE_MS ? Math.min(10_000, left - MINUTE_MS) : 1000);
-    };
-    // Right away: `at` may be a later wait than the one counted so far.
-    timer = setTimeout(tick, 0);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [at]);
-  return at === undefined ? 0 : Math.max(0, Math.ceil((at - now) / 1000));
-}
-
 /** The wait of a rate limit: minutes, rounded up, over a minute; seconds under it. */
 function useWaitText(): (seconds: number) => string {
   const t = useTranslations('chat.composer.uploadErrors');
@@ -71,7 +50,7 @@ function useFailureText(failure: UploadFailure): { text: string; seconds: number
   const t = useTranslations('chat.composer');
   const waitText = useWaitText();
   const errorText = useApiErrorText();
-  const seconds = useSecondsUntil(failure.retryAt);
+  const seconds = useSecondsLeft(failure.wait ?? null);
 
   switch (failure.reason) {
     case 'network':
@@ -97,7 +76,11 @@ function useFailureText(failure: UploadFailure): { text: string; seconds: number
  * the progress bar that takes its place: the whole text is in the line under the list.
  */
 function UploadFailureReason({ failure, compact }: { failure: UploadFailure; compact: boolean }) {
-  const { text } = useFailureText(failure);
+  const { text, seconds } = useFailureText(failure);
+  const waitText = useWaitText();
+  // The alert would read out every second of a count: it is told the starting number.
+  const start =
+    seconds > 0 && failure.wait ? waitText(Math.ceil(failure.wait.ms / 1000)) : undefined;
 
   return (
     <>
@@ -106,7 +89,14 @@ function UploadFailureReason({ failure, compact }: { failure: UploadFailure; com
         role="alert"
         className={cn('min-w-0 flex-1 text-danger', compact && 'max-desktop-s:truncate')}
       >
-        {text}
+        {start === undefined ? (
+          text
+        ) : (
+          <>
+            <span aria-hidden>{text}</span>
+            <span className="sr-only">{start}</span>
+          </>
+        )}
       </span>
     </>
   );
@@ -125,7 +115,7 @@ function RetryButton({
   className?: string;
 }) {
   const t = useTranslations('chat.composer');
-  const seconds = useSecondsUntil(failure.retryAt);
+  const seconds = useSecondsLeft(failure.wait ?? null);
 
   return (
     <Button
@@ -144,11 +134,22 @@ function RetryButton({
   );
 }
 
-/** Of the files a retry can help: when each may be retried, 0 for at once. */
-function retryTimes(uploads: ComposerUpload[]): number[] {
+/** Of the files a retry can help: the wait of each, none for at once. */
+function retryWaits(uploads: ComposerUpload[]): (RateLimitWait | undefined)[] {
   return uploads.flatMap((upload) =>
-    upload.status === 'error' && canRetry(upload.failure) ? [upload.failure.retryAt ?? 0] : [],
+    upload.status === 'error' && canRetry(upload.failure) ? [upload.failure.wait] : [],
   );
+}
+
+/** How long a file still waits; 0 when it does not. */
+function waitLeft(wait: RateLimitWait | undefined): number {
+  return wait === undefined ? 0 : remainingWaitMs(wait);
+}
+
+/** The wait that ends first, where every file has one. */
+function soonest(waits: (RateLimitWait | undefined)[]): RateLimitWait | null {
+  if (waits.some((wait) => wait === undefined)) return null;
+  return waits.toSorted((a, b) => waitLeft(a) - waitLeft(b))[0] ?? null;
 }
 
 /**
@@ -166,9 +167,9 @@ export function RetryAllUploads({
   className?: string;
 }) {
   const t = useTranslations('chat.composer');
-  const times = retryTimes(uploads);
-  const seconds = useSecondsUntil(times.length > 1 ? Math.min(...times) : undefined);
-  if (times.length < 2) return null;
+  const waits = retryWaits(uploads);
+  const seconds = useSecondsLeft(waits.length > 1 ? soonest(waits) : null);
+  if (waits.length < 2) return null;
   const wait =
     seconds > 60
       ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
@@ -233,7 +234,9 @@ function SendWaitsLine({
     const key = failure.code ?? failure.reason;
     const kept = reasons.get(key);
     // Of several rate limits the longest wait: "you can retry now" has to be true for each file.
-    if (!kept || (failure.retryAt ?? 0) > (kept.retryAt ?? 0)) reasons.set(key, failure);
+    if (!kept || (failure.wait?.wallEnd ?? 0) > (kept.wait?.wallEnd ?? 0)) {
+      reasons.set(key, failure);
+    }
   }
 
   return (
@@ -270,7 +273,7 @@ function SendWaitsLine({
         >
           {/* The wait of a rate limit first: the end of the line may be cut. */}
           {[...reasons]
-            .toSorted(([, a], [, b]) => (b.retryAt ?? 0) - (a.retryAt ?? 0))
+            .toSorted(([, a], [, b]) => (b.wait?.wallEnd ?? 0) - (a.wait?.wallEnd ?? 0))
             .map(([key, failure]) => (
               <FailureText key={key} failure={failure} />
             ))}
@@ -315,7 +318,7 @@ export function ComposerAttachments({
     if (at !== null && at - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
     onRemove(localId);
   };
-  const showRetryAll = onRetryAll !== undefined && retryTimes(uploads).length > 1;
+  const showRetryAll = onRetryAll !== undefined && retryWaits(uploads).length > 1;
 
   return (
     <div
