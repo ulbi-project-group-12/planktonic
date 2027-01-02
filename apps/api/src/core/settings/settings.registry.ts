@@ -58,6 +58,13 @@ interface BaseDefinition {
   /** One line for the admin: what the setting changes. */
   description: string;
   readers: readonly SettingReader[];
+  /**
+   * Nothing in the product reads this setting yet (UL-919): it is stored but changes nothing.
+   * The admin shows the mark, the writer rejects saving it (409 settings.not_applied), and
+   * settings.readers.spec.ts fails when a key has neither a reader nor the mark, so the mark
+   * leaves the registry together with the first reader.
+   */
+  notApplied?: true;
 }
 
 /** A setting kept in `system_settings` (with an env lock). */
@@ -141,6 +148,7 @@ const BOTH: readonly SettingReader[] = ['api', 'worker'];
 export const SETTINGS = {
   // A. Registration
   'access.registration_mode': db({
+    notApplied: true,
     category: 'A',
     description: 'Who may create an account: anyone, only with an invitation, or nobody.',
     readers: API,
@@ -148,6 +156,7 @@ export const SETTINGS = {
     default: () => 'open' as const,
   }),
   'access.email_domain_allowlist': db({
+    notApplied: true,
     category: 'A',
     description: 'Only these email domains may register; empty allows every domain.',
     readers: API,
@@ -155,6 +164,7 @@ export const SETTINGS = {
     default: (): string[] => [],
   }),
   'access.email_domain_denylist': db({
+    notApplied: true,
     category: 'A',
     description: 'These email domains may not register.',
     readers: API,
@@ -162,6 +172,7 @@ export const SETTINGS = {
     default: (): string[] => [],
   }),
   'access.require_email_verification': db({
+    notApplied: true,
     category: 'A',
     description: 'A new account must confirm its address before it can work.',
     readers: API,
@@ -169,6 +180,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'access.login_methods': db({
+    notApplied: true,
     category: 'A',
     description: 'Sign-in methods that are on. OAuth keys stay in env.',
     readers: API,
@@ -181,6 +193,7 @@ export const SETTINGS = {
     default: () => ({ password: true, emailLink: true, github: true }),
   }),
   'access.workspace_creation': db({
+    notApplied: true,
     category: 'A',
     description: 'Who may create workspaces.',
     readers: API,
@@ -188,6 +201,7 @@ export const SETTINGS = {
     default: () => 'everyone' as const,
   }),
   'access.user_cap': db({
+    notApplied: true,
     category: 'A',
     description: 'Most active accounts on the instance; null means no cap.',
     readers: API,
@@ -268,6 +282,7 @@ export const SETTINGS = {
     default: (env) => env.PRODUCT_NAME ?? productNameFromFile() ?? PRODUCT_NAME_FALLBACK,
   }),
   'mail.reply_to': db({
+    notApplied: true,
     category: 'B',
     storage: 'DB+ENV',
     description: 'Reply-To address of system letters; null means none.',
@@ -276,6 +291,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'mail.support_address': db({
+    notApplied: true,
     category: 'B',
     storage: 'DB+ENV',
     description: 'Support address shown to users; null means none.',
@@ -286,6 +302,7 @@ export const SETTINGS = {
 
   // C. Files
   'files.upload_enabled': db({
+    notApplied: true,
     category: 'C',
     description: 'Users may upload files.',
     readers: API,
@@ -293,6 +310,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'files.max_size_mb': db({
+    notApplied: true,
     category: 'C',
     description: 'Largest upload in MB; never above FILE_MAX_SIZE_MB_CEILING.',
     readers: API,
@@ -304,6 +322,7 @@ export const SETTINGS = {
         : null,
   }),
   'files.allowed_types': db({
+    notApplied: true,
     category: 'C',
     description: 'Allowed MIME types (type/subtype or type/*); empty allows every type.',
     readers: API,
@@ -313,6 +332,7 @@ export const SETTINGS = {
     default: (): string[] => [],
   }),
   'files.allow_svg': db({
+    notApplied: true,
     category: 'C',
     description: 'SVG uploads are allowed (they can carry scripts).',
     readers: API,
@@ -320,6 +340,7 @@ export const SETTINGS = {
     default: () => false,
   }),
   'files.default_quota_mb': db({
+    notApplied: true,
     category: 'C',
     description: 'Default storage quota of a workspace in MB; null means no quota.',
     readers: API,
@@ -327,6 +348,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'messages.max_length': db({
+    notApplied: true,
     category: 'C',
     description: 'Longest message in characters.',
     readers: API,
@@ -410,6 +432,7 @@ export const SETTINGS = {
 
   // E. Integrations
   'integrations.github_enabled': db({
+    notApplied: true,
     category: 'E',
     description: 'GitHub integration is available to every workspace.',
     readers: BOTH,
@@ -417,6 +440,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'integrations.telegram_enabled': db({
+    notApplied: true,
     category: 'E',
     description: 'Telegram integration is available to every workspace.',
     readers: BOTH,
@@ -424,6 +448,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'integrations.system_webhooks': db({
+    notApplied: true,
     category: 'E',
     description: 'System outgoing webhooks: URL and event names.',
     readers: ['worker'],
@@ -455,6 +480,7 @@ export const SETTINGS = {
 
   // F. Push and notifications
   'push.include_message_text': db({
+    notApplied: true,
     category: 'F',
     description: 'Push notifications carry the message text (otherwise only who and where).',
     readers: ['worker'],
@@ -462,6 +488,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'notifications.email_batch_minutes': db({
+    notApplied: true,
     category: 'F',
     description: 'Notification letters are batched over this many minutes.',
     readers: ['worker'],
@@ -473,6 +500,7 @@ export const SETTINGS = {
     default: () => 15,
   }),
   'notifications.mass_mention_threshold': db({
+    notApplied: true,
     category: 'F',
     description: '@all and @channel ask for confirmation above this many members.',
     readers: API,
@@ -570,6 +598,7 @@ export const SETTINGS = {
     }),
   }),
   'rate_limits.api': db({
+    notApplied: true,
     category: 'G',
     storage: 'DB+ENV',
     description: 'General API requests per minute by IP and by user; null means no limit.',
@@ -595,6 +624,7 @@ export const SETTINGS = {
     default: () => false,
   }),
   'maintenance.banner': db({
+    notApplied: true,
     category: 'H',
     description: 'Maintenance banner text; null hides it.',
     readers: API,
@@ -602,6 +632,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'announcement.text': db({
+    notApplied: true,
     category: 'H',
     description: 'System announcement shown to everyone; null hides it.',
     readers: API,
@@ -609,6 +640,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'links.terms': db({
+    notApplied: true,
     category: 'H',
     description: 'Terms of service URL.',
     readers: API,
@@ -616,6 +648,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'links.privacy': db({
+    notApplied: true,
     category: 'H',
     description: 'Privacy policy URL.',
     readers: API,
@@ -623,6 +656,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'links.help': db({
+    notApplied: true,
     category: 'H',
     description: 'Help centre URL.',
     readers: API,
@@ -630,6 +664,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'links.security_contact': db({
+    notApplied: true,
     category: 'H',
     description: 'Security contact (a mailto: or https: URL).',
     readers: API,
@@ -637,6 +672,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'legal.tos_version': db({
+    notApplied: true,
     category: 'H',
     description: 'Current terms version; raising it asks every user to accept again.',
     readers: API,
@@ -664,6 +700,7 @@ export const SETTINGS = {
 
   // K. Data
   'retention.message_days': db({
+    notApplied: true,
     category: 'K',
     description: 'Messages older than this many days are deleted; null keeps them forever.',
     readers: ['worker'],
@@ -672,6 +709,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'retention.file_days': db({
+    notApplied: true,
     category: 'K',
     description: 'Files older than this many days are deleted; null keeps them forever.',
     readers: ['worker'],
@@ -680,6 +718,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'retention.keep_pinned': db({
+    notApplied: true,
     category: 'K',
     description: 'Retention keeps pinned messages.',
     readers: ['worker'],
@@ -688,6 +727,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'retention.audit_log_days': envOnly({
+    notApplied: true,
     category: 'K',
     description:
       'Audit journal retention in days; empty keeps it forever. Env only. Not applied yet: the retention job comes with its own ticket.',
@@ -699,6 +739,7 @@ export const SETTINGS = {
 
   // M. Feature flags
   'features.flags': db({
+    notApplied: true,
     category: 'M',
     description: 'Feature flags by name: on or off for everyone.',
     readers: BOTH,
@@ -728,6 +769,7 @@ export const SETTINGS = {
     default: () => true,
   }),
   'security.enforce_two_factor': db({
+    notApplied: true,
     category: 'N',
     description: 'Who must turn on 2FA, and the grace period in days.',
     readers: API,
@@ -748,6 +790,7 @@ export const SETTINGS = {
     default: () => 7,
   }),
   'session.idle_timeout_minutes': db({
+    notApplied: true,
     category: 'N',
     storage: 'DB+ENV',
     description: 'Sign out after this many idle minutes; null means never.',
@@ -762,6 +805,7 @@ export const SETTINGS = {
     env: 'ADMIN_MODE_TTL_MINUTES',
   }),
   'security.admin_ip_allowlist': envOnly({
+    notApplied: true,
     category: 'N',
     description:
       'IPs or CIDRs that may reach /admin. Env only. Not enforced yet: the admin guard comes with its own ticket.',
@@ -812,6 +856,7 @@ export const SETTINGS = {
     secret: true,
   }),
   'observability.grafana_url': db({
+    notApplied: true,
     category: 'O',
     description: 'Link to Grafana in the admin.',
     readers: API,
@@ -819,6 +864,7 @@ export const SETTINGS = {
     default: () => null,
   }),
   'observability.glitchtip_url': db({
+    notApplied: true,
     category: 'O',
     description: 'Link to GlitchTip in the admin.',
     readers: API,

@@ -75,6 +75,9 @@ export class SettingsWriter {
     const definition = definitionOf(key);
     if (definition.storage === 'ENV') throw apiError(409, 'settings.env_only');
     if (this.settings.describe(key).lockedByEnv) throw apiError(409, 'settings.locked_by_env');
+    // Nothing reads the key (UL-919): a saved value would sit in the database pretending to
+    // work, so the write is refused until the first reader lands and the mark leaves.
+    if (definition.notApplied === true) throw apiError(409, 'settings.not_applied');
     return { key, definition };
   }
 

@@ -35,6 +35,7 @@ export class AdminSettingsService {
       categoryName: SETTING_CATEGORIES[definition.category],
       description: definition.description,
       storage: definition.storage,
+      notApplied: definition.notApplied === true,
       env: envNameOf(key),
     };
     if (definition.storage === 'ENV') {

@@ -157,6 +157,7 @@ export const ERROR_MESSAGES = {
   'settings.reason_required': 'Give a reason for this change',
   'settings.invalid_value': 'Invalid setting value',
   'settings.not_restorable': 'This journal record cannot be restored',
+  'settings.not_applied': 'Nothing reads this setting yet, so it cannot be changed',
   'impersonation.read_only': 'Signed in as the user for support: nothing can be changed',
   'impersonation.forbidden': 'Not available while signed in as the user for support',
   'impersonation.target_forbidden':

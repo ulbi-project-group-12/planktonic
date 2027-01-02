@@ -163,6 +163,10 @@ export const SystemSettingSchema = z.object({
     description: 'An env variable sets the value: the admin cannot change it (PUT answers 409).',
   }),
   readOnly: z.boolean().meta({ description: 'ENV keys and keys locked by env.' }),
+  notApplied: z.boolean().meta({
+    description:
+      'No code reads this setting yet: it changes nothing, and saving it is rejected (409 settings.not_applied).',
+  }),
   secret: z.boolean(),
   isSet: z.boolean().meta({ description: 'For ENV keys: the variable has a value.' }),
   env: z.string().nullable().meta({ description: 'The env variable that sets or locks it.' }),

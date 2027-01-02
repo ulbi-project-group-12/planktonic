@@ -150,16 +150,16 @@ describe('system settings across processes', () => {
     const auth = await admin(first);
     const publish = vi.spyOn(first.get(SettingsBus), 'publish').mockResolvedValue();
 
-    const response = await put(auth, 'messages.max_length', { value: 4000 });
+    const response = await put(auth, 'session.refresh_ttl_days', { value: 30 });
     expect(response.status).toBe(200);
     expect(publish).toHaveBeenCalled();
 
     await expect
-      .poll(() => second.get(SettingsService).get('messages.max_length'), {
+      .poll(() => second.get(SettingsService).get('session.refresh_ttl_days'), {
         timeout: SNAPSHOT_TTL_MS + 2_000,
         interval: 100,
       })
-      .toBe(4000);
+      .toBe(30);
   });
 
   it('serves the database value to a service: a new invite link lives as long as the setting says', async () => {
@@ -219,6 +219,80 @@ describe('what the admin cannot change', () => {
     expect(secret).toMatchObject({ secret: true, isSet: true, value: null, readOnly: true });
   });
 
+  it.each([
+    ['access.registration_mode', 'invite_only'],
+    ['access.login_methods', { password: true, emailLink: true, github: false }],
+    ['messages.max_length', 4000],
+    ['maintenance.banner', 'Upgrade at 22:00'],
+    ['files.max_size_mb', 10],
+    ['retention.message_days', 90],
+  ])(
+    'answers 409 settings.not_applied for %s, which nothing reads yet (UL-919)',
+    async (key, value) => {
+      const auth = await admin();
+      const refused = await put(auth, key, { value, reason: 'try to preconfigure it' });
+      expect(refused.status).toBe(409);
+      await expect(refused.json()).resolves.toMatchObject({ code: 'settings.not_applied' });
+      expect(await stand.prisma.systemSetting.count()).toBe(0);
+      expect(await stand.prisma.auditLog.count({ where: { action: 'settings.update' } })).toBe(0);
+    },
+  );
+
+  it('answers 409 settings.not_applied on the restore of an override written before the mark', async () => {
+    const auth = await admin();
+    // Before UL-919 the key could be written; its journal rows stay restorable-looking forever.
+    const legacy = await stand.prisma.auditLog.create({
+      data: {
+        actorKind: 'USER',
+        actorUserId: DEFAULT_AUTHOR_ID,
+        action: 'settings.update',
+        targetType: 'setting',
+        targetId: 'access.login_methods',
+        before: { overridden: true, value: { password: false, emailLink: true, github: true } },
+        after: { overridden: false },
+      },
+      select: { id: true },
+    });
+    const refused = await call(stand.apps[0]!, 'POST', '/admin/settings/restore', auth, {
+      auditId: legacy.id,
+    });
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({ code: 'settings.not_applied' });
+    expect(await stand.prisma.systemSetting.count()).toBe(0);
+    expect(await stand.prisma.auditLog.count({ where: { action: 'settings.restore' } })).toBe(0);
+  });
+
+  it('lists the notApplied mark on the keys nothing reads, and not on the read ones', async () => {
+    const auth = await admin();
+    const response = await call(stand.apps[0]!, 'GET', '/admin/settings', auth);
+    expect(response.status).toBe(200);
+    const { settings } = SystemSettingsResponseSchema.parse(await response.json());
+    const byKey = new Map(settings.map((setting) => [setting.key, setting.notApplied]));
+    for (const key of [
+      'access.registration_mode',
+      'access.login_methods',
+      'files.max_size_mb',
+      'messages.max_length',
+      'maintenance.banner',
+      'retention.message_days',
+      'security.enforce_two_factor',
+      'security.admin_ip_allowlist',
+      'retention.audit_log_days',
+    ]) {
+      expect(byKey.get(key), key).toBe(true);
+    }
+    for (const key of [
+      'access.invite_ttl_hours',
+      'maintenance.enabled',
+      'security.password_min_length',
+      'security.admin_mode_ttl_minutes',
+      'product.name',
+    ]) {
+      expect(byKey.get(key), key).toBe(false);
+    }
+    expect(settings.every((setting) => typeof setting.notApplied === 'boolean')).toBe(true);
+  });
+
   // vitest.integration.config.ts turns IMPERSONATION_ENABLED on for the UL-550 spec, so here the
   // setting can switch it off and back on. That it never turns on what env keeps off is the
   // registry's check, covered by settings.registry.spec.ts.
@@ -256,9 +330,9 @@ describe('what the admin cannot change', () => {
       select: { id: true },
     });
     const header = await authorization(stand.apps[0]!, user.id);
-    const key = 'maintenance.banner';
+    const key = 'product.name';
     const auth = await admin();
-    expect((await put(auth, key, { value: 'Upgrade at 22:00' })).status).toBe(200);
+    expect((await put(auth, key, { value: 'Upgrade Herald' })).status).toBe(200);
     const record = await stand.prisma.auditLog.findFirstOrThrow({
       where: { action: 'settings.update', targetId: key },
     });
@@ -272,25 +346,25 @@ describe('what the admin cannot change', () => {
       const guest = await call(stand.apps[0]!, method, path, null, body);
       expect([method, guest.status]).toEqual([method, 401]);
     }
-    expect(await listed(stand.apps[0]!, auth, key)).toMatchObject({ value: 'Upgrade at 22:00' });
+    expect(await listed(stand.apps[0]!, auth, key)).toMatchObject({ value: 'Upgrade Herald' });
   });
 });
 
 describe('journal and rollback', () => {
   it('journals before and after with the reason, and restores the value before a record', async () => {
     const auth = await admin();
-    expect((await put(auth, 'maintenance.banner', { value: 'Upgrade at 22:00' })).status).toBe(200);
-    expect((await put(auth, 'maintenance.banner', { value: 'Upgrade at 23:00' })).status).toBe(200);
+    expect((await put(auth, 'access.invite_ttl_hours', { value: 48 })).status).toBe(200);
+    expect((await put(auth, 'access.invite_ttl_hours', { value: 72 })).status).toBe(200);
 
     const records = await stand.prisma.auditLog.findMany({
-      where: { action: 'settings.update', targetId: 'maintenance.banner' },
+      where: { action: 'settings.update', targetId: 'access.invite_ttl_hours' },
       orderBy: { id: 'asc' },
     });
     expect(records.map(({ before, after }) => ({ before, after }))).toEqual([
-      { before: { overridden: false }, after: { overridden: true, value: 'Upgrade at 22:00' } },
+      { before: { overridden: false }, after: { overridden: true, value: 48 } },
       {
-        before: { overridden: true, value: 'Upgrade at 22:00' },
-        after: { overridden: true, value: 'Upgrade at 23:00' },
+        before: { overridden: true, value: 48 },
+        after: { overridden: true, value: 72 },
       },
     ]);
     expect(records[0]).toMatchObject({ targetType: 'setting', actorKind: 'USER' });
@@ -300,39 +374,39 @@ describe('journal and rollback', () => {
     });
     expect(restored.status).toBe(200);
     expect(SystemSettingSchema.parse(await restored.json())).toMatchObject({
-      value: null,
+      value: 24,
       source: 'default',
     });
-    expect(await stand.prisma.systemSetting.count({ where: { key: 'maintenance.banner' } })).toBe(
-      0,
-    );
+    expect(
+      await stand.prisma.systemSetting.count({ where: { key: 'access.invite_ttl_hours' } }),
+    ).toBe(0);
     const restore = await stand.prisma.auditLog.findFirstOrThrow({
       where: { action: 'settings.restore' },
     });
     expect(restore.meta).toMatchObject({ fromAuditId: records[0]!.id });
   });
 
-  it('journals a settings flag named like a secret as it is, so it can be restored', async () => {
+  it('journals an object value as it is, so it can be restored', async () => {
     const auth = await admin();
-    const methods = { password: false, emailLink: true, github: true };
-    expect((await put(auth, 'access.login_methods', { value: methods })).status).toBe(200);
+    const limits = { rpm: 30, rpd: 2000, backgroundShare: 0.5 };
+    expect((await put(auth, 'ai.shared_limits', { value: limits })).status).toBe(200);
     const record = await stand.prisma.auditLog.findFirstOrThrow({
-      where: { action: 'settings.update', targetId: 'access.login_methods' },
+      where: { action: 'settings.update', targetId: 'ai.shared_limits' },
     });
-    expect(record.after).toEqual({ overridden: true, value: methods });
-    expect(
-      (await put(auth, 'access.login_methods', { value: { ...methods, password: true } })).status,
-    ).toBe(200);
+    expect(record.after).toEqual({ overridden: true, value: limits });
+    expect((await put(auth, 'ai.shared_limits', { value: { ...limits, rpm: 40 } })).status).toBe(
+      200,
+    );
     const restored = await call(stand.apps[0]!, 'POST', '/admin/settings/restore', auth, {
       auditId: (
         await stand.prisma.auditLog.findFirstOrThrow({
-          where: { action: 'settings.update', targetId: 'access.login_methods' },
+          where: { action: 'settings.update', targetId: 'ai.shared_limits' },
           orderBy: { id: 'desc' },
         })
       ).id,
     });
     expect(restored.status).toBe(200);
-    expect(SystemSettingSchema.parse(await restored.json()).value).toEqual(methods);
+    expect(SystemSettingSchema.parse(await restored.json()).value).toEqual(limits);
   });
 
   it('rolls the change back when the audit record cannot be written (fail-closed)', async () => {
@@ -340,10 +414,10 @@ describe('journal and rollback', () => {
     vi.spyOn(stand.apps[0]!.get(AuditService), 'record').mockRejectedValueOnce(
       new Error('audit unavailable'),
     );
-    const failed = await put(auth, 'messages.max_length', { value: 4000 });
+    const failed = await put(auth, 'security.password_breach_check', { value: false });
     expect(failed.status).toBe(500);
     expect(await stand.prisma.systemSetting.count()).toBe(0);
-    expect(stand.apps[0]!.get(SettingsService).get('messages.max_length')).toBe(40_000);
+    expect(stand.apps[0]!.get(SettingsService).get('security.password_breach_check')).toBe(true);
   });
 });
 

@@ -110,6 +110,9 @@ describe('SettingsWriter.update', () => {
         before: { overridden: true, value: 24 },
         after: { overridden: true, value: 48 },
         reason: null,
+        // Registry values carry no secrets, so nothing in them is masked away: a field named
+        // like one is journaled as it is, or it could not be restored.
+        maskFieldNames: false,
       }),
     );
     expect(bus.publish).toHaveBeenCalledWith({ key: 'access.invite_ttl_hours', version: 2 });
@@ -117,12 +120,12 @@ describe('SettingsWriter.update', () => {
 
   it('journals a key without an override as not overridden', async () => {
     const { writer, audit } = setup();
-    await writer.update(actor, 'maintenance.banner', null);
+    await writer.update(actor, 'product.name', 'Renamed');
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         before: { overridden: false },
-        after: { overridden: true, value: null },
+        after: { overridden: true, value: 'Renamed' },
       }),
     );
   });
@@ -183,13 +186,35 @@ describe('SettingsWriter.update', () => {
       status: 400,
       code: 'settings.invalid_value',
     });
-    await expect(rejection(writer.update(actor, 'files.max_size_mb', 101))).resolves.toEqual({
-      status: 400,
-      code: 'settings.invalid_value',
-    });
     await expect(
       rejection(writer.update(actor, 'security.password_min_length', 8)),
     ).resolves.toEqual({ status: 400, code: 'settings.invalid_value' });
+  });
+
+  it.each([
+    'access.registration_mode',
+    'access.login_methods',
+    'messages.max_length',
+    'maintenance.banner',
+    'retention.message_days',
+  ])('answers 409 settings.not_applied for %s, which nothing reads yet', async (key) => {
+    const { writer, repository, bus } = setup();
+    // The refusal comes before validation and the reason check, so any value and reason do.
+    await expect(rejection(writer.update(actor, key, null, 'try it'))).resolves.toEqual({
+      status: 409,
+      code: 'settings.not_applied',
+    });
+    expect(repository.transaction).not.toHaveBeenCalled();
+    expect(bus.publish).not.toHaveBeenCalled();
+  });
+
+  it('refuses a not-applied key before asking for the reason a destructive one needs', async () => {
+    const { writer } = setup();
+    // retention.message_days is requiresReason too; the missing reader is the first answer.
+    await expect(rejection(writer.update(actor, 'retention.message_days', 90))).resolves.toEqual({
+      status: 409,
+      code: 'settings.not_applied',
+    });
   });
 
   it('cannot turn impersonation on when IMPERSONATION_ENABLED is off', async () => {
@@ -256,5 +281,21 @@ describe('SettingsWriter.restore', () => {
       status: 409,
       code: 'settings.not_restorable',
     });
+  });
+
+  it('answers 409 settings.not_applied when the record is about a key nothing reads yet', async () => {
+    // A restore is a write too: even for an override stored before the key was marked, writing
+    // it back would pretend again that the value does something.
+    const { writer, repository } = setup({
+      audit: record(
+        { overridden: true, value: { password: false, emailLink: true, github: true } },
+        { targetId: 'access.login_methods' },
+      ),
+    });
+    await expect(rejection(writer.restore(actor, 'audit-0'))).resolves.toEqual({
+      status: 409,
+      code: 'settings.not_applied',
+    });
+    expect(repository.transaction).not.toHaveBeenCalled();
   });
 });

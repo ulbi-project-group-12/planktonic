@@ -79,6 +79,35 @@ describe('AdminSettingsService isSet (UL-588)', () => {
       expect(view).toMatchObject({ value: 24, source: 'default', isSet: false });
     });
 
+    it('exposes the notApplied mark of a key nothing reads, and its absence on a read key', () => {
+      expect(admin({}).view('access.registration_mode')).toMatchObject({
+        notApplied: true,
+        readOnly: false,
+      });
+      expect(admin({}).view('access.invite_ttl_hours')).toMatchObject({ notApplied: false });
+    });
+
+    it('exposes the notApplied mark of an ENV key nothing enforces', () => {
+      expect(admin({}).view('security.admin_ip_allowlist')).toMatchObject({
+        notApplied: true,
+        readOnly: true,
+      });
+      expect(admin({}).view('security.admin_mode_ttl_minutes')).toMatchObject({
+        notApplied: false,
+      });
+    });
+
+    it('marks every key of the list one way or the other', () => {
+      for (const view of admin({}).list()) {
+        expect(typeof view.notApplied).toBe('boolean');
+      }
+      expect(
+        admin({})
+          .list()
+          .filter((view) => view.notApplied).length,
+      ).toBeGreaterThan(0);
+    });
+
     it('is set by a stored override', () => {
       const view = admin({}, { 'access.invite_ttl_hours': 48 }).view('access.invite_ttl_hours');
       expect(view).toMatchObject({ value: 48, source: 'db', isSet: true });
