@@ -13,19 +13,24 @@ import {
 } from '@/entities/project';
 import {
   getApiErrorCode,
+  getProjectGetByKeyQueryKey,
+  getProjectListMembersQueryKey,
   hasApiStatus,
   isApiError,
   useApiErrorText,
   useAuthMe,
+  useUnconfirmed,
   type ProjectListMembers200Item,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
+import { cn } from '@/shared/lib';
 import {
   Alert,
   Avatar,
   Badge,
   Button,
   Chip,
+  Conceal,
   Dropdown,
   DropdownContent,
   DropdownItem,
@@ -35,6 +40,8 @@ import {
   Skeleton,
   Table,
   Typography,
+  UnconfirmedNotice,
+  WaitingNote,
   type TableColumn,
 } from '@/shared/ui';
 import { AddProjectMemberDialog } from './add-project-member-dialog';
@@ -61,6 +68,9 @@ function errorDescription(
  * (`canManageMembers`, `canLeaveProject`); `useAuthMe` merely avoids offering Remove on one's
  * own row (own departure goes through the page's Leave button). A member with a blocked account,
  * whom the api lists only to managers, has a mark and can only be removed (UL-1106).
+ *
+ * Since a reconnect that no read of the project and its members has followed they keep their place
+ * and are not in view (UL-1127). An open window stays, and waits.
  */
 export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMembersSectionProps) {
   const t = useTranslations('members.project');
@@ -69,6 +79,12 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
   const members = useProjectMembersToManage(workspaceSlug, projectKey);
+  const unconfirmed = useUnconfirmed([
+    getProjectGetByKeyQueryKey(workspaceSlug, projectKey),
+    // As `useProjectMembersToManage` asks for them.
+    getProjectListMembersQueryKey(workspaceSlug, projectKey, { includeBlocked: 'true' }),
+  ]);
+  const { isHidden } = unconfirmed;
   const me = useAuthMe();
   const changeRole = useChangeProjectMemberRole(workspaceSlug, projectKey);
   const removeMember = useRemoveProjectMember(workspaceSlug, projectKey);
@@ -86,6 +102,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   // The member stays set while the window closes, so its name does not blank out mid-animation.
   const [removal, setRemoval] = useState<{ member: MemberRow; isShown: boolean }>();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const rowMenuMapRef = useRef(new Map<string, HTMLButtonElement>());
@@ -277,6 +294,13 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
       : []),
   ];
 
+  /** To what opened the window, or the heading when it is gone. Hidden, neither takes the focus. */
+  const focusAfterWindow = (opener: HTMLElement | null | undefined) => {
+    if (isHidden) retryRef.current?.focus();
+    else if (opener?.isConnected) opener.focus();
+    else headingRef.current?.focus();
+  };
+
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 p-6 desktop-s:p-8">
       <Link
@@ -286,64 +310,91 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         {t('backToProject')}
       </Link>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Typography as="h1" size="h3" ref={headingRef} tabIndex={-1} className="outline-none">
-              {t('title')}
-            </Typography>
-            <Badge count={members.data.length} variant="muted" />
+      {/* Always there: a live region that appears already filled is not reliably announced. */}
+      <p role="status" className="sr-only">
+        {isHidden
+          ? t(unconfirmed.isFailed && !unconfirmed.isReading ? 'loadFailed' : 'loading')
+          : null}
+      </p>
+      <Conceal isConcealed={isHidden} className="relative flex flex-col gap-6">
+        {isHidden ? (
+          // Over what is hidden, so nothing moves, and in view however far the page is scrolled.
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <div className="pointer-events-auto sticky top-2 flex max-h-[50dvh] flex-col rounded-xl border border-line bg-surface p-2">
+              <UnconfirmedNotice
+                unconfirmed={unconfirmed}
+                loading={t('loading')}
+                failed={t('loadFailed')}
+                className="min-h-0"
+                retryRef={retryRef}
+                onFocusLost={() => {
+                  headingRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            </div>
           </div>
-          {canManage ? (
-            <Button
-              ref={addButtonRef}
-              type="button"
-              className="w-fit"
-              onClick={() => {
-                setAddOpen(true);
-              }}
-            >
-              {t('add.button')}
-            </Button>
-          ) : null}
+        ) : null}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Typography as="h1" size="h3" ref={headingRef} tabIndex={-1} className="outline-none">
+                {t('title')}
+              </Typography>
+              <Badge count={members.data.length} variant="muted" />
+            </div>
+            {canManage ? (
+              <Button
+                ref={addButtonRef}
+                type="button"
+                className="w-fit"
+                onClick={() => {
+                  setAddOpen(true);
+                }}
+              >
+                {t('add.button')}
+              </Button>
+            ) : null}
+          </div>
+          <Typography as="p" size="body-s" color="text-secondary">
+            {t('subtitle')}
+          </Typography>
+          {/* Always here: a refused role change must not move the rows under a finger (UL-836). */}
+          <p role="alert" className="min-h-15 desktop-s:min-h-10 text-body-s leading-5 text-danger">
+            {roleError ? `${t('changeRoleFailed')}. ${roleError}` : null}
+          </p>
         </div>
-        <Typography as="p" size="body-s" color="text-secondary">
-          {t('subtitle')}
-        </Typography>
-        {/* Always here: a refused role change must not move the rows under a finger (UL-836). */}
-        <p role="alert" className="min-h-15 desktop-s:min-h-10 text-body-s leading-5 text-danger">
-          {roleError ? `${t('changeRoleFailed')}. ${roleError}` : null}
-        </p>
-      </div>
 
-      <Table
-        data={members.data}
-        columns={columns}
-        rowKey={(member) => member.userId}
-        caption={t('caption')}
-        empty={<div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('empty')}</div>}
-      />
+        <Table
+          data={members.data}
+          columns={columns}
+          rowKey={(member) => member.userId}
+          caption={t('caption')}
+          empty={
+            <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('empty')}</div>
+          }
+        />
 
-      {canLeave ? (
-        <>
-          <Separator />
-          <div>
-            <Button
-              ref={leaveButtonRef}
-              type="button"
-              variant="secondary"
-              palette="danger"
-              className="w-fit"
-              onClick={() => {
-                leave.reset();
-                setLeaveOpen(true);
-              }}
-            >
-              {t('leave.button')}
-            </Button>
-          </div>
-        </>
-      ) : null}
+        {canLeave ? (
+          <>
+            <Separator />
+            <div>
+              <Button
+                ref={leaveButtonRef}
+                type="button"
+                variant="secondary"
+                palette="danger"
+                className="w-fit"
+                onClick={() => {
+                  leave.reset();
+                  setLeaveOpen(true);
+                }}
+              >
+                {t('leave.button')}
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Conceal>
 
       <AddProjectMemberDialog
         workspaceSlug={workspaceSlug}
@@ -355,7 +406,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          (addButtonRef.current ?? headingRef.current)?.focus();
+          focusAfterWindow(addButtonRef.current);
         }}
       />
 
@@ -365,20 +416,18 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           onClose={closeRemoval}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (removedCloseRef.current) {
-              headingRef.current?.focus();
-              return;
-            }
-            const rowTrigger = rowMenuMapRef.current.get(removal.member.userId);
-            if (rowTrigger?.isConnected) rowTrigger.focus();
-            else headingRef.current?.focus();
+            focusAfterWindow(
+              removedCloseRef.current
+                ? undefined
+                : rowMenuMapRef.current.get(removal.member.userId),
+            );
           }}
           title={t('removeDialog.title')}
           size="s"
           primaryAction={{
             label: t('remove'),
             palette: 'danger',
-            disabled: removeMember.isPending,
+            disabled: removeMember.isPending || isHidden,
             onClick: () => {
               if (!canManage || removeMember.isPending) return;
               removeMember.mutate(
@@ -406,7 +455,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         >
           {/* The room for a failure is kept, so it moves no button of the window (UL-836). */}
           <div className="flex min-h-48 flex-col gap-3" aria-busy={removeMember.isPending}>
-            <Typography as="p" className="wrap-anywhere">
+            <Typography as="p" className={cn('wrap-anywhere', isHidden && 'invisible')}>
               {t(removal.member.blocked ? 'removeDialog.bodyBlocked' : 'removeDialog.body', {
                 name: removal.member.name,
               })}
@@ -422,6 +471,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
                 )}
               />
             ) : null}
+            <WaitingNote isShown={isHidden}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
           </div>
         </Modal>
       ) : null}
@@ -431,15 +481,14 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         onClose={closeLeave}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (leaveButtonRef.current?.isConnected) leaveButtonRef.current.focus();
-          else headingRef.current?.focus();
+          focusAfterWindow(leaveButtonRef.current);
         }}
         title={t('leave.title')}
         size="s"
         primaryAction={{
           label: t('leave.button'),
           palette: 'danger',
-          disabled: leave.isPending,
+          disabled: leave.isPending || isHidden,
           onClick: () => {
             if (!canLeave || leave.isPending) return;
             leave.mutate({ slug: workspaceSlug, key: projectKey });
@@ -461,6 +510,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
               description={errorDescription(leave.error, tCommon('errors.network'), errorText)}
             />
           ) : null}
+          <WaitingNote isShown={isHidden}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
         </div>
       </Modal>
     </main>

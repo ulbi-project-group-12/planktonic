@@ -96,3 +96,12 @@ export { goOffline } from './offline';
 export { holdExitAnimation } from './exit-animation';
 
 export { openReconnectingList, reconnectTests, resetReconnectsAround } from './reconnect';
+
+export {
+  addVisibilityStyles,
+  isInView,
+  openReconnectingPage,
+  seededRandom,
+  sees,
+  wait,
+} from './reconnecting-page';

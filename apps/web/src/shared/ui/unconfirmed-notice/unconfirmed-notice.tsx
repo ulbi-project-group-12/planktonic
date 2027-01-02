@@ -19,6 +19,8 @@ interface UnconfirmedNoticeProps {
   className: string;
   /** Takes the focus that Retry had when the content is back and the notice goes. */
   onFocusLost: () => void;
+  /** Retry: what can take the focus while the content is hidden, for a window that closes over it. */
+  retryRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /**
@@ -34,6 +36,7 @@ export function UnconfirmedNotice({
   waitsClassName,
   className,
   onFocusLost,
+  retryRef,
 }: UnconfirmedNoticeProps) {
   const tCommon = useTranslations('common.actions');
   const isBusy = isFailed && isReading;
@@ -78,6 +81,8 @@ export function UnconfirmedNotice({
         {/* Also during a read, which it gives up and asks anew. Not `loading`: that disables it, and
             Chromium takes the focus from a disabled button. */}
         <Button
+          ref={retryRef}
+          data-slot="unconfirmed-retry"
           type="button"
           size="s"
           variant="secondary"

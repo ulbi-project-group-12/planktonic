@@ -133,10 +133,12 @@ export function takeOutAndRefresh<T>(
 /**
  * Whether own changes of the task of this card are on their way. Each of them names the query of the
  * card in its mutation key or as `card` in its variables, and has it read again once it is answered.
+ * One that waits for that read too says `isAnswered` in its context before it.
  */
 export function isTaskBeingChanged(queryClient: QueryClient, { queryKey: [url] }: Query): boolean {
   const predicate = ({ options, state }: Mutation) =>
-    options.mutationKey?.includes(url) === true ||
-    (state.variables as { card?: unknown } | undefined)?.card === url;
+    (state.context as { isAnswered?: boolean } | undefined)?.isAnswered !== true &&
+    (options.mutationKey?.includes(url) === true ||
+      (state.variables as { card?: unknown } | undefined)?.card === url);
   return queryClient.isMutating({ predicate }) > 0;
 }

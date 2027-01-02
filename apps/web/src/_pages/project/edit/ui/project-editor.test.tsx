@@ -111,7 +111,7 @@ it('refreshes the cached edit right when saving is forbidden', async () => {
     locale: 'ru',
   });
 
-  await screen.findByRole('textbox', { name: 'Название' });
+  await user.type(await screen.findByRole('textbox', { name: 'Название' }), '!');
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
   expect(await screen.findByText('Нет права редактировать проект')).toBeInTheDocument();
@@ -161,6 +161,7 @@ it('clears a failed-save banner once a field is edited', async () => {
   renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
 
   const name = await screen.findByRole('textbox', { name: 'Название' });
+  await user.type(name, '?');
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(await screen.findByText('Не удалось сохранить проект')).toBeInTheDocument();
 

@@ -7,7 +7,7 @@ import { Check, ChevronDown, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 import { Chip } from '@/shared/ui/chip';
-import { useIsConcealed } from '@/shared/ui/conceal';
+import { useFocusFromMenu, useIsConcealed } from '@/shared/ui/conceal';
 import { Input } from '@/shared/ui/input';
 
 interface SelectOption {
@@ -109,6 +109,8 @@ function Select({
   const [open, setOpen] = useState(false);
   // The list is outside what is concealed, and names the same things.
   if (useIsConcealed() && open) setOpen(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const focusFromMenu = useFocusFromMenu(openerRef);
   const [query, setQuery] = useState('');
   const chipsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -298,7 +300,7 @@ function Select({
             className,
           )}
         >
-          <PopoverPrimitive.Trigger asChild>
+          <PopoverPrimitive.Trigger ref={openerRef} asChild>
             <button
               type="button"
               tabIndex={disabled ? -1 : 0}
@@ -381,7 +383,7 @@ function Select({
           ) : null}
         </div>
       ) : (
-        <PopoverPrimitive.Trigger asChild>
+        <PopoverPrimitive.Trigger ref={openerRef} asChild>
           <button
             type="button"
             disabled={disabled}
@@ -416,6 +418,7 @@ function Select({
           align="start"
           sideOffset={4}
           onOpenAutoFocus={onContentOpenAutoFocus}
+          onCloseAutoFocus={focusFromMenu}
           // Radix renders the content as role=dialog: name it (axe aria-dialog-name)
           aria-labelledby={listLabelledby}
           data-slot="select-content"

@@ -1,5 +1,7 @@
 export {
   projectKeys,
+  ProjectTextsConflictError,
+  type ProjectTexts,
   useCreateProject,
   useProject,
   useLoadedProjects,

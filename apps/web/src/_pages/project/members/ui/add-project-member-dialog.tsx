@@ -1,14 +1,31 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   useAddProjectMember,
   useProjectMemberCandidates,
   useProjectMembersToManage,
 } from '@/entities/project';
-import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
-import { Alert, Modal, Select, Skeleton, Typography } from '@/shared/ui';
+import {
+  getProjectGetByKeyQueryKey,
+  getProjectListMemberCandidatesQueryKey,
+  getProjectListMembersQueryKey,
+  hasApiStatus,
+  isApiError,
+  useApiErrorText,
+  useUnconfirmed,
+} from '@/shared/api';
+import {
+  Alert,
+  Conceal,
+  Modal,
+  Select,
+  Skeleton,
+  Typography,
+  UnconfirmedNotice,
+  WaitingNote,
+} from '@/shared/ui';
 
 interface AddProjectMemberDialogProps {
   workspaceSlug: string;
@@ -23,6 +40,8 @@ interface AddProjectMemberDialogProps {
  * Add a workspace member to the project via a searchable Select (UL-573). Candidates load only
  * while the dialog is open. Success closes the dialog; 409 and network failures stay open with
  * the localized reason and the chosen candidate, so an explicit retry resends the same userId.
+ * Since a reconnect that no read has followed the list is hidden and nobody is added (UL-1127); the
+ * page behind waits for its own reads, so Retry here asks for those too.
  */
 export function AddProjectMemberDialog({
   workspaceSlug,
@@ -42,6 +61,13 @@ export function AddProjectMemberDialog({
     projectKey,
     isShown && canManageMembers,
   );
+  const unconfirmed = useUnconfirmed([
+    getProjectListMemberCandidatesQueryKey(workspaceSlug, projectKey),
+    getProjectGetByKeyQueryKey(workspaceSlug, projectKey),
+    getProjectListMembersQueryKey(workspaceSlug, projectKey, { includeBlocked: 'true' }),
+  ]);
+  const { isHidden } = unconfirmed;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const add = useAddProjectMember(workspaceSlug, projectKey);
   const members = useProjectMembersToManage(workspaceSlug, projectKey);
   const selected = candidates.data?.find((candidate) => candidate.userId === userId);
@@ -77,7 +103,7 @@ export function AddProjectMemberDialog({
   };
 
   const submit = () => {
-    if (!canManageMembers || !selected || add.isPending) return;
+    if (!canManageMembers || !selected || add.isPending || isHidden) return;
     add.mutate(
       { slug: workspaceSlug, key: projectKey, data: { userId: selected.userId } },
       { onSuccess: close },
@@ -99,7 +125,7 @@ export function AddProjectMemberDialog({
       size="s"
       primaryAction={{
         label: t('button'),
-        disabled: !selected || add.isPending,
+        disabled: !selected || add.isPending || isHidden,
         onClick: submit,
       }}
       secondaryAction={{
@@ -109,53 +135,69 @@ export function AddProjectMemberDialog({
       }}
     >
       {/* One height for loading, the list and a failure: the buttons stay put (UL-836). */}
-      <div className="flex min-h-48 flex-col gap-3">
-        {candidates.isPending ? (
-          <div className="flex flex-col gap-2" role="status" aria-label={t('loading')}>
-            <Skeleton className="h-10 w-full" />
-          </div>
-        ) : candidates.isError ? (
-          <Alert
-            palette="danger"
-            title={t('loadFailed')}
-            description={
-              isApiError(candidates.error) ? errorText(candidates.error) : tCommon('errors.network')
-            }
-            action={{
-              label: tCommon('actions.retry'),
-              onClick: () => void candidates.refetch(),
-            }}
-          />
-        ) : candidates.data.length === 0 ? (
-          <Typography as="p" size="body-s" color="text-secondary">
-            {t('allAdded')}
-          </Typography>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={selectId} className="text-body-s font-medium">
-              {t('label')}
-            </label>
-            <Select
-              id={selectId}
-              aria-label={selected ? `${t('label')}: ${selected.name}` : t('label')}
-              searchable
-              options={candidates.data.map((candidate) => ({
-                value: candidate.userId,
-                label: candidate.name,
-              }))}
-              value={selected ? [selected.userId] : []}
-              disabled={add.isPending}
-              placeholder={t('placeholder')}
-              onValueChange={(value) => {
-                const next = value[0] ?? '';
-                if (next === userId) return;
-                setUserId(next);
-                add.reset();
+      <div ref={bodyRef} tabIndex={-1} className="flex min-h-48 flex-col gap-3 outline-none">
+        <Conceal isConcealed={isHidden} className="relative min-h-18">
+          {candidates.isPending ? (
+            <div className="flex flex-col gap-2" role="status" aria-label={t('loading')}>
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : candidates.isError && !(isHidden && candidates.data) ? (
+            <Alert
+              palette="danger"
+              title={t('loadFailed')}
+              description={
+                isApiError(candidates.error)
+                  ? errorText(candidates.error)
+                  : tCommon('errors.network')
+              }
+              action={{
+                label: tCommon('actions.retry'),
+                onClick: () => void candidates.refetch(),
               }}
             />
-          </div>
-        )}
+          ) : candidates.data.length === 0 ? (
+            <Typography as="p" size="body-s" color="text-secondary">
+              {t('allAdded')}
+            </Typography>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={selectId} className="text-body-s font-medium">
+                {t('label')}
+              </label>
+              <Select
+                id={selectId}
+                aria-label={selected ? `${t('label')}: ${selected.name}` : t('label')}
+                searchable
+                options={candidates.data.map((candidate) => ({
+                  value: candidate.userId,
+                  label: candidate.name,
+                }))}
+                value={selected ? [selected.userId] : []}
+                disabled={add.isPending}
+                placeholder={t('placeholder')}
+                onValueChange={(value) => {
+                  const next = value[0] ?? '';
+                  if (next === userId) return;
+                  setUserId(next);
+                  add.reset();
+                }}
+              />
+            </div>
+          )}
+          {isHidden ? (
+            <UnconfirmedNotice
+              unconfirmed={unconfirmed}
+              loading={t('loading')}
+              failed={t('loadFailed')}
+              className="absolute inset-x-0 top-0 max-h-full"
+              onFocusLost={() => {
+                bodyRef.current?.focus({ preventScroll: true });
+              }}
+            />
+          ) : null}
+        </Conceal>
         {failure ? <Alert palette="danger" title={t('failed')} description={failure} /> : null}
+        <WaitingNote isShown={isHidden}>{tCommon('actions.saveWaitsForPage')}</WaitingNote>
       </div>
     </Modal>
   );
