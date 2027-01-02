@@ -354,6 +354,8 @@ it('validates the body and requires a signed-in caller', async () => {
   expect(anonymous.status).toBe(401);
   // The key of web push reads no user, so only the guard of the real app refuses a guest.
   expect((await fetch(await url('/push/config'))).status).toBe(401);
+  const headers = { authorization: `Bearer ${app.accessToken}`, ...native };
+  expect((await fetch(await url('/push/config'), { headers })).status).toBe(200);
   expect(await devices()).toEqual([]);
 });
 
