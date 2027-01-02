@@ -61,4 +61,12 @@ describe('TimeSequencer', () => {
       splitByTime(realFiles, times, 4).map((split) => split.paths.map((p) => resolve(root, p))),
     );
   });
+
+  it('refuses two specs with one path instead of dropping one', () => {
+    const twice = [...specs, ...specs.slice(0, 1)];
+    const sequencer = new TimeSequencer({
+      config: { root, shard: { index: 1, count: 4 } },
+    } as Vitest);
+    expect(() => sequencer.shard(twice)).toThrow('share a path');
+  });
 });

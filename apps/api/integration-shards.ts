@@ -44,6 +44,8 @@ export class TimeSequencer extends BaseSequencer {
     const byPath = new Map(
       files.map((spec) => [relative(root, spec.moduleId).split(sep).join('/'), spec]),
     );
+    // The map would drop one of them, and its tests would run in no part while CI stays green.
+    if (byPath.size !== files.length) throw new Error('Two integration specs share a path');
     const part = splitByTime([...byPath.keys()], times, shard.count)[shard.index - 1];
     return Promise.resolve((part?.paths ?? []).flatMap((path) => byPath.get(path) ?? []));
   }
