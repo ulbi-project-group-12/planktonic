@@ -235,7 +235,7 @@ user and link ids, never the token, the code or the address.
   authentication, passkeys and linked external accounts of a confirmed account survive; a
   passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
-  email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
+  email confirmation) runs first: two-factor state, passkeys and the consent recorded before are removed. After the
   commit the api disconnects the account's sockets and mails the `password-changed` notice (it names the passkeys and linked accounts that remain), which
   carries no secret and no token; it says so when the reset cancelled a two-factor recovery
   and two-factor authentication is still on.

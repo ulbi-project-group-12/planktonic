@@ -20,7 +20,8 @@ interface TermsDialogProps {
  * keeps the checkbox state unchanged.
  *
  * Any change to the text of the terms needs a new version and date in `termsDialog.revision`, in
- * both languages.
+ * both languages, and the version at the front of `TERMS_VERSIONS` in the contracts: a consent is
+ * stored with it.
  */
 export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
   const t = useTranslations('auth');

@@ -1,5 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth.request.js';
 import type { Env } from '../../../core/config/env.js';
@@ -229,7 +230,78 @@ describe('GithubController.start', () => {
       response,
     );
 
-    expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1');
+    expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1', undefined);
+  });
+
+  describe('consent (UL-759)', () => {
+    const versions = { privacyPolicyVersion: PRIVACY_POLICY_VERSION, termsVersion: TERMS_VERSION };
+
+    async function start(
+      site: string | undefined,
+      privacyPolicyVersion: unknown = versions.privacyPolicyVersion,
+      termsVersion: unknown = versions.termsVersion,
+      host = 'app.example.com',
+    ) {
+      const mocks = setup('https://app.example.com');
+      await mocks.controller.start(
+        '/invite/abc',
+        '127.0.0.1',
+        { headers: { host, 'sec-fetch-site': site } },
+        mocks.response,
+        privacyPolicyVersion as string,
+        termsVersion as string,
+      );
+      return mocks;
+    }
+
+    it.each(['same-origin', 'same-site'])('takes it from a %s navigation', async (site) => {
+      const { startLogin } = await start(site);
+      expect(startLogin).toHaveBeenCalledWith('/invite/abc', 'en', '127.0.0.1', versions);
+    });
+
+    it.each(['cross-site', 'none', undefined])(
+      'starts without it when the navigation does not prove it is ours (%s)',
+      async (site) => {
+        const { startLogin } = await start(site);
+        expect(startLogin).toHaveBeenCalledWith('/invite/abc', 'en', '127.0.0.1', undefined);
+      },
+    );
+
+    it.each([
+      ['unknown', 'p0', versions.termsVersion],
+      ['missing', versions.privacyPolicyVersion, undefined],
+      ['repeated', [versions.privacyPolicyVersion], versions.termsVersion],
+    ])('asks to start again for a version that is %s', async (_name, policy, terms) => {
+      const mocks = setup('https://app.example.com');
+      await mocks.controller.start(
+        '/invite/abc',
+        '127.0.0.1',
+        { headers: { host: 'app.example.com', 'sec-fetch-site': 'same-origin' } },
+        mocks.response,
+        policy as string,
+        terms,
+      );
+      expect(mocks.startLogin).not.toHaveBeenCalled();
+      expect(mocks.response.redirect).toHaveBeenCalledWith(
+        302,
+        'https://app.example.com/login/github?next=%2Finvite%2Fabc#error=auth.github_state_invalid',
+      );
+    });
+
+    it('keeps it on the way to the canonical host', async () => {
+      const { startLogin, response } = await start(
+        'same-origin',
+        versions.privacyPolicyVersion,
+        versions.termsVersion,
+        'www.example.com',
+      );
+      expect(startLogin).not.toHaveBeenCalled();
+      const query = new URLSearchParams({ next: '/invite/abc', ...versions }).toString();
+      expect(response.redirect).toHaveBeenCalledWith(
+        302,
+        `https://app.example.com/api/auth/github?${query}`,
+      );
+    });
   });
 });
 

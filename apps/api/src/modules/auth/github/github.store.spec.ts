@@ -43,6 +43,22 @@ describe('GithubOAuthStore', () => {
     await expect(store.takeState('the-state')).resolves.toBeNull();
   });
 
+  it('keeps a consent, whatever its versions, and reads a state saved without one (UL-759)', async () => {
+    const store = new GithubOAuthStore(fakeRedis());
+    // A version only the newer release knows: the older replica still finishes the flow.
+    const consent = { privacyPolicyVersion: 'newer-policy', termsVersion: 'newer-terms' };
+    await store.saveState('web', { ...stateData, consent }, 1000);
+    await store.saveNativeState('app', { challenge: 'c', locale: 'en', consent }, 1000);
+    await store.saveAppleAndroidState('apple', { codeChallenge: 'c', consent }, 1000);
+
+    expect(await store.takeState('web')).toEqual({ ...stateData, consent });
+    expect((await store.takeNativeState('app'))?.consent).toEqual(consent);
+    expect((await store.takeAppleAndroidState('apple'))?.consent).toEqual(consent);
+
+    await store.saveState('old', stateData, 1000);
+    expect(await store.takeState('old')).toEqual(stateData);
+  });
+
   it('reads an unknown state as absent', async () => {
     const store = new GithubOAuthStore(fakeRedis());
     await expect(store.takeState('no-such-state')).resolves.toBeNull();
