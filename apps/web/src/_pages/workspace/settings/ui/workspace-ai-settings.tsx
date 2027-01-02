@@ -52,6 +52,10 @@ const FIELDS = [
 
 const STATES = ['shared', 'own', 'broken'] as const;
 
+/** A long label wraps on a narrow screen with large text; on one line the height is the kit's own. */
+const WRAPPING =
+  'h-auto min-h-9 max-w-full py-1 text-center whitespace-normal desktop-s:h-auto desktop-s:min-h-10';
+
 interface Notice {
   palette: 'warning' | 'danger';
   title: string;
@@ -351,6 +355,7 @@ export function WorkspaceAiSettings({
       type="button"
       variant="subtle"
       palette="danger"
+      className={WRAPPING}
       disabled={!own || pending !== null}
       onClick={() => {
         wasRemovedRef.current = false;
@@ -452,6 +457,7 @@ export function WorkspaceAiSettings({
             <Button
               ref={saveRef}
               type="submit"
+              className={WRAPPING}
               loading={isSaving}
               disabled={!isDirty || pending !== null}
             >
@@ -465,7 +471,7 @@ export function WorkspaceAiSettings({
               // Not `disabled` while it runs: the browser would drop the focus.
               aria-busy={isChecking || undefined}
               aria-disabled={isChecking || undefined}
-              className={cn(isChecking && 'cursor-default opacity-45')}
+              className={cn(WRAPPING, isChecking && 'cursor-default opacity-45')}
               onClick={() => void check()}
             >
               {t('check')}
