@@ -93,13 +93,14 @@ interface Draft {
 }
 
 /**
- * As many as the api takes. The first says whether the text is changed at all, so an older sent one
- * goes: if that is what is stored, the person is asked.
+ * As many as the api takes. The first says whether the text is changed at all, so the one sent or
+ * agreed to longest ago goes: if that is what is stored, the person is asked.
  */
 function withKnown({ text, known }: Draft, added: string): Draft {
-  if (known.includes(added)) return { text, known };
-  const later = [...known.slice(1), added].slice(1 - PROJECT_EXPECTED_VALUES_MAX);
-  return { text, known: [...known.slice(0, 1), ...later] };
+  const [first, ...rest] = known;
+  if (first === undefined || first === added) return { text, known: [added, ...rest] };
+  const later = [...rest.filter((one) => one !== added), added];
+  return { text, known: [first, ...later.slice(1 - PROJECT_EXPECTED_VALUES_MAX)] };
 }
 
 /** Whether the api may have stored what was sent: a refusal says no, and so does no session. */

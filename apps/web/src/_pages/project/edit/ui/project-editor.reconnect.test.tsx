@@ -613,6 +613,41 @@ describe('a save of the project settings next to a colleague’s (UL-1127, UL-11
     expect(replaced).toEqual([]);
   });
 
+  it('a lost text that was sent again is among the newest, and is not asked about', async () => {
+    const page = await open();
+    saves = 'broken';
+    const send = async (text: string) => {
+      const before = sent.length;
+      fireEvent.change(field('Name'), { target: { value: text } });
+      fireEvent.click(save());
+      await waitFor(() => {
+        expect(sent).toHaveLength(before + 1);
+      });
+      await waitFor(() => {
+        expect(page.queryClient.isMutating()).toBe(0);
+      });
+    };
+    // With the one the person began from, as many as the api takes.
+    for (let time = 1; time < PROJECT_EXPECTED_VALUES_MAX; time += 1) {
+      await send(`Name ${String(time)}`);
+    }
+    saves = 'lost';
+    await send('Name 1');
+    saves = 'broken';
+    await send('One more');
+    expect(project.name).toBe('Name 1');
+    saves = 'good';
+    await send('The last');
+    expect(sent.at(-1)?.expected?.name).toEqual([
+      'Old name',
+      ...Array.from({ length: PROJECT_EXPECTED_VALUES_MAX - 3 }, (_, i) => `Name ${String(i + 3)}`),
+      'Name 1',
+      'One more',
+    ]);
+    expect(project.name).toBe('The last');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('closing the window over a hidden form leaves the focus on Retry, and then on the title', async () => {
     const { page } = await conflict();
     await page.lose();
