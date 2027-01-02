@@ -3,7 +3,7 @@
 // Redis, with the worker's own handlers against a fake provider. Run with `pnpm test:integration`.
 //
 // The fake model repeats every source it was given, so a text that reached the prompt is in the
-// answer too. Each case first shows the text to a member of the channel. Bodies are compared as they
+// answer too. The cases of a closed channel first show the text to a member of it. Bodies are compared as they
 // came, before any parsing. What is checked elsewhere, the standup summary among it, is linked in
 // docs/access-audit.md, 2.9.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
@@ -318,6 +318,22 @@ describe.each(KINDS)('%s about a closed channel', (kind) => {
       expect([answer, late, again].map(({ raw }) => raw).join()).not.toContain(SECRET);
     },
   );
+
+  it('is refused to a member of two workspaces for a channel of one under the other', async () => {
+    const { theirs } = await neighbour();
+    const { workspaceId, projectId } = theirs;
+    const row = { userId: reader, role: 'MEMBER' as const };
+    await stand.prisma.workspaceMember.create({ data: { ...row, workspaceId } });
+    await stand.prisma.projectMember.create({ data: { ...row, projectId } });
+    const named = scopeOf(kind === 'QA' ? 'CATCHUP' : kind);
+
+    const wrong = await ask(kind, reader, { ...named, workspaceSlug: theirs.slug });
+    expect(wrong).toMatchObject({ status: 404, body: { code: 'channel.not_found' } });
+    expect(wrong.raw).not.toContain(SECRET);
+    expect(await stand.prisma.aiRequest.count()).toBe(0);
+    // The same channel under its own workspace is theirs to ask about.
+    expect((await ask(kind, reader, named)).status).toBe(201);
+  });
 
   it('is refused while the assistant is off, and one that waits asks no provider', async () => {
     const waiting = await ask(kind, reader);

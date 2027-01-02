@@ -155,6 +155,11 @@ describe('messages linked to a task (UL-287)', () => {
     // second — the array has exactly one element and nothing else in the answer counts links.
     const colleagueView = await listLinks(workspace.slug, task.key, colleague.id);
     expect(colleagueView).toEqual([authorView[0]]);
+
+    // Somebody of no workspace learns neither the task nor its links.
+    const outsider = await createUser('Outsider');
+    const refused = await call('GET', linksPath(workspace.slug, task.key), outsider.id);
+    expect(refused.status).toBe(404);
   });
 
   it('links twice without a duplicate and keeps the first link time', async () => {

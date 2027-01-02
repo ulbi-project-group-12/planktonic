@@ -458,3 +458,25 @@ it('refuses an unauthenticated start and completion', async () => {
   expect(complete.status).toBe(401);
   expect(exchangeCode).not.toHaveBeenCalled();
 });
+
+it("lists and unlinks the caller's own account only", async () => {
+  const ada = await signedInUser('ada@example.com');
+  const bob = await signedInUser('bob@example.com');
+  const { verifier, challenge } = pkce('q');
+  const state = await startLink(ada.accessToken, challenge);
+  const body = { code: 'gh-code', state, codeVerifier: verifier };
+  expect((await completeLink(ada.accessToken, body)).status).toBe(200);
+  const accounts = async (path: string, method: string, headers = {}) =>
+    fetch(await url(`/auth/linked-accounts${path}`), { method, headers });
+
+  const own = await accounts('', 'GET', auth(ada.accessToken));
+  expect(await own.json()).toMatchObject([{ login: GH_USER.login }]);
+  const others = await accounts('', 'GET', auth(bob.accessToken));
+  expect([others.status, await others.json()]).toEqual([200, []]);
+  expect((await accounts('/github', 'DELETE', auth(bob.accessToken))).status).toBe(404);
+  expect((await accounts('', 'GET')).status).toBe(401);
+  expect((await accounts('/github', 'DELETE')).status).toBe(401);
+
+  const links = await stand.prisma.externalAccount.findMany({ select: { userId: true } });
+  expect(links).toEqual([{ userId: ada.userId }]);
+});

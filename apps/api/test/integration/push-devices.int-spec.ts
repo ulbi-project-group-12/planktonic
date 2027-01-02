@@ -352,6 +352,8 @@ it('validates the body and requires a signed-in caller', async () => {
     body: JSON.stringify({ platform: 'ios', token: APNS_TOKEN, appVersion: '1.0.0' }),
   });
   expect(anonymous.status).toBe(401);
+  // The key of web push reads no user, so only the guard of the real app refuses a guest.
+  expect((await fetch(await url('/push/config'))).status).toBe(401);
   expect(await devices()).toEqual([]);
 });
 
