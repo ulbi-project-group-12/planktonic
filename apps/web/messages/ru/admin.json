@@ -164,7 +164,7 @@
         "github_oauth_client_secret": "Client secret GitHub OAuth App."
       },
       "push": {
-        "include_message_text": "Push-уведомления содержат текст сообщения (иначе только кто и где)."
+        "include_message_text": "Push-уведомления на телефон содержат текст сообщения (иначе только кто и где). На Telegram настройка не действует."
       },
       "notifications": {
         "email_batch_minutes": "Письма с уведомлениями собираются за столько минут.",

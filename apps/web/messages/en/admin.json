@@ -164,7 +164,7 @@
         "github_oauth_client_secret": "GitHub OAuth App client secret."
       },
       "push": {
-        "include_message_text": "Push notifications carry the message text (otherwise only who and where)."
+        "include_message_text": "Push notifications to phones carry the message text (otherwise only who and where). Telegram is not affected."
       },
       "notifications": {
         "email_batch_minutes": "Notification letters are batched over this many minutes.",

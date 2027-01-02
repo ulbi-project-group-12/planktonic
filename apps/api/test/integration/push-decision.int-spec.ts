@@ -11,8 +11,10 @@ import type { Queue } from 'bullmq';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { PresenceConnection } from '../../src/core/realtime/presence/presence.connection.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { pushedKey } from '../../src/modules/push/push-marks.js';
+import type { PushPayload } from '../../src/modules/push/push-provider.js';
 import { PUSH_PROVIDERS } from '../../src/modules/push/push-providers.js';
 import { PUSH_ONLINE_DELAY_MS, PushProducer } from '../../src/modules/push/push.producer.js';
 import { WorkerModule } from '../../src/worker.module.js';
@@ -29,7 +31,9 @@ afterEach(async () => {
 
 /** The worker with a push service that accepts everything; `send` is what it was given. */
 async function startWorker() {
-  const send = vi.fn<(token: string) => Promise<'sent'>>().mockResolvedValue('sent');
+  const send = vi
+    .fn<(token: string, payload: PushPayload) => Promise<'sent'>>()
+    .mockResolvedValue('sent');
   const worker = await Test.createTestingModule({ imports: [WorkerModule] })
     .overrideProvider(INSTANCE_ID)
     .useValue('test-worker-1')
@@ -41,7 +45,8 @@ async function startWorker() {
   const queueOf = (name: string) => worker.get<Queue>(getQueueToken(name), { strict: false });
   const first = queueOf(QUEUES.pushMessage);
   const late = queueOf(QUEUES.pushLate);
-  return { worker, first, late, tokens: () => send.mock.calls.map(([token]) => token).sort() };
+  const tokens = () => send.mock.calls.map(([token]) => token).sort();
+  return { worker, first, late, send, tokens };
 }
 
 type Running = Awaited<ReturnType<typeof startWorker>>;
@@ -285,6 +290,33 @@ describe('push decisions', () => {
       expect(running.tokens()).toEqual([people.eve]);
       const state = await (await running.late.getJob(lateJob(people.eve, message.id)))?.getState();
       expect(state).toBe('completed');
+    },
+    caseTimeout(3),
+  );
+
+  it(
+    "leaves the text out of the next push once the setting is off, in the reader's language",
+    async () => {
+      const people = await group();
+      const running = await startWorker();
+      await stand.prisma.user.update({ where: { id: people.eve }, data: { locale: 'ru' } });
+      const key = 'push.include_message_text';
+      await stand.prisma.systemSetting.create({ data: { key, value: false } });
+      try {
+        await running.worker.get(SettingsService, { strict: false }).reload();
+        const message = await write(people, 'a secret');
+        await runNow(running.first, firstJob(message.id));
+
+        const bodies = running.send.mock.calls.map(([token, { body }]) => [token, body]);
+        expect(bodies.sort()).toEqual(
+          [
+            [people.bob, 'New message'],
+            [people.eve, 'Новое сообщение'],
+          ].sort(),
+        );
+      } finally {
+        await stand.prisma.systemSetting.delete({ where: { key } });
+      }
     },
     caseTimeout(3),
   );

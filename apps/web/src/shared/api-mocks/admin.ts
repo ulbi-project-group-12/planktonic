@@ -351,10 +351,10 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'push.include_message_text',
-      notApplied: true,
       category: 'F',
       categoryName: 'Push and notifications',
-      description: 'Push notifications carry the message text (otherwise only who and where).',
+      description:
+        'Push to phones carries the message text (otherwise only who and where). No effect on Telegram.',
       storage: 'DB',
       defaultValue: true,
       value: true,

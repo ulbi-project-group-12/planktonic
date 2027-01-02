@@ -363,6 +363,13 @@ everything right before the send (A5). `shouldPush` (`apps/api/src/modules/push/
 decides; [push.md](push.md#flow) describes the jobs. A mention in a channel is a `mention`
 notification and takes the way of the next section.
 
+The system setting `push.include_message_text` (on by default) decides whether the push carries the
+start of the text, whatever the channel. Switched off, it still names the author and the place (the
+title) and its ids, and the body is "New message" in the recipient's language (UL-1146). The worker
+reads the setting as it builds each push, so a change holds for the next one, also for a job that
+was already waiting; when the setting cannot be read, the text is left out. It does not touch
+Telegram, which follows A7.
+
 ## Delivery outside the app
 
 Telegram is the first channel (UL-356). It carries `mention`, `task_assigned`, `task_blocked`,

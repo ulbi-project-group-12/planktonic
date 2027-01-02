@@ -38,14 +38,21 @@ export class PushSender implements OnApplicationShutdown {
     return userIds.filter((userId) => users.has(userId));
   }
 
-  async sendToUsers(userIds: string[], payload: PushPayload): Promise<PushReport> {
+  /** A function gives each user a payload of their own, as for a text in their language. */
+  async sendToUsers(
+    userIds: string[],
+    payload: PushPayload | ((userId: string) => PushPayload),
+  ): Promise<PushReport> {
+    const payloadFor = typeof payload === 'function' ? payload : () => payload;
     const report: PushReport = { sent: 0, failed: 0, removed: 0, reached: [] };
     if (!this.enabled || userIds.length === 0) return report;
     const devices = await this.repository.findDeliverableDevices(userIds, new Date());
     const outcomes = await Promise.all(
       devices.map(async (device): Promise<[DeliverableDevice, PushOutcome] | null> => {
         const provider = this.providers[device.platform];
-        return provider ? [device, await provider.send(device.token, payload)] : null;
+        return provider
+          ? [device, await provider.send(device.token, payloadFor(device.userId))]
+          : null;
       }),
     );
     const dead: DeliverableDevice[] = [];

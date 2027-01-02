@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DEFAULT_LOCALE, type Locale } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma, PushPlatform } from '../../generated/prisma/client.js';
 import { toWorkHours } from '../notifications/work-hours.service.js';
@@ -90,12 +91,13 @@ export class PushRepository {
 
   /**
    * What `shouldPush` decides on for each of these people, as it is now (UL-724): their quiet time,
-   * read pointer and mention, all but the level. Who can no longer read the channel is not in the map.
+   * read pointer and mention, all but the level, and the language to write to them in. Who can no
+   * longer read the channel is not in the map.
    */
   async findFacts(
     message: PushMessage,
     userIds: string[],
-  ): Promise<Map<string, Omit<PushFacts, 'level'>>> {
+  ): Promise<Map<string, Omit<PushFacts, 'level'> & { locale: Locale }>> {
     const { id: messageId, channelId, seq, authorId, channel } = message;
     const rows = await this.prisma.channelMember.findMany({
       where: { ...readers(channelId, channel.workspaceId), userId: { in: userIds } },
@@ -106,6 +108,7 @@ export class PushRepository {
           select: {
             dndUntil: true,
             tz: true,
+            locale: true,
             workHours: true,
             channelReadStates: { where: { channelId }, select: { lastReadSeq: true } },
             mentions: { where: { messageId }, select: { id: true } },
@@ -124,6 +127,8 @@ export class PushRepository {
           dndUntil: user.dndUntil,
           tz: user.tz,
           workHours: toWorkHours(user.workHours),
+          // users_locale_check constrains the column, so the string is a Locale.
+          locale: (user.locale as Locale | null) ?? DEFAULT_LOCALE,
         },
       ]),
     );

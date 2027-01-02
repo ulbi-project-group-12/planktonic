@@ -4,6 +4,7 @@ import type { Job } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
+import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
 import type { PushMarks } from './push-marks.js';
 import {
@@ -20,6 +21,7 @@ import {
   type PushProducer,
 } from './push.producer.js';
 import type { PushMessage, PushRepository } from './push.repository.js';
+import type { PushPayload } from './push-provider.js';
 import type { PushProviders } from './push-providers.js';
 import { type PushReport, PushSender } from './push.sender.js';
 import type { PushFacts } from './should-push.js';
@@ -45,7 +47,7 @@ function message(type: PushMessage['channel']['type'], patch: Partial<PushMessag
   } satisfies PushMessage;
 }
 
-type Facts = Omit<PushFacts, 'level'>;
+type Facts = Omit<PushFacts, 'level'> & { locale: 'en' | 'ru' };
 
 const facts = (patch: Partial<Facts> = {}): Facts => ({
   isAuthor: false,
@@ -55,6 +57,7 @@ const facts = (patch: Partial<Facts> = {}): Facts => ({
   dndUntil: null,
   tz: 'UTC',
   workHours: null,
+  locale: 'en',
   ...patch,
 });
 
@@ -71,6 +74,13 @@ function setup(stored: PushMessage | null = message('DM')) {
     levels: new Map<string, NotificationLevel>(),
     online: new Set<string>(),
     withoutDevice: new Set<string>(),
+    /** `push.include_message_text`, and whether the settings can be read now. */
+    includeText: true,
+    settingsReadable: true,
+  };
+  const settings = {
+    ensureFresh: vi.fn(() => Promise.resolve(state.settingsReadable)),
+    get: vi.fn<(key: string) => boolean>(() => state.includeText),
   };
   const repository = {
     findMessage: vi.fn(() => Promise.resolve(state.message)),
@@ -91,9 +101,12 @@ function setup(stored: PushMessage | null = message('DM')) {
     reachable: vi.fn((userIds: string[]) =>
       Promise.resolve(userIds.filter((userId) => !state.withoutDevice.has(userId))),
     ),
-    sendToUsers: vi.fn((userIds: string[]): Promise<PushReport> =>
-      Promise.resolve({ ...SENT, reached: userIds }),
-    ),
+    sendToUsers: vi.fn<
+      (
+        userIds: string[],
+        payload: PushPayload | ((userId: string) => PushPayload),
+      ) => Promise<PushReport>
+    >((userIds) => Promise.resolve({ ...SENT, reached: userIds })),
   };
   const marks = { pushed: vi.fn().mockResolvedValue(undefined) };
   const metrics = new MetricsService();
@@ -105,6 +118,7 @@ function setup(stored: PushMessage | null = message('DM')) {
     sender as unknown as PushSender,
     marks as unknown as PushMarks,
     metrics,
+    settings as unknown as SettingsService,
   ] as const;
   const first = new PushMessageProcessor(...parts);
   const late = new PushLateProcessor(...parts);
@@ -115,7 +129,15 @@ function setup(stored: PushMessage | null = message('DM')) {
       : late.process({ data: { messageId: 'message-1', userId } } as Job<PushLateJob>);
   /** Whom the devices of were sent something, over all runs. */
   const pushed = () => sender.sendToUsers.mock.calls.flatMap(([userIds]) => userIds);
-  return { state, repository, presence, store, producer, sender, marks, metrics, run, pushed };
+  /** What each recipient was sent, one entry per send. */
+  const sent = () =>
+    sender.sendToUsers.mock.calls.flatMap(([userIds, payload]) =>
+      userIds.map(
+        (userId) => [userId, typeof payload === 'function' ? payload(userId) : payload] as const,
+      ),
+    );
+  const mocks = { repository, presence, store, producer, sender, marks, settings };
+  return { state, ...mocks, metrics, run, pushed, sent };
 }
 
 describe('PushMessageProcessor', () => {
@@ -358,6 +380,126 @@ describe('PushMessageProcessor', () => {
     ]);
     expect(lines.length).toBeGreaterThan(0);
     expect(JSON.stringify(lines)).not.toContain('secret');
+  });
+});
+
+describe('push.include_message_text (UL-1146)', () => {
+  /** Everything in it was written by a person: text, a quote, a file's name, a mention. */
+  const secret = '> quoted secret\nsecret report.pdf @';
+  const written = (type: PushMessage['channel']['type'], name: string | null = null) =>
+    message(type, {
+      bodyText: secret,
+      channel: { type, name, workspaceId: 'ws-1', archived: false },
+    });
+  const kinds = [
+    ['a direct message', written('DM'), 'Ada'],
+    ['a group without a name', written('GROUP'), 'Ada'],
+    ['a group with a name', written('GROUP', 'release'), 'Ada'],
+    ['a message with files only', message('DM', { bodyText: '' }), 'Ada'],
+  ] as const;
+  const textless = (stored: PushMessage, title: string, body: string) => ({
+    title,
+    body,
+    threadId: stored.channelId,
+    data: { type: 'message', workspaceId: 'ws-1', channelId: 'channel-1', messageId: 'message-1' },
+  });
+
+  describe.each(kinds)('%s', (_kind, stored, title) => {
+    it.each([
+      ['at once', undefined],
+      ['from the late job', 'bob'],
+    ] as const)('is pushed without the text when off, %s', async (_when, lateFor) => {
+      const { state, settings, run, sent } = setup(stored);
+      state.includeText = false;
+      state.members.delete('eve');
+
+      await run(lateFor);
+      expect(sent()).toEqual([['bob', textless(stored, title, 'New message')]]);
+      expect(settings.get).toHaveBeenCalledWith('push.include_message_text');
+    });
+
+    it.each([
+      ['at once', undefined],
+      ['from the late job', 'bob'],
+    ] as const)('is pushed as before when on, %s', async (_when, lateFor) => {
+      const { state, sender, run } = setup(stored);
+      state.members.delete('eve');
+
+      await run(lateFor);
+      expect(sender.sendToUsers).toHaveBeenCalledExactlyOnceWith(['bob'], messagePayload(stored));
+      expect(messagePayload(stored).body).toBe(stored.bodyText);
+    });
+  });
+
+  it('writes to every recipient in their language', async () => {
+    const { state, run, sent } = setup(written('GROUP'));
+    state.includeText = false;
+    state.members.set('eve', facts({ locale: 'ru' }));
+
+    await run();
+    expect(sent().map(([userId, { body }]) => [userId, body])).toEqual([
+      ['bob', 'New message'],
+      ['eve', 'Новое сообщение'],
+    ]);
+  });
+
+  it('gives every device the payload in the language of its owner', async () => {
+    const { state, sender, run } = setup(written('GROUP'));
+    state.includeText = false;
+    state.members.set('eve', facts({ locale: 'ru' }));
+    const device = (userId: string) => ({ id: userId, userId, platform: 'IOS', token: userId });
+    const send = vi.fn<(token: string, payload: PushPayload) => Promise<'sent'>>(() =>
+      Promise.resolve('sent'),
+    );
+    const real = new PushSender(
+      {
+        findDeliverableDevices: () => Promise.resolve([device('bob'), device('eve')]),
+        deleteDead: () => Promise.resolve(0),
+      } as unknown as PushRepository,
+      { IOS: { platform: 'IOS', send, close: vi.fn() } } as unknown as PushProviders,
+    );
+    sender.sendToUsers.mockImplementation((userIds, payload) => real.sendToUsers(userIds, payload));
+
+    await run();
+    expect(send.mock.calls.map(([token, { body }]) => [token, body])).toEqual([
+      ['bob', 'New message'],
+      ['eve', 'Новое сообщение'],
+    ]);
+    expect(JSON.stringify(send.mock.calls)).not.toContain('secret');
+  });
+
+  it.each([
+    [true, false, 'New message'],
+    [false, true, secret],
+  ])(
+    'follows a change from %s to %s made while the late job waited',
+    async (before, after, body) => {
+      const { state, run, sent } = setup(written('DM'));
+      state.includeText = before;
+      state.members.delete('eve');
+      state.online.add('bob');
+      await run();
+
+      state.includeText = after;
+      await run('bob');
+      expect(sent().map(([, payload]) => payload.body)).toEqual([body]);
+    },
+  );
+
+  it('leaves the text out when the setting cannot be read', async () => {
+    const { state, run, sent } = setup(written('DM'));
+    state.settingsReadable = false;
+
+    await run();
+    expect(sent().map(([, { body }]) => body)).toEqual(['New message', 'New message']);
+    expect(JSON.stringify(sent())).not.toContain('secret');
+  });
+
+  it.each(['PUBLIC', 'PRIVATE'] as const)('pushes nothing for a %s channel', async (type) => {
+    const { sent, run } = setup(written(type, 'general'));
+
+    await run();
+    expect(sent()).toEqual([]);
   });
 });
 

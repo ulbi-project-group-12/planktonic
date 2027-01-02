@@ -480,9 +480,9 @@ export const SETTINGS = {
 
   // F. Push and notifications
   'push.include_message_text': db({
-    notApplied: true,
     category: 'F',
-    description: 'Push notifications carry the message text (otherwise only who and where).',
+    description:
+      'Push to phones carries the message text (otherwise only who and where). No effect on Telegram.',
     readers: ['worker'],
     schema: z.boolean(),
     default: () => true,
