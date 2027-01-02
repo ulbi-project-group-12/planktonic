@@ -542,7 +542,7 @@ function createProjectHandlers(
         );
       }
       const project: MockProject = {
-        id: crypto.randomUUID(),
+        id: uuidv7(),
         workspaceSlug: params.slug,
         name,
         key,
@@ -612,7 +612,24 @@ function createProjectHandlers(
             { status: 403 },
           );
         }
-        const updated = { ...project, ...parsed.data };
+        const { expected, ...texts } = parsed.data;
+        const updated = { ...project, ...texts };
+        const isConflict = (['name', 'description'] as const).some(
+          (text) =>
+            updated[text] !== project[text] && expected?.[text]?.includes(project[text]) === false,
+        );
+        if (isConflict) {
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'project.version_conflict',
+              message: 'The project has been changed by someone else',
+              error: 'Conflict',
+              project: toProjectResponse(project),
+            },
+            { status: 409 },
+          );
+        }
         projects.set(id, updated);
         saveMap(PROJECTS_KEY, projects);
         return HttpResponse.json(toProjectResponse(updated));

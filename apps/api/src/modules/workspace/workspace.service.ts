@@ -35,6 +35,7 @@ import {
   ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  ProjectVersionConflictResponseSchema,
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
   type UpdateProjectRequest,
@@ -62,7 +63,7 @@ import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { toPlaque } from '../tasks/task-realtime-payloads.js';
-import { apiError } from '../../core/errors/api-error.js';
+import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -843,6 +844,14 @@ export class WorkspaceService {
     if (!updated) throw apiError(404, 'project.not_found');
     // A workspace admin may edit a project without being its member: the flag is computed, not assumed.
     const canCreateChannel = await this.canCreateChannel(userId, workspaceId, project.id);
+    if ('conflict' in updated) {
+      throw new ConflictException(
+        ProjectVersionConflictResponseSchema.parse({
+          ...errorBody(409, 'project.version_conflict'),
+          project: { ...updated.conflict, canCreateChannel },
+        }),
+      );
+    }
     return ProjectResponseSchema.parse({ ...updated, canCreateChannel });
   }
 

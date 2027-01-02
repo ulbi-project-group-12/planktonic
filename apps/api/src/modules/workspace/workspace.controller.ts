@@ -42,6 +42,7 @@ import {
   ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  ProjectVersionConflictResponseSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
   type UpdateWorkspaceRequest,
@@ -410,6 +411,11 @@ export class WorkspaceController {
   )
   @ApiZodResponse(403, 'Project update forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'A field holds neither an expected value nor the new one',
+    ProjectVersionConflictResponseSchema,
+  )
   updateProject(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: UpdateProjectRequestSchema }) body: UpdateProjectRequest,

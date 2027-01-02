@@ -162,6 +162,7 @@ export const ErrorCode = {
   projectleave_forbidden: 'project.leave_forbidden',
   projectalready_member: 'project.already_member',
   projectupdate_forbidden: 'project.update_forbidden',
+  projectversion_conflict: 'project.version_conflict',
   tasknot_found: 'task.not_found',
   taskread_forbidden: 'task.read_forbidden',
   taskwrite_forbidden: 'task.write_forbidden',

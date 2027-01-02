@@ -466,11 +466,15 @@ export class WorkspaceRepository {
     `;
   }
 
+  /**
+   * Changes the texts that are sent (UL-1129). `conflict` is the project as it is stored: one of them
+   * holds a value that is neither expected nor the new one, and nothing was written.
+   */
   updateProject(
     workspaceId: string,
     id: string,
     userId: string,
-    { name, description }: UpdateProjectRequest,
+    { name, description, expected }: UpdateProjectRequest,
     canUpdate: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
   ) {
     return this.prisma.$transaction(async (tx) => {
@@ -493,12 +497,28 @@ export class WorkspaceRepository {
       if (!canUpdate(workspaceMember.role, projectRole)) {
         return projectRole ? ('forbidden' as const) : undefined;
       }
-      const [project] = await tx.project.updateManyAndReturn({
-        where: { id, workspaceId },
-        data: { name, description },
-        select: projectSelect,
-      });
-      return project;
+      // Read under the lock the update takes anyway: a save on its way is waited for, and compared.
+      const [stored] = await tx.$queryRaw<
+        { id: string; name: string; key: string; description: string }[]
+      >`
+        SELECT id, name, key, description FROM projects
+        WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid
+        FOR NO KEY UPDATE
+      `;
+      if (!stored) return undefined;
+      const next = {
+        name: name ?? stored.name,
+        description: description ?? stored.description,
+      };
+      const changed = (['name', 'description'] as const).filter(
+        (text) => next[text] !== stored[text],
+      );
+      if (changed.some((text) => expected?.[text]?.includes(stored[text]) === false)) {
+        return { conflict: stored };
+      }
+      // Also a save sent again because its answer was lost.
+      if (changed.length === 0) return stored;
+      return tx.project.update({ where: { id }, data: next, select: projectSelect });
     });
   }
 

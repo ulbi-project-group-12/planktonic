@@ -4,13 +4,15 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectUpdateBodyExpected } from './projectUpdateBodyExpected';
 
 export type ProjectUpdateBody = {
   /**
    * @minLength 1
    * @maxLength 80
    */
-  name: string;
+  name?: string;
   /** @maxLength 1000 */
-  description: string;
+  description?: string;
+  expected?: ProjectUpdateBodyExpected;
 };
