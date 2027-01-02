@@ -238,8 +238,8 @@ not-found page at `/admin`; an admin sees only the code form until a fresh TOTP 
 Mode; a setting they change shows up in the audit journal. No seed user is a platform admin: the
 role is granted only from the server's command line to a separate account with a confirmed email,
 2FA and no workspace, so the test creates such an account and runs `apps/api/dist/cli.js
-platform-admin grant` (`support/platform-admin.ts`). It changes `announcement.text` and empties it
-again.
+platform-admin grant` (`support/platform-admin.ts`). It changes
+`access.email_verification_ttl_hours` and puts the default back.
 
 `tests/demo-2-github.spec.ts` (UL-336) is the GitHub half of that story, on the single stand: the
 owner makes a task from a message, a pull request that names it is opened and later merged, the
