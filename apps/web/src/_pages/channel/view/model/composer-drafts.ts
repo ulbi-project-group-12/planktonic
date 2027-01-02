@@ -270,7 +270,11 @@ function isOutgoingRow(row: unknown): row is OutgoingMessage {
  * `clientMsgId`), and the row can only be hidden, never deleted as if it was certainly not sent.
  */
 function restoredRow(row: OutgoingMessage): OutgoingMessage {
-  if (row.status === 'failed') return row;
+  if (row.status === 'failed') {
+    // The clocks of a rate limit belonged to the page that stored them.
+    const { wait, ...failure } = row.failure;
+    return wait === undefined ? row : { ...row, failure };
+  }
   return {
     clientMsgId: row.clientMsgId,
     body: row.body,
