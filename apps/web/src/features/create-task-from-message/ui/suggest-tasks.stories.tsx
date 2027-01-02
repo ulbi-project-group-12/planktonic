@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import type { RequestHandler } from 'msw';
 import { useRef } from 'react';
 import { userEvent, within } from 'storybook/test';
+import { ApiError } from '@/shared/api';
 import {
   AI_REQUEST_MOCK_ID,
   aiRequestHandlers,
@@ -90,4 +91,12 @@ export const PartialFailure: Story = state([getTaskCreateMockHandler201()], () =
   setTaskResult(KEY, 0, { status: 'created', taskKey: 'WEB-12', assignee: 'refused' });
   setTaskResult(KEY, 1, { status: 'failed', error: { code: 'task.write_forbidden' } });
   setTaskResult(KEY, 2, { status: 'unknown' });
+});
+/** The person may not create tasks any more: the row without an answer can only be removed. */
+export const RepeatRefused: Story = state([], () => {
+  openDrafts();
+  setTaskResult(KEY, 1, {
+    status: 'unknown',
+    repeat: { error: new ApiError(403, { code: 'task.write_forbidden' }), isUnanswered: false },
+  });
 });
