@@ -24,7 +24,7 @@ describe('useUpdateStandupSettings after the session ended', () => {
     });
 
     const cancel = vi.spyOn(queryClient, 'cancelQueries');
-    const saved = result.current.mutateAsync({ slug: 'team', key: 'WEB', data: {} as never });
+    const saved = result.current.mutateAsync({});
     await held.asked;
     await leaveFromAnotherTab({ queryClient, nextUserSignsIn });
     held.answer();

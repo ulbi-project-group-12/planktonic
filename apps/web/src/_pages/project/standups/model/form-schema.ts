@@ -4,7 +4,6 @@ import {
   STANDUP_QUESTIONS_MAX,
 } from '@app/contracts';
 import { z } from 'zod';
-import type { StandupConfig, StandupUpdateSettingsBody } from '@/shared/api';
 
 /** A key of `project.standups.validation`, translated when shown. */
 export type StandupValidationKey =
@@ -19,8 +18,7 @@ export type StandupValidationKey =
 
 /**
  * Standup form values. Limits come from `UpdateStandupConfigRequestSchema`; the contract schema
- * is not the resolver because its messages are English and the form is localised. A question's
- * saved id is `questionId`: react-hook-form's field array keeps its own `id` on every row.
+ * does not check the form because its messages are English and the form is localised.
  */
 export const standupFormSchema = z.object({
   enabled: z.boolean(),
@@ -33,7 +31,6 @@ export const standupFormSchema = z.object({
   questions: z
     .array(
       z.object({
-        questionId: z.string().optional(),
         text: z
           .string()
           .trim()
@@ -46,48 +43,3 @@ export const standupFormSchema = z.object({
     .min(1, { error: 'questionsRequired' satisfies StandupValidationKey })
     .max(STANDUP_QUESTIONS_MAX, { error: 'questionsTooMany' satisfies StandupValidationKey }),
 });
-
-export type StandupFormValues = z.infer<typeof standupFormSchema>;
-
-/** Monday to Friday: what a team that has not chosen yet most likely wants. */
-const DEFAULT_DAYS = [1, 2, 3, 4, 5];
-const DEFAULT_TIME = '10:00';
-
-/** The saved configuration as form values, or defaults for a project that has none yet. */
-export function toFormValues(
-  config: StandupConfig | null,
-  defaults: { questions: string[]; tz: string; channelId: string },
-): StandupFormValues {
-  if (!config) {
-    return {
-      enabled: true,
-      channelId: defaults.channelId,
-      localTime: DEFAULT_TIME,
-      days: DEFAULT_DAYS,
-      tz: defaults.tz,
-      questions: defaults.questions.map((text) => ({ text })),
-    };
-  }
-  return {
-    enabled: config.enabled,
-    // A channel hidden from the caller leaves the field empty: saving takes choosing another.
-    channelId: config.channelId ?? '',
-    localTime: config.localTime,
-    days: config.days,
-    tz: config.tz,
-    questions: config.questions.map(({ id, text }) => ({ questionId: id, text })),
-  };
-}
-
-export function toRequest(values: StandupFormValues): StandupUpdateSettingsBody {
-  return {
-    enabled: values.enabled,
-    channelId: values.channelId,
-    localTime: values.localTime,
-    days: [...values.days].sort((a, b) => a - b),
-    tz: values.tz,
-    questions: values.questions.map(({ questionId, text }) =>
-      questionId === undefined ? { text } : { id: questionId, text },
-    ),
-  };
-}

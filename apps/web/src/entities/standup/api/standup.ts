@@ -1,10 +1,13 @@
+import { StandupVersionConflictResponseSchema } from '@app/contracts';
 import {
   type QueryClient,
   type QueryKey,
   useInfiniteQuery,
+  useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
 import {
+  assertSessionStamp,
   getSessionStamp,
   getStandupGetRunQueryKey,
   getStandupGetSettingsQueryKey,
@@ -12,14 +15,16 @@ import {
   getStandupListRunsQueryKey,
   getThreadsListQueryKey,
   hasApiStatus,
+  isApiError,
   type StandupGetSettings200,
   standupGetRun,
   standupListRuns,
   useStandupGetRun,
   useStandupGetSettings,
   useStandupSubmitAnswer,
-  useStandupUpdateSettings,
   type StandupRunDetail,
+  type StandupUpdateSettingsBody,
+  standupUpdateSettings,
   threadsList,
   useThreadsList,
 } from '@/shared/api';
@@ -36,31 +41,76 @@ export function useStandupSettings(slug: string, key: string) {
   return useStandupGetSettings(slug, key, { query: { refetchOnMount: 'always' } });
 }
 
+/** Somebody else has changed the same part meanwhile. Nothing was saved: `settings` are what is there. */
+export class StandupSettingsConflictError extends Error {
+  readonly settings: StandupGetSettings200;
+
+  constructor(settings: StandupGetSettings200) {
+    super('The standup settings have been changed by someone else');
+    this.name = 'StandupSettingsConflictError';
+    this.settings = settings;
+  }
+}
+
+/** The stored settings that a conflict answer carries, or `undefined` for any other failure. */
+function conflictSettings(error: unknown): StandupGetSettings200 | undefined {
+  if (!isApiError(error) || error.status !== 409) return undefined;
+  return StandupVersionConflictResponseSchema.safeParse(error.body).data?.settings;
+}
+
 /**
- * Saves the whole configuration. The answer is the saved state, so it replaces the cache at once;
- * a 403 or 404 means the role or the project changed since the page loaded, so the settings are
- * fetched again and the page stops offering the form.
+ * Saves what is sent of the standup settings. The api compares what is stored with what the person
+ * has seen and writes in one step (UL-1042); its refusal carries the stored settings. Either answer
+ * replaces the cache at once. A 403 or 404 means the role or the project changed since the page
+ * loaded, so the settings are fetched again and the page stops offering the form.
  */
 export function useUpdateStandupSettings(slug: string, key: string) {
   const queryClient = useQueryClient();
   const queryKey = standupKeys.settings(slug, key);
-  return useStandupUpdateSettings({
-    mutation: {
-      onMutate: () => ({ session: getSessionStamp() }),
-      onSuccess: async (saved, _variables, sent) => {
-        // Before the cancel too: it would stop the next person's first load.
-        if (sent.session !== getSessionStamp()) return;
-        // A GET that started before the save would land afterwards with the older settings and
-        // remount the form from them; cancelled first, it cannot overwrite the saved answer.
-        await queryClient.cancelQueries({ queryKey });
-        if (sent.session !== getSessionStamp()) return;
-        queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
-      },
-      onError: async (error) => {
-        if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
-          await queryClient.invalidateQueries({ queryKey });
+  const state = () => queryClient.getQueryState(queryKey);
+  return useMutation({
+    mutationFn: async (data: StandupUpdateSettingsBody) => {
+      const session = getSessionStamp();
+      try {
+        return await standupUpdateSettings(slug, key, data);
+      } catch (error) {
+        const settings = conflictSettings(error);
+        if (!settings) throw error;
+        // The settings are not for the next person.
+        assertSessionStamp(session);
+        throw new StandupSettingsConflictError(settings);
+      }
+    },
+    onMutate: () => ({ session: getSessionStamp(), reads: state()?.dataUpdateCount }),
+    onSuccess: async (saved, _data, sent) => {
+      // Before the cancel too: it would stop the next person's first load.
+      if (sent.session !== getSessionStamp()) return;
+      // One that has ended meanwhile, or that the cancel gives up, may know of a later change.
+      const isReadMeanwhile =
+        state()?.fetchStatus !== 'idle' || state()?.dataUpdateCount !== sent.reads;
+      // A GET that started before the save would land afterwards with the older settings.
+      await queryClient.cancelQueries({ queryKey });
+      if (sent.session !== getSessionStamp()) return;
+      // Writing data would also clear a refusal and show the settings again.
+      if (!isStandupRunRefused(state()?.error)) {
+        queryClient.setQueryData<StandupGetSettings200>(queryKey, (cached) => cached && saved);
+      }
+      if (isReadMeanwhile) void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: async (error, _data, sent) => {
+      if (sent?.session !== getSessionStamp()) return;
+      if (error instanceof StandupSettingsConflictError) {
+        if (!isStandupRunRefused(state()?.error)) {
+          queryClient.setQueryData<StandupGetSettings200>(
+            queryKey,
+            (cached) => cached && error.settings,
+          );
         }
-      },
+        // A read on its way may have been answered before the colleague's change.
+        void queryClient.invalidateQueries({ queryKey });
+      } else if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
+        await queryClient.invalidateQueries({ queryKey });
+      }
     },
   });
 }
@@ -134,6 +184,15 @@ export function useStandupRun(slug: string, key: string, localDate: string) {
 
 /** Answers shown on the day page; the rest are read in the thread itself. */
 const STANDUP_THREAD_PARAMS = { limit: '100' };
+
+/** Exactly the query of {@link useStandupThread}, or nothing for a day without a readable thread. */
+export function standupThreadKeys({
+  channelId,
+  threadRootId,
+}: Pick<StandupRunDetail, 'channelId' | 'threadRootId'>): QueryKey[] {
+  if (!channelId || !threadRootId) return [];
+  return [getThreadsListQueryKey(channelId, threadRootId, STANDUP_THREAD_PARAMS)];
+}
 
 /** The day's thread, with the channel's own access check; not read while unknown or hidden. */
 export function useStandupThread(
