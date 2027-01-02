@@ -60,11 +60,26 @@ export class PushSender implements OnApplicationShutdown {
       else report.failed += 1;
     }
     report.reached = [...reached];
-    report.removed = await this.repository.deleteDead(dead);
-    if (report.removed > 0) {
-      this.logger.log(`Removed ${String(report.removed)} dead push token(s)`);
-    }
+    report.removed = await this.removeDead(dead);
     return report;
+  }
+
+  /**
+   * Never throws: the pushes are out, and the caller has to learn whom they reached. A token left
+   * behind is called dead again at the next push. Of the error only the name is logged, as its
+   * message may quote a token.
+   */
+  private async removeDead(dead: DeliverableDevice[]): Promise<number> {
+    try {
+      const removed = await this.repository.deleteDead(dead);
+      if (removed > 0) this.logger.log(`Removed ${String(removed)} dead push token(s)`);
+      return removed;
+    } catch (error) {
+      this.logger.warn(
+        `${String(dead.length)} dead push token(s) not removed: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return 0;
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {

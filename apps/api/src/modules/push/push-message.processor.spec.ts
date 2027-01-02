@@ -20,7 +20,8 @@ import {
   type PushProducer,
 } from './push.producer.js';
 import type { PushMessage, PushRepository } from './push.repository.js';
-import type { PushSender } from './push.sender.js';
+import type { PushProviders } from './push-providers.js';
+import { type PushReport, PushSender } from './push.sender.js';
 import type { PushFacts } from './should-push.js';
 
 const AUTHOR = 'author';
@@ -90,7 +91,9 @@ function setup(stored: PushMessage | null = message('DM')) {
     reachable: vi.fn((userIds: string[]) =>
       Promise.resolve(userIds.filter((userId) => !state.withoutDevice.has(userId))),
     ),
-    sendToUsers: vi.fn((userIds: string[]) => Promise.resolve({ ...SENT, reached: userIds })),
+    sendToUsers: vi.fn((userIds: string[]): Promise<PushReport> =>
+      Promise.resolve({ ...SENT, reached: userIds }),
+    ),
   };
   const marks = { pushed: vi.fn().mockResolvedValue(undefined) };
   const metrics = new MetricsService();
@@ -302,6 +305,30 @@ describe('PushMessageProcessor', () => {
 
     await run();
     expect(marks.pushed).toHaveBeenCalledExactlyOnceWith(['bob'], 'channel-1', expect.any(Date));
+  });
+
+  it('marks a push that went out although the dead tokens could not be removed', async () => {
+    const { sender, marks, run } = setup();
+    const device = (userId: string) => ({ id: userId, userId, platform: 'IOS', token: userId });
+    const send = vi.fn((token: string) => Promise.resolve(token === 'bob' ? 'sent' : 'dead'));
+    const real = new PushSender(
+      {
+        findDeliverableDevices: () => Promise.resolve([device('bob'), device('eve')]),
+        deleteDead: () => Promise.reject(new Error('database gone')),
+      } as unknown as PushRepository,
+      { IOS: { platform: 'IOS', send, close: vi.fn() } } as unknown as PushProviders,
+    );
+    sender.sendToUsers.mockImplementation((userIds) =>
+      real.sendToUsers(userIds, messagePayload(message('DM'))),
+    );
+
+    // The job succeeds: there is nothing for BullMQ to fail or to run again.
+    await expect(run()).resolves.toMatchObject({ sent: 1, reached: ['bob'] });
+    expect(marks.pushed).toHaveBeenCalledExactlyOnceWith(['bob'], 'channel-1', expect.any(Date));
+    expect(send.mock.calls).toEqual([
+      ['bob', expect.anything()],
+      ['eve', expect.anything()],
+    ]);
   });
 
   it('counts every decision, and never logs the text', async () => {

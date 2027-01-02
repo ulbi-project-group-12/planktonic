@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PushPayload, PushProvider } from './push-provider.js';
 import type { PushProviders } from './push-providers.js';
@@ -77,6 +78,26 @@ describe('PushSender', () => {
 
     const { reached } = await sender.sendToUsers(['u1', 'u2'], payload);
     expect(reached).toEqual(['u2']);
+  });
+
+  it('still reports whom it reached when the clean-up fails, and cleans up at the next push', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { sender, repository } = setup([ios('d1', 'ok'), android('d2', 'gone-token')], {
+      IOS: provider('IOS', {}),
+      ANDROID: provider('ANDROID', { 'gone-token': 'dead' }),
+    });
+    repository.deleteDead.mockRejectedValueOnce(new Error('bad value gone-token'));
+
+    await expect(sender.sendToUsers(['u1', 'u2'], payload)).resolves.toEqual({
+      sent: 1,
+      failed: 0,
+      removed: 0,
+      reached: ['u1'],
+    });
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('gone-token');
+    warn.mockRestore();
+    await expect(sender.sendToUsers(['u1', 'u2'], payload)).resolves.toMatchObject({ removed: 1 });
   });
 
   it('can reach only who has a live device of a platform with keys', async () => {

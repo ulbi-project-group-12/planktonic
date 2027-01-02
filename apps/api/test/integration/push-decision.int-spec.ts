@@ -173,8 +173,11 @@ describe('push decisions', () => {
       const people = await group();
       const running = await startWorker();
       await comeOnline(running, people.eve);
+      // On a slow machine the 5 s could be over before Bob has read.
+      await running.first.pause();
       const message = await write(people);
       await read(people, people.bob, message.seq);
+      await running.first.resume();
 
       await runNow(running.first, firstJob(message.id));
       await read(people, people.eve, message.seq);
@@ -219,8 +222,8 @@ describe('push decisions', () => {
       const running = await startWorker();
       const { bob, eve, channelId } = people;
       const send = async (body?: string) => {
-        const message = await write(people, body);
         const before = running.tokens().length;
+        const message = await write(people, body);
         await runNow(running.first, firstJob(message.id));
         return running.tokens().length - before;
       };
@@ -269,6 +272,8 @@ describe('push decisions', () => {
       const people = await group();
       const running = await startWorker();
       const producer = running.worker.get(PushProducer, { strict: false });
+      // The message's own job must not push here: both are offline.
+      await running.first.pause();
       const message = await write(people);
 
       await producer.recipientOnline(message.id, people.eve);
