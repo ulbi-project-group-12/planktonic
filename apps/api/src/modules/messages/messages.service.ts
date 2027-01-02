@@ -74,13 +74,19 @@ function toFields(row: MessageRow) {
 /**
  * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
  * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
- * Without task plaques; pins (UL-248) use it too.
+ * Without task plaques; pins (UL-248) use it too. Every copy of a channel message the api sends is
+ * built here, so the mark of a pull request message (UL-1137) comes from the row itself: a tombstone
+ * and a reader without `pullRequest` have it too.
  */
 export function toResponse(row: MessageRow): MessageResponse {
   if (row.seq === null) {
     throw new Error(`Message ${row.id} is a thread reply, not a channel message`);
   }
-  return { ...toFields(row), seq: row.seq.toString() };
+  return {
+    ...toFields(row),
+    seq: row.seq.toString(),
+    ...(row.kind === 'GITHUB' && { isPullRequest: true }),
+  };
 }
 
 /** A thread reply on the wire (UL-242): `parentId` and `threadSeq` instead of a channel `seq`. */

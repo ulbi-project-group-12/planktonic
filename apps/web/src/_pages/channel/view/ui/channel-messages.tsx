@@ -27,6 +27,7 @@ import {
 import { type FlatIndexLocationWithAlign, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
+import { isOwnForUnread } from '@/entities/channel';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { LinkMessageToTaskDialog } from '@/features/link-message-to-task';
@@ -625,6 +626,8 @@ export function ChannelMessages({
         icon: <Pencil className="size-3.5 text-fg-muted" />,
         visible: ({ isOwnMessage, message }) =>
           isOwnMessage &&
+          // The server refuses an edit of a pull request message wherever it is (UL-1137).
+          message.isPullRequest !== true &&
           message.pullRequest === undefined &&
           message.deletedAt == null &&
           !isArchived,
@@ -1285,7 +1288,7 @@ export function ChannelMessages({
 
     // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
     const own = arrivals.filter(
-      (message) => message.authorId === currentUserId && message.pullRequest === undefined,
+      (message) => currentUserId !== undefined && isOwnForUnread(message, currentUserId),
     );
     if (own.length > 0) {
       const cancelFollow = followOwn();
@@ -1790,7 +1793,7 @@ export function ChannelMessages({
         message={deletingMessage}
         foreignAuthorName={
           deletingMessage && deletingMessage.authorId !== currentUserId
-            ? deletingMessage.pullRequest !== undefined
+            ? deletingMessage.isPullRequest === true || deletingMessage.pullRequest !== undefined
               ? tPullRequest('sender')
               : (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
             : undefined

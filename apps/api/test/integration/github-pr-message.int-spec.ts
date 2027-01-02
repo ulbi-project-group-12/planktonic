@@ -242,13 +242,27 @@ describe('the message of a pull request (UL-330)', () => {
         // After the commit.
         committed: 1,
         payload: {
-          message: expect.objectContaining({ id: message!.id, seq: '2', pullRequest }) as unknown,
+          message: expect.objectContaining({
+            id: message!.id,
+            seq: '2',
+            pullRequest,
+            isPullRequest: true,
+          }) as unknown,
         },
       },
     ]);
     // The history gives what the event gave.
-    const [, read] = await history(prs, await as('member'));
+    const [hello, read] = await history(prs, await as('member'));
     expect(read).toEqual((announced()[0]!.payload as MessageNewEvent).message);
+    // UL-1137: a message a person wrote has no mark.
+    expect(hello).not.toHaveProperty('isPullRequest');
+    const [, linked] = await history(prs, await as('reader'));
+    expect(linked).toHaveProperty('isPullRequest', true);
+    const query = `aroundMessageId=${message!.id}`;
+    const around = await api(`/channels/${prs}/messages?${query}`, await as('reader'));
+    expect(GetMessagesResponse.parse(await around.json()).messages[1]).toEqual(read);
+    const root = await api(`/channels/${prs}/messages/${message!.id}/replies`, await as('reader'));
+    expect(await root.json()).toMatchObject({ root: { id: message!.id, isPullRequest: true } });
   });
 
   it('is there once whatever comes next, and follows the title and the state', async () => {
@@ -391,6 +405,8 @@ describe('the notification channel (UL-330)', () => {
     const [stale] = await history(prs, await as('member'));
     expect(stale).toMatchObject({ body: expect.stringContaining('Login page') as unknown });
     expect(stale).not.toHaveProperty('pullRequest');
+    // UL-1137: still said to be about a pull request.
+    expect(stale).toHaveProperty('isPullRequest', true);
 
     await deliver('synchronize', { at: 2, ...LOGIN });
     expect((await posted()).map(({ channelId }) => channelId)).toEqual([prs, next]);
@@ -429,6 +445,7 @@ describe('the notification channel (UL-330)', () => {
     const [left] = await history(prs, await as('reader'));
     expect(left).toMatchObject({ body: expect.stringContaining('Login page') as unknown });
     expect(left).not.toHaveProperty('pullRequest');
+    expect(left).toHaveProperty('isPullRequest', true);
 
     repo = await connectRepository(stand.prisma, projectId);
     await setRepo({ notifyChannelId: prs });
@@ -479,12 +496,14 @@ describe('the stand-in author (UL-330)', () => {
     const [message] = await posted();
     const response = await deleteMessage(stand.apps[0]!, prs, message!.id, ids.moderator);
     expect(response.ok).toBe(true);
+    // UL-1137: the answer to the deletion says what it was.
+    expect(MessageResponse.parse(await response.json())).toMatchObject({ isPullRequest: true });
     await deliver('synchronize', { at: 2, ...LOGIN });
     await setRepo({ notifyChannelId: await channel() });
     await deliver('synchronize', { at: 3, ...LOGIN });
     expect(await posted()).toHaveLength(1);
     const [tombstone] = await history(prs, await as('reader'));
-    expect(tombstone).toMatchObject({ body: '' });
+    expect(tombstone).toMatchObject({ body: '', isPullRequest: true });
     expect(tombstone).not.toHaveProperty('pullRequest');
   });
 });
@@ -679,6 +698,9 @@ describe('who gets the message of a private repository (UL-330)', () => {
         expect(seen).toContain(NOTICE);
         expect(seen).not.toContain('Login page');
         expect(seen).not.toContain('pullRequest');
+        // UL-1137: the mark says what the notice in the place of the text says already. A task
+        // carries no message.
+        expect(seen?.includes('"isPullRequest":true')).toBe(!path.includes('/tasks/'));
       }
     },
     caseTimeout(2),
@@ -711,10 +733,14 @@ describe('who gets the message of a private repository (UL-330)', () => {
       clientMsgId: randomUUIDv7(),
     });
     expect(response.status).toBe(201);
-    expect(MessageResponse.parse(await response.json())).not.toHaveProperty('pullRequest');
+    const forwarded = MessageResponse.parse(await response.json());
+    expect(forwarded).not.toHaveProperty('pullRequest');
+    // The copy is the sender's own message: no mark (UL-1137).
+    expect(forwarded).not.toHaveProperty('isPullRequest');
     const [copy] = await history(target, reader);
     expect(JSON.stringify(copy)).toContain('Login page');
     expect(copy).not.toHaveProperty('pullRequest');
+    expect(copy).not.toHaveProperty('isPullRequest');
   });
 });
 

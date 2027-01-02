@@ -229,6 +229,14 @@ export const MessageResponse = z.object({
    * channel the pull requests no longer go to, and for whoever may not see the repository.
    */
   pullRequest: PullRequestSummarySchema.optional(),
+  /**
+   * `true` on the message the server posted about a pull request, also where `pullRequest` is absent
+   * (UL-1137): deleted, in a former notification channel, after a disconnect, or for a reader who
+   * may not see the repository. A client counts it as nobody's own (UL-1044). It says nothing of the
+   * repository or the pull request. Absent means `false`, except from a server older than the field:
+   * `pullRequest` still tells then. Never on a thread reply or a forwarded copy.
+   */
+  isPullRequest: z.boolean().optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

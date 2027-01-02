@@ -47,4 +47,5 @@ export type SavedMessageList200ItemsItemMessage = {
   forwarded?: SavedMessageList200ItemsItemMessageForwarded;
   reactions?: SavedMessageList200ItemsItemMessageReactionsItem[];
   pullRequest?: SavedMessageList200ItemsItemMessagePullRequest;
+  isPullRequest?: boolean;
 };

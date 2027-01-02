@@ -4797,8 +4797,11 @@ describe('ChannelView', () => {
       }
     });
 
-    it('names GitHub, not the stand-in, when a moderator deletes a pull request message', async () => {
-      const channel = await postChannel({ name: 'admin-delete-card' });
+    it.each([
+      ['a card', false],
+      ['one without its pull request (UL-1137)', true],
+    ])('names GitHub, not the stand-in, when a moderator deletes %s', async (_, markOnly) => {
+      const channel = await postChannel({ name: `admin-delete-card-${String(markOnly)}` });
       await createOwnMessage(channel.id, 'mine');
       const messagesKey = 'api-mocks.messages';
       const before = localStorage.getItem(messagesKey);
@@ -4807,23 +4810,32 @@ describe('ChannelView', () => {
         const list = map.get(channel.id) as Record<string, unknown>[];
         Object.assign(list[0]!, {
           authorId: '00000000-0000-7000-8000-000000000009',
-          pullRequest: {
-            number: 12,
-            title: 'Add the launch checklist',
-            url: 'https://github.com/acme/web/pull/12',
-            authorLogin: 'octocat',
-            state: 'OPEN',
-            ciState: null,
-            reviewState: null,
-            reviewRequested: 0,
-          },
+          ...(markOnly
+            ? { isPullRequest: true }
+            : {
+                pullRequest: {
+                  number: 12,
+                  title: 'Add the launch checklist',
+                  url: 'https://github.com/acme/web/pull/12',
+                  authorLogin: 'octocat',
+                  state: 'OPEN',
+                  ciState: null,
+                  reviewState: null,
+                  reviewRequested: 0,
+                },
+              }),
         });
         localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
         server.resetHandlers(...createApiHandlers());
         const user = userEvent.setup();
         renderWithApi(view(channel.id));
 
-        const row = (await screen.findByTestId('pull-request-card')).closest('article')!;
+        const row = (
+          markOnly
+            ? await screen.findByText('mine')
+            : await screen.findByTestId('pull-request-card')
+        ).closest('article')!;
+        expect(within(row).getByText('GitHub')).toBeInTheDocument();
         await user.click(feedButton('Message actions', row));
         await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 

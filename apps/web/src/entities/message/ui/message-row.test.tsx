@@ -468,6 +468,16 @@ describe('MessageRow with a pull request (UL-332)', () => {
     expect(container.querySelector('article > span:first-child svg')).toBeInTheDocument();
   });
 
+  it('signs one known by its mark alone as GitHub, without a card (UL-1137)', () => {
+    const marked = { ...message, isPullRequest: true, deletedAt: message.createdAt };
+    const { container } = renderWithApi(row({ message: marked }));
+
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Мария Соколова')).not.toBeInTheDocument();
+    expect(container.querySelector('article > [data-slot="avatar"]')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pull-request-card')).not.toBeInTheDocument();
+  });
+
   it('shows no card for a deleted message', () => {
     renderWithApi(row({ message: { ...github, deletedAt: message.createdAt } }));
 

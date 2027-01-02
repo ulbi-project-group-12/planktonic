@@ -2467,12 +2467,18 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
   };
 
   /** A feed of 20 rows whose last one is signed by the signed-in stand-in; read to the end. */
-  async function openWithStandIn({ lastReadSeq = 20, ownSeq = 0 } = {}) {
+  async function openWithStandIn({ lastReadSeq = 20, ownSeq = 0, former = false } = {}) {
     const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
       id: string;
     };
     const { channel, rows } = await serveChannel({ count: 20, lastReadSeq });
-    const card = { ...rows[19]!, authorId: me.id, pullRequest };
+    // `former`: as the server sends it once the notifications go elsewhere, the mark alone (UL-1137).
+    const card = {
+      ...rows[19]!,
+      authorId: me.id,
+      isPullRequest: true,
+      ...(!former && { pullRequest }),
+    };
     rows[19] = card;
     const own = rows[ownSeq - 1];
     if (own) own.authorId = me.id;
@@ -2487,7 +2493,9 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
       { queryClient: createQueryClient({ retry: false }) },
     );
     const feed = await screen.findByRole('log', { name: 'Channel messages' });
-    await screen.findByRole('link', { name: pullRequest.title });
+    await (former
+      ? screen.findByText('foreign 20')
+      : screen.findByRole('link', { name: pullRequest.title }));
     feed.scrollTop = 700;
     fireEvent.scroll(feed);
     now += 1_000;
@@ -2546,6 +2554,30 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
     }
   });
 
+  it('does not follow one deleted while the stand-in was away, and counts it as new (UL-1137)', async () => {
+    const view = await openWithStandIn();
+    try {
+      view.feed.scrollTop = 200;
+      fireEvent.wheel(view.feed, { deltaY: -500 });
+      fireEvent.scroll(view.feed);
+      act(() => {
+        const arrived = {
+          ...message(21, view.channel.id),
+          authorId: view.me.id,
+          body: '',
+          deletedAt: '2026-12-10T10:00:00.000Z',
+          isPullRequest: true,
+        };
+        applyMessageNewEvent(view.queryClient, view.channel.id, { message: arrived }, view.me.id);
+      });
+
+      expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+      expect(view.feed.scrollTop).toBe(200);
+    } finally {
+      view.restore();
+    }
+  });
+
   it('is new to the stand-in: the line stands above it, and it is not read unseen (UL-1044)', async () => {
     const marks: unknown[] = [];
     server.use(
@@ -2578,14 +2610,19 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
     }
   });
 
-  it('offers the stand-in no Edit on a card, and keeps Delete', async () => {
-    const view = await openWithStandIn();
+  it.each([
+    ['a card', false],
+    ['one in a former notification channel (UL-1137)', true],
+  ])('offers the stand-in no Edit on %s, and keeps Delete', async (_, former) => {
+    const view = await openWithStandIn({ former });
     try {
       // jsdom has no scrollIntoView, which a focus inside the feed ends in.
       (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= vi.fn();
       const user = userEvent.setup();
-      const row = screen.getByTestId('pull-request-card').closest('article')!;
-      await user.click(within(row).getByRole('button', { name: 'Message actions' }));
+      const row = (
+        former ? screen.getByText('foreign 20') : screen.getByTestId('pull-request-card')
+      ).closest('article')!;
+      await user.click(await within(row).findByRole('button', { name: 'Message actions' }));
 
       expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();

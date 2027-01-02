@@ -20,13 +20,18 @@ const pullRequest = {
   reviewRequested: 0,
 };
 
-type Kind = 'peer' | 'own' | 'pull request';
+/** `deleted pull request`: as the server sends one without `pullRequest`, with the mark alone. */
+type Kind = 'peer' | 'own' | 'pull request' | 'deleted pull request';
 
 const row = (seq: number, kind: Kind) =>
   ({
     seq: String(seq),
     authorId: kind === 'peer' ? PEER : ME,
     ...(kind === 'pull request' && { pullRequest }),
+    ...(kind === 'deleted pull request' && {
+      isPullRequest: true,
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    }),
   }) as MessageResponse;
 
 const dividerSeq = (rows: readonly MessageResponse[], firstUnreadSeq: string) =>
@@ -49,6 +54,16 @@ describe('the open channel of a stand-in (UL-1044)', () => {
     const rows = [row(3, 'peer'), row(4, 'own'), row(5, 'pull request'), row(6, 'peer')];
     expect(dividerSeq(rows, '4')).toBe('5');
     expect(firstUnreadInLoaded(rows, '3', ME)).toBe('5');
+  });
+
+  it('puts the New line above a deleted pull request message known by its mark (UL-1137)', () => {
+    const rows = [row(3, 'peer'), row(4, 'own'), row(5, 'deleted pull request'), row(6, 'own')];
+    expect(dividerSeq(rows, '4')).toBe('5');
+    expect(firstUnreadInLoaded(rows, '3', ME)).toBe('5');
+    expect(ownSeqs(rows, ME)).toEqual(['4', '6']);
+    const old = { lastReadSeq: '4', unreadCount: 0 };
+    expect(isCountBehind(old, rows, ME)).toBe(true);
+    expect(firstUnreadPosition(old, rows, ME)).toBe('5');
   });
 
   it('takes a position for foreign when one of its copies is a pull request message', () => {
@@ -87,7 +102,13 @@ describe('the open channel of a stand-in (UL-1044)', () => {
       const random = () => (state = (state * 16_807) % 2_147_483_647) / 2_147_483_647;
       const kinds = Array.from({ length: 30 }, (): Kind => {
         const dice = random();
-        return dice < 0.3 ? 'pull request' : dice < 0.8 ? 'own' : 'peer';
+        return dice < 0.15
+          ? 'pull request'
+          : dice < 0.3
+            ? 'deleted pull request'
+            : dice < 0.8
+              ? 'own'
+              : 'peer';
       });
       const rows = kinds.map((kind, index) => row(index + 1, kind));
       const pointer = Math.floor(random() * 30);

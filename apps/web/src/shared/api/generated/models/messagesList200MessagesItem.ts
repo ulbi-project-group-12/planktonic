@@ -47,4 +47,5 @@ export type MessagesList200MessagesItem = {
   forwarded?: MessagesList200MessagesItemForwarded;
   reactions?: MessagesList200MessagesItemReactionsItem[];
   pullRequest?: MessagesList200MessagesItemPullRequest;
+  isPullRequest?: boolean;
 };

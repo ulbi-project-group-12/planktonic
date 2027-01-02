@@ -47,4 +47,5 @@ export type PinsList200PinsItemMessage = {
   forwarded?: PinsList200PinsItemMessageForwarded;
   reactions?: PinsList200PinsItemMessageReactionsItem[];
   pullRequest?: PinsList200PinsItemMessagePullRequest;
+  isPullRequest?: boolean;
 };

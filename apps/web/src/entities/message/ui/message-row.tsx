@@ -42,6 +42,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   reactions?: MessageResponse['reactions'];
   /** The live pull request of a GitHub message (UL-332): the row shows its card, not the body. */
   pullRequest?: MessageResponse['pullRequest'];
+  /** Such a message also where `pullRequest` is absent (UL-1137): signed GitHub all the same. */
+  isPullRequest?: MessageResponse['isPullRequest'];
 };
 
 interface MessageActionContext {
@@ -157,7 +159,7 @@ const MessageRow = memo(function MessageRow({
     ? []
     : actions.filter((action) => actionIsVisible(action, actionContext));
   // The stored author of such a message is a stand-in (UL-330): the person is never shown.
-  const isPullRequest = message.pullRequest !== undefined;
+  const isPullRequest = message.isPullRequest === true || message.pullRequest !== undefined;
   const shownName = isPullRequest ? tPullRequest('sender') : authorName;
 
   return (

@@ -19041,6 +19041,7 @@ export const getMessagesCreateResponseMock = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -19135,6 +19136,7 @@ export const getMessagesCreateResponseMock201 = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -19355,6 +19357,7 @@ export const getMessagesListResponseMock = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -19461,6 +19464,7 @@ export const getMessagesListResponseMock200 = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -19607,6 +19611,7 @@ export const getMessagesForwardResponseMock = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -19701,6 +19706,7 @@ export const getMessagesForwardResponseMock201 = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -19885,6 +19891,7 @@ export const getMessagesUpdateResponseMock = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -19979,6 +19986,7 @@ export const getMessagesUpdateResponseMock200 = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -20174,6 +20182,7 @@ export const getMessagesDeleteResponseMock = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -20268,6 +20277,7 @@ export const getMessagesDeleteResponseMock200 = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -21564,6 +21574,7 @@ export const getPinsListResponseMock = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     },
   })),
   ...overrideResponse,
@@ -21672,6 +21683,7 @@ export const getPinsListResponseMock200 = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     },
   })),
   ...overrideResponse,
@@ -21827,6 +21839,7 @@ export const getPinsPinResponseMock = (
       },
       undefined,
     ]),
+    isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   },
   ...overrideResponse,
 });
@@ -21933,6 +21946,7 @@ export const getPinsPinResponseMock200 = (
       },
       undefined,
     ]),
+    isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   },
   ...overrideResponse,
 });
@@ -22678,6 +22692,7 @@ export const getSavedMessageListResponseMock = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     },
     channel: {
       id: faker.string.uuid(),
@@ -22799,6 +22814,7 @@ export const getSavedMessageListResponseMock200 = (
         },
         undefined,
       ]),
+      isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
     },
     channel: {
       id: faker.string.uuid(),
@@ -23452,6 +23468,7 @@ export const getScheduledMessagesSendNowResponseMock = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -23546,6 +23563,7 @@ export const getScheduledMessagesSendNowResponseMock201 = (
     },
     undefined,
   ]),
+  isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -25306,6 +25324,7 @@ export const getThreadsListResponseMock = (
       },
       undefined,
     ]),
+    isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   },
   replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
@@ -25440,6 +25459,7 @@ export const getThreadsListResponseMock200 = (
       },
       undefined,
     ]),
+    isPullRequest: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   },
   replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({

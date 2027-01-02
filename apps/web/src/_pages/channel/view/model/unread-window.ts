@@ -57,7 +57,10 @@ export function unreadWindowKey(channelId: string, aroundSeq: string) {
 }
 
 /** What tells a message's position and whether it is the reader's own (`isOwnForUnread`). */
-export type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId' | 'pullRequest'>;
+export type SeqAndAuthor = Pick<
+  MessageResponse,
+  'seq' | 'authorId' | 'pullRequest' | 'isPullRequest'
+>;
 
 /**
  * One row per position, in order. Live and window rows can both contain one position. Normally the

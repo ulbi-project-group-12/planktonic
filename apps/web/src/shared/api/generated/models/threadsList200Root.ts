@@ -47,4 +47,5 @@ export type ThreadsList200Root = {
   forwarded?: ThreadsList200RootForwarded;
   reactions?: ThreadsList200RootReactionsItem[];
   pullRequest?: ThreadsList200RootPullRequest;
+  isPullRequest?: boolean;
 };
