@@ -219,13 +219,14 @@ export function AiRequestView({
           ) : null}
         </PanelScroll>
       ) : null}
-      {/* Above the buttons: it takes its room from the scroll, so that none of them moves. */}
+      {/* Above the buttons: it takes its room from the scroll, so that none of them moves. With large
+          text on a small screen there is not enough of it, and the notice scrolls instead. */}
       {unconfirmed ? (
         <UnconfirmedNotice
           unconfirmed={unconfirmed}
           loading={t('loading')}
           failed={t('unreachable')}
-          className="shrink-0"
+          className="min-h-0"
           onFocusLost={() => {
             focusIfLost(statusRef.current);
           }}
