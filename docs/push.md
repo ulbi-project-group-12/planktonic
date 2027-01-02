@@ -13,12 +13,30 @@ for one doesn't apply.
 2. `PushMessageProcessor` (worker) loads the message. It skips a message that has been deleted or
    is in an archived channel, then picks the recipients:
    - DM and group conversations: every other member with an active account;
-   - channels: nobody yet. Mentions arrive with UL-234.
-3. `PUSH_SUPPRESSION` removes recipients who have already read the message or have the channel open.
-   The current implementation (`NoPushSuppression`) suppresses nobody. Read state (UL-229) and
-   presence (UL-237) will plug in here.
-4. `PushSender` sends to every device whose session is still live (not revoked, not expired) and
+   - channels: nobody. A mention there is a notification of its own ([notifications.md](notifications.md)).
+3. `shouldPush` decides for each recipient (UL-724), on what the database says at that moment. In this
+   order, nothing goes to: somebody who cannot read the channel any more, the author, an archived
+   channel, the level `NONE`, the level `MENTIONS` without a mention or `@here`, somebody in quiet time
+   ("do not disturb" or outside working hours, in their own zone), somebody who has read the message.
+   Quiet time drops the push; it does not come later.
+4. A recipient who is offline gets the push now. One who is online, by the presence keys of the api,
+   gets a job of their own, `push-late-<userId>-<messageId>`, 90 s later (`PUSH_ONLINE_DELAY_MS`). It
+   asks step 3 again and sends if the message is still unread. Reading the channel therefore removes no
+   job: the job finds the message read. Presence does not tell a browser from a phone. When it cannot
+   be read, everybody counts as offline.
+5. `PushSender` sends to every device whose session is still live (not revoked, not expired) and
    deletes the tokens the push service called dead.
+6. Once a device accepted a push, `PushMarks` notes the time in Redis: the hash `push:pushed:<userId>`,
+   field `<channelId>`, kept for 7 days after the last push. UL-725 will use it to take a notification
+   back. It is best effort.
+
+A push is sent once or not at all. A job has one attempt and is not run again when its worker is lost
+(`maxStalledCount: 0`), because a second run would push again to the devices that already got it. So a
+worker that is killed, or Redis being away, can cost a push, never double it. After an outage a push
+older than 10 minutes is dropped; the 90 s of an online recipient do not count.
+
+`push_decisions_total{decision,reason}` counts the decisions: `send` (`offline`, `still_unread`), `delay`
+(`online`) and `skip` (`no_access`, `author`, `archived`, `level`, `quiet`, `read`).
 
 A device disappears with its session: the `push_devices_drop_on_session_revoke` trigger (UL-496)
 deletes it on sign-out and on any revoke.
