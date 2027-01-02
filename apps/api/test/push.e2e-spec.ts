@@ -8,6 +8,7 @@ import { PushConfigResponseSchema, PushTestResponseSchema } from '@app/contracts
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import webPush from 'web-push';
 import { configureApp } from '../src/app.setup.js';
+import { RateLimiter } from '../src/core/rate-limit/rate-limiter.js';
 import type { AuthRequest } from '../src/modules/auth/auth.request.js';
 import { SEND_NOTIFICATION } from '../src/modules/push/push-sender.js';
 import { PushSubscriptionsRepository } from '../src/modules/push/push-subscriptions.repository.js';
@@ -55,6 +56,9 @@ async function start(configured: boolean): Promise<string> {
     .useValue(repository)
     .overrideProvider(SEND_NOTIFICATION)
     .useValue(send)
+    // No Redis here: the limit of `POST /push/test` (UL-920) is the integration suite's.
+    .overrideProvider(RateLimiter)
+    .useValue({ consume: () => Promise.resolve({ allowed: true }) })
     .compile();
   const app = configureApp(moduleRef.createNestApplication({ logger: false }));
   // As AuthGuard does after authentication: only a request with credentials gets a user.

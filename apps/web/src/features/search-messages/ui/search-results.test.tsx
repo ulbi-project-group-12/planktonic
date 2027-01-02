@@ -172,7 +172,7 @@ describe('SearchResults', () => {
 
   it.each([
     [422, 'search.timeout', 'The search took too long. Add a word, or choose a channel or dates.'],
-    [429, 'request.rate_limited', 'You are going too fast. Try again in a few seconds.'],
+    [429, 'request.rate_limited', 'You are going too fast. Try again later.'],
   ])(
     'says why a %i refused the search and repeats it only on a press',
     async (status, code, text) => {

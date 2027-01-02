@@ -10,6 +10,7 @@ import { rateLimitedException } from '../src/core/rate-limit/user-rate-limits.js
 import type { AuthRequest } from '../src/modules/auth/auth.request.js';
 import { MessagesController } from '../src/modules/messages/messages.controller.js';
 import { MessagesService } from '../src/modules/messages/messages.service.js';
+import { UserRateLimits } from '../src/core/rate-limit/user-rate-limits.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
@@ -33,6 +34,8 @@ beforeAll(async () => {
     controllers: [MessagesController],
     providers: [
       { provide: MessagesService, useValue: { create, list, update } },
+      // For the guard of the routes that carry `@RateLimit` (UL-920).
+      { provide: UserRateLimits, useValue: { consume: () => Promise.resolve({ allowed: true }) } },
       {
         provide: APP_GUARD,
         useValue: {

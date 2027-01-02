@@ -15,6 +15,7 @@ import {
   MessageResponse,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
   ScheduledMessageResponse,
+  SCHEDULED_MESSAGES_PENDING_MAX,
 } from '@app/contracts';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -725,5 +726,81 @@ describe('a scheduled message and an ordinary one under one key (UL-1051)', () =
     for (const body of ['hello', 'something else']) {
       expect(await sent(channelId, key, body)).toMatchObject({ id: message.id, body: 'edited' });
     }
+  });
+});
+
+describe('the most pending scheduled messages of one person (UL-920)', () => {
+  const inAnHour = () => new Date(Date.now() + 3_600_000);
+
+  async function seed(channelId: string, count: number): Promise<void> {
+    await stand.prisma.scheduledMessage.createMany({
+      data: Array.from({ length: count }, () => ({
+        channelId,
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: randomUUIDv7(),
+        body: 'seeded',
+        sendAt: inAnHour(),
+      })),
+    });
+  }
+  const create = (channelId: string, clientMsgId: string = randomUUIDv7()) =>
+    request('POST', `/channels/${channelId}/scheduled-messages`, {
+      clientMsgId,
+      body: 'one more',
+      sendAt: inAnHour().toISOString(),
+    });
+  const held = () => stand.prisma.scheduledMessage.count();
+
+  it('refuses one more with 409 and answers a retry of a stored one', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);
+    const key = randomUUIDv7();
+    expect((await create(channelId, key)).status).toBe(201);
+
+    const refused = await create(channelId);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: 'scheduled_message.limit_reached',
+      params: { maximum: SCHEDULED_MESSAGES_PENDING_MAX },
+    });
+    expect((await create(channelId, key)).status).toBe(201);
+    expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
+  });
+
+  it('says a key that is a message already was sent, with the quota full', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX);
+    const key = randomUUIDv7();
+    const sent = await request('POST', `/channels/${channelId}/messages`, {
+      clientMsgId: key,
+      body: 'one more',
+    });
+    expect(sent.status).toBe(201);
+
+    const response = await create(channelId, key);
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: 'sent' });
+  });
+
+  it('answers both copies of one create that takes the last place', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);
+    const key = randomUUIDv7();
+
+    const answers = await Promise.all([create(channelId, key), create(channelId, key)]);
+
+    expect(answers.map(({ status }) => status)).toEqual([201, 201]);
+    expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
+  });
+
+  it('gives the last place to one of two creates at once', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);
+
+    const answers = await Promise.all([create(channelId), create(channelId)]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
   });
 });

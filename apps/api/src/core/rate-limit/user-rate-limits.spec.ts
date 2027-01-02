@@ -47,6 +47,20 @@ describe('UserRateLimits', () => {
     ]);
   });
 
+  it.each([
+    ['message.change', [20, 5_000], [120, 60_000]],
+    ['conversation.open', [30, 60_000], [300, 3_600_000]],
+    ['invite', [60, 60_000], [300, 3_600_000]],
+    ['create', [20, 600_000], [60, 86_400_000]],
+    ['workspace.create', [3, 3_600_000], [10, 86_400_000]],
+    ['schedule', [30, 60_000]],
+    ['push.test', [5, 60_000], [20, 3_600_000]],
+  ] as const)('limits %s to the numbers of UL-920', (policy, ...windows) => {
+    expect(RATE_LIMIT_POLICIES[policy]).toEqual(
+      windows.map(([limit, windowMs]) => ({ limit, windowMs })),
+    );
+  });
+
   it('limits upload links to 60 per minute and 300 per hour', () => {
     expect(RATE_LIMIT_POLICIES.upload).toEqual([
       { limit: 60, windowMs: 60_000 },

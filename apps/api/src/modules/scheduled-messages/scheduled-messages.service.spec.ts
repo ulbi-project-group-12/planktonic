@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import type { ScheduledMessageQueue } from './scheduled-message-queue.js';
 import type { ScheduledMessageSender } from './scheduled-message-sender.js';
 import type {
@@ -42,6 +43,7 @@ function setup(
     assertCanRead: vi.fn().mockResolvedValue({ id: CHANNEL, archivedAt: null }),
     can: vi.fn().mockResolvedValue(canSend),
   };
+  const limits = { enforce: vi.fn().mockResolvedValue(undefined) };
   const service = new ScheduledMessagesService(
     {
       findByKey: vi.fn().mockResolvedValue(null),
@@ -50,8 +52,9 @@ function setup(
     queue as unknown as ScheduledMessageQueue,
     sender as unknown as ScheduledMessageSender,
     access as unknown as AccessService,
+    limits as unknown as UserRateLimits,
   );
-  return { service, queue, sender, access };
+  return { service, queue, sender, access, limits };
 }
 
 async function codeOf(promise: Promise<unknown>): Promise<[number, unknown]> {
@@ -68,6 +71,39 @@ async function codeOf(promise: Promise<unknown>): Promise<[number, unknown]> {
 
 describe('ScheduledMessagesService.create', () => {
   const input = { clientMsgId: KEY, body: 'good morning', sendAt: TOMORROW_9 };
+
+  it('counts a new one, and stores nothing when the limit refuses it (UL-920)', async () => {
+    const create = vi.fn();
+    const { service, limits } = setup({ create });
+    limits.enforce.mockRejectedValue(new HttpException({ code: 'request.rate_limited' }, 429));
+    await expect(codeOf(service.create(CHANNEL, AUTHOR, input, NOW))).resolves.toEqual([
+      429,
+      'request.rate_limited',
+    ]);
+    expect(limits.enforce).toHaveBeenCalledWith('schedule', AUTHOR);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not count a retry of a stored one (UL-920)', async () => {
+    const { service, limits } = setup({ findByKey: vi.fn().mockResolvedValue(row) });
+    limits.enforce.mockRejectedValue(new HttpException({ code: 'request.rate_limited' }, 429));
+    await expect(service.create(CHANNEL, AUTHOR, input, NOW)).resolves.toMatchObject({
+      id: row.id,
+    });
+    expect(limits.enforce).not.toHaveBeenCalled();
+  });
+
+  it('answers a copy that stored it while this one was refused (UL-920)', async () => {
+    const create = vi.fn();
+    const findByKey = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(row);
+    const { service, limits } = setup({ create, findByKey });
+    limits.enforce.mockRejectedValue(new HttpException({ code: 'request.rate_limited' }, 429));
+
+    await expect(service.create(CHANNEL, AUTHOR, input, NOW)).resolves.toMatchObject({
+      id: row.id,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
 
   it('stores it, queues its first version and answers with it', async () => {
     const create = vi.fn().mockResolvedValue({ row, created: true });

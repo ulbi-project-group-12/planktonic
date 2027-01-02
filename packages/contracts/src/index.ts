@@ -389,7 +389,7 @@ export {
   type ForwardMessageBodyInput,
   seqCursor,
 } from './message.js';
-export { GetPinsResponse, PinResponse } from './pin.js';
+export { GetPinsResponse, PinResponse, PINS_PER_CHANNEL_MAX } from './pin.js';
 export {
   ALLOWED_FILE_TYPES,
   type AllowedFileType,
@@ -475,6 +475,7 @@ export {
   GetScheduledMessagesQuery,
   GetScheduledMessagesResponse,
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
+  SCHEDULED_MESSAGES_PENDING_MAX,
   SCHEDULED_MESSAGE_MAX_LATENESS_HOURS,
   ScheduledMessageParams,
   ScheduledMessageResponse,

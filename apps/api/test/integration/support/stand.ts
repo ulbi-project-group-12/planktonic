@@ -85,6 +85,13 @@ const UNREACHABLE = [{ limit: 1_000_000, windowMs: 60_000 }] as const;
 export const NO_RATE_LIMITS: RateLimitPolicies = {
   'message.send': UNREACHABLE,
   'message.edit': UNREACHABLE,
+  'message.change': UNREACHABLE,
+  'conversation.open': UNREACHABLE,
+  invite: UNREACHABLE,
+  create: UNREACHABLE,
+  'workspace.create': UNREACHABLE,
+  schedule: UNREACHABLE,
+  'push.test': UNREACHABLE,
   typing: UNREACHABLE,
   upload: UNREACHABLE,
   search: UNREACHABLE,

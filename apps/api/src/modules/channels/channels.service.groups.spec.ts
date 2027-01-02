@@ -1,6 +1,7 @@
 import { type CreateGroupConversationRequest, WorkspaceSlug } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { VoiceRevocationService } from '../voice/voice-revocation.service.js';
@@ -47,6 +48,7 @@ function setup({ hidden = 0 }: { hidden?: number } = {}) {
   const publishToChannel = vi
     .fn<RealtimePublisher['publishToChannel']>()
     .mockResolvedValue(undefined);
+  const enforce = vi.fn<UserRateLimits['enforce']>().mockResolvedValue(undefined);
   const service = new ChannelsService(
     {
       findWorkspaceBySlug: vi.fn().mockResolvedValue({ id: WORKSPACE }),
@@ -57,6 +59,7 @@ function setup({ hidden = 0 }: { hidden?: number } = {}) {
     { publishToChannel } as unknown as RealtimePublisher,
     {} as VoiceRevocationService,
     settingsStub(),
+    { enforce } as unknown as UserRateLimits,
   );
   const create = (change: Partial<CreateGroupConversationRequest> = {}) =>
     service.createGroupConversation(SLUG, AUTHOR, {
@@ -67,7 +70,7 @@ function setup({ hidden = 0 }: { hidden?: number } = {}) {
   const move = (workspaceId: string) => {
     if (stored) stored = { ...stored, workspaceId };
   };
-  return { create, createGroupConversation, access, publishToChannel, move };
+  return { create, createGroupConversation, access, publishToChannel, move, enforce };
 }
 
 const keyUsed = (channelId: string | null) => ({
@@ -98,6 +101,27 @@ describe('a group created again under one key (UL-1038)', () => {
     expect(await create()).toEqual({ channelId: GROUP });
     expect(createGroupConversation).toHaveBeenCalledTimes(2);
     expect(publishToChannel).not.toHaveBeenCalled();
+  });
+
+  it('counts a new group only, and creates nothing over the limit (UL-920)', async () => {
+    const { create, createGroupConversation, enforce } = setup();
+    await create();
+    await create();
+    expect(enforce).toHaveBeenCalledExactlyOnceWith('create', AUTHOR);
+
+    const refusal = new Error('429');
+    const other = setup();
+    other.enforce.mockRejectedValue(refusal);
+    await expect(other.create()).rejects.toBe(refusal);
+    expect(other.createGroupConversation).not.toHaveBeenCalled();
+    expect(createGroupConversation).toHaveBeenCalledOnce();
+  });
+
+  it('is the group of a copy that won, when the limit refused this one (UL-920)', async () => {
+    const { create, enforce } = setup({ hidden: 1 });
+    await create();
+    enforce.mockRejectedValueOnce(new Error('429'));
+    expect(await create()).toEqual({ channelId: GROUP });
   });
 
   it('keeps the first error when nothing is stored under the key', async () => {
