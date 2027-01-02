@@ -49,7 +49,8 @@ interface EditedDrafts {
   startedUnticked: boolean;
   /**
    * The last answer about a task was that the person may not create any here, or that the project is
-   * gone: a repeat could only be refused (UL-937). Until a task is created.
+   * gone: a repeat could only be refused (UL-937). Until a task is created, the window is opened again
+   * or new drafts come: the refusal may have passed.
    */
   isRefused: boolean;
 }
@@ -193,7 +194,7 @@ export function openForm(key: string, requestId: string, drafts: readonly AiTask
         typed: [...(previous?.typed.filter(isKept) ?? []), ...drafts.map(() => ({}))],
         results: [...(previous?.results.filter(isKept) ?? []), ...drafts.map(() => null)],
         startedUnticked,
-        isRefused: previous?.isRefused ?? false,
+        isRefused: false,
       },
       previous: null,
       mayRepeat: false,
@@ -273,10 +274,11 @@ export function needsCheck(result: DraftTaskResult | null | undefined): boolean 
 /**
  * Whether every task the person kept exists or was checked and removed: nothing is left to come back
  * to. A task that may exist is, ticked or not: nothing else remembers it. So are drafts that nobody
- * but the form unticked, and, until a task is known to be created, the words typed in an unticked one.
+ * but the form unticked, and, once a row was removed, the words typed in an unticked one: the removed
+ * row has kept them so far.
  */
 export function isFinished({ tasks, typed, results, startedUnticked }: EditedDrafts): boolean {
-  const isCreated = results.some((result) => result?.status === 'created');
+  const isRemoved = results.some((result) => result?.status === 'dismissed');
   const isDone = (status: DraftTaskResult['status'] | undefined) =>
     status === 'created' || status === 'dismissed';
   return (
@@ -285,7 +287,7 @@ export function isFinished({ tasks, typed, results, startedUnticked }: EditedDra
     tasks.every((task, index) => {
       if (isDone(results[index]?.status)) return true;
       const hasWords = Boolean(typed[index]?.title ?? typed[index]?.description);
-      return !task.create && !startedUnticked && (isCreated || !hasWords);
+      return !task.create && !startedUnticked && !(isRemoved && hasWords);
     })
   );
 }
@@ -358,9 +360,13 @@ export function withholdDrafts(key: string): WithheldDrafts | null {
   };
 }
 
-/** The window is opened again after a loss. */
+/** The window is opened again: what was lost or refused before may be allowed by now. */
 export function readmitDrafts(key: string): void {
-  if (getThreadDrafts(key)?.isWithheld) updateThreadDrafts(key, () => ({ isWithheld: false }));
+  updateThreadDrafts(key, ({ edited, previous }) => ({
+    isWithheld: false,
+    edited: edited && { ...edited, isRefused: false },
+    previous: previous && { ...previous, isRefused: false },
+  }));
 }
 
 export function useIsWithheld(key: string): boolean {

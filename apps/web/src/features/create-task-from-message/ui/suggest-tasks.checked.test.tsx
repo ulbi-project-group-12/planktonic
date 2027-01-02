@@ -354,6 +354,35 @@ describe('the drafts after a removal', () => {
     expect(asked).toBe(1);
   });
 
+  it('are kept for the words in an unticked row although another task was created', async () => {
+    answers.One = [noAnswer];
+    await openForm();
+    await user.type(within(row(3)).getByLabelText('Description'), 'mine');
+    await untick(3);
+    await loseAnswers(1);
+    await user.click(button('Create'));
+    await screen.findByText('1 task created. No answer: 1.');
+    letSettle();
+    await user.click(remove(1));
+    await close();
+    await reopen();
+    await waitFor(() => {
+      expect(within(row(3)).getByLabelText('Description')).toHaveValue('mine');
+    });
+    expect(asked).toBe(1);
+  });
+
+  it('are dropped as before when every kept task was created and nothing was removed', async () => {
+    drafted = ['One', 'Two'];
+    await openForm();
+    await user.type(within(row(2)).getByLabelText('Title'), ' mine');
+    await untick(2);
+    await user.click(button('Create'));
+    await screen.findByText('1 task created.');
+    await close();
+    expect(getThreadDrafts(KEY)).toBeUndefined();
+  });
+
   it('are dropped when the rows left are unticked and untouched', async () => {
     drafted = ['One', 'Two'];
     await openWithLostAnswer();
@@ -428,9 +457,6 @@ describe('a repeat that is refused', () => {
     expect(within(row(1)).getByLabelText('Title')).toHaveValue('One!');
     expect(titles).toHaveLength(2);
 
-    await close();
-    await reopen();
-    expect(sendAgain(1)).not.toBeInTheDocument();
     letSettle();
     await user.click(remove(1));
     await close();
@@ -483,14 +509,40 @@ describe('a repeat that is refused', () => {
     expect(sendAgain(2)).not.toBeInTheDocument();
     expect(remove(2)).toBeEnabled();
 
-    // The row stays above the new suggestions, and the project is the same.
+    // The api has answered for the thread: the refusal may have passed.
     letSettle();
     await user.click(button('Suggest again'));
     await waitFor(() => {
       expect(screen.getAllByRole('group')).toHaveLength(3);
     });
-    expect(remove(1)).toBeEnabled();
-    expect(sendAgain(1)).not.toBeInTheDocument();
+    expect(sendAgain(1)).toBeEnabled();
+  });
+
+  it('can be sent once more when the window is opened again', async () => {
+    drafted = ['One'];
+    const refuse = refused(403, 'task.write_forbidden');
+    answers.One = [noAnswer, refuse, refuse];
+    await openForm();
+    await loseAnswers(1);
+    for (const sent of [2, 3]) {
+      await user.click(sendAgain(1)!);
+      await waitFor(() => {
+        expect(titles).toHaveLength(sent);
+        expect(sendAgain(1)).not.toBeInTheDocument();
+        expect(remove(1)).toBeEnabled();
+      });
+      await close();
+      await reopen();
+      await waitFor(() => {
+        expect(sendAgain(1)).toBeEnabled();
+      });
+      letSettle();
+    }
+    // Opening it has sent nothing.
+    expect(titles).toHaveLength(3);
+    expect(asked).toBe(1);
+    await user.click(sendAgain(1)!);
+    expect(await screen.findByText('1 task created.')).toBeInTheDocument();
   });
 });
 
