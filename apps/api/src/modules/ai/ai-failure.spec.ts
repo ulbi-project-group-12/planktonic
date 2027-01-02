@@ -10,6 +10,7 @@ import {
   AiEmbedResponseInvalidError,
   AiPromptTooLongError,
   AiResponseInvalidError,
+  AiSourceGoneError,
   AiRunLostError,
   AiUnsentTimeoutError,
 } from './ai-errors.js';
@@ -55,6 +56,13 @@ describe('classifyAiFailure', () => {
     [new Error('bug'), 'ai.generation_failed', false],
     [new AiPromptTooLongError(8_000), 'ai.generation_failed', false],
     [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
+    [new AiSourceGoneError(), 'ai.source_gone', false],
+    // Deleted between two models: the first one was paid.
+    [
+      new AiTokensSpentError('m', 1, 1, { cause: new AiSourceGoneError() }),
+      'ai.source_gone',
+      false,
+    ],
     [new AiModelRefusedError('m', 'gone', 400), 'ai.provider_model_not_found', false],
     [new AiModelRefusedError('m', 'moderated', 403), 'ai.generation_failed', false],
     [new AiAnswerLostError(), 'ai.provider_unreachable', true],
@@ -214,6 +222,7 @@ describe('classifyModelFailure (UL-548)', () => {
     [new ProviderGateUnavailableError(), 'other'],
     [new APIUserAbortError(), 'other'],
     [new AiAccessLostError(), 'other'],
+    [new AiSourceGoneError(), 'other'],
     [new AiRunLostError(), 'other'],
   ])('%s → %s', (error, failure) => {
     expect(classifyModelFailure(error)).toBe(failure);

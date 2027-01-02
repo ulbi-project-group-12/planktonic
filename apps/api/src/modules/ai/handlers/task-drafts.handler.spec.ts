@@ -12,8 +12,8 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
-import { spentTokens } from '../ai-failure.js';
-import { AiTokensSpentError } from '../ai-failure.js';
+import { AiAccessLostError, AiSourceGoneError } from '../ai-errors.js';
+import { AiTokensSpentError, spentTokens } from '../ai-failure.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
@@ -522,8 +522,16 @@ describe('TaskDraftsHandler: the answer', () => {
     expect(chat).not.toHaveBeenCalled();
     sources.findThread.mockResolvedValue(null);
     // `beforeSend` throws, which stops the call.
-    await expect(run()).rejects.toThrow(/thread is gone/);
+    await expect(run()).rejects.toThrow(AiSourceGoneError);
     expect(prompt).toThrow();
+  });
+
+  it('does not tell an author without access that the thread was deleted (UL-935)', async () => {
+    const { run, sources, confirmAccess } = setup();
+    sources.findThread.mockResolvedValue(null);
+    confirmAccess.mockRejectedValue(new AiAccessLostError());
+
+    await expect(run()).rejects.toThrow(AiAccessLostError);
   });
 });
 

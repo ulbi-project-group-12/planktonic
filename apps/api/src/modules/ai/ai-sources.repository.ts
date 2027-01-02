@@ -22,6 +22,9 @@ const citedInProject = {
   project: { select: { key: true, workspace: { select: { slug: true } } } },
 } as const;
 
+/** Reads of replies for one prompt; only replies with nothing to send make more than one. */
+const THREAD_MAX_PAGES = 10;
+
 export interface ThreadMessage {
   id: string;
   body: string;
@@ -77,7 +80,7 @@ export class AiSourcesRepository {
     const newestReplies: ThreadMessage[] = [];
     let before: number | undefined;
     // Once, unless messages without a text are among the newest: those take no place.
-    for (;;) {
+    for (let page = 0; page < THREAD_MAX_PAGES; page += 1) {
       const rows = await this.prisma.message.findMany({
         where: {
           parentId: rootId,

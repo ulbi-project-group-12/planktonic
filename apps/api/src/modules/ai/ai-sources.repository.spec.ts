@@ -81,3 +81,29 @@ describe('what a reader missed after a position (UL-405)', () => {
     expect(findMany).toHaveBeenCalledOnce();
   });
 });
+
+it('reads a thread of replies with nothing to send a limited number of times (UL-935)', async () => {
+  const empty = (threadSeq: number) => ({
+    id: String(threadSeq),
+    body: ' ',
+    forwardedBody: null,
+    forwardedChannelId: null,
+    author: { id: 'a', name: 'Anna' },
+    threadSeq,
+  });
+  let next = 1_000;
+  const findMany = vi.fn(() => Promise.resolve([empty(next--), empty(next--)]));
+  const repository = new AiSourcesRepository({
+    message: {
+      findFirst: () => Promise.resolve({ ...empty(0), kind: 'USER' }),
+      findMany,
+    },
+    channel: { findMany: () => Promise.resolve([]) },
+  } as unknown as PrismaService);
+
+  await expect(repository.findThread('c', 'root', 2)).resolves.toEqual({
+    root: null,
+    newestReplies: [],
+  });
+  expect(findMany).toHaveBeenCalledTimes(10);
+});

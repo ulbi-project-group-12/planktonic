@@ -316,8 +316,8 @@ export const ERROR_MESSAGES = {
   // The search was cut off by its time limit (UL-907): a narrower one may finish.
   'search.timeout': 'The search took too long',
 
-  // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed` and `ai.provider_*` end
-  // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
+  // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed`, `ai.source_gone` and
+  // `ai.provider_*` end a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
   // `ai.disabled` (the admin's switch `ai.enabled`, UL-868) is both.
   'ai.request_not_found': 'AI request not found',
   'ai.request_already_finished': 'The AI request has already finished',
@@ -335,6 +335,8 @@ export const ERROR_MESSAGES = {
   'ai.disabled': 'The AI assistant is switched off',
   'ai.queue_timeout': 'The AI request waited too long in the queue',
   'ai.generation_failed': 'The AI could not prepare an answer',
+  // The first message of the thread the request was about was deleted (UL-935).
+  'ai.source_gone': 'The discussion was deleted',
   // The workspace's own provider (UL-537).
   'ai.provider_unauthorized': 'The AI provider rejected the access key',
   'ai.provider_unreachable': 'The AI provider is unreachable',

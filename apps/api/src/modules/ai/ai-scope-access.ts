@@ -19,6 +19,12 @@ export interface AskedAiScope extends ResolvedAiScope {
   channelType: ChannelType | null;
 }
 
+/**
+ * `gone`: the author may still read the channel, and the thread of the scope was deleted. Whoever
+ * lost access is `denied`, whether the thread is still there or not.
+ */
+export type AiScopeState = 'readable' | 'gone' | 'denied';
+
 /** What a user may read in one workspace at one moment. Never keep it: rights change. */
 export interface AiReadable {
   channelIds: ReadonlySet<string>;
@@ -87,25 +93,32 @@ export class AiScopeAccess {
     }
   }
 
-  /** The worker's check on the stored ids: may the author still read all of it right now? */
+  /** May the author still read all of the stored scope right now, and is it all there? */
   async canStillRead(userId: string, scope: ResolvedAiScope): Promise<boolean> {
+    return (await this.stateOf(userId, scope)) === 'readable';
+  }
+
+  /** As {@link canStillRead}, for the worker, which tells the author why. Access is read first. */
+  async stateOf(userId: string, scope: ResolvedAiScope): Promise<AiScopeState> {
     const user = { id: userId };
-    if ((await this.access.getWorkspaceRole(user, scope.workspaceId)) === null) return false;
+    const may = (allowed: boolean) => (allowed ? 'readable' : 'denied');
+    if ((await this.access.getWorkspaceRole(user, scope.workspaceId)) === null) return 'denied';
     if (scope.channelId !== null) {
       const readable = await this.access.can(user, 'channel.read', { channelId: scope.channelId });
-      if (!readable) return false;
-      return (
-        scope.rootMessageId === null ||
-        this.repository.isThreadRoot(scope.channelId, scope.rootMessageId)
-      );
+      if (!readable) return 'denied';
+      if (scope.rootMessageId === null) return 'readable';
+      const there = await this.repository.isThreadRoot(scope.channelId, scope.rootMessageId);
+      return there ? 'readable' : 'gone';
     }
     if (scope.projectId !== null) {
-      return this.access.can(user, 'project.task.read', {
-        workspaceId: scope.workspaceId,
-        projectId: scope.projectId,
-      });
+      return may(
+        await this.access.can(user, 'project.task.read', {
+          workspaceId: scope.workspaceId,
+          projectId: scope.projectId,
+        }),
+      );
     }
-    return true;
+    return 'readable';
   }
 
   /**

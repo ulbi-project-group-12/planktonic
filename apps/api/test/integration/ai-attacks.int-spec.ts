@@ -743,3 +743,86 @@ it(
   },
   caseTimeout(1),
 );
+
+describe('a thread deleted after task drafts were asked for (UL-935)', () => {
+  const remove = () =>
+    stand.prisma.message.updateMany({
+      where: { channelId, parentId: null },
+      data: { deletedAt: new Date() },
+    });
+  const asked = async () => {
+    const drafts = await scene('TASKS');
+    await drafts.add(`Inside ${SECRET}`);
+    expect((await drafts.ask()).status).toBeLessThan(300);
+    return drafts;
+  };
+  const ended = async () => {
+    const row = await stand.prisma.aiRequest.findFirstOrThrow({ where: { userId: reader } });
+    return row.errorCode;
+  };
+
+  it.each([
+    ['while it waited', 'ai.source_gone', remove],
+    ['with access lost as well', 'ai.generation_failed', () => Promise.all([remove(), leave()])],
+  ])('%s ends %s and sends nothing', async (_when, code, change) => {
+    const drafts = await asked();
+    await change();
+
+    expect(await drafts.run()).toBe('ERROR');
+    expect(model.bodies).toHaveLength(0);
+    expect(await ended()).toBe(code);
+  });
+
+  it.each([
+    ['before the send', 'ai.source_gone', remove],
+    [
+      'before the send, access lost too',
+      'ai.generation_failed',
+      () => Promise.all([remove(), leave()]),
+    ],
+  ])('%s ends %s and sends nothing', async (_when, code, change) => {
+    const drafts = await asked();
+    onSlot = change;
+
+    expect(await drafts.run()).toBe('ERROR');
+    expect(model.bodies).toHaveLength(0);
+    expect(await ended()).toBe(code);
+  });
+
+  it('deleted after the texts were read ends ai.source_gone and sends nothing', async () => {
+    const drafts = await asked();
+    const read = AiSourcesRepository.prototype.findThread;
+    vi.spyOn(AiSourcesRepository.prototype, 'findThread').mockImplementation(async function (
+      this: AiSourcesRepository,
+      ...args
+    ) {
+      const thread = await read.apply(this, args);
+      await remove();
+      return thread;
+    });
+
+    expect(await drafts.run()).toBe('ERROR');
+    expect(model.bodies).toHaveLength(0);
+    expect(await ended()).toBe('ai.source_gone');
+  });
+
+  it.each([
+    ['between two models', 'ai.source_gone', remove],
+    [
+      'between two models, access lost too',
+      'ai.generation_failed',
+      () => Promise.all([remove(), leave()]),
+    ],
+  ])('%s ends %s and asks no other model', async (_when, code, change) => {
+    const drafts = await asked();
+    switchedOn = [FIRST, SECOND];
+    model.script(FIRST, async () => {
+      await change();
+      return fails(503);
+    });
+
+    expect(await drafts.run()).toBe('ERROR');
+    expect(model.asked).toEqual([FIRST]);
+    expect(await ended()).toBe(code);
+  });
+});

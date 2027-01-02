@@ -8,6 +8,7 @@ import {
   AiOwnProviderError,
   AiProviderChangedError,
   AiResponseInvalidError,
+  AiSourceGoneError,
   AiUnsentTimeoutError,
 } from './ai-errors.js';
 import type { AiTokens } from './ai-requests.repository.js';
@@ -102,6 +103,7 @@ export function classifyAiFailure(error: unknown): AiFailure {
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof AiOwnProviderError || error instanceof AiDayFullError)
     return { code: error.code, retryable: false };
+  if (error instanceof AiSourceGoneError) return { code: 'ai.source_gone', retryable: false };
   if (error instanceof AiModelRefusedError) {
     const code = error.why === 'gone' ? 'ai.provider_model_not_found' : 'ai.generation_failed';
     return { code, retryable: false };

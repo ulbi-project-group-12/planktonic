@@ -303,6 +303,18 @@ describe('the request for drafts', () => {
     expect(await screen.findByText(/too busy and did not get to this request/)).toBeInTheDocument();
   });
 
+  it('says that the discussion was deleted (UL-935)', async () => {
+    const error = { code: 'ai.source_gone', message: 'The discussion was deleted' };
+    server.use(
+      http.post('/api/ai/requests', () =>
+        HttpResponse.json({ ...aiRequestMock('error'), kind: 'TASKS', error }, { status: 201 }),
+      ),
+    );
+    renderThread();
+    await open();
+    expect(await screen.findByText('The discussion was deleted.')).toBeInTheDocument();
+  });
+
   it('says when a limit lets the next request through, and repeats it under the same id', async () => {
     const ids: unknown[] = [];
     const limits = [
