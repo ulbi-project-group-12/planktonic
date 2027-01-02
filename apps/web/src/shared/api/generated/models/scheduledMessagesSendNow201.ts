@@ -47,4 +47,5 @@ export type ScheduledMessagesSendNow201 = {
   forwarded?: ScheduledMessagesSendNow201Forwarded;
   reactions?: ScheduledMessagesSendNow201ReactionsItem[];
   pullRequest?: ScheduledMessagesSendNow201PullRequest;
+  isPullRequest?: boolean;
 };

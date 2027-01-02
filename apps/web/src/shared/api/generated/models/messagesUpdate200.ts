@@ -47,4 +47,5 @@ export type MessagesUpdate200 = {
   forwarded?: MessagesUpdate200Forwarded;
   reactions?: MessagesUpdate200ReactionsItem[];
   pullRequest?: MessagesUpdate200PullRequest;
+  isPullRequest?: boolean;
 };

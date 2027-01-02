@@ -5,10 +5,15 @@ import {
   CreateMessageBody,
   GetMessagesQuery,
   aroundSplit,
+  GetMessagesResponse,
   MessageResponse,
   MessageSeq,
   UpdateMessageBody,
 } from './message.js';
+import { PinResponse } from './pin.js';
+import { MessageDeletedEvent, MessageNewEvent, MessageUpdatedEvent } from './realtime.js';
+import { SavedMessageItem } from './saved.js';
+import { GetThreadResponse } from './thread.js';
 
 describe('MessageSeq', () => {
   it.each(['1', '42', '9007199254740993'])('accepts %s', (value) => {
@@ -82,6 +87,53 @@ describe('MessageResponse', () => {
       }).success,
     ).toBe(false);
     expect(MessageResponse.safeParse({ ...message, tasks: 'WEB-12' }).success).toBe(false);
+  });
+});
+
+// Every schema that carries a channel message, so that none of them drops the mark: zod strips the
+// keys a schema does not name.
+describe('the mark of a pull request message (UL-1137)', () => {
+  const message = {
+    id: '00000000-0000-7000-8000-000000000003',
+    seq: '7',
+    channelId: '00000000-0000-7000-8000-000000000001',
+    authorId: '00000000-0000-7000-8000-000000000002',
+    clientMsgId: '019a8f00-0000-7000-8000-000000000004',
+    body: '',
+    createdAt: '2026-11-16T10:00:00.000Z',
+    version: 2,
+    editedAt: null,
+    deletedAt: '2026-11-16T11:00:00.000Z',
+    deletedByModerator: true,
+  };
+  const marked = { ...message, isPullRequest: true };
+  const at = '2026-11-16T12:00:00.000Z';
+  const channel = { id: message.channelId, type: 'PUBLIC', name: 'web', projectKey: 'WEB' };
+  const pin = {
+    channelId: message.channelId,
+    messageId: message.id,
+    pinnedById: message.authorId,
+    pinnedAt: at,
+  };
+
+  it.each([
+    ['the POST, PATCH and DELETE answer', MessageResponse, (m: object) => m],
+    ['the history', GetMessagesResponse, (m: object) => ({ messages: [m], hasMore: false })],
+    [
+      'the thread root',
+      GetThreadResponse,
+      (m: object) => ({ root: m, replies: [], hasMore: false }),
+    ],
+    ['a pin', PinResponse, (m: object) => ({ ...pin, message: m })],
+    ['a saved message', SavedMessageItem, (m: object) => ({ savedAt: at, channel, message: m })],
+    ['message:new', MessageNewEvent, (m: object) => ({ message: m })],
+    ['message:updated', MessageUpdatedEvent, (m: object) => ({ message: m })],
+    ['message:deleted', MessageDeletedEvent, (m: object) => ({ message: m })],
+  ])('stays in %s, which parses without it too', (_, schema, wrap) => {
+    expect(schema.parse(wrap(marked))).toEqual(wrap(marked));
+    // A server older than the field, or a cached row.
+    expect(schema.parse(wrap(message))).toEqual(wrap(message));
+    expect(schema.safeParse(wrap({ ...message, isPullRequest: 'yes' })).success).toBe(false);
   });
 });
 

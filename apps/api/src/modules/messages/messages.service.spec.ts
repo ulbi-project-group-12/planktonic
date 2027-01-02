@@ -15,7 +15,7 @@ import {
   type MessageRow,
   MessagesRepository,
 } from './messages.repository.js';
-import { MessagesService } from './messages.service.js';
+import { MessagesService, toReplyResponse, toResponse } from './messages.service.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const AUTHOR = '00000000-0000-7000-8000-000000000002';
@@ -1267,6 +1267,37 @@ describe('MessagesService', () => {
 
       expect(findRecentRepliers).not.toHaveBeenCalled();
     });
+  });
+});
+
+// Every copy of a channel message the api sends is built by `toResponse`.
+describe('the mark of a pull request message (UL-1137)', () => {
+  const deleted = { deletedAt: new Date('2026-11-16T11:00:00.000Z'), body: '' };
+
+  it.each([
+    ['a live one', {}],
+    ['a deleted one', deleted],
+  ])('is on %s, and names no repository or pull request', (_, change) => {
+    const plain = toResponse({ ...row, ...change });
+    expect(toResponse({ ...row, ...change, kind: 'GITHUB' })).toEqual({
+      ...plain,
+      isPullRequest: true,
+    });
+  });
+
+  it('is set for a support session too, whose notice in place of the text says as much', () => {
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    const seen = ActorContext.run(() => toResponse({ ...row, kind: 'GITHUB' }), support);
+    expect(seen).toMatchObject({ isPullRequest: true, body: 'Not shown in a support session.' });
+  });
+
+  it.each(['USER', 'STANDUP'] as const)('is not on a %s message', (kind) => {
+    expect(toResponse({ ...row, kind })).not.toHaveProperty('isPullRequest');
+  });
+
+  it('is not part of a thread reply', () => {
+    const reply = { ...row, seq: null, parentId: OTHER, threadSeq: 1 };
+    expect(toReplyResponse(reply)).not.toHaveProperty('isPullRequest');
   });
 });
 

@@ -47,4 +47,5 @@ export type MessagesForward201 = {
   forwarded?: MessagesForward201Forwarded;
   reactions?: MessagesForward201ReactionsItem[];
   pullRequest?: MessagesForward201PullRequest;
+  isPullRequest?: boolean;
 };

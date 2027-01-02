@@ -47,4 +47,5 @@ export type MessagesDelete200 = {
   forwarded?: MessagesDelete200Forwarded;
   reactions?: MessagesDelete200ReactionsItem[];
   pullRequest?: MessagesDelete200PullRequest;
+  isPullRequest?: boolean;
 };
