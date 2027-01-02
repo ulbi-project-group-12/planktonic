@@ -231,6 +231,10 @@ GitHub, Google, Apple):
   keeps working links until someone revokes them.
 - **The public route** `GET /api/auth/sign-in-options` names the mode for the screens, never the
   domains. More fields come later, so a client ignores one it does not know.
+- **The web** keeps the mode for 15 s and only picks what to show: a note instead of the form and the
+  provider buttons when registration is closed, or needs an invitation this browser does not keep. It
+  shows the form when it does not know the mode. A browser keeps an opened invitation for a day,
+  then the link has to be opened again.
 - **If the admin is out of reach**, a variable locks a setting: `SETTING_ACCESS__REGISTRATION_MODE=open`
   and a restart.
 
