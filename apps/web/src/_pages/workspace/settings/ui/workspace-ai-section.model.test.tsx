@@ -7,6 +7,7 @@ import { getWorkspaceAiSettingsGetQueryKey } from '@/shared/api';
 import { aiProviderMock, aiSettingsMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { storedValues } from '../model/ai-settings-form';
 import { WorkspaceAiSection } from './workspace-ai-section';
 
 // Random orders of typing, saves, checks, disconnects, reads and another admin's changes, with
@@ -154,15 +155,25 @@ async function run(seed: number): Promise<string[]> {
     const retry = screen.queryByRole('button', { name: 'Retry' });
     if (retry) fireEvent.click(retry);
   }
-  const cached = () =>
-    queryClient.getQueryData<{ own: WorkspaceAiProvider | null }>(QUERY_KEY)?.own?.version ?? null;
+  const stored = () =>
+    queryClient.getQueryData<{ own: WorkspaceAiProvider | null }>(QUERY_KEY)?.own ?? null;
+  const cached = () => stored()?.version ?? null;
   const button = (name: string) =>
     screen
       .queryAllByRole<HTMLButtonElement>('button', { name, hidden: true })
       .find((found) => !found.closest('[role=dialog]'))!;
   const isBusy = () => button('Save').getAttribute('aria-busy') !== null;
-  const isDirty = () => !button('Save').disabled;
   const addressField = () => screen.getByLabelText<HTMLInputElement>('API address');
+  const keyField = () => screen.getByLabelText<HTMLInputElement>('Access key');
+  // Read from the fields: Save is also disabled during a disconnect, with the edit still there.
+  const isDirty = () => {
+    const shown = storedValues(stored());
+    return (
+      keyField().value !== '' ||
+      model()?.value !== shown.chatModel ||
+      addressField().value !== shown.baseUrl
+    );
+  };
 
   let typed: string | null = null;
   let isTold = false;
@@ -173,10 +184,19 @@ async function run(seed: number): Promise<string[]> {
     isTold = isShown;
   });
   listener.observe(document.body, { subtree: true, childList: true, characterData: true });
+  /** Saved, or never different from what is stored: the next edit is a new one. */
+  const settle = () => {
+    // Stored by a save whose answer was lost: the field may follow a colleague's text from here on.
+    if (typed !== null && stored()?.chatModel === typed) typed = null;
+    if (isDirty() || isBusy()) return;
+    typed = null;
+    startedOn = undefined;
+  };
   const begin = async () => {
     // Draws what has arrived.
     await act(async () => {});
-    if (typed === null && !isDirty() && !isBusy()) startedOn = cached();
+    settle();
+    if (startedOn === undefined) startedOn = cached();
   };
 
   for (let step = 0; step < STEPS; step++) {
@@ -191,7 +211,7 @@ async function run(seed: number): Promise<string[]> {
       typed = `m${String(++counter)}`;
       fireEvent.change(field, { target: { value: typed } });
     } else if (roll < 0.36) {
-      const key = screen.getByLabelText<HTMLInputElement>('Access key');
+      const key = keyField();
       if (!key.readOnly) {
         await begin();
         if (key.value === '') {
@@ -240,11 +260,7 @@ async function run(seed: number): Promise<string[]> {
         wrong.push('typed text lost');
         typed = null;
       }
-      // Saved, or never different from what is stored.
-      if (!isDirty() && !isBusy()) {
-        typed = null;
-        startedOn = undefined;
-      }
+      settle();
     }
   }
 
