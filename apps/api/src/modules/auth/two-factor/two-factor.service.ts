@@ -695,12 +695,14 @@ export class TwoFactorService {
       productName: await settingsProductName(this.settings),
     });
     const kind = 'two-factor-sign-in-limit';
-    await this.mail.send(kind, {
+    const sent = await this.mail.send(kind, {
       to: row.email,
       ...rendered,
       // The window names the letter, so a repeated send of it is the same letter.
       idempotencyKey: `${kind}/${userId}/${String(Math.round(windowEndsAt / MINUTE_MS))}`,
     });
+    // MailService.send never rejects, and its own log line does not say whose letter it was.
+    if (!sent) throw new Error('The letter was not accepted');
   }
 
   private requireAudit(): AuditService {

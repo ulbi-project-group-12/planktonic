@@ -442,7 +442,8 @@ describe('the report of a spent daily limit to the owner (UL-936)', () => {
   });
 
   it('answers the same when the mail fails, and keeps the count', async () => {
-    h.mail.send.mockRejectedValue(new Error('no route to ada@example.com'));
+    // What MailService answers for any error of its transport; it never rejects.
+    h.mail.send.mockResolvedValue(false);
     expect(await refuse()).toMatchObject(LIMITED);
     expect(h.audit).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
@@ -450,6 +451,19 @@ describe('the report of a spent daily limit to the owner (UL-936)', () => {
     );
     expect(await refuse()).toMatchObject(LIMITED);
     expect(h.mail.send).toHaveBeenCalledOnce();
+  });
+
+  it('answers the same when the account cannot be read for the letter', async () => {
+    const row = (await h.repository.findUser()) as object;
+    // The sign-in itself reads the account before the database fails.
+    h.repository.findUser
+      .mockResolvedValueOnce(row)
+      .mockRejectedValue(new Error('ada@example.com'));
+    expect(await refuse()).toMatchObject(LIMITED);
+    expect(h.mail.send).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      `Letter about the spent limit could not be sent user=${userId}`,
+    );
   });
 
   it('answers the same and still writes the letter when the journal fails', async () => {
