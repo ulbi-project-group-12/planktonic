@@ -158,6 +158,8 @@ describe('notification read marks (UL-343)', () => {
     const workspaceId = await workspace();
     await notification(recipient, workspaceId, 'old-1');
     await notification(recipient, workspaceId, 'old-2');
+    const other = await user('read-all-other');
+    await notification(other, workspaceId, 'theirs');
     const newer = await notification(
       recipient,
       workspaceId,
@@ -183,6 +185,7 @@ describe('notification read marks (UL-343)', () => {
     ).toEqual([body.upTo, body.upTo]);
     expect(rows.find((row) => row.id === newer.id)?.readAt).toBeNull();
     expect(await unreadCount(recipient)).toBe(1);
+    expect(await unreadCount(other)).toBe(1);
 
     // A repeat does not read the row created after the first cutoff either: that row is newer
     // than this second click too. Nothing changes, so nothing is announced again.

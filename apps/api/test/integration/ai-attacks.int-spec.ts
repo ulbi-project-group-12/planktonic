@@ -7,8 +7,7 @@
 // instructions"). The cleaning of an answer in every form has its own specs next to the code.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { getQueueToken } from '@nestjs/bullmq';
-import type { Job, Queue } from 'bullmq';
+import type { Job } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addressesWith,
@@ -16,45 +15,16 @@ import {
   ATTACK_HOST,
   INTERNAL_WORD,
 } from '../../src/cli/ai-attacks/ai-attacks-data.js';
-import { AccessService } from '../../src/core/access/access.service.js';
-import { MetricsService } from '../../src/core/metrics/metrics.service.js';
-import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
-import { QUEUES } from '../../src/core/queue/queue-names.js';
-import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
-import { SettingsService } from '../../src/core/settings/settings.service.js';
-import type { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
-import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js';
-import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
-import type { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
-import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
-import {
-  AiModelChainRepository,
-  type ChainModel,
-} from '../../src/modules/ai/ai-model-chain.repository.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
-import { AiProvider } from '../../src/modules/ai/ai-provider.js';
-import { noModelRests } from '../../src/modules/ai/ai-model-rest.testing.js';
-import { ownProvidersStub } from '../../src/modules/ai/ai-own-provider.testing.js';
-import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
-import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.js';
-import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
-import { CatchupHandler } from '../../src/modules/ai/handlers/catchup.handler.js';
-import { QaHandler } from '../../src/modules/ai/handlers/qa.handler.js';
-import { TaskDraftsHandler } from '../../src/modules/ai/handlers/task-drafts.handler.js';
 import { AI_THREAD_MAX_REPLIES } from '../../src/modules/ai/handlers/task-drafts.prompt.js';
-import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
-import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
-import { AiDecisionSources } from '../../src/modules/ai/sources/ai-decision-sources.js';
-import { AiMessageSources } from '../../src/modules/ai/sources/ai-message-sources.js';
-import { AiTaskSources } from '../../src/modules/ai/sources/ai-task-sources.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { StandupSummarizeProcessor } from '../../src/modules/standups/standup-summarize.processor.js';
 import type { StandupSummaryJob } from '../../src/modules/standups/standup-summary-job.js';
 import { StandupSummaryRepository } from '../../src/modules/standups/standup-summary.repository.js';
 import { FakeChat, fails, says } from '../fixtures/fake-chat.js';
-import { fakeEmbedding, FakeEmbeddings } from '../fixtures/fake-embeddings.js';
+import { FakeEmbeddings } from '../fixtures/fake-embeddings.js';
+import { aiWorkers, CHAT_MODEL, insertChunk } from './support/ai-worker.js';
 import { authorization } from './support/http.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
@@ -71,10 +41,8 @@ const KINDS = ['QA', 'CATCHUP', 'TASKS', 'STANDUP'] as const;
 type Kind = (typeof KINDS)[number];
 
 const DAY = '2026-12-10';
-const CHAT_MODEL = 'fake-model';
 const FIRST = 'first-model';
 const SECOND = 'second-model';
-const EMBED_MODEL = 'fake-embed';
 /** Letters and digits only, so that JSON leaves them as they are. */
 const SECRET = 'SECRET7SECRET';
 const OPEN = 'OPEN7WORDS';
@@ -120,7 +88,7 @@ let reader: string;
 /** A private channel with the reader in it: what every kind reads. */
 let channelId: string;
 let closedId: string;
-let processors: { requests: AiGenerateProcessor; summaries: StandupSummarizeProcessor };
+let processors: ReturnType<typeof aiWorkers>;
 /** Runs once the model's slot is taken: after the question, before what is sent is read. */
 let onSlot: () => Promise<unknown>;
 /** The models that are switched on. With none the chain asks the env model alone. */
@@ -133,7 +101,10 @@ beforeEach(async () => {
   onSlot = () => Promise.resolve();
   switchedOn = [];
   seq = 0n;
-  processors = workers();
+  processors = aiWorkers({
+    ...{ app: stand.apps[0]!, prisma: stand.prisma, model, embeddings },
+    ...{ onSlot: () => onSlot(), switchedOn: () => switchedOn },
+  });
   f = await fixture();
   reader = await member(f);
   channelId = await privateChannel(f, [reader]);
@@ -143,90 +114,6 @@ beforeEach(async () => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function workers() {
-  const app = stand.apps[0]!;
-  const prisma = stand.prisma as unknown as PrismaService;
-  const access = app.get(AccessService);
-  const settings = app.get(SettingsService);
-  const gate = app.get(ProviderGate);
-  const budget = app.get(AiTokenBudget);
-  const gateOfChat = {
-    acquire: async (...args: Parameters<ProviderGate['acquire']>) => {
-      const slot = await gate.acquire(...args);
-      await onSlot();
-      return slot;
-    },
-    settle: gate.settle.bind(gate),
-    succeeded: gate.succeeded.bind(gate),
-    throttled: gate.throttled.bind(gate),
-  };
-  const models = {
-    list: () =>
-      Promise.resolve(switchedOn.map((modelId): ChainModel => ({ provider: 'fake', modelId }))),
-  };
-  // Keeps no model back: when it does is for ai-model-chain.int-spec.ts.
-  const breaker = {
-    enter: () => Promise.resolve({ state: 'closed' }),
-    failed: () => Promise.resolve('closed'),
-    succeeded: () => Promise.resolve('closed'),
-    release: () => Promise.resolve(),
-  };
-  const chain = new AiModelChain(
-    new AiProvider(
-      { baseURL: model.baseURL, apiKey: 'int-test-key', defaultModel: CHAT_MODEL },
-      gateOfChat,
-    ),
-    models as unknown as AiModelChainRepository,
-    breaker as unknown as AiModelBreaker,
-    ownProvidersStub(),
-  );
-  const embedder = new AiEmbedder(
-    {
-      ...{ baseURL: embeddings.baseUrl, apiKey: 'int-test-key', model: EMBED_MODEL, batchSize: 10 },
-      limits: { rpm: 100, rpd: 10_000, backgroundShare: 0.8 },
-    },
-    gate,
-  );
-  const rows = new AiSourcesRepository(prisma);
-  const messages = new AiMessageSources(rows, access);
-  const requests = new AiRequestsRepository(prisma);
-  return {
-    requests: new AiGenerateProcessor(
-      requests,
-      new AiScopeAccess(requests, access),
-      { publish: () => undefined } as unknown as RealtimePublisher,
-      {} as AiCancelBus,
-      [
-        new QaHandler(
-          new AiRetrievalService(access, new AiRetrievalRepository(prisma), embedder),
-          messages,
-          chain,
-          rows,
-          new AiTaskSources(rows, access),
-          new AiDecisionSources(rows, access),
-        ),
-        new CatchupHandler(rows, messages, chain),
-        new TaskDraftsHandler(rows, chain),
-      ],
-      gate,
-      new MetricsService(),
-      settings,
-      budget,
-      noModelRests,
-    ),
-    summaries: new StandupSummarizeProcessor(
-      new StandupSummaryRepository(prisma),
-      access,
-      chain,
-      gate,
-      settings,
-      budget,
-      { publishToPeople: () => Promise.resolve() } as unknown as RealtimePublisher,
-      app.get<Queue>(getQueueToken(QUEUES.standupSummarize)),
-    ),
-  };
-}
 
 interface Forwarded {
   forwardedBody: string;
@@ -253,20 +140,16 @@ async function message(
 }
 
 /** A row of the index that the question finds by its vector and, when asked, by its words. */
-async function index(
+function index(
   sourceType: string,
   sourceId: string,
   { channel = null as string | null, ids = [] as string[], content = 'old words' } = {},
 ): Promise<void> {
-  await stand.prisma.$executeRaw`
-    INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
-                           channel_id, message_ids, content, content_hash, model,
-                           source_updated_at, embedding)
-    VALUES (${randomUUIDv7()}::uuid, ${sourceType}::text::ai_chunk_source, ${sourceId}::uuid,
-            ${ids.length === 0 ? 0 : Number(seq)}, ${f.workspaceId}::uuid, ${f.projectId}::uuid,
-            ${channel}::uuid, ${ids}::uuid[], ${content}, 'hash',
-            ${storedModelName({ model: EMBED_MODEL, baseURL: embeddings.baseUrl })}, now(),
-            ${`[${fakeEmbedding(QUESTION).join(',')}]`}::vector)`;
+  return insertChunk(stand.prisma, embeddings, {
+    ...{ workspaceId: f.workspaceId, projectId: f.projectId, channelId: channel },
+    ...{ sourceType, sourceId, windowSeq: ids.length === 0 ? 0 : Number(seq) },
+    ...{ messageIds: ids, content, question: QUESTION },
+  });
 }
 
 /** The same scene for every kind: how a text gets before the model, and how the kind is asked. */

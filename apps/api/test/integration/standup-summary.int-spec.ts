@@ -942,6 +942,10 @@ describe('who sees a standup summary (UL-407)', () => {
   const losses: [string, () => Promise<unknown>][] = [
     ['left the project', () => stand.prisma.projectMember.deleteMany({ where: { userId: f.ada } })],
     [
+      'left the workspace, with the project row still there',
+      () => stand.prisma.workspaceMember.deleteMany({ where: { userId: f.ada } }),
+    ],
+    [
       'was blocked',
       () => stand.prisma.user.update({ where: { id: f.ada }, data: { deactivatedAt: new Date() } }),
     ],

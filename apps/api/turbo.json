@@ -17,7 +17,8 @@
       "dependsOn": ["$TURBO_EXTENDS$", "generate"]
     },
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
+      "dependsOn": ["$TURBO_EXTENDS$", "generate"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/access-audit.md"]
     }
   }
 }

@@ -256,8 +256,23 @@ describe('what the admin cannot change', () => {
       select: { id: true },
     });
     const header = await authorization(stand.apps[0]!, user.id);
-    expect((await call(stand.apps[0]!, 'GET', '/admin/settings', header)).status).toBe(404);
-    expect((await call(stand.apps[0]!, 'GET', '/admin/settings', null)).status).toBe(401);
+    const key = 'maintenance.banner';
+    const auth = await admin();
+    expect((await put(auth, key, { value: 'Upgrade at 22:00' })).status).toBe(200);
+    const record = await stand.prisma.auditLog.findFirstOrThrow({
+      where: { action: 'settings.update', targetId: key },
+    });
+    for (const [method, path, body] of [
+      ['GET', '/admin/settings', undefined],
+      ['PUT', `/admin/settings/${key}`, { value: 'theirs' }],
+      ['POST', '/admin/settings/restore', { auditId: record.id }],
+    ] as const) {
+      const refused = await call(stand.apps[0]!, method, path, header, body);
+      expect([method, refused.status]).toEqual([method, 404]);
+      const guest = await call(stand.apps[0]!, method, path, null, body);
+      expect([method, guest.status]).toEqual([method, 401]);
+    }
+    expect(await listed(stand.apps[0]!, auth, key)).toMatchObject({ value: 'Upgrade at 22:00' });
   });
 });
 
