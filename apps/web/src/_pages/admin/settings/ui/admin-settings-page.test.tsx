@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { AdminHiddenContext } from '@/entities/platform-admin';
-import { getAdminSettingsQueryKey } from '@/shared/api';
+import { type AdminSettings200, getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { goOffline, renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
@@ -56,10 +56,35 @@ describe('AdminSettingsPage', () => {
     expect(
       within(row).getByText(/Nothing in the product reads this setting yet/),
     ).toBeInTheDocument();
+    // The shown value may not be the one in force.
+    expect(
+      within(row).getByText(/The product may use a different fixed value/),
+    ).toBeInTheDocument();
+    expect(within(row).queryByText(/A value saved earlier/)).not.toBeInTheDocument();
     // The value renders as read-only text: no select, no input, and Save never appears.
     expect(within(row).getByText('open')).toBeInTheDocument();
     expect(within(row).queryByLabelText('access.registration_mode')).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('tells how to remove a value stored before the setting was marked', async () => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('access.registration_mode');
+    act(() => {
+      queryClient.setQueryData<AdminSettings200>(getAdminSettingsQueryKey(), (data) => ({
+        settings: data!.settings.map((item) =>
+          item.key === 'access.registration_mode'
+            ? { ...item, value: 'closed', source: 'db' as const, version: 1 }
+            : item,
+        ),
+      }));
+    });
+
+    expect(await screen.findByText(/A value saved earlier is still stored/)).toBeInTheDocument();
+    const row = screen.getByText('access.registration_mode').closest('li') as HTMLElement;
+    expect(within(row).getByText('closed')).toBeInTheDocument();
+    expect(within(row).getByText(/A value saved earlier is still stored/)).toBeInTheDocument();
   });
 
   it('marks every not-applied shape read-only: switch, json editor and checkbox group', async () => {

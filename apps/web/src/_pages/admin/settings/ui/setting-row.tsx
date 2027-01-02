@@ -169,6 +169,11 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
             {t('notAppliedHint')}
           </Typography>
         ) : null}
+        {setting.notApplied && setting.source === 'db' ? (
+          <Typography size="micro-s" color="text-secondary">
+            {t('notAppliedStored')}
+          </Typography>
+        ) : null}
       </div>
 
       <div className="flex w-full shrink-0 flex-col gap-2 desktop-s:w-80">
