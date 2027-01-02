@@ -24,6 +24,7 @@ import { apiError } from '../../../core/errors/api-error.js';
 import { letterLocale } from '../../../core/mail/mail-locale.js';
 import { MailService } from '../../../core/mail/mail.service.js';
 import { twoFactorNoticeLetter } from '../../../core/mail/templates/two-factor-notice.js';
+import { twoFactorSignInLimitLetter } from '../../../core/mail/templates/two-factor-sign-in-limit.js';
 import type { TwoFactorNoticeEvent } from '../../../core/mail/messages/two-factor-notice.copy.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { settingsProductName } from '../../../core/settings/settings.product-name.js';
@@ -86,6 +87,36 @@ const MANAGE_ATTEMPT_LIMITS = [
  * round a failure would open the limit.
  */
 const SIGN_IN_FAILURE_LIMITS = [{ limit: 20, windowMs: DAY_MS }] as const;
+
+/**
+ * How much longer than the limit's window its "already reported" mark lives. Two refusals decided
+ * just before the window ends may ask for the mark some time apart (each Redis call has 2 s), and
+ * the later one must still find it. The next window cannot be spent this soon: the short limit of
+ * the login attempts store alone makes twenty failures take minutes.
+ */
+const REPORT_MARK_MARGIN_MS = 5_000;
+
+/** The facts of a refused sign-in: the journal keeps `ip` and `userAgent`, the letter neither. */
+interface SignInRequestFacts {
+  ip: string;
+  userAgent: string | undefined;
+  /** The language of the request, for an account that has none saved. */
+  locale: Locale;
+}
+
+/** One spent window of SIGN_IN_FAILURE_LIMITS, as its first refusal saw it. */
+interface SpentSignInLimit {
+  userId: string;
+  /** When the attempt was refused, before any later wait. */
+  refusedAt: Date;
+  windowEndsAt: number;
+  request: SignInRequestFacts;
+}
+
+/** A time for a letter: UTC, to the minute. */
+function letterTime(date: Date): string {
+  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
 
 /** An authenticator code; every other value of TwoFactorCodeSchema is a recovery code. */
 const AUTHENTICATOR_CODE = /^\d{6}$/u;
@@ -393,7 +424,7 @@ export class TwoFactorService {
     acceptLanguage: string | undefined,
   ): void {
     // The time of the change, taken before the reads below so the letter does not show their delay.
-    const when = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const when = letterTime(new Date());
     void this.sendNotice(event, userId, sessionId, acceptLanguage, when).catch(() => {
       this.logger.warn(`Two-factor notice (${event}) of user=${userId} could not be sent`);
     });
@@ -504,7 +535,7 @@ export class TwoFactorService {
     let outcome: AttemptOutcome = 'cancelled';
     try {
       const row = await this.requireEnabledUser(challenge.userId);
-      const valid = await this.verifySignInFactor(row, code);
+      const valid = await this.verifySignInFactor(row, code, { ip, userAgent, locale });
       if (!valid) {
         outcome = 'failure';
         throw apiError(401, 'auth.two_factor_invalid');
@@ -558,13 +589,17 @@ export class TwoFactorService {
    * Recovery codes neither count nor are refused: the owner keeps a way in when the limit is
    * spent. Forty random bits do not need a daily limit; the short one is enough for them.
    */
-  private async verifySignInFactor(row: TwoFactorUser, code: string): Promise<boolean> {
+  private async verifySignInFactor(
+    row: TwoFactorUser,
+    code: string,
+    request: SignInRequestFacts,
+  ): Promise<boolean> {
     if (!AUTHENTICATOR_CODE.test(code)) return this.verifySecondFactor(row, code);
     const decision = await this.limiter.consumeAttempt(
       attemptBuckets('two-factor:login:user', row.id, SIGN_IN_FAILURE_LIMITS),
     );
     if (!decision.allowed) {
-      await this.logSpentSignInLimit(row.id, decision.retryAfterMs);
+      await this.reportSpentSignInLimit(row.id, decision.retryAfterMs, request);
       throw tooManyTwoFactorAttempts(decision.retryAfterMs);
     }
     let wrong = false;
@@ -578,20 +613,94 @@ export class TwoFactorService {
   }
 
   /**
-   * One line per window, not one per refused attempt; the mark expires with the window. Never
-   * throws: the refusal is already decided and does not depend on its log line.
+   * One log line, one journal row and one letter to the owner per window (UL-936), not one per
+   * refused attempt: the mark in Redis is taken once for all replicas and expires with the window.
+   * Never throws, and waits only for the mark, which every refusal asks for: the refusal is already
+   * decided, and neither its answer nor its time depends on the journal or the mail. When the mark's
+   * answer is unknown nothing is sent, as the alternative is a letter per attempt.
    */
-  private async logSpentSignInLimit(userId: string, windowMs: number): Promise<void> {
+  private async reportSpentSignInLimit(
+    userId: string,
+    retryAfterMs: number,
+    request: SignInRequestFacts,
+  ): Promise<void> {
+    const refusedAt = new Date();
     try {
       const mark = await this.limiter.consume([
-        { scope: 'two-factor:login:limit-logged:user', subject: userId, limit: 1, windowMs },
+        {
+          scope: 'two-factor:login:limit-logged:user',
+          subject: userId,
+          limit: 1,
+          windowMs: retryAfterMs + REPORT_MARK_MARGIN_MS,
+        },
       ]);
-      if (mark.allowed) this.logger.warn(`Daily limit of sign-in codes reached user=${userId}`);
+      if (!mark.allowed) return;
     } catch {
       this.logger.warn(
         `Daily limit of sign-in codes reached, the log mark was not written user=${userId}`,
       );
+      return;
     }
+    this.logger.warn(`Daily limit of sign-in codes reached user=${userId}`);
+    const spent: SpentSignInLimit = {
+      userId,
+      refusedAt,
+      windowEndsAt: refusedAt.getTime() + retryAfterMs,
+      request,
+    };
+    // Side by side, so a stuck journal does not hold the letter. Errors are logged without their
+    // text, which may quote the address.
+    void this.journalSpentSignInLimit(spent).catch(() => {
+      this.logger.warn(`Spent limit of sign-in codes could not be journaled user=${userId}`);
+    });
+    void this.sendSpentSignInLimit(spent).catch(() => {
+      this.logger.warn(`Letter about the spent limit could not be sent user=${userId}`);
+    });
+  }
+
+  /** The actor is the system: nobody is signed in, and it may not have been the owner. */
+  private async journalSpentSignInLimit({ userId, request }: SpentSignInLimit): Promise<void> {
+    const audit = this.audit;
+    if (!audit) throw new Error('The audit journal is not available');
+    await this.repository.transaction((tx) =>
+      audit.record(tx, {
+        actor: { kind: 'system', name: 'two-factor-sign-in' },
+        action: 'two_factor.sign_in',
+        target: { type: 'user', id: userId },
+        subjectUserId: userId,
+        meta: { outcome: 'throttled' },
+        request: { ip: request.ip, userAgent: request.userAgent },
+      }),
+    );
+  }
+
+  private async sendSpentSignInLimit({
+    userId,
+    refusedAt,
+    windowEndsAt,
+    request,
+  }: SpentSignInLimit): Promise<void> {
+    if (!this.mail.enabled) return;
+    // Read now, not taken from the sign-in: the account may have been closed since.
+    const row = await this.repository.findUser(userId);
+    if (!row || row.deactivatedAt) return;
+    const origin = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    // users_locale_check constrains the column, so the string is a Locale.
+    const rendered = twoFactorSignInLimitLetter((row.locale as Locale | null) ?? request.locale, {
+      when: letterTime(refusedAt),
+      securityUrl: `${origin}/settings/security`,
+      logoUrl: `${origin}/brand/logo-light-640.png`,
+      productName: await settingsProductName(this.settings),
+    });
+    const kind = 'two-factor-sign-in-limit';
+    await this.mail.send(kind, {
+      to: row.email,
+      ...rendered,
+      // The window names the letter, so a repeated send of it is the same letter.
+      idempotencyKey: `${kind}/${userId}/${String(Math.round(windowEndsAt / MINUTE_MS))}`,
+    });
   }
 
   private requireAudit(): AuditService {
