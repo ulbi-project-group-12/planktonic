@@ -68,12 +68,15 @@ interface WorkspaceAiSettingsProps {
   settings: WorkspaceAiSettingsResponse;
   /** Where the focus goes once there is nothing left to disconnect. */
   onRemoved: () => void;
+  /** Takes the focus of a window that closes while the section is hidden. */
+  onClosedHidden: () => void;
 }
 
 export function WorkspaceAiSettings({
   workspaceSlug,
   settings: { available, own },
   onRemoved,
+  onClosedHidden,
 }: WorkspaceAiSettingsProps) {
   const t = useTranslations('workspace.aiModel');
   const tCommon = useTranslations('common.actions');
@@ -630,6 +633,7 @@ export function WorkspaceAiSettings({
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (toHeadingRef.current) onRemoved();
+          else if (isHidden) onClosedHidden();
           else disconnectRef.current?.focus();
         }}
         secondaryAction={{

@@ -83,5 +83,10 @@ describe('WorkspaceAiSection after a reconnect (UL-538)', () => {
     await waitFor(() => {
       expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeDisabled();
     });
+    // Closed, it leaves the focus on what can take it: the section is hidden.
+    await userEvent.setup().keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+    });
   });
 });

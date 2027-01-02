@@ -32,6 +32,7 @@ function AiModelArea({ workspaceSlug }: { workspaceSlug: string }) {
   const queryClient = useQueryClient();
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const queryKey = getWorkspaceAiSettingsGetQueryKey(workspaceSlug);
   const path = queryKey[0];
 
@@ -88,6 +89,7 @@ function AiModelArea({ workspaceSlug }: { workspaceSlug: string }) {
                     {...waitText}
                     className="min-h-0"
                     onFocusLost={focusHeading}
+                    retryRef={retryRef}
                   />
                 </div>
               </div>
@@ -96,6 +98,7 @@ function AiModelArea({ workspaceSlug }: { workspaceSlug: string }) {
               workspaceSlug={workspaceSlug}
               settings={settings.data}
               onRemoved={focusHeading}
+              onClosedHidden={() => retryRef.current?.focus()}
             />
           </Conceal>
         </>
