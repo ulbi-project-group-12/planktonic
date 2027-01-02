@@ -23,6 +23,7 @@ function hitRow(index: number, rank: number): MessageHitRow {
   return {
     id: `00000000-0000-7000-8000-00000000010${String(index)}`,
     seq: BigInt(index),
+    parent_id: null,
     channel_id: CHANNEL,
     channel_name: 'general',
     channel_type: 'PUBLIC',
@@ -93,6 +94,7 @@ describe('SearchService.searchMessages', () => {
       {
         readableChannelIds: [CHANNEL],
         text: 'deploy',
+        replies: false,
         withoutPullRequests: false,
         after: null,
         take: 21,
@@ -135,6 +137,7 @@ describe('SearchService.searchMessages', () => {
         {
           id: hitRow(1, 0.5).id,
           seq: '1',
+          threadRootId: null,
           channel: { id: CHANNEL, name: 'general', type: 'PUBLIC', projectKey: 'WEB' },
           author: { id: USER, name: 'Ann' },
           createdAt: '2026-12-10T10:00:00.000Z',
@@ -149,6 +152,20 @@ describe('SearchService.searchMessages', () => {
       nextCursor: null,
       approximate: false,
     });
+  });
+
+  it('asks both branches for replies only when the client does (UL-916)', async () => {
+    await service.searchMessages('dev', USER, query({ q: 'deploy', replies: 'true' }));
+    for (const search of [searchMessages, searchMessagesBySimilarity]) {
+      expect(search).toHaveBeenCalledWith(expect.objectContaining({ replies: true }), BUDGET);
+    }
+  });
+
+  it('gives a reply no seq and the root of its thread (UL-916)', async () => {
+    const root = hitRow(9, 0).id;
+    searchMessages.mockResolvedValue([{ ...hitRow(1, 0.5), seq: null, parent_id: root }]);
+    const page = await service.searchMessages('dev', USER, query({ q: 'deploy', replies: 'true' }));
+    expect(page.items[0]).toMatchObject({ seq: null, threadRootId: root });
   });
 
   it('shows the whole text without highlight when a row has no headline (UL-365)', async () => {
@@ -185,6 +202,7 @@ describe('SearchService.searchMessages', () => {
         {
           readableChannelIds: [CHANNEL],
           text: 'деплй',
+          replies: false,
           withoutPullRequests: false,
           after: null,
           take: 21,

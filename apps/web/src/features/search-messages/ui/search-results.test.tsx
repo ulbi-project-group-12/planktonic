@@ -15,7 +15,8 @@ const URL_PATTERN = `*/api/workspaces/${SLUG}/search/messages`;
 function hit(index: number, text = `deploy note ${String(index)}`) {
   return {
     id: `0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a${String(index).padStart(2, '0')}`,
-    seq: String(index),
+    seq: String(index) as string | null,
+    threadRootId: null as string | null,
     channel: {
       id: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00',
       name: 'general',
@@ -98,6 +99,33 @@ describe('SearchResults', () => {
       'href',
       '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00?aroundSeq=7',
     );
+    expect(screen.queryByText('Reply in a thread')).toBeNull();
+  });
+
+  it('links a reply to its thread on that reply and says what it is (UL-916)', async () => {
+    const root = '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d00';
+    const reply = { ...hit(7), seq: null, threadRootId: root };
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [reply] }))));
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByRole('link', { name: 'Open thread' })).toHaveAttribute(
+      'href',
+      `/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00?message=${reply.id}&thread=${root}`,
+    );
+    expect(screen.getByText('Reply in a thread')).toBeInTheDocument();
+  });
+
+  it('asks for the replies too (UL-916)', async () => {
+    let replies: string | null = null;
+    server.use(
+      http.get(URL_PATTERN, ({ request }) => {
+        replies = new URL(request.url).searchParams.get('replies');
+        return HttpResponse.json(page({}));
+      }),
+    );
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    await waitFor(() => {
+      expect(replies).toBe('true');
+    });
   });
 
   it('sends the query as it was typed', async () => {
