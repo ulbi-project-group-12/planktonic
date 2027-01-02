@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { Typography } from '@/shared/ui/typography';
+import { WorkspaceAiSection } from './workspace-ai-section';
 import { WorkspaceRenameSection } from './workspace-rename-section';
 
 interface WorkspaceSettingsPageProps {
@@ -21,6 +22,7 @@ export async function WorkspaceSettingsPage({ params }: WorkspaceSettingsPagePro
         </Typography>
       </div>
       <WorkspaceRenameSection workspaceSlug={workspaceSlug} />
+      <WorkspaceAiSection workspaceSlug={workspaceSlug} />
     </main>
   );
 }

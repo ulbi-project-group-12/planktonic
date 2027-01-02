@@ -195,7 +195,7 @@ describe('scheduled messages', () => {
     expect(await past.json()).toMatchObject({ code: 'scheduled_message.send_at_invalid' });
   });
 
-  it("answers 404 to another user's edit, delete and send of it, and leaves it alone", async () => {
+  it("answers 404 to another user's edit, delete and send of it, never lists it to them, and leaves it alone", async () => {
     const channelId = await createChannel(stand.prisma);
     const scheduled = await schedule(channelId, 60 * 60 * 1000);
     const stranger = await stand.prisma.user.create({
@@ -218,8 +218,24 @@ describe('scheduled messages', () => {
       expect(response.status).toBe(404);
       expect(await response.json()).toMatchObject({ code: 'scheduled_message.not_found' });
     }
+    for (const query of ['', `?channelId=${channelId}`]) {
+      const list = await request('GET', `/scheduled-messages${query}`, undefined, stranger.id);
+      expect(list.status).toBe(200);
+      expect(await list.json()).toEqual({ scheduledMessages: [] });
+    }
+    // Nor may they schedule one of their own in a channel they cannot read.
+    const own = { clientMsgId: randomUUIDv7(), body: 'hi', sendAt: scheduled.sendAt };
+    const created = await request(
+      'POST',
+      `/channels/${channelId}/scheduled-messages`,
+      own,
+      stranger.id,
+    );
+    expect(created.status).toBe(404);
+    expect(await created.json()).toMatchObject({ code: 'channel.not_found' });
 
     expect(await listScheduled(channelId)).toEqual([scheduled]);
+    expect(await stand.prisma.scheduledMessage.count()).toBe(1);
     expect(await messagesOf(channelId)).toHaveLength(0);
   });
 });

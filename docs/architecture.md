@@ -109,8 +109,8 @@ changed, with the stored values that they have seen: `PATCH` compares and writes
 the project row, and answers `409` with the stored project when a colleague has changed the same text
 meanwhile, which is then replaced only after a question (UL-1129). Older clients send both texts
 without such values, and replace what is there. The notification level is not read while the person's
-own change of it is unanswered. The standup day still keeps old data after such a failure and loses
-it on `403` and `404` only.
+own change of it is unanswered. The AI settings of a workspace are hidden the same way (UL-538). The
+standup day still keeps old data after such a failure and loses it on `403` and `404` only.
 
 ## Where access is checked
 

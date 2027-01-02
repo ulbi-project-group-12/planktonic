@@ -320,4 +320,28 @@ describe('thread replies against Postgres', () => {
     expect(stored.replyCount).toBe(0);
     expect(DEFAULT_AUTHOR_ID).toBe(first.authorId);
   });
+
+  it('a reply is edited and deleted by its author only: 403 to another member, 404 to an outsider', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const first = await root(channelId);
+    const { id } = await reply(channelId, first.id, 'mine');
+    const row = () => stand.prisma.message.findUniqueOrThrow({ where: { id } });
+    const before = await row();
+
+    for (const [userId, status, edit, remove] of [
+      [
+        await createUser(channelId, true),
+        403,
+        'message.edit_forbidden',
+        'message.delete_forbidden',
+      ],
+      [await createUser(channelId, false), 404, 'channel.not_found', 'channel.not_found'],
+    ] as const) {
+      const edited = await patchReply(app(), channelId, first.id, id, 'theirs', 1, userId);
+      expect([edited.status, await errorCode(edited)]).toEqual([status, edit]);
+      const removed = await deleteReply(app(), channelId, first.id, id, userId);
+      expect([removed.status, await errorCode(removed)]).toEqual([status, remove]);
+    }
+    expect(await row()).toEqual(before);
+  });
 });

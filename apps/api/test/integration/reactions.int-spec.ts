@@ -197,6 +197,7 @@ describe('reactions (UL-246)', () => {
   it('is 403 in an archived channel and 404 for someone outside the channel', async () => {
     const channelId = await createChannel(stand.prisma);
     const message = await addMessage(channelId);
+    expect((await react('PUT', channelId, message.id, '🎉')).status).toBe(200);
     const stranger = await stand.prisma.user.create({
       data: {
         emailVerifiedAt: new Date(),
@@ -206,18 +207,27 @@ describe('reactions (UL-246)', () => {
       },
     });
 
-    const outside = await react('PUT', channelId, message.id, '👍', stranger.id);
-    expect(outside.status).toBe(404);
-    expect(await outside.json()).toMatchObject({ code: 'channel.not_found' });
+    for (const method of ['PUT', 'DELETE'] as const) {
+      const outside = await react(method, channelId, message.id, '🎉', stranger.id);
+      expect(outside.status).toBe(404);
+      expect(await outside.json()).toMatchObject({ code: 'channel.not_found' });
+    }
 
     await stand.prisma.channel.update({
       where: { id: channelId },
       data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
     });
-    const archived = await react('PUT', channelId, message.id, '👍');
-    expect(archived.status).toBe(403);
-    expect(await archived.json()).toMatchObject({ code: 'message.react_forbidden' });
-    expect(await stand.prisma.reaction.count()).toBe(0);
+    for (const [method, emoji] of [
+      ['PUT', '👍'],
+      ['DELETE', '🎉'],
+    ] as const) {
+      const archived = await react(method, channelId, message.id, emoji);
+      expect(archived.status).toBe(403);
+      expect(await archived.json()).toMatchObject({ code: 'message.react_forbidden' });
+    }
+    expect(await stand.prisma.reaction.findMany({ select: { userId: true, emoji: true } })).toEqual(
+      [{ userId: DEFAULT_AUTHOR_ID, emoji: '🎉' }],
+    );
   });
 
   it('is 400 for something that is not one emoji, and 404 for a message of another channel', async () => {
@@ -226,8 +236,10 @@ describe('reactions (UL-246)', () => {
     const message = await addMessage(channelId);
 
     expect((await react('PUT', channelId, message.id, 'thumbsup')).status).toBe(400);
-    const elsewhere = await react('PUT', otherChannelId, message.id, '👍');
-    expect(elsewhere.status).toBe(404);
-    expect(await elsewhere.json()).toMatchObject({ code: 'message.not_found' });
+    for (const method of ['PUT', 'DELETE'] as const) {
+      const elsewhere = await react(method, otherChannelId, message.id, '👍');
+      expect(elsewhere.status).toBe(404);
+      expect(await elsewhere.json()).toMatchObject({ code: 'message.not_found' });
+    }
   });
 });

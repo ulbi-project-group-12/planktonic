@@ -1,9 +1,5 @@
-import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { DiscoveryModule, DiscoveryService, MetadataScanner } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
-import { AppModule } from '../../app.module.js';
+import { appRoutes } from './app-routes.testing.js';
 import {
   IMPERSONATION_SELF_ROUTES,
   impersonationVerdict,
@@ -12,40 +8,6 @@ import {
   READING_POST,
   routeKey,
 } from './impersonation-policy.js';
-
-/** Every route of the app as `METHOD /api/template` (Express `:param` syntax). */
-async function appRoutes(): Promise<{ method: string; path: string }[]> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule, DiscoveryModule],
-  }).compile();
-  try {
-    const discovery = moduleRef.get(DiscoveryService);
-    const scanner = new MetadataScanner();
-    const routes: { method: string; path: string }[] = [];
-    for (const { metatype } of discovery.getControllers()) {
-      if (!metatype) continue;
-      const base = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
-      const prototype = metatype.prototype as Record<string, unknown>;
-      for (const name of scanner.getAllMethodNames(prototype)) {
-        const handler = prototype[name];
-        if (typeof handler !== 'function' || !Reflect.hasMetadata(METHOD_METADATA, handler)) {
-          continue;
-        }
-        const method =
-          RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number] ?? 'UNKNOWN';
-        const own = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
-        const path = ['/api', base, own]
-          .join('/')
-          .replace(/\/+/g, '/')
-          .replace(/(.)\/$/, '$1');
-        routes.push({ method, path });
-      }
-    }
-    return routes;
-  } finally {
-    await moduleRef.close();
-  }
-}
 
 describe('impersonation policy (UL-550, ADR-0007 §7.3)', () => {
   it('classifies every GET route of the app, and names no route that does not exist', async () => {
