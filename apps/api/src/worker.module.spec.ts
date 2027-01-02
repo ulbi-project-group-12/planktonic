@@ -39,6 +39,7 @@ import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js'
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
 import { VoiceRevocationProcessor } from './modules/voice/voice-revocation.processor.js';
+import { AiProviderCheckProcessor } from './modules/ai/ai-provider-check.processor.js';
 import { WorkerModule } from './worker.module.js';
 
 const opened: TestingModule[] = [];
@@ -93,6 +94,7 @@ describe('processor registration', () => {
       PushMessageProcessor,
       AiGenerateProcessor,
       AiIndexProcessor,
+      AiProviderCheckProcessor,
       AiRequestSweepProcessor,
       AccountLetterProcessor,
     ]);

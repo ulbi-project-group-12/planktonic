@@ -118,6 +118,8 @@ export class AiResponseInvalidError extends Error {
     readonly tokensOut: number,
     /** For `schema`: the failing paths and zod codes, never the values. */
     readonly issues: readonly string[] = [],
+    /** For `truncated`: what was written did not begin like the JSON asked for. */
+    readonly isProse = false,
   ) {
     super(
       `AI response rejected (${problem}) from model ${model}${issues.length > 0 ? `: ${issues.join('; ')}` : ''}`,

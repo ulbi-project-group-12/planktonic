@@ -3,8 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { AiAnswer, type RateLimitWait, useSendFailure } from '@/entities/ai-request';
-import { useApiErrorText, type AiRequest } from '@/shared/api';
+import { type AiRequest, type Unconfirmed, useApiErrorText } from '@/shared/api';
 import { Button, Spinner } from '@/shared/ui';
+import { Conceal } from '@/shared/ui/conceal';
+import { UnconfirmedNotice } from '@/shared/ui/unconfirmed-notice';
 import { CatchUpCoverage, CatchUpHeading } from './catch-up';
 import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
@@ -17,6 +19,8 @@ interface AiRequestViewProps {
   requestId: string | null;
   /** Not there until the first read of a reopened panel answers. */
   request: AiRequest | undefined;
+  /** Set while the answer is kept out of view, until a read has confirmed it. */
+  unconfirmed: Unconfirmed | null;
   /** The answer so far, while it is being written; `null` when there is none to show. */
   preview: string | null;
   /** Several reads in a row have failed; the polling goes on. */
@@ -41,6 +45,7 @@ interface AiRequestViewProps {
 export function AiRequestView({
   requestId,
   request,
+  unconfirmed,
   preview,
   unreachable,
   cancelling,
@@ -144,7 +149,12 @@ export function AiRequestView({
             {t('running')}
           </p>
         ) : null}
-        {answer ? <p className="sr-only">{t('done')}</p> : null}
+        {/* The notice by the answer shows the same in sight. */}
+        {answer ? (
+          <p className="sr-only">
+            {unconfirmed ? t(unconfirmed.isFailed ? 'unreachable' : 'loading') : t('done')}
+          </p>
+        ) : null}
         {answer === null ? <p>{t('hidden')}</p> : null}
         {status === 'CANCELLED' ? <p>{t('cancelled')}</p> : null}
         {status === 'ERROR' ? (
@@ -168,9 +178,11 @@ export function AiRequestView({
               {request.question}
             </p>
           ) : null}
-          {answer?.catchup ? <CatchUpCoverage {...answer.catchup} /> : null}
           {answer ? (
-            <AiAnswer result={answer} onNavigate={onOpenSource} className="text-fg-primary" />
+            <Conceal isConcealed={unconfirmed !== null} className="flex flex-col gap-3">
+              {answer.catchup ? <CatchUpCoverage {...answer.catchup} /> : null}
+              <AiAnswer result={answer} onNavigate={onOpenSource} className="text-fg-primary" />
+            </Conceal>
           ) : null}
           {cancelError && waiting ? (
             <p ref={cancelErrorRef} role="alert" className="text-danger">
@@ -206,6 +218,19 @@ export function AiRequestView({
             </p>
           ) : null}
         </PanelScroll>
+      ) : null}
+      {/* Above the buttons: it takes its room from the scroll, so that none of them moves. With large
+          text on a small screen there is not enough of it, and the notice scrolls instead. */}
+      {unconfirmed ? (
+        <UnconfirmedNotice
+          unconfirmed={unconfirmed}
+          loading={t('loading')}
+          failed={t('unreachable')}
+          className="min-h-0"
+          onFocusLost={() => {
+            focusIfLost(statusRef.current);
+          }}
+        />
       ) : null}
       {waiting ? (
         <Button

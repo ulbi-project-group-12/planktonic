@@ -19,6 +19,8 @@ import { AiModelChainRepository } from './ai-model-chain.repository.js';
 import { AiModelRest } from './ai-model-rest.js';
 import { AiOwnProviders } from './ai-own-provider.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
+import { AiProviderChecks } from './ai-provider-check.js';
+import { AiProviderCheckProcessor } from './ai-provider-check.processor.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
@@ -81,7 +83,12 @@ const gateQueues = QueueModule.forFeature(
  * the own provider of a workspace (UL-537). The worker side is `AiWorkerModule` below.
  */
 @Module({
-  imports: [AccessModule, gateQueues, RateLimitModule],
+  imports: [
+    AccessModule,
+    gateQueues,
+    QueueModule.forFeature(QUEUES.aiProviderCheck),
+    RateLimitModule,
+  ],
   controllers: [AiRequestsController, WorkspaceAiSettingsController],
   providers: [
     AiRequestsService,
@@ -91,6 +98,7 @@ const gateQueues = QueueModule.forFeature(
     AiCitationAccess,
     WorkspaceAiSettingsService,
     WorkspaceAiSettingsRepository,
+    AiProviderChecks,
     AiCancelBus,
     providerGate,
     AiGateWaiters,
@@ -154,7 +162,7 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
   // The model chain (UL-548): what the handlers call.
   ...modelRest,
   AiModelChain,
-  // The own providers of workspaces (UL-950), which only the chain asks.
+  // The own providers of workspaces (UL-950): only the chain asks them, and the check of one (UL-1125).
   WorkspaceAiSettingsRepository,
   {
     provide: AiOwnProviders,
@@ -212,8 +220,19 @@ export const AI_PIPELINE_PROVIDERS: Provider[] = [
  * join `AI_HANDLERS` as they land.
  */
 @Module({
-  imports: [AccessModule, MetricsModule, gateQueues],
-  providers: [...AI_PIPELINE_PROVIDERS, AiGenerateProcessor, AiIndexProcessor, AiGateWaiters],
+  imports: [
+    AccessModule,
+    MetricsModule,
+    gateQueues,
+    QueueModule.forFeature(QUEUES.aiProviderCheck),
+  ],
+  providers: [
+    ...AI_PIPELINE_PROVIDERS,
+    AiGenerateProcessor,
+    AiIndexProcessor,
+    AiProviderCheckProcessor,
+    AiGateWaiters,
+  ],
   // The last three for the standup summary (UL-407), whose processor is a provider of WorkerModule.
   // Not AiProvider: a text goes to a chat model through AiModelChain only.
   exports: [AiEmbedder, AiModelChain, AiTokenBudget, ProviderGate],

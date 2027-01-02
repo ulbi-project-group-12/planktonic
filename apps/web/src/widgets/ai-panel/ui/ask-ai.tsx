@@ -25,6 +25,7 @@ export function AskAi({
       <AiRequestView
         requestId={ai.requestId}
         request={ai.request}
+        unconfirmed={ai.unconfirmed}
         preview={ai.preview}
         unreachable={ai.unreachable}
         cancelling={ai.cancelling}

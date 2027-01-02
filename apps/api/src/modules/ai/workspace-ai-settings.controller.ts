@@ -1,17 +1,21 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
   HttpErrorResponse,
+  RateLimitedResponse,
   type UpdateWorkspaceAiSettingsRequest,
   UpdateWorkspaceAiSettingsRequestSchema,
   ValidationErrorResponse,
   type WorkspaceAiSettingsResponse,
   WorkspaceAiSettingsResponseSchema,
+  type WorkspaceAiSettingsTestResponse,
+  WorkspaceAiSettingsTestResponseSchema,
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentSessionId } from '../auth/decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -76,6 +80,38 @@ export class WorkspaceAiSettingsController {
   ): Promise<WorkspaceAiSettingsResponse> {
     const caller = { userId: user.id, sessionId, request: requestFacts(request) };
     return this.aiSettings.save(slug, caller, body);
+  }
+
+  @Post('test')
+  @HttpCode(200)
+  @RequireAccess({ kind: 'authenticated' })
+  @RateLimit('ai.provider_check')
+  @ApiOperation({
+    summary: 'Check the connection to the own AI provider of a workspace',
+    description:
+      'Sends one small request without any data of the workspace to the stored provider, switched on or not, and waits at most 15 seconds for its outcome. `error` is `null` when it works. Checks of one workspace at the same time share one request.',
+    operationId: 'WorkspaceAiSettings_test',
+  })
+  @ApiZodResponse(200, 'Outcome of the check', WorkspaceAiSettingsTestResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Not an owner or admin of the workspace', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'No provider is stored', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many checks', RateLimitedResponse)
+  @ApiZodResponse(
+    503,
+    'This server takes no provider of a workspace, the AI is switched off, or the check could not be started',
+    HttpErrorResponse,
+  )
+  test(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
+    @Req() request: ReauthHttpRequest,
+  ): Promise<WorkspaceAiSettingsTestResponse> {
+    const caller = { userId: user.id, sessionId, request: requestFacts(request) };
+    return this.aiSettings.test(slug, caller);
   }
 
   @Delete()

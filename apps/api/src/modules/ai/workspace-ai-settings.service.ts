@@ -8,6 +8,7 @@ import {
   type ValidationErrorResponse,
   type WorkspaceAiSettingsResponse,
   WorkspaceAiSettingsResponseSchema,
+  type WorkspaceAiSettingsTestResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { type AuditEntry, AuditService } from '../../core/audit/audit.service.js';
@@ -22,6 +23,7 @@ import { SettingsService } from '../../core/settings/settings.service.js';
 import type { ReauthCaller } from '../auth/reauth/reauth.service.js';
 import { AiGateWaiters } from './ai-gate-waiters.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
+import { AiProviderChecks } from './ai-provider-check.js';
 import { keyTail, openProviderKey, sealProviderKey } from './ai-key-secrets.js';
 import {
   type AiSettingsWrite,
@@ -63,6 +65,7 @@ export class WorkspaceAiSettingsService {
     private readonly settings: SettingsService,
     private readonly requests: AiRequestsRepository,
     private readonly waiters: AiGateWaiters,
+    private readonly checks: AiProviderChecks,
     config: ConfigService<Env, true>,
   ) {
     this.ring = aiKeyRingFromEnv({
@@ -118,6 +121,34 @@ export class WorkspaceAiSettingsService {
       }),
     );
     await this.wakeWaiting(write.workspaceId);
+  }
+
+  /**
+   * Asks the stored provider one small question (UL-1125), also while it is switched off, and answers
+   * whether it works. A save during the check ends it, and the new settings are checked in the time that is
+   * left; somebody who asks after that save has almost the whole time.
+   */
+  async test(slug: string, caller: ReauthCaller): Promise<WorkspaceAiSettingsTestResponse> {
+    const write = await this.writable(slug, caller.userId);
+    const { workspaceId } = write;
+    this.assertCheckable();
+    await this.repository.beforeCheck(write, (tx) =>
+      this.audit.record(tx, this.entry('workspace.ai_settings.test', workspaceId, caller)),
+    );
+    const error = await this.checks.run(workspaceId, async () => {
+      this.assertCheckable();
+      const stored = await this.repository.find(workspaceId);
+      if (!stored) throw apiError(409, 'request.conflict');
+      return stored.version;
+    });
+    // The role may be gone by now, and the outcome with it.
+    await this.writable(slug, caller.userId);
+    return { error };
+  }
+
+  private assertCheckable(): void {
+    if (!this.availableRing()) throw apiError(503, 'ai.own_provider_unavailable');
+    if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
   }
 
   /** The requests and summaries that wait go to the provider stored now. Never throws: the change is committed. */
@@ -203,7 +234,11 @@ export class WorkspaceAiSettingsService {
     // The schema drops what it does not name: the sealed key.
     return WorkspaceAiSettingsResponseSchema.parse({
       available: this.availableRing() !== null,
-      own: stored && { ...stored, apiKeyUsable: this.isUsable(workspaceId, stored) },
+      own: stored && {
+        ...stored,
+        lastCheckedAt: stored.lastCheckedAt?.toISOString() ?? null,
+        apiKeyUsable: this.isUsable(workspaceId, stored),
+      },
     });
   }
 }

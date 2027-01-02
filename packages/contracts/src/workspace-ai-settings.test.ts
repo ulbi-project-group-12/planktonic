@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { ERROR_MESSAGES } from './errors.js';
 import { toValidationIssue } from './validation-issue.js';
 import {
+  AI_PROVIDER_CHECK_ERROR_CODES,
   AI_PROVIDER_KEY_MAX_LENGTH,
   UpdateWorkspaceAiSettingsRequestSchema,
   WorkspaceAiSettingsResponseSchema,
+  WorkspaceAiSettingsTestResponseSchema,
 } from './workspace-ai-settings.js';
 
 const body = {
@@ -61,8 +64,30 @@ it('WorkspaceAiSettingsResponseSchema drops a key that gets into it', () => {
     apiKeyLast4: null,
     apiKeyUsable: true,
     version: '00000000-0000-4000-8000-000000000001',
+    lastCheckedAt: null,
+    lastCheckError: null,
   };
   expect(
     JSON.stringify(WorkspaceAiSettingsResponseSchema.parse({ available: true, own })),
   ).not.toContain(body.apiKey);
+});
+
+describe('WorkspaceAiSettingsTestResponseSchema', () => {
+  const parse = (error: unknown) => WorkspaceAiSettingsTestResponseSchema.safeParse({ error });
+
+  it('takes the codes of a check, and null when it went well', () => {
+    for (const code of [...AI_PROVIDER_CHECK_ERROR_CODES, null]) {
+      expect(parse(code).data).toEqual({ error: code });
+    }
+    expect(Object.keys(ERROR_MESSAGES)).toEqual(
+      expect.arrayContaining([...AI_PROVIDER_CHECK_ERROR_CODES]),
+    );
+  });
+
+  it.each(['ai.generation_failed', 'Incorrect API key provided', undefined])(
+    'refuses %s',
+    (error) => {
+      expect(parse(error).success).toBe(false);
+    },
+  );
 });

@@ -90,6 +90,7 @@ export const NO_RATE_LIMITS: RateLimitPolicies = {
   search: UNREACHABLE,
   'github.connect': UNREACHABLE,
   'github.pr_link': UNREACHABLE,
+  'ai.provider_check': UNREACHABLE,
 };
 
 export interface StartOptions {

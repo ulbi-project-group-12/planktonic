@@ -4,6 +4,7 @@ import { createQueryClient, sessionStore } from '@/shared/api';
 import { startTestSession } from '@/shared/lib/testing';
 import {
   followMessageChanges,
+  followRead,
   noteMessageChange,
   noteReactionChange,
   reactionMoment,
@@ -169,5 +170,39 @@ describe('withHeard (UL-903)', () => {
     expect(thread.withHeard(live, since)).toBe(live);
     feed.stop();
     expect(feed.withHeard(live, since)).toBe(live);
+  });
+});
+
+describe('a row reread while its page is on its way (UL-1128)', () => {
+  const KEY = ['feed'];
+  const chips = (count: number) => [{ emoji: '👍', count, mine: false }];
+  const page = (messages: MessageResponse[]) => ({ messages });
+
+  /** A page asked for before or after another request that has brought `reread` into the cache. */
+  function readAround(asked: 'before' | 'after', own: MessageResponse, reread: MessageResponse) {
+    const client = createQueryClient();
+    const cached = { pages: [page([reread])] };
+    client.setQueryData(KEY, cached);
+    const { signal } = new AbortController();
+    // Nothing is heard meanwhile: only the order of the requests tells which copy is newer.
+    let read = followRead(client, KEY, signal, CHANNEL);
+    const since = reactionMoment();
+    if (asked === 'after') read = followRead(client, KEY, signal, CHANNEL);
+    const answer = read.take(page([own]));
+    read.noteReread([reread], since);
+    return read.withHeard({ pages: [answer] }, cached).pages[0]?.messages[0];
+  }
+
+  it('comes from the request that was sent last', () => {
+    const [older, newer] = [chips(1), chips(3)].map((reactions) => ({ ...row('a', 1), reactions }));
+    expect(readAround('before', older!, newer!)).toBe(newer);
+    expect(readAround('after', newer!, older!)).toBe(newer);
+  });
+
+  it('stays the edited or deleted one of the page, whichever was sent last', () => {
+    const reread = { ...row('a', 1), reactions: chips(3) };
+    for (const own of [row('a', 2), row('a', 1, DELETED_AT)]) {
+      expect(readAround('before', own, reread)).toBe(own);
+    }
   });
 });
