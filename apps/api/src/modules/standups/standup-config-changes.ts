@@ -25,15 +25,17 @@ const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(
  */
 export function standupConfigChanges(
   stored: StoredStandupConfig,
-  { channelId, questions, localTime, days, tz, enabled, expected }: UpdateStandupConfigRequest,
+  { questions, localTime, days, tz, enabled, expected, ...rest }: UpdateStandupConfigRequest,
   { replaceableChannel }: { replaceableChannel: boolean },
 ): StandupConfigChanges | 'conflict' {
+  // The database gives ids in lower case, a client may send them in any.
+  const channelId = rest.channelId?.toLowerCase();
   const parts: { now: unknown; next: unknown; seen?: unknown[]; change: StandupConfigChanges }[] = [
     { now: stored.enabled, next: enabled, seen: expected?.enabled, change: { enabled } },
     {
       now: stored.channelId,
       next: channelId,
-      seen: replaceableChannel ? undefined : expected?.channelId,
+      seen: replaceableChannel ? undefined : expected?.channelId?.map((id) => id.toLowerCase()),
       change: { channelId },
     },
     {

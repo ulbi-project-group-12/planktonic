@@ -43,6 +43,16 @@ describe('what a save of the standup settings changes (UL-1042)', () => {
       { channelId: random },
     ],
     [
+      'the channel, seen in upper case',
+      { channelId: random.toUpperCase(), expected: { channelId: [daily.toUpperCase()] } },
+      { channelId: random },
+    ],
+    [
+      'the stored channel in upper case, seen as none',
+      { channelId: daily.toUpperCase(), expected: { channelId: [] } },
+      {},
+    ],
+    [
       'the schedule, its days in any order',
       { ...nine, expected: { schedule: [{ ...seen, days: [3, 2, 1] }] } },
       { ...nine, days: [1, 3] },
@@ -76,6 +86,10 @@ describe('what a save of the standup settings changes (UL-1042)', () => {
   it.each([
     ['the switch', { enabled: false, expected: { enabled: [false] } }],
     ['the channel', { channelId: random, expected: { channelId: [other] } }],
+    [
+      'the channel, whatever the case',
+      { channelId: random, expected: { channelId: [other.toUpperCase()] } },
+    ],
     ['the time', { ...nine, expected: { schedule: [{ ...seen, localTime: '11:00' }] } }],
     ['the days', { ...nine, expected: { schedule: [{ ...seen, days: [1, 2] }] } }],
     ['the zone alone', { ...nine, expected: { schedule: [{ ...seen, tz: 'UTC' }] } }],
