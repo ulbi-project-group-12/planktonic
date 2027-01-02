@@ -224,6 +224,10 @@ describe('GoogleSignIn', () => {
     await waitFor(() => {
       expect(sent).toEqual({ idToken: 'id.token.jwt', consent });
     });
+    // The step after the answer belongs to this test, not to the next one.
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
   });
 
   it('sends the invitation this browser keeps, on the sign-in page too (UL-962)', async () => {
@@ -241,6 +245,10 @@ describe('GoogleSignIn', () => {
 
     await waitFor(() => {
       expect(sent).toEqual({ idToken: 'id.token.jwt', inviteToken: 'invite-token-0123456789' });
+    });
+    // The step after the answer belongs to this test, not to the next one.
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
     });
     clearPendingInvite();
   });
