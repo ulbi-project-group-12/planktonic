@@ -1409,7 +1409,8 @@ one address cannot keep the api busy. A refused request gets Traefik's 429 and n
 api: under **Recent deliveries** it is a failed delivery with response 429, to redeliver a few at a
 time once the burst is over. The Traefik access log has it with `DownstreamStatus` 429 and the
 router `api-github-webhook@docker`. If real deliveries are refused, raise the numbers in
-`compose.prod.yml`.
+`compose.prod.yml`. In the deploy that changes them the old and new api containers disagree about
+the limit, so Traefik drops it: the path has none until the old containers stop.
 
 Behind the edge the sender is the address Cloudflare appended to `X-Forwarded-For`, the second from
 the right ("The visitor's address" in [server-setup.md](server-setup.md)). A request without it (an

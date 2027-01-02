@@ -1,6 +1,6 @@
 // The limit on the GitHub webhook path (UL-1067) is Traefik labels of `api`: a second router with
 // rateLimit and inFlightReq. Docker-free: the labels are read from the compose text the way compose
-// hands them over (`$$` is `$`, variables filled in, the server file's keys replacing the base
+// hands them over (no comments, `$$` is `$`, variables filled in, the server file's keys replacing the base
 // ones). Run: `pnpm test:root`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,12 +20,40 @@ function interpolate(value) {
   );
 }
 
+/**
+ * The value and the inner lines of a key, found by its path, in what compose reads of a file:
+ * comments are no setting. Read by indentation: no YAML parser is a dependency of the root package.
+ */
+function entry(file, ...path) {
+  let lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, ''))
+    .filter((line) => line.trim() !== '');
+  let value = '';
+  for (const [depth, key] of path.entries()) {
+    const head = new RegExp(`^ {${depth * 2}}${key}:(.*)$`);
+    const found = lines.flatMap((line, at) => (head.test(line) ? [at] : []));
+    assert.equal(found.length, 1, `${file}: ${path.join('.')} has to be written once`);
+    value = head.exec(lines[found[0]])[1].trim();
+    const rest = lines.slice(found[0] + 1);
+    const end = rest.findIndex((line) => line.search(/\S/) <= depth * 2);
+    lines = end < 0 ? rest : rest.slice(0, end);
+  }
+  return { value, lines };
+}
+
+/** The `- item` lines of a service's list, such as its `command` or `labels`. */
+function list(file, service, key) {
+  return entry(file, 'services', service, key).lines.map((line) => {
+    assert.match(line, /^ {6}- /, `${file}: ${service}.${key} is a plain list`);
+    return line.slice(8);
+  });
+}
+
 function apiLabels(file) {
-  const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-  const api = /^ {2}api:\n((?: {4}.*\n|\s*\n)+)/m.exec(text)[1];
-  const block = /^ {4}labels:\n((?: {6}.*\n)+)/m.exec(api)[1];
   const labels = new Map();
-  for (const [, key, value] of block.matchAll(/^ {6}- ([^=\n]+)=(.*)$/gm)) {
+  for (const item of list(file, 'api', 'labels')) {
+    const [, key, value] = /^([^=]+)=(.*)$/.exec(item);
     assert.ok(!labels.has(key), `${file}: ${key} is set twice`);
     labels.set(key, interpolate(value));
   }
@@ -103,10 +131,21 @@ describe('the limit on the GitHub webhook path', () => {
   }
 
   it('depth 2 is the chain behind the edge: one public entry, no published port here', () => {
-    const text = readFileSync(new URL('../compose.prod.server.yml', import.meta.url), 'utf8');
-    assert.match(text, /ports: !reset \[\]/);
-    assert.match(text, /forwardedheaders\.trustedips=10\.0\.0\.0\/8,/);
-    const edge = readFileSync(new URL('../compose.edge.yml', import.meta.url), 'utf8');
-    assert.match(edge, /websecure\.forwardedheaders\.trustedips=\$\{CLOUDFLARE_IPS:\?/);
+    const ports = entry('compose.prod.server.yml', 'services', 'traefik', 'ports');
+    assert.deepEqual(ports, { value: '!reset []', lines: [] });
+
+    // Whose X-Forwarded-For each Traefik keeps: the edge, Cloudflare's; the stack, the edge's.
+    const trust = (file) =>
+      list(file, 'traefik', 'command').filter((flag) => flag.includes('.forwardedheaders.'));
+    assert.deepEqual(trust('compose.prod.server.yml'), [
+      '--entrypoints.web.forwardedheaders.trustedips=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7',
+    ]);
+    assert.deepEqual(
+      trust('compose.edge.yml'),
+      ['web', 'websecure'].map(
+        (name) =>
+          `--entrypoints.${name}.forwardedheaders.trustedips=\${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}`,
+      ),
+    );
   });
 });
