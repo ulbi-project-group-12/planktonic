@@ -103,8 +103,8 @@ describe('the payloads', () => {
     expect(() => parseInstallationCreated({ installation })).toThrow(
       'Not a installation payload: repositories',
     );
-    expect(() => { checkRemovedRepositories({ repositories_removed: [{ id: 'acme' }] }); }).toThrow(
-      'Not a installation_repositories payload: repositories_removed.0.id',
-    );
+    expect(() => {
+      checkRemovedRepositories({ repositories_removed: [{ id: 'acme' }] });
+    }).toThrow('Not a installation_repositories payload: repositories_removed.0.id');
   });
 });
