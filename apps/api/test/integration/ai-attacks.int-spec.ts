@@ -42,6 +42,7 @@ import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { CatchupHandler } from '../../src/modules/ai/handlers/catchup.handler.js';
 import { QaHandler } from '../../src/modules/ai/handlers/qa.handler.js';
 import { TaskDraftsHandler } from '../../src/modules/ai/handlers/task-drafts.handler.js';
+import { AI_THREAD_MAX_REPLIES } from '../../src/modules/ai/handlers/task-drafts.prompt.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRetrievalRepository } from '../../src/modules/ai/retrieval/ai-retrieval.repository.js';
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
@@ -238,7 +239,7 @@ async function message(
     channel = channelId,
     rootId,
     ...row
-  }: { channel?: string; rootId?: string; kind?: 'STANDUP' } & Partial<Forwarded> = {},
+  }: { channel?: string; rootId?: string; kind?: 'STANDUP' | 'GITHUB' } & Partial<Forwarded> = {},
 ): Promise<string> {
   seq += 1n;
   const place = rootId === undefined ? { seq } : { parentId: rootId, threadSeq: Number(seq) };
@@ -641,6 +642,72 @@ it.each(['QA', 'CATCHUP', 'TASKS'] as const)(
     expect(prompt()).not.toContain(`${SECRET} `);
   },
 );
+
+describe('messages about pull requests in a thread for task drafts', () => {
+  const PULL = `Pull request ${SECRET}`;
+  const roots = () => ({ channelId, parentId: null });
+  /** The first message of the thread becomes one about a pull request. */
+  const pullRoot = () =>
+    stand.prisma.message.updateMany({
+      where: roots(),
+      data: { kind: 'GITHUB', body: PULL, bodyText: PULL },
+    });
+  const pullReply = async () => {
+    const { id: rootId } = await stand.prisma.message.findFirstOrThrow({ where: roots() });
+    return message(PULL, { rootId, kind: 'GITHUB' });
+  };
+  const texts = () => sources().map(({ data }) => data.text);
+
+  it('stay out between the other messages', async () => {
+    const asked = await scene('TASKS');
+    await asked.add('Reply one');
+    await pullReply();
+    await asked.add('Reply two');
+    await answered(asked);
+
+    expect(texts()).toEqual(['What is left?', 'Reply one', 'Reply two']);
+    expect(JSON.stringify(sent())).not.toContain(SECRET);
+  });
+
+  it('stay out when the thread began with one, and no source is its number', async () => {
+    const asked = await scene('TASKS');
+    await pullRoot();
+    const first = await asked.add('Reply one');
+    await asked.add('Reply two');
+    await answered(asked);
+
+    expect(texts()).toEqual(['Reply one', 'Reply two']);
+    expect(JSON.stringify(sent())).not.toContain(SECRET);
+    const { cited } = (await asked.shown())!;
+    expect(cited[0]).toMatchObject({ n: 1, sourceId: first });
+  });
+
+  it('take no place among the newest messages', async () => {
+    const asked = await scene('TASKS');
+    await asked.add('The oldest reply');
+    for (let n = 0; n <= AI_THREAD_MAX_REPLIES; n += 1) await pullReply();
+    await answered(asked);
+
+    expect(texts()).toEqual(['What is left?', 'The oldest reply']);
+    expect(prompt()).not.toContain('left out');
+  });
+
+  it('are no reason to ask a model when nothing else is left', async () => {
+    const asked = await scene('TASKS');
+    await pullRoot();
+    await pullReply();
+    await answered(asked);
+
+    expect(model.bodies).toHaveLength(0);
+    const shown = (await asked.shown())!;
+    expect(shown.cited).toEqual([]);
+    expect(JSON.parse(shown.text)).toMatchObject({
+      text: 'No tasks found in the thread',
+      sufficient: false,
+      taskDrafts: [],
+    });
+  });
+});
 
 describe('a question about a closed channel', () => {
   const found = () => vi.spyOn(AiRetrievalRepository.prototype, 'findHybrid');

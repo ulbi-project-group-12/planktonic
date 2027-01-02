@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { MessageKind } from '../../generated/prisma/client.js';
 import { indexedSources } from './index/ai-chunk.repository.js';
+
+/** The kinds of messages that may go to a model: one about a pull request has its own rule (ADR-0011). */
+const SENT_KINDS: MessageKind[] = ['USER', 'STANDUP'];
 
 const threadMessageSelect = {
   id: true,
@@ -50,20 +54,28 @@ export class AiSourcesRepository {
 
   /**
    * The live root of a thread and its newest `take` live replies, newest first; null without a
-   * live root. The same rule for deleted and forwarded texts as in `findSourceMessages`.
+   * live root. The same rule for deleted, forwarded and pull request texts as in
+   * `findSourceMessages`: a root about a pull request comes as null, its replies do not.
    */
   async findThread(
     channelId: string,
     rootId: string,
     take: number,
-  ): Promise<{ root: ThreadMessage; newestReplies: ThreadMessage[] } | null> {
+  ): Promise<{ root: ThreadMessage | null; newestReplies: ThreadMessage[] } | null> {
     const root = await this.prisma.message.findFirst({
       where: { id: rootId, channelId, parentId: null, deletedAt: null },
-      select: threadMessageSelect,
+      select: { ...threadMessageSelect, kind: true },
     });
     if (root === null) return null;
+    const { kind, ...first } = root;
+    const sentRoot = SENT_KINDS.includes(kind) ? first : null;
     const newestReplies = await this.prisma.message.findMany({
-      where: { parentId: rootId, channelId, deletedAt: null },
+      where: {
+        parentId: rootId,
+        channelId,
+        deletedAt: null,
+        kind: { in: SENT_KINDS },
+      },
       orderBy: { threadSeq: 'desc' },
       take,
       select: threadMessageSelect,
@@ -71,14 +83,16 @@ export class AiSourcesRepository {
     const open = await indexedSources(
       this.prisma,
       { channels: { some: { id: channelId } } },
-      [root, ...newestReplies].flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
+      [...(sentRoot ? [sentRoot] : []), ...newestReplies].flatMap(
+        ({ forwardedChannelId }) => forwardedChannelId ?? [],
+      ),
     );
-    const readable = ({ forwardedChannelId, forwardedBody, ...message }: typeof root) => ({
+    const readable = ({ forwardedChannelId, forwardedBody, ...message }: typeof first) => ({
       ...message,
       forwardedBody:
         forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
     });
-    return { root: readable(root), newestReplies: newestReplies.map(readable) };
+    return { root: sentRoot && readable(sentRoot), newestReplies: newestReplies.map(readable) };
   }
 
   /**
@@ -123,7 +137,7 @@ export class AiSourcesRepository {
         channelId: { in: [...channelIds] },
         channel: { workspaceId, type: { in: ['PUBLIC', 'PRIVATE'] } },
         deletedAt: null,
-        kind: { in: ['USER', 'STANDUP'] },
+        kind: { in: SENT_KINDS },
       },
       select: {
         id: true,
@@ -217,7 +231,7 @@ export class AiSourcesRepository {
       n: number,
     ) => {
       const rows = await this.prisma.message.findMany({
-        where: { ...where, kind: { in: ['USER', 'STANDUP'] } },
+        where: { ...where, kind: { in: SENT_KINDS } },
         orderBy: { seq: 'desc' },
         take: n,
         select: { id: true, seq: true, replyCount: true },

@@ -453,6 +453,8 @@ describe('the one way to a chat model', () => {
       'ai-model-chain.ts',
       'ai-own-provider.ts',
       'ai.module.ts',
+      // `ai attacks` (UL-416): invented texts of no workspace, before one named model.
+      'cli/ai-attacks/ai-attacks.ts',
     ]);
     expect(filesWith(/new OpenAI\(/).sort()).toEqual(['ai-embedder.ts', 'ai-provider.ts']);
     expect(filesWith(/chat\.completions|\/chat\/completions/)).toEqual(['ai-provider.ts']);

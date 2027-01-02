@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai-context-budget.js';
 import { AiAfterAnswerError } from '../ai-errors.js';
+import { rootOf, spentTokens } from '../ai-failure.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
@@ -24,6 +25,11 @@ import {
 } from './task-drafts.prompt.js';
 
 const SUMMARY_MAX_LENGTH = 500;
+
+/** Nothing of the thread may be sent, so there is nothing to ask a model about. */
+class NoSourcesError extends Error {}
+
+const NO_TASKS: TaskDraftsAnswer = { summary: '', tasks: [] };
 
 /**
  * Task drafts from a thread (UL-409): the messages and the project's members go to the model, a
@@ -64,22 +70,33 @@ export class TaskDraftsHandler implements AiHandler {
       prompt = buildTaskDraftsPrompt(thread, members);
       // The last, as it ends with the switch from memory: nothing waits between it and the send.
       await confirmAccess();
+      if (prompt.sources.size === 0) throw new NoSourcesError();
     };
 
-    const { data, ...usage } = await this.chain.chat({
-      workspaceId,
-      messages: () => prompt?.messages ?? [],
-      schema: taskDraftsAnswerSchema,
-      schemaName: 'task_drafts',
-      priority: request.priority as AiPriority,
-      askedAt: request.createdAt,
-      deadlineAt,
-      maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
-      signal,
-      countIn,
-      beforeSend: () => untilAborted(signal, prepare()),
-    });
+    let answer;
+    try {
+      answer = await this.chain.chat({
+        workspaceId,
+        messages: () => prompt?.messages ?? [],
+        schema: taskDraftsAnswerSchema,
+        schemaName: 'task_drafts',
+        priority: request.priority as AiPriority,
+        askedAt: request.createdAt,
+        deadlineAt,
+        maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
+        signal,
+        countIn,
+        beforeSend: () => untilAborted(signal, prepare()),
+      });
+    } catch (error) {
+      // An earlier model of the chain may have been paid for.
+      if (rootOf(error) instanceof NoSourcesError) {
+        return { result: checkedResult(NO_TASKS, new Map(), new Set()), ...spentTokens(error) };
+      }
+      throw error;
+    }
 
+    const { data, ...usage } = answer;
     try {
       if (!prompt) throw new Error('The model was asked without a prompt');
       const { members, sources } = prompt;

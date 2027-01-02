@@ -1379,7 +1379,10 @@ four long questions at once, GitHub runner, not the server; the time grows with 
 other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
-10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
+10 task drafts; the user creates the tasks through the ordinary task API. As in the index, text
+forwarded from a direct or group conversation and messages about pull requests (also the first one of
+the thread) are not sent; when nothing else is left, no model is asked and the answer has no tasks.
+Citations are stored
 without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read (see
 "A stored answer is checked on every read" below). An author who can no longer read the scope gets the request with `result: null`, and so does one who
 can no longer read a channel (or project) that any source of the prompt came from, cited or not: a

@@ -57,8 +57,13 @@ const request = {
 function setup({
   answer = { summary: 'The launch.', tasks: [task()] },
   root = message(0, 'We must move the launch'),
-  replies = [] as ThreadMessage[],
+  replies = [],
   members = [ANNA, BORIS],
+}: {
+  answer?: TaskDraftsAnswer;
+  root?: ThreadMessage | null;
+  replies?: ThreadMessage[];
+  members?: (typeof ANNA)[];
 } = {}) {
   const sources = {
     // Newest first, as the repository answers.
@@ -119,6 +124,49 @@ describe('TaskDraftsHandler: the prompt', () => {
       `<source id="2">{"authorId":"${ANNA.id}","author":"Anna","text":"@Boris can you?"}</source>`,
       `<source id="3">{"authorId":"${BORIS.id}","author":"Boris","text":"Yes"}</source>`,
     ]);
+  });
+
+  // The repository leaves out a first message about a pull request (UL-416).
+  it('numbers from the first reply when the root may not be sent', async () => {
+    const { run, prompt } = setup({ root: null, replies: [message(1, 'One'), message(2, 'Two')] });
+
+    const { result } = await run();
+
+    expect(prompt().split('\n').slice(4)).toEqual([
+      `<source id="1">{"authorId":"${ANNA.id}","author":"Anna","text":"One"}</source>`,
+      `<source id="2">{"authorId":"${ANNA.id}","author":"Anna","text":"Two"}</source>`,
+    ]);
+    expect(result.citations).toMatchObject([{ n: 1, sourceId: id(101) }]);
+  });
+
+  it('says what is cut in a thread without its root', async () => {
+    const replies = Array.from({ length: AI_THREAD_MAX_REPLIES + 1 }, (_, n) => message(n, 'x'));
+    const { run, prompt } = setup({ root: null, replies });
+
+    await run();
+
+    expect(prompt()).toContain('</members>\nSome messages before source 1 are left out.\n');
+    expect(prompt().match(/<source /g)).toHaveLength(AI_THREAD_MAX_REPLIES);
+  });
+
+  it('asks no model about a thread with nothing to send, once access is confirmed', async () => {
+    const { run, confirmAccess, chat } = setup({ root: null });
+    const spent = { model: null, tokensIn: 0, tokensOut: 0 };
+
+    await expect(run()).resolves.toMatchObject({
+      result: {
+        text: 'No tasks found in the thread',
+        sufficient: false,
+        citations: [],
+        taskDrafts: [],
+      },
+      ...spent,
+    });
+    expect(confirmAccess).toHaveBeenCalledOnce();
+    await expect(chat.mock.results[0]!.value).rejects.toThrow();
+
+    confirmAccess.mockRejectedValue(new Error('no access'));
+    await expect(run()).rejects.toThrow('no access');
   });
 
   it('lets no text of the thread leave its block', async () => {
