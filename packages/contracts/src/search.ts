@@ -73,6 +73,9 @@ export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): 
  * - `cursor`: the `nextCursor` of the previous page; absent for the first page.
  * - `limit`: page size, `1..SEARCH_PAGE_LIMIT`, default `SEARCH_PAGE_DEFAULT_LIMIT`.
  *
+ * - `replies`: `true` to find replies in threads too (UL-916). Without it only channel messages
+ *   are found, each with a `seq`: installed apps that require a `seq` keep working.
+ *
  * Filters (UL-364), all optional, all narrowing the channels the caller may read — never widening
  * them:
  * - `projectId`: only channels of this project;
@@ -105,6 +108,10 @@ export const SearchMessagesQuerySchema = z
       .transform(Number)
       .pipe(z.number().max(SEARCH_PAGE_LIMIT))
       .default(SEARCH_PAGE_DEFAULT_LIMIT),
+    replies: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
     projectId: z.uuid().optional(),
     channelIds: z
       .union([z.uuid(), z.array(z.uuid()).min(1).max(SEARCH_CHANNEL_FILTER_MAX)])
@@ -137,10 +144,6 @@ export const SearchHitChannelSchema = z.object({
 export type SearchHitChannel = z.infer<typeof SearchHitChannelSchema>;
 
 /**
- * One found message. Only messages of channels the caller may read right now are ever returned,
- * and never a deleted one (ADR-0002 §0, STACK §6). Thread replies are not searched yet (UL-916).
- */
-/**
  * A piece of a hit's text (UL-365): `match` marks a word the query matched, to show highlighted.
  * Fragments are plain text: the screen renders each as a text node (a matched one in `<mark>`),
  * never as HTML, so a message that contains markup shows it as text.
@@ -152,10 +155,20 @@ export const SearchTextFragmentSchema = z.object({
 
 export type SearchTextFragment = z.infer<typeof SearchTextFragmentSchema>;
 
+/**
+ * One found message. Only messages of channels the caller may read right now are ever returned,
+ * and never a deleted one (ADR-0002 §0, STACK §6). A thread reply is returned only with
+ * `replies=true`, and only while the root of its thread is not deleted.
+ */
 export const SearchMessageHitSchema = z.object({
   id: z.uuid(),
-  /** Position in the channel, for opening the channel at this message. */
-  seq: MessageSeq,
+  /**
+   * Position in the channel, for opening the channel at this message; `null` for a thread reply,
+   * which has no number in the channel.
+   */
+  seq: MessageSeq.nullable(),
+  /** The root of the thread the message replies in; `null` for a channel message. */
+  threadRootId: z.uuid().nullable(),
   channel: SearchHitChannelSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
   /** ISO 8601 timestamp. */

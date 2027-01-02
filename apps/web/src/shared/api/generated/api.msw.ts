@@ -25544,7 +25544,11 @@ export const getSearchMessagesResponseMock = (
 ): SearchMessages200 => ({
   items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    seq: faker.helpers.arrayElement([
+      (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      null,
+    ]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     channel: {
       id: faker.string.uuid(),
       name: faker.helpers.arrayElement([
@@ -25584,7 +25588,11 @@ export const getSearchMessagesResponseMock200 = (
 ): SearchMessages200 => ({
   items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    seq: faker.helpers.arrayElement([
+      (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      null,
+    ]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     channel: {
       id: faker.string.uuid(),
       name: faker.helpers.arrayElement([

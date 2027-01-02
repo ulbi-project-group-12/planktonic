@@ -1703,6 +1703,7 @@ export * from './searchMessages401';
 export * from './searchMessages404';
 export * from './searchMessages422';
 export * from './searchMessagesParams';
+export * from './searchMessagesReplies';
 export * from './setNotificationLevelRequest';
 export * from './setNotificationLevelRequestLevel';
 export * from './standupAnswer';
