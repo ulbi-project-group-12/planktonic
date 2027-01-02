@@ -129,11 +129,15 @@ it('answers the page around a message by its seq and by its id', async () => {
     body: { code: 'message.not_found' },
   });
 });
-it('counts only foreign unread messages and does not let an own send jump over them', async () => {
-  await postWorkspace({ name: 'Unread Team', slug: 'unread-team' });
-  await postProject('unread-team', { name: 'Web', key: 'WEB' });
+it.each([
+  ['a peer', false],
+  ['a pull request, signed by the reader (UL-1044)', true],
+])('counts unread messages and lets no own send jump over one of %s', async (_name, isPull) => {
+  const slug = isPull ? 'unread-pull-team' : 'unread-team';
+  await postWorkspace({ name: 'Unread Team', slug });
+  await postProject(slug, { name: 'Web', key: 'WEB' });
   const createdChannel = await fetch(
-    'http://api.example.invalid/api/workspaces/unread-team/projects/WEB/channels',
+    `http://api.example.invalid/api/workspaces/${slug}/projects/WEB/channels`,
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -159,13 +163,15 @@ it('counts only foreign unread messages and does not let an own send jump over t
   const before = localStorage.getItem('api-mocks.messages');
   try {
     // Foreign 1, own 2, foreign 3: the count is two, not the seq distance three.
-    const seeded = [message(1, foreign), message(2, own), message(3, foreign)];
+    const pullRequest = { number: 12, title: 'Add the checklist' };
+    const third = isPull ? { ...message(3, own), pullRequest } : message(3, foreign);
+    const seeded = [message(1, foreign), message(2, own), third];
     localStorage.setItem('api-mocks.messages', JSON.stringify([[channel.id, seeded]]));
     server.resetHandlers(...createApiHandlers());
 
     const list = async () => {
       const response = await fetch(
-        'http://api.example.invalid/api/workspaces/unread-team/projects/WEB/channels',
+        `http://api.example.invalid/api/workspaces/${slug}/projects/WEB/channels`,
       );
       return (
         (await response.json()) as { id: string; lastReadSeq: string; unreadCount: number }[]
