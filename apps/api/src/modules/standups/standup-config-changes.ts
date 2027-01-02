@@ -29,7 +29,7 @@ export function standupConfigChanges(
   { replaceableChannel }: { replaceableChannel: boolean },
 ): StandupConfigChanges | 'conflict' {
   // The database gives ids in lower case, a client may send them in any.
-  const channelId = rest.channelId?.toLowerCase();
+  const channelId = rest.channelId?.toLowerCase() as typeof rest.channelId;
   const parts: { now: unknown; next: unknown; seen?: unknown[]; change: StandupConfigChanges }[] = [
     { now: stored.enabled, next: enabled, seen: expected?.enabled, change: { enabled } },
     {
