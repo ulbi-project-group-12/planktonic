@@ -2,6 +2,15 @@ import { Locale } from '@app/contracts';
 import { z } from 'zod';
 
 /**
+ * The consent given at the start (UL-759), for the account the flow may create. Optional: a state
+ * saved by the older release, or for a client that does not send it, has none. Any version passes:
+ * the start has checked it, and a replica that does not know it yet must not lose the whole flow.
+ */
+const ConsentSchema = z
+  .object({ privacyPolicyVersion: z.string().min(1), termsVersion: z.string().min(1) })
+  .optional();
+
+/**
  * What a started flow needs until the callback: the PKCE verifier and the browser-binding nonce
  * (both secrets a presented `state` must match), the validated in-app return address, and for a
  * linking flow the account it belongs to. Keys are the random states themselves: they are not
@@ -14,6 +23,7 @@ const StateDataSchema = z.object({
   mode: z.enum(['login', 'link']),
   userId: z.string().nullable(),
   locale: Locale,
+  consent: ConsentSchema,
 });
 
 export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
@@ -26,6 +36,7 @@ export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
 const NativeStateDataSchema = z.object({
   challenge: z.string().min(1),
   locale: Locale,
+  consent: ConsentSchema,
 });
 
 export type GithubNativeStateData = z.infer<typeof NativeStateDataSchema>;
@@ -80,7 +91,10 @@ const LinkTicketDataSchema = z.object({
 export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
 
 /** Sign in with Apple on Android (UL-525): a started flow, until Apple posts back. */
-const AppleAndroidStateSchema = z.object({ codeChallenge: z.string().min(1) });
+const AppleAndroidStateSchema = z.object({
+  codeChallenge: z.string().min(1),
+  consent: ConsentSchema,
+});
 
 export type AppleAndroidState = z.infer<typeof AppleAndroidStateSchema>;
 
@@ -92,6 +106,7 @@ const AppleAndroidExchangeSchema = z.object({
   name: z
     .object({ givenName: z.string().optional(), familyName: z.string().optional() })
     .optional(),
+  consent: ConsentSchema,
 });
 
 export type AppleAndroidExchange = z.infer<typeof AppleAndroidExchangeSchema>;

@@ -47,6 +47,7 @@ function setupTransaction() {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     twoFactorBackupCode: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    userConsent: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     passkey: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       count: vi.fn().mockResolvedValue(0),
@@ -271,6 +272,7 @@ describe('PasswordResetRepository.consume', () => {
     // A verified account keeps its own factors.
     expect(tx.twoFactorBackupCode.deleteMany).not.toHaveBeenCalled();
     expect(tx.passkey.deleteMany).not.toHaveBeenCalled();
+    expect(tx.userConsent.deleteMany).not.toHaveBeenCalled();
     expect(tx.user.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: USER_ID },
       data: { passwordHash: '$argon2id$hash' },
@@ -364,6 +366,7 @@ describe('PasswordResetRepository.consume', () => {
     });
     expect(tx.twoFactorBackupCode.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID } });
     expect(tx.passkey.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID } });
+    expect(tx.userConsent.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID } });
     const order = (mock: { mock: { invocationCallOrder: number[] } }) =>
       mock.mock.invocationCallOrder[0]!;
     expect(order(tx.session.updateManyAndReturn)).toBeLessThan(order(tx.user.updateMany));

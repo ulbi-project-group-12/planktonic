@@ -50,9 +50,11 @@ import {
   ValidationErrorResponse,
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { BLOCKED_MEMBERS_NOTE } from '../workspace/blocked-members-note.js';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -79,6 +81,8 @@ export class ChannelsController {
   }
 
   @Post('direct-messages')
+  @RateLimit('conversation.open')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @HttpCode(200)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Open a direct message', operationId: 'Channel_openDirectMessage' })
@@ -114,6 +118,7 @@ export class ChannelsController {
   }
 
   @Post('group-conversations')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'Create a group conversation',
@@ -145,6 +150,8 @@ export class ChannelsController {
   }
 
   @Post('projects/:key/channels')
+  @RateLimit('create')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Create a channel in a project', operationId: 'Channel_create' })
   @ApiZodResponse(201, 'Channel created', ChannelResponseSchema)
@@ -209,6 +216,8 @@ export class ChannelsController {
   }
 
   @Post('channels/:channelId/invites')
+  @RateLimit('invite')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'Invite a project member to a private channel',

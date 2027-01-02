@@ -20,6 +20,7 @@ import {
   startTestSession,
 } from '@/shared/lib/testing';
 import { toast } from '@/shared/ui/toast';
+import { useAiOffered } from '@/entities/workspace';
 import { resetThreadDrafts } from '../model/task-drafts-store';
 import { SETTLED_PRESS_GUARD_MS } from './draft-task-row';
 import { SuggestTasks } from './suggest-tasks';
@@ -1370,5 +1371,86 @@ describe('after the session ended in another tab', () => {
     expect(status()).toHaveTextContent('Sending the request');
     second.answer();
     expect(await screen.findByText('The request was cancelled')).toBeInTheDocument();
+  });
+});
+
+// The entries of AI follow the workspace (UL-1029).
+describe('SuggestTasks refused because the assistant is switched off', () => {
+  function Offered() {
+    return <p>{useAiOffered(SLUG) ? 'AI offered' : 'AI not offered'}</p>;
+  }
+
+  it.each([
+    ['a refused request', () => http.post('/api/ai/requests', () => refusal(503, 'ai.disabled'))],
+    [
+      'a request that ended so',
+      () =>
+        http.post('/api/ai/requests', () =>
+          HttpResponse.json(
+            {
+              ...aiRequestMock('error'),
+              kind: 'TASKS',
+              id: REQUEST,
+              error: { code: 'ai.disabled', message: 'off' },
+            },
+            { status: 201 },
+          ),
+        ),
+    ],
+  ])('reads the workspace again after %s', async (_name, post) => {
+    let reads = 0;
+    server.use(
+      http.get(`/api/workspaces/${SLUG}`, () => {
+        reads += 1;
+        return HttpResponse.json({ name: 'Team', aiEnabled: reads === 1 });
+      }),
+      post(),
+      http.get('/api/ai/requests/:id', () =>
+        HttpResponse.json({
+          ...aiRequestMock('error'),
+          kind: 'TASKS',
+          id: REQUEST,
+          error: { code: 'ai.disabled', message: 'off' },
+        }),
+      ),
+    );
+    renderWithApi(
+      <>
+        <Offered />
+        <Thread />
+      </>,
+    );
+    await screen.findByText('AI offered');
+    await open();
+
+    expect(await screen.findByText('AI not offered')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it('reads the workspace when the refusal comes after the window has closed', async () => {
+    let reads = 0;
+    const held = holdAnswer(() => refusal(503, 'ai.disabled'));
+    server.use(
+      http.get(`/api/workspaces/${SLUG}`, () => {
+        reads += 1;
+        return HttpResponse.json({ name: 'Team', aiEnabled: reads === 1 });
+      }),
+      http.post('/api/ai/requests', held.handler),
+    );
+    renderWithApi(
+      <>
+        <Offered />
+        <Thread />
+      </>,
+    );
+    await screen.findByText('AI offered');
+    await open();
+    await held.asked;
+    await close();
+
+    held.answer();
+    expect(await screen.findByText('AI not offered')).toBeInTheDocument();
+    expect(reads).toBe(2);
   });
 });

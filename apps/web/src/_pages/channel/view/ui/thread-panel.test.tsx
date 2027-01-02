@@ -142,6 +142,28 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     expect(asked).toEqual([0, 2, 4]);
   }, 10_000);
 
+  it('opens the thread of a deleted root on the linked reply (UL-916)', async () => {
+    server.use(
+      http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+        HttpResponse.json({
+          root: { ...root, body: '', deletedAt: root.createdAt },
+          replies: [reply(1), reply(2)],
+          hasMore: false,
+        }),
+      ),
+    );
+    renderWithApi(panel(replyId(2)));
+
+    await waitFor(
+      () => {
+        expect(rowOf('reply 2')).toHaveClass('bg-brand-subtle');
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.getByText('Message deleted')).toBeInTheDocument();
+    expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
+  });
+
   it('stops at a page that fails and keeps what is loaded', async () => {
     const asked = serveThread(9, 2);
     renderWithApi(panel(replyId(5)));

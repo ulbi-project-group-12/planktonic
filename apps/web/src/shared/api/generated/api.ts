@@ -322,6 +322,7 @@ import type {
   AuthStartGithubNativeLink429,
   AuthStartGithubNativeLink503,
   AuthStartGithubNativeLinkBody,
+  AuthStartGithubParams,
   AuthStopImpersonation200,
   AuthStopImpersonation401,
   AuthStopImpersonation404,
@@ -673,6 +674,7 @@ import type {
   PinsPin400,
   PinsPin403,
   PinsPin404,
+  PinsPin409,
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
@@ -4680,38 +4682,56 @@ export const useAuthPasskeyLogin = <
   return useMutation(getAuthPasskeyLoginMutationOptions(options), queryClient);
 };
 
-export const getAuthStartGithubUrl = () => {
-  return `/api/auth/github`;
+export const getAuthStartGithubUrl = (params?: AuthStartGithubParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/auth/github?${stringifiedParams}`
+    : `/api/auth/github`;
 };
 
 /**
  * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
  * @summary Start sign-in with GitHub
  */
-export const authStartGithub = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
-  return apiFetch<void>(getAuthStartGithubUrl(), {
+export const authStartGithub = async (
+  params?: AuthStartGithubParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getAuthStartGithubUrl(params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getAuthStartGithubQueryKey = () => {
-  return [`/api/auth/github`] as const;
+export const getAuthStartGithubQueryKey = (params?: AuthStartGithubParams) => {
+  return [`/api/auth/github`, ...(params ? [params] : [])] as const;
 };
 
 export const getAuthStartGithubQueryOptions = <
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
-  request?: SecondParameter<typeof apiFetch>;
-}) => {
+>(
+  params?: AuthStartGithubParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getAuthStartGithubQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getAuthStartGithubQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof authStartGithub>>> = ({ signal }) =>
-    authStartGithub({ signal, ...requestOptions });
+    authStartGithub(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof authStartGithub>>,
@@ -4731,6 +4751,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params: undefined | AuthStartGithubParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
       Pick<
@@ -4753,6 +4774,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
       Pick<
@@ -4775,6 +4797,7 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4789,13 +4812,14 @@ export function useAuthStartGithub<
   TData = Awaited<ReturnType<typeof authStartGithub>>,
   TError = ErrorType<unknown>,
 >(
+  params?: AuthStartGithubParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getAuthStartGithubQueryOptions(options);
+  const queryOptions = getAuthStartGithubQueryOptions(params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -10518,7 +10542,11 @@ export const getWorkspaceCreateMutationKey = () => ['workspaceCreate'] as const;
 
 export const getWorkspaceCreateMutationOptions = <
   TError = ErrorType<
-    WorkspaceCreate400 | WorkspaceCreate401 | WorkspaceCreate403 | WorkspaceCreate409
+    | WorkspaceCreate400
+    | WorkspaceCreate401
+    | WorkspaceCreate403
+    | WorkspaceCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -10559,14 +10587,22 @@ export type WorkspaceCreateMutationResult = NonNullable<
 >;
 export type WorkspaceCreateMutationBody = WorkspaceCreateBody;
 export type WorkspaceCreateMutationError = ErrorType<
-  WorkspaceCreate400 | WorkspaceCreate401 | WorkspaceCreate403 | WorkspaceCreate409
+  | WorkspaceCreate400
+  | WorkspaceCreate401
+  | WorkspaceCreate403
+  | WorkspaceCreate409
+  | RateLimitedResponse
 >;
 export type WorkspaceCreateMutationVariables = { data: WorkspaceCreateBody };
 
 /** @summary Create a workspace */
 export const useWorkspaceCreate = <
   TError = ErrorType<
-    WorkspaceCreate400 | WorkspaceCreate401 | WorkspaceCreate403 | WorkspaceCreate409
+    | WorkspaceCreate400
+    | WorkspaceCreate401
+    | WorkspaceCreate403
+    | WorkspaceCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -11587,7 +11623,12 @@ export const getProjectCreateMutationKey = () => ['projectCreate'] as const;
 
 export const getProjectCreateMutationOptions = <
   TError = ErrorType<
-    ProjectCreate400 | ProjectCreate401 | ProjectCreate403 | ProjectCreate404 | ProjectCreate409
+    | ProjectCreate400
+    | ProjectCreate401
+    | ProjectCreate403
+    | ProjectCreate404
+    | ProjectCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -11626,14 +11667,24 @@ export const getProjectCreateMutationOptions = <
 export type ProjectCreateMutationResult = NonNullable<Awaited<ReturnType<typeof projectCreate>>>;
 export type ProjectCreateMutationBody = ProjectCreateBody;
 export type ProjectCreateMutationError = ErrorType<
-  ProjectCreate400 | ProjectCreate401 | ProjectCreate403 | ProjectCreate404 | ProjectCreate409
+  | ProjectCreate400
+  | ProjectCreate401
+  | ProjectCreate403
+  | ProjectCreate404
+  | ProjectCreate409
+  | RateLimitedResponse
 >;
 export type ProjectCreateMutationVariables = { slug: string; data: ProjectCreateBody };
 
 /** @summary Create a project in a workspace */
 export const useProjectCreate = <
   TError = ErrorType<
-    ProjectCreate400 | ProjectCreate401 | ProjectCreate403 | ProjectCreate404 | ProjectCreate409
+    | ProjectCreate400
+    | ProjectCreate401
+    | ProjectCreate403
+    | ProjectCreate404
+    | ProjectCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -12135,6 +12186,7 @@ export const getProjectAddMemberMutationOptions = <
     | ProjectAddMember403
     | ProjectAddMember404
     | ProjectAddMember409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -12180,6 +12232,7 @@ export type ProjectAddMemberMutationError = ErrorType<
   | ProjectAddMember403
   | ProjectAddMember404
   | ProjectAddMember409
+  | RateLimitedResponse
 >;
 export type ProjectAddMemberMutationVariables = {
   slug: string;
@@ -12195,6 +12248,7 @@ export const useProjectAddMember = <
     | ProjectAddMember403
     | ProjectAddMember404
     | ProjectAddMember409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -12878,7 +12932,9 @@ export const inviteCreate = async (
 export const getInviteCreateMutationKey = () => ['inviteCreate'] as const;
 
 export const getInviteCreateMutationOptions = <
-  TError = ErrorType<InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404>,
+  TError = ErrorType<
+    InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -12916,13 +12972,15 @@ export const getInviteCreateMutationOptions = <
 export type InviteCreateMutationResult = NonNullable<Awaited<ReturnType<typeof inviteCreate>>>;
 export type InviteCreateMutationBody = InviteCreateBody;
 export type InviteCreateMutationError = ErrorType<
-  InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404
+  InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404 | RateLimitedResponse
 >;
 export type InviteCreateMutationVariables = { slug: string; data: InviteCreateBody };
 
 /** @summary Create a workspace invitation */
 export const useInviteCreate = <
-  TError = ErrorType<InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404>,
+  TError = ErrorType<
+    InviteCreate400 | InviteCreate401 | InviteCreate403 | InviteCreate404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -13550,6 +13608,7 @@ export const getChannelOpenDirectMessageMutationOptions = <
     | ChannelOpenDirectMessage401
     | ChannelOpenDirectMessage403
     | ChannelOpenDirectMessage404
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -13594,6 +13653,7 @@ export type ChannelOpenDirectMessageMutationError = ErrorType<
   | ChannelOpenDirectMessage401
   | ChannelOpenDirectMessage403
   | ChannelOpenDirectMessage404
+  | RateLimitedResponse
 >;
 export type ChannelOpenDirectMessageMutationVariables = {
   slug: string;
@@ -13607,6 +13667,7 @@ export const useChannelOpenDirectMessage = <
     | ChannelOpenDirectMessage401
     | ChannelOpenDirectMessage403
     | ChannelOpenDirectMessage404
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -13841,6 +13902,7 @@ export const getChannelCreateGroupConversationMutationOptions = <
     | ChannelCreateGroupConversation401
     | ChannelCreateGroupConversation404
     | ChannelCreateGroupConversation409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -13885,6 +13947,7 @@ export type ChannelCreateGroupConversationMutationError = ErrorType<
   | ChannelCreateGroupConversation401
   | ChannelCreateGroupConversation404
   | ChannelCreateGroupConversation409
+  | RateLimitedResponse
 >;
 export type ChannelCreateGroupConversationMutationVariables = {
   slug: string;
@@ -13898,6 +13961,7 @@ export const useChannelCreateGroupConversation = <
     | ChannelCreateGroupConversation401
     | ChannelCreateGroupConversation404
     | ChannelCreateGroupConversation409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -13964,7 +14028,12 @@ export const getChannelCreateMutationKey = () => ['channelCreate'] as const;
 
 export const getChannelCreateMutationOptions = <
   TError = ErrorType<
-    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+    | ChannelCreate400
+    | ChannelCreate401
+    | ChannelCreate403
+    | ChannelCreate404
+    | ChannelCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -14003,14 +14072,24 @@ export const getChannelCreateMutationOptions = <
 export type ChannelCreateMutationResult = NonNullable<Awaited<ReturnType<typeof channelCreate>>>;
 export type ChannelCreateMutationBody = ChannelCreateBody;
 export type ChannelCreateMutationError = ErrorType<
-  ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+  | ChannelCreate400
+  | ChannelCreate401
+  | ChannelCreate403
+  | ChannelCreate404
+  | ChannelCreate409
+  | RateLimitedResponse
 >;
 export type ChannelCreateMutationVariables = { slug: string; key: string; data: ChannelCreateBody };
 
 /** @summary Create a channel in a project */
 export const useChannelCreate = <
   TError = ErrorType<
-    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+    | ChannelCreate400
+    | ChannelCreate401
+    | ChannelCreate403
+    | ChannelCreate404
+    | ChannelCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -14358,6 +14437,7 @@ export const getChannelCreateInviteMutationOptions = <
     | ChannelCreateInvite403
     | ChannelCreateInvite404
     | ChannelCreateInvite409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -14403,6 +14483,7 @@ export type ChannelCreateInviteMutationError = ErrorType<
   | ChannelCreateInvite403
   | ChannelCreateInvite404
   | ChannelCreateInvite409
+  | RateLimitedResponse
 >;
 export type ChannelCreateInviteMutationVariables = {
   slug: string;
@@ -14418,6 +14499,7 @@ export const useChannelCreateInvite = <
     | ChannelCreateInvite403
     | ChannelCreateInvite404
     | ChannelCreateInvite409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -20566,7 +20648,9 @@ export const messagesDelete = async (
 export const getMessagesDeleteMutationKey = () => ['messagesDelete'] as const;
 
 export const getMessagesDeleteMutationOptions = <
-  TError = ErrorType<MessagesDelete400 | MessagesDelete403 | MessagesDelete404>,
+  TError = ErrorType<
+    MessagesDelete400 | MessagesDelete403 | MessagesDelete404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -20604,12 +20688,14 @@ export const getMessagesDeleteMutationOptions = <
 export type MessagesDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof messagesDelete>>>;
 
 export type MessagesDeleteMutationError = ErrorType<
-  MessagesDelete400 | MessagesDelete403 | MessagesDelete404
+  MessagesDelete400 | MessagesDelete403 | MessagesDelete404 | RateLimitedResponse
 >;
 export type MessagesDeleteMutationVariables = { channelId: string; messageId: string };
 
 export const useMessagesDelete = <
-  TError = ErrorType<MessagesDelete400 | MessagesDelete403 | MessagesDelete404>,
+  TError = ErrorType<
+    MessagesDelete400 | MessagesDelete403 | MessagesDelete404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -20650,7 +20736,7 @@ export const reactionsAdd = async (
 export const getReactionsAddMutationKey = () => ['reactionsAdd'] as const;
 
 export const getReactionsAddMutationOptions = <
-  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
+  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404 | RateLimitedResponse>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -20688,12 +20774,12 @@ export const getReactionsAddMutationOptions = <
 export type ReactionsAddMutationResult = NonNullable<Awaited<ReturnType<typeof reactionsAdd>>>;
 
 export type ReactionsAddMutationError = ErrorType<
-  ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404
+  ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404 | RateLimitedResponse
 >;
 export type ReactionsAddMutationVariables = { channelId: string; messageId: string; emoji: string };
 
 export const useReactionsAdd = <
-  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
+  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404 | RateLimitedResponse>,
   TContext = unknown,
 >(
   options?: {
@@ -20734,7 +20820,9 @@ export const reactionsRemove = async (
 export const getReactionsRemoveMutationKey = () => ['reactionsRemove'] as const;
 
 export const getReactionsRemoveMutationOptions = <
-  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
+  TError = ErrorType<
+    ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -20774,7 +20862,7 @@ export type ReactionsRemoveMutationResult = NonNullable<
 >;
 
 export type ReactionsRemoveMutationError = ErrorType<
-  ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404
+  ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404 | RateLimitedResponse
 >;
 export type ReactionsRemoveMutationVariables = {
   channelId: string;
@@ -20783,7 +20871,9 @@ export type ReactionsRemoveMutationVariables = {
 };
 
 export const useReactionsRemove = <
-  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
+  TError = ErrorType<
+    ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -22611,7 +22701,7 @@ export const pinsPin = async (
 export const getPinsPinMutationKey = () => ['pinsPin'] as const;
 
 export const getPinsPinMutationOptions = <
-  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -22648,11 +22738,13 @@ export const getPinsPinMutationOptions = <
 
 export type PinsPinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsPin>>>;
 
-export type PinsPinMutationError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>;
+export type PinsPinMutationError = ErrorType<
+  PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse
+>;
 export type PinsPinMutationVariables = { channelId: string; messageId: string };
 
 export const usePinsPin = <
-  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404 | PinsPin409 | RateLimitedResponse>,
   TContext = unknown,
 >(
   options?: {
@@ -22692,7 +22784,7 @@ export const pinsUnpin = async (
 export const getPinsUnpinMutationKey = () => ['pinsUnpin'] as const;
 
 export const getPinsUnpinMutationOptions = <
-  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404 | RateLimitedResponse>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -22729,11 +22821,13 @@ export const getPinsUnpinMutationOptions = <
 
 export type PinsUnpinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsUnpin>>>;
 
-export type PinsUnpinMutationError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>;
+export type PinsUnpinMutationError = ErrorType<
+  PinsUnpin400 | PinsUnpin403 | PinsUnpin404 | RateLimitedResponse
+>;
 export type PinsUnpinMutationVariables = { channelId: string; messageId: string };
 
 export const usePinsUnpin = <
-  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404 | RateLimitedResponse>,
   TContext = unknown,
 >(
   options?: {
@@ -23306,7 +23400,7 @@ export const pushTest = async (
 export const getPushTestMutationKey = () => ['pushTest'] as const;
 
 export const getPushTestMutationOptions = <
-  TError = ErrorType<PushTest401 | PushTest503>,
+  TError = ErrorType<PushTest401 | RateLimitedResponse | PushTest503>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext>;
@@ -23328,10 +23422,13 @@ export const getPushTestMutationOptions = <
 
 export type PushTestMutationResult = NonNullable<Awaited<ReturnType<typeof pushTest>>>;
 
-export type PushTestMutationError = ErrorType<PushTest401 | PushTest503>;
+export type PushTestMutationError = ErrorType<PushTest401 | RateLimitedResponse | PushTest503>;
 
 /** @summary Send a test notification to the user's subscribed browsers */
-export const usePushTest = <TError = ErrorType<PushTest401 | PushTest503>, TContext = unknown>(
+export const usePushTest = <
+  TError = ErrorType<PushTest401 | RateLimitedResponse | PushTest503>,
+  TContext = unknown,
+>(
   options?: {
     mutation?: UseMutationOptions<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext>;
     request?: SecondParameter<typeof apiFetch>;
@@ -23948,6 +24045,7 @@ export const getScheduledMessagesCreateMutationOptions = <
     | ScheduledMessagesCreate403
     | ScheduledMessagesCreate404
     | ScheduledMessagesCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -23992,6 +24090,7 @@ export type ScheduledMessagesCreateMutationError = ErrorType<
   | ScheduledMessagesCreate403
   | ScheduledMessagesCreate404
   | ScheduledMessagesCreate409
+  | RateLimitedResponse
 >;
 export type ScheduledMessagesCreateMutationVariables = {
   channelId: string;
@@ -24004,6 +24103,7 @@ export const useScheduledMessagesCreate = <
     | ScheduledMessagesCreate403
     | ScheduledMessagesCreate404
     | ScheduledMessagesCreate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -24204,7 +24304,10 @@ export const getScheduledMessagesUpdateMutationKey = () => ['scheduledMessagesUp
 
 export const getScheduledMessagesUpdateMutationOptions = <
   TError = ErrorType<
-    ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+    | ScheduledMessagesUpdate400
+    | ScheduledMessagesUpdate404
+    | ScheduledMessagesUpdate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -24245,7 +24348,10 @@ export type ScheduledMessagesUpdateMutationResult = NonNullable<
 >;
 export type ScheduledMessagesUpdateMutationBody = ScheduledMessagesUpdateBody;
 export type ScheduledMessagesUpdateMutationError = ErrorType<
-  ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+  | ScheduledMessagesUpdate400
+  | ScheduledMessagesUpdate404
+  | ScheduledMessagesUpdate409
+  | RateLimitedResponse
 >;
 export type ScheduledMessagesUpdateMutationVariables = {
   scheduledMessageId: string;
@@ -24254,7 +24360,10 @@ export type ScheduledMessagesUpdateMutationVariables = {
 
 export const useScheduledMessagesUpdate = <
   TError = ErrorType<
-    ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+    | ScheduledMessagesUpdate400
+    | ScheduledMessagesUpdate404
+    | ScheduledMessagesUpdate409
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(
@@ -25840,7 +25949,7 @@ export const threadsDelete = async (
 export const getThreadsDeleteMutationKey = () => ['threadsDelete'] as const;
 
 export const getThreadsDeleteMutationOptions = <
-  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404>,
+  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404 | RateLimitedResponse>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -25878,7 +25987,7 @@ export const getThreadsDeleteMutationOptions = <
 export type ThreadsDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof threadsDelete>>>;
 
 export type ThreadsDeleteMutationError = ErrorType<
-  ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404
+  ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404 | RateLimitedResponse
 >;
 export type ThreadsDeleteMutationVariables = {
   channelId: string;
@@ -25887,7 +25996,7 @@ export type ThreadsDeleteMutationVariables = {
 };
 
 export const useThreadsDelete = <
-  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404>,
+  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404 | RateLimitedResponse>,
   TContext = unknown,
 >(
   options?: {

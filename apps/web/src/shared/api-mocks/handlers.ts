@@ -13,6 +13,7 @@ import {
   CreateInviteRequestSchema,
   CreateMessageBody,
   CreateScheduledMessageBody,
+  type MessageResponse,
   type ScheduledMessageResponse,
   UpdateScheduledMessageBody,
   MarkChannelReadParams,
@@ -279,6 +280,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
           ...workspace,
           role: isMember(request) ? 'MEMBER' : mockViewerRole(params.slug),
           canCreateProject: !isMember(request),
+          aiEnabled: true,
         });
       return HttpResponse.json(
         {
@@ -2181,7 +2183,13 @@ interface MockMessage {
   deletedAt: string | null;
   /** Someone other than the author (a channel manager or workspace admin) deleted it (UL-478). */
   deletedByModerator: boolean;
+  /** Only in seeded messages: no mock connects a repository. */
+  pullRequest?: MessageResponse['pullRequest'];
 }
+
+/** As the api's `isOwnForUnread`: a message about a pull request is nobody's own (UL-1044). */
+const isOwnForUnread = ({ authorId, pullRequest }: MockMessage) =>
+  pullRequest === undefined && authorId === currentUser.id;
 
 /**
  * Reactions of the mock feed (UL-246), in memory only: message id → emoji → user ids, in the
@@ -2264,14 +2272,12 @@ function createMessageHandlers(
   readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
   readState.foreignAfter = (channelId, lastReadSeq) =>
     (messagesByChannel.get(channelId) ?? []).filter(
-      (message) => message.seq > lastReadSeq && message.authorId !== currentUser.id,
+      (message) => message.seq > lastReadSeq && !isOwnForUnread(message),
     ).length;
   readState.hasForeignBetween = (channelId, fromExclusive, toExclusive) =>
     (messagesByChannel.get(channelId) ?? []).some(
       (message) =>
-        message.seq > fromExclusive &&
-        message.seq < toExclusive &&
-        message.authorId !== currentUser.id,
+        message.seq > fromExclusive && message.seq < toExclusive && !isOwnForUnread(message),
     );
   const saved = new Map<string, { channelId: string; savedAt: string }>();
   const saveMessages = () => {

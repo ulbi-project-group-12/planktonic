@@ -4,8 +4,10 @@ import {
   MessageReactionParams,
   MessageReactionsResponse,
   ValidationErrorResponse,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -22,6 +24,8 @@ export class ReactionsController {
   constructor(private readonly reactions: ReactionsService) {}
 
   @Put(':emoji')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, "The message's reactions after the change", MessageReactionsResponse)
   @ApiZodResponse(400, 'An id or the emoji failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Reacting in this channel is forbidden', HttpErrorResponse)
@@ -34,6 +38,8 @@ export class ReactionsController {
   }
 
   @Delete(':emoji')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, "The message's reactions after the change", MessageReactionsResponse)
   @ApiZodResponse(400, 'An id or the emoji failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Reacting in this channel is forbidden', HttpErrorResponse)

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { MessageResponse } from './message.js';
 
+/** The most pinned messages one channel holds (UL-920); over it, `409 pin.limit_reached`. */
+export const PINS_PER_CHANNEL_MAX = 100;
+
 /**
  * A pinned message of a channel (UL-248). Pins are shared state of the channel: every reader of
  * the channel sees the same list, and anyone who can read an active channel may pin and unpin

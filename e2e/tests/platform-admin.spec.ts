@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { confirmEmail, registerFreshUser } from '../support/fresh-user.js';
 import { expectSignedIn, submitPasswordLogin } from '../support/login.js';
@@ -10,17 +10,18 @@ import { enableTotpThroughSettings } from '../support/two-factor.js';
 // Both accounts are throwaway ones of this run: no seed user is a platform admin.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-// A setting nothing shows outside the admin area. It is global to the stand, so the test puts the
-// empty value back.
-const KEY = 'announcement.text';
+// An applied setting (one nothing reads has no editor), harmless to the other tests: any value in
+// its range keeps the confirmation letters working. It is global to the stand, so the test puts the
+// default back.
+const KEY = 'access.email_verification_ttl_hours';
+const DEFAULT_VALUE = '24';
 
 function settingRow(page: Page) {
   const row = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: KEY, exact: true }) });
   return {
-    value: row.getByRole('textbox', { name: KEY, exact: true }),
-    unset: row.getByRole('checkbox', { name: t('admin.settings.unset'), exact: true }),
+    value: row.getByRole('spinbutton', { name: KEY, exact: true }),
     save: row.getByRole('button', { name: t('common.actions.save'), exact: true }),
   };
 }
@@ -40,19 +41,19 @@ test.afterEach(async ({ page }) => {
   guestContext = undefined;
   settingMayBeChanged = false;
   try {
-    if (restore) await emptySetting(page);
+    if (restore) await restoreDefault(page);
   } finally {
     await context?.close();
   }
 });
 
-async function emptySetting(page: Page) {
+async function restoreDefault(page: Page) {
   await page.goto('/admin/settings');
   const setting = settingRow(page);
   // Wait for the registry before reading the state of the row.
-  await expect(setting.unset).toBeVisible();
+  await expect(setting.value).toBeVisible();
   // Not dirty, so no Save button, when the change never reached the api.
-  await setting.unset.check();
+  await setting.value.fill(DEFAULT_VALUE);
   if (await setting.save.isVisible()) {
     await setting.save.click();
     await expect(setting.save).toBeHidden();
@@ -108,11 +109,11 @@ test('keeps the platform admin closed without Admin Mode and journals a setting 
     await expect(adminNav(page)).toBeVisible();
   });
 
-  const marker = `e2e UL-741 ${randomUUID()}`;
+  // Above the default and within the setting's range (1 to 168 hours).
+  const marker = String(randomInt(25, 169));
   await test.step('the admin changes a setting', async () => {
     await page.goto('/admin/settings');
     const setting = settingRow(page);
-    await setting.unset.uncheck();
     await setting.value.fill(marker);
     settingMayBeChanged = true;
     await setting.save.click();
@@ -135,6 +136,7 @@ test('keeps the platform admin closed without Admin Mode and journals a setting 
     await record
       .getByRole('button', { name: t('admin.journal.details.expand'), exact: true })
       .click();
-    await expect(record).toContainText(marker);
+    // With its field name: a bare number could match a date or the browser's version.
+    await expect(record).toContainText(`"value": ${marker}`);
   });
 });

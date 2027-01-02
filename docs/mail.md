@@ -178,9 +178,10 @@ user and link ids, never the token, the code or the address.
   The pre-hijacking sweep belongs to the other proof: the first email-link sign-in (UL-458) into
   an account whose address was never confirmed. There the owner proves the mailbox without having
   confirmed the registration, so access that may have been planted by whoever registered the
-  address ends in the same transaction: the password is replaced by the unusable sentinel hash
-  and all existing sessions are revoked; the fresh passwordless session is created after the
-  sweep. An email-link sign-in into an already confirmed account sweeps nothing. A password login
+  address ends in the same transaction: the password is replaced by the unusable sentinel hash,
+  all existing sessions are revoked and the stored consent is deleted, since somebody else may have
+  given it (UL-759); the fresh passwordless session is created after the sweep. An email-link sign-in
+  into an already confirmed account sweeps nothing. A password login
   that verified the old hash just before that sweep is refused rather than allowed to add a
   session after it (the session is written only while the hash is unchanged, under the user-row
   lock), and the access-token check reads the session and its user in one statement, so a swept
@@ -235,7 +236,7 @@ user and link ids, never the token, the code or the address.
   authentication, passkeys and linked external accounts of a confirmed account survive; a
   passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
-  email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
+  email confirmation) runs first: two-factor state, passkeys and the consent recorded before are removed. After the
   commit the api disconnects the account's sockets and mails the `password-changed` notice (it names the passkeys and linked accounts that remain), which
   carries no secret and no token; it says so when the reset cancelled a two-factor recovery
   and two-factor authentication is still on.

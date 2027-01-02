@@ -36,6 +36,7 @@ import {
   AiRequestsRepository,
   type NewAiRequest,
 } from './ai-requests.repository.js';
+import { aiOffered } from './ai-switch.js';
 import { AiScopeAccess, type AskedAiScope, canReadSources } from './ai-scope-access.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
 import { AiTokenBudget } from './ai-token-budget.js';
@@ -88,7 +89,7 @@ export class AiRequestsService {
     if (!earlier) {
       // Before the limits: a refused request spends none. This process may know the switch late
       // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
-      if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
+      if (!aiOffered(this.settings)) throw apiError(503, 'ai.disabled');
       assertKindAcceptsScope(body.kind, scope);
       // Before the budget is reserved: a read that fails after it would leave the reservation behind.
       if (body.kind === 'CATCHUP' && scope.channelId !== null) {

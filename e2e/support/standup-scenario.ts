@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, expect } from '@playwright/test';
+import { resetCreateQuota } from './rate-limits.js';
 import { seedUsers } from './seed-users.js';
 
 /**
@@ -44,6 +45,7 @@ export async function createStandupProject(
   const owner = await clientOf(request, seedUsers.owner);
   const joining = await clientOf(request, colleague);
 
+  await resetCreateQuota();
   await owner.send('POST', '/workspaces', { name: `Standup ${slug}`, slug });
   const { token } = await owner.send<{ token: string }>('POST', `/workspaces/${slug}/invites`, {
     role: 'MEMBER',

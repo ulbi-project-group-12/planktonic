@@ -21,6 +21,7 @@ import {
   retryAfterMs,
   startRateLimitWait,
 } from '@/entities/ai-request';
+import { recheckAiOffered, useAiDisabledRecheck } from '@/entities/workspace';
 import {
   aiRequestGet,
   getAiRequestGetQueryKey,
@@ -186,6 +187,7 @@ export function useAiQuestion(workspaceSlug: string) {
       },
       onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
+        recheckAiOffered(queryClient, data.scope.workspaceSlug, error);
         updateAskDraft(data.scope.workspaceSlug, {
           error,
           wait: rateLimitWait(error),
@@ -223,6 +225,7 @@ export function useAiQuestion(workspaceSlug: string) {
       onError: (error, { data }, sent) => {
         if (sent?.session !== getSessionStamp()) return;
         const slug = data.scope.workspaceSlug;
+        recheckAiOffered(queryClient, slug, error);
         const { retrying } = getAskDraft(slug);
         updateAskDraft(slug, {
           retryError: retrying === null ? null : { requestId: retrying, error },
@@ -305,6 +308,9 @@ export function useAiQuestion(workspaceSlug: string) {
       },
     },
   });
+
+  // The switch was turned off while the question waited or ran. A refused `POST` is seen above.
+  useAiDisabledRecheck(workspaceSlug, request.data?.error);
 
   const lost = requestId !== null && isLost(request.error);
   useEffect(() => {

@@ -13,6 +13,7 @@ import {
   WorkspaceSlugConflictResponseSchema,
 } from '@app/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -1639,6 +1640,7 @@ describe('GET /api/workspaces/:slug', () => {
       ...workspace,
       role: WsRole.OWNER,
       canCreateProject: true,
+      aiEnabled: true,
     });
 
     const foreign = await fetch(url, { headers: otherHeaders });
@@ -1659,7 +1661,14 @@ describe('GET /api/workspaces/:slug', () => {
       ...workspace,
       role: WsRole.MEMBER,
       canCreateProject: false,
+      aiEnabled: true,
     });
+
+    // The admin switches the assistant off: the next read says so.
+    await stand.prisma.systemSetting.create({ data: { key: 'ai.enabled', value: false } });
+    await app.get(SettingsService).reload();
+    const switched = await fetch(url, { headers: otherHeaders });
+    expect(await switched.json()).toMatchObject({ aiEnabled: false });
   });
 });
 

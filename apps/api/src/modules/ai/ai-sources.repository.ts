@@ -244,8 +244,9 @@ export class AiSourcesRepository {
 
   /**
    * What `userId` missed in a channel after `afterSeq` (UL-405). `total` counts the messages of other
-   * people, of every kind, as the unread badge does (`unreadCountExcludingOwn`), but not the deleted
-   * ones: the badge counts positions, where a deleted message keeps its own. Thread replies have none.
+   * people, of every kind, as the unread badge does (`isOwnForUnread`: one about a pull request is
+   * nobody's own, whoever signs it, UL-1044), but not the deleted ones: the badge counts positions,
+   * where a deleted message keeps its own. Thread replies have none.
    *
    * `messages`: at most `take` that may be a source, the newest missed ones first and then, in the room
    * that is left, the reader's own newest. With nothing missed the own ones are not looked for. Ids
@@ -258,9 +259,13 @@ export class AiSourcesRepository {
     take: number,
   ): Promise<{ total: number; messages: MissedMessage[] }> {
     const after = { channelId, seq: { gt: afterSeq }, deletedAt: null };
-    const missed = { ...after, authorId: { not: userId } };
+    const others = { ...after, authorId: { not: userId } };
+    const missed = {
+      ...after,
+      OR: [{ authorId: { not: userId } }, { kind: 'GITHUB' as const }],
+    };
     const newest = async (
-      where: typeof missed | (typeof after & { authorId: string }),
+      where: typeof others | (typeof after & { authorId: string }),
       n: number,
     ) => {
       const rows = await this.prisma.message.findMany({
@@ -272,13 +277,13 @@ export class AiSourcesRepository {
       const own = where.authorId === userId;
       return rows.flatMap(({ seq, ...row }) => (seq === null ? [] : [{ ...row, seq, own }]));
     };
-    const [total, others] = await Promise.all([
+    const [total, sources] = await Promise.all([
       this.prisma.message.count({ where: missed }),
-      newest(missed, take),
+      newest(others, take),
     ]);
-    const room = others.length === 0 ? 0 : take - others.length;
+    const room = sources.length === 0 ? 0 : take - sources.length;
     const own = room > 0 ? await newest({ ...after, authorId: userId }, room) : [];
-    return { total, messages: [...others, ...own] };
+    return { total, messages: [...sources, ...own] };
   }
 
   /** Cited messages with what a link to them needs, tombstones included. */

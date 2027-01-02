@@ -10,13 +10,16 @@ const locale = 'ru';
 
 function setup() {
   const $queryRaw = vi.fn();
-  const repository = new RegisterRepository({ $queryRaw } as unknown as PrismaService);
-  return { repository, $queryRaw };
+  const createMany = vi.fn().mockResolvedValue({ count: 2 });
+  const $transaction = (run: (tx: unknown) => Promise<unknown>) =>
+    run({ $queryRaw, userConsent: { createMany } });
+  const repository = new RegisterRepository({ $transaction } as unknown as PrismaService);
+  return { repository, $queryRaw, createMany };
 }
 
 describe('RegisterRepository.create', () => {
   it('uses bound parameters and returns the public user from the insert', async () => {
-    const { repository, $queryRaw } = setup();
+    const { repository, $queryRaw, createMany } = setup();
     const user = { id: '019a8f00-0000-7000-8000-000000000004', name, email };
     $queryRaw.mockResolvedValue([user]);
 
@@ -30,6 +33,27 @@ describe('RegisterRepository.create', () => {
       expect.stringContaining('RETURNING id, name, email'),
     ]) as TemplateStringsArray;
     expect($queryRaw).toHaveBeenCalledExactlyOnceWith(sql, name, email, passwordHash, locale);
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('stores the accepted versions for the new user, and none on a conflict (UL-759)', async () => {
+    const { repository, $queryRaw, createMany } = setup();
+    const consent = { privacyPolicyVersion: 'p1', termsVersion: 't1' };
+    $queryRaw.mockResolvedValueOnce([{ id: 'new-user', name, email }]);
+
+    await repository.create(name, email, passwordHash, locale, consent);
+
+    const row = { userId: 'new-user', source: 'REGISTER_EMAIL', locale };
+    expect(createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        { ...row, kind: 'PRIVACY_POLICY', version: 'p1' },
+        { ...row, kind: 'TERMS', version: 't1' },
+      ],
+    });
+
+    $queryRaw.mockResolvedValueOnce([]);
+    await expect(repository.create(name, email, passwordHash, locale, consent)).resolves.toBeNull();
+    expect(createMany).toHaveBeenCalledOnce();
   });
 
   it('returns null when the insert skips a conflicting email', async () => {

@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthGoogleSignInBodyConsent } from './authGoogleSignInBodyConsent';
 
 export type AuthGoogleSignInBody = {
   /**
@@ -12,4 +13,6 @@ export type AuthGoogleSignInBody = {
    * @maxLength 8192
    */
   idToken: string;
+  /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
+  consent?: AuthGoogleSignInBodyConsent;
 };

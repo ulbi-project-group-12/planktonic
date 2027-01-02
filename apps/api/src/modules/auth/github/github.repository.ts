@@ -4,6 +4,10 @@ import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { UNUSABLE_PASSWORD_HASH } from '../email-ownership.js';
 import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
+import {
+  type AcceptedVersions,
+  insertRegistrationConsent,
+} from '../registration-consent.repository.js';
 
 export const GITHUB_PROVIDER = 'github';
 
@@ -134,6 +138,8 @@ export class ExternalAccountRepository {
    * unusable `!` of a passwordless account — the person can still add one in the settings.
    * `null` when the address is taken by an account this query cannot see (a deactivated one:
    * the active-lookup above found nothing, yet the insert conflicts).
+   * The consent (UL-759) is stored only here, for the account this call inserts: a sign-in that
+   * finds an account, or loses the race for one, writes none.
    */
   async createUserWithLink(input: {
     name: string;
@@ -141,6 +147,7 @@ export class ExternalAccountRepository {
     locale: Locale;
     providerAccountId: string;
     providerLogin: string;
+    consent?: AcceptedVersions;
   }): Promise<{ id: string; linkId: string } | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -160,6 +167,15 @@ export class ExternalAccountRepository {
           },
           select: { id: true },
         });
+        if (input.consent) {
+          await insertRegistrationConsent(
+            tx,
+            user.id,
+            input.consent,
+            'REGISTER_EXTERNAL',
+            input.locale,
+          );
+        }
         return { id: user.id, linkId: link.id };
       });
     } catch (error) {

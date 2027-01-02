@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceSlug } from '@app/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { VoiceRevocationService } from '../voice/voice-revocation.service.js';
@@ -32,6 +33,7 @@ function setup() {
     { publish, publishToChannel } as unknown as RealtimePublisher,
     { record, rotate } as unknown as VoiceRevocationService,
     settingsStub(),
+    {} as UserRateLimits,
   );
   return { service, removeMember, leaveChannel, acceptInvite, publish, record, rotate };
 }

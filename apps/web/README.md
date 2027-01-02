@@ -331,6 +331,13 @@ with an empty default). Otherwise there is no button, the panel's code is not lo
 asks for a question's status. It is off everywhere until the AI spending
 limits (UL-386, UL-1074) are in; then it is switched on stack by stack in the server's `.env`.
 
+The admin's switch `ai.enabled` is the second condition. The workspace answer carries it as
+`aiEnabled`, and `useAiOffered` of `entities/workspace` is `false` until the server has said `true`,
+also with an api that does not send the field yet (it is then read again every 30 s). The AI button,
+"Catch me up" and "Suggest tasks" keep their place empty meanwhile, so nothing moves. An open
+window stays. A call refused with `ai.disabled` reads the workspace again. The standup summary
+follows the server's `canGenerate`, and the workspace's AI settings are always there.
+
 The browser tests always have it on. To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, or the
 Storybook stories `widgets/AskAi` and `widgets/AiPanel`, which do not ask the flag.
 

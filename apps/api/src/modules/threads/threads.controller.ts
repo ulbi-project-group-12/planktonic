@@ -12,6 +12,7 @@ import {
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -91,6 +92,8 @@ export class ThreadsController {
   }
 
   @Delete(':replyId')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, 'The soft-deleted reply tombstone', ThreadReplyResponse)
   @ApiZodResponse(400, 'The ids failed their contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Deleting this reply is forbidden', HttpErrorResponse)

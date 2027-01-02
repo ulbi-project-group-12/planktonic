@@ -1,3 +1,9 @@
+export {
+  AI_OFFER_UNKNOWN_INTERVAL_MS,
+  recheckAiOffered,
+  useAiDisabledRecheck,
+  useAiOffered,
+} from './api/use-ai-offered';
 export { useUpdateWorkspace } from './api/use-update-workspace';
 export { useWorkspace } from './api/use-workspace';
 export { useWorkspaceMembers } from './api/use-workspace-members';

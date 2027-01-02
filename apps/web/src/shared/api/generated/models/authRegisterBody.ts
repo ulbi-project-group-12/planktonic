@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthRegisterBodyConsent } from './authRegisterBodyConsent';
 
 export type AuthRegisterBody = {
   /**
@@ -25,4 +26,6 @@ export type AuthRegisterBody = {
   password: string;
   /** Must exactly match password. */
   confirmPassword: string;
+  /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
+  consent?: AuthRegisterBodyConsent;
 };

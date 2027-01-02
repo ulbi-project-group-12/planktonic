@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { HttpResponse, delay, http } from 'msw';
 import { useEffect } from 'react';
 import { projectKeys } from '@/entities/project';
-import { startApiMocks } from '@/shared/api-mocks';
+import { aiOfferedHandler, startApiMocks } from '@/shared/api-mocks';
 import { ThreadPanel } from './thread-panel';
 
 const CHANNEL = '019a8f00-0000-7000-8000-000000000101';
@@ -55,6 +55,7 @@ const answering = (isLoaded: boolean) => [
     await startApiMocks({
       workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
       handlers: [
+        aiOfferedHandler(),
         http.get('*/api/channels/:channelId/messages/:rootId/replies', async () => {
           if (!isLoaded) await delay('infinite');
           return HttpResponse.json(thread);

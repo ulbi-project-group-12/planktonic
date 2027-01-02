@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AuthStartGithubNativeBodyCodeChallengeMethod } from './authStartGithubNativeBodyCodeChallengeMethod';
+import type { AuthStartGithubNativeBodyConsent } from './authStartGithubNativeBodyConsent';
 
 export type AuthStartGithubNativeBody = {
   /**
@@ -14,4 +15,6 @@ export type AuthStartGithubNativeBody = {
   codeChallenge: string;
   /** Only S256: GitHub refuses `plain`, and so does the api. */
   codeChallengeMethod: AuthStartGithubNativeBodyCodeChallengeMethod;
+  /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
+  consent?: AuthStartGithubNativeBodyConsent;
 };

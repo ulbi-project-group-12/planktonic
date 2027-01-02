@@ -15,6 +15,7 @@ import type { PresenceService } from '../../core/realtime/presence/presence.serv
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { WorkspaceService } from './workspace.service.js';
+import type { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import type { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
@@ -23,7 +24,8 @@ import { Prisma } from '../../generated/prisma/client.js';
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
 
-function setup() {
+function setup(settings = settingsStub()) {
+  const enforce = vi.fn<UserRateLimits['enforce']>().mockResolvedValue(undefined);
   const createWithOwner = vi.fn<WorkspaceRepository['createWithOwner']>();
   const findAllForUser = vi.fn<WorkspaceRepository['findAllForUser']>();
   const findBySlug = vi.fn<WorkspaceRepository['findBySlug']>();
@@ -100,10 +102,12 @@ function setup() {
     { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
     { record: voiceRecord, rotate: voiceRotate } as unknown as VoiceRevocationService,
     { online } as unknown as PresenceService,
-    settingsStub(),
+    settings,
+    { enforce } as unknown as UserRateLimits,
   );
   return {
     service,
+    enforce,
     online,
     createWithOwner,
     findAllForUser,
@@ -194,6 +198,7 @@ describe('WorkspaceService.getBySlugForUser', () => {
       ...workspace,
       role: 'OWNER',
       canCreateProject: true,
+      aiEnabled: true,
     });
     expect(findBySlug).toHaveBeenCalledExactlyOnceWith(input.slug);
     expect(can).toHaveBeenNthCalledWith(1, { id: userId }, 'workspace.read', {
@@ -203,6 +208,20 @@ describe('WorkspaceService.getBySlugForUser', () => {
       workspaceId: workspace.id,
     });
     expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: userId }, workspace.id);
+  });
+
+  // The same function that refuses a new request (`AiRequestsService`).
+  it.each([true, false])('says aiEnabled: %s as the switch ai.enabled does', async (enabled) => {
+    const { service, findBySlug, can, getWorkspaceRole } = setup(
+      settingsStub({ 'ai.enabled': enabled }),
+    );
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+
+    await expect(service.getBySlugForUser(input.slug, userId)).resolves.toMatchObject({
+      aiEnabled: enabled,
+    });
   });
 
   it.each([workspace, null])(
@@ -242,6 +261,29 @@ describe('WorkspaceService.create', () => {
     expect(WorkspaceSlugConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
       { path: 'slug', code: 'workspace.slug_taken', message: 'This slug is already taken' },
     ]);
+  });
+
+  it('counts the workspace before the insert, and only once its slug is free (UL-920)', async () => {
+    const { service, createWithOwner, findBySlug, enforce } = setup();
+    findBySlug.mockResolvedValueOnce({ id: 'w-1', ...input });
+
+    await expect(service.create(input, userId)).rejects.toMatchObject({ status: 409 });
+    expect(enforce).not.toHaveBeenCalled();
+    expect(createWithOwner).not.toHaveBeenCalled();
+
+    createWithOwner.mockResolvedValue({ id: '019a8f00-0000-7000-8000-000000000004', ...input });
+    await service.create(input, userId);
+    expect(enforce).toHaveBeenCalledExactlyOnceWith('workspace.create', userId);
+    expect(enforce).toHaveBeenCalledBefore(createWithOwner);
+  });
+
+  it('creates nothing over the limit (UL-920)', async () => {
+    const { service, createWithOwner, enforce } = setup();
+    const refusal = new Error('429');
+    enforce.mockRejectedValue(refusal);
+
+    await expect(service.create(input, userId)).rejects.toBe(refusal);
+    expect(createWithOwner).not.toHaveBeenCalled();
   });
 
   it('propagates repository failures', async () => {

@@ -492,3 +492,39 @@ describe('a catch-up of a channel its author is removed from', () => {
     expect(await read(id)).toEqual(shown);
   });
 });
+
+describe('a catch-up of who signs the messages about pull requests (UL-1044)', () => {
+  async function pull(body: string) {
+    const sent = await own(body);
+    await stand.prisma.message.update({ where: { id: sent.id }, data: { kind: 'GITHUB' } });
+  }
+
+  it('counts them as missed, and sends nothing of them', async () => {
+    await pull('pull request words');
+    await own('my words');
+    const missed = await send(channelId, 'We ship on Friday');
+    await pull('more pull request words');
+
+    const requestId = await ask('0');
+    expect(await run(requestId)).toBe('DONE');
+    expect(model.bodies).toHaveLength(1);
+    expect(model.bodies[0]).toContain('We ship on Friday');
+    expect(model.bodies[0]).toContain('my words');
+    expect(model.bodies[0]).not.toContain('pull request words');
+    expect((await read(requestId)).result?.catchup).toEqual({
+      ...{ afterSeq: '0', toSeq: missed.seq },
+      ...{ missed: 3, covered: 1 },
+    });
+  });
+
+  it('does not say that nothing was missed when only they came, and asks no model', async () => {
+    await pull('pull request words');
+
+    const requestId = await ask('0');
+    expect(await run(requestId)).toBe('DONE');
+    expect(model.bodies).toHaveLength(0);
+    const { result } = await read(requestId);
+    expect(result).toMatchObject({ sufficient: false, catchup: { missed: 1, covered: 0 } });
+    expect(result?.text).not.toBe(AI_NOTHING_MISSED_TEXT.en);
+  });
+});

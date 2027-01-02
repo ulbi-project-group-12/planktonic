@@ -3,6 +3,7 @@ import {
   CreateWorkspaceRequestSchema,
   ListWorkspacesResponseSchema,
   UpdateWorkspaceRequestSchema,
+  WorkspaceDetailsResponseSchema,
   WORKSPACE_NAME_MAX_LENGTH,
   WorkspaceResponseSchema,
   WorkspaceSlug,
@@ -94,6 +95,17 @@ describe('workspace responses', () => {
     expect(WorkspaceResponseSchema.parse(workspace)).toEqual(workspace);
     const id = '550e8400-e29b-41d4-a716-446655440000';
     expect(WorkspaceResponseSchema.safeParse({ ...workspace, id }).success).toBe(false);
+  });
+
+  it('requires the workspace details to say whether AI is offered', () => {
+    const details = { ...workspace, role: 'MEMBER', canCreateProject: false };
+    expect(WorkspaceDetailsResponseSchema.safeParse(details).success).toBe(false);
+    for (const aiEnabled of [true, false]) {
+      expect(WorkspaceDetailsResponseSchema.parse({ ...details, aiEnabled })).toEqual({
+        ...details,
+        aiEnabled,
+      });
+    }
   });
 
   it('accepts empty and populated workspace lists', () => {

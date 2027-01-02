@@ -23,6 +23,7 @@ const LIMITS: SearchLimits = { budgetMs: 1000, minStepMs: 100, poolSize: 2, pool
 const SEARCH: MessageSearch = {
   readableChannelIds: ['00000000-0000-7000-8000-000000000003'],
   text: 'deploy',
+  replies: true,
   withoutPullRequests: false,
   after: null,
   take: 21,

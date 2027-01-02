@@ -1,7 +1,9 @@
 import type { ReactElement } from 'react';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { aiOfferedHandler } from '@/shared/api-mocks';
+import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppShell } from './app-layout';
 
@@ -28,6 +30,10 @@ describe('AppShell', () => {
   });
 
   const aiSlot = () => document.querySelector('[data-slot="ai-panel-slot"]');
+
+  beforeEach(() => {
+    server.use(aiOfferedHandler());
+  });
 
   it('keeps the place of the AI button until its code is there', async () => {
     pathname = '/workspaces';

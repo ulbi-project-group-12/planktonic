@@ -14,6 +14,7 @@ import {
   messagesQueryKey,
 } from '../model/messages';
 import { getNewMessagesStore } from '../model/new-messages';
+import { MARK_READ_DELAY_MS } from '../model/read-tracker';
 import { ChannelMessages } from './channel-messages';
 
 // In its mock context the list scrolls only in its own state: `scrollToIndex` moves the element as
@@ -2465,14 +2466,16 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
     reviewRequested: 0,
   };
 
-  /** A read-to-the-end feed of 20 rows whose last one is signed by the signed-in stand-in. */
-  async function openWithStandIn() {
+  /** A feed of 20 rows whose last one is signed by the signed-in stand-in; read to the end. */
+  async function openWithStandIn({ lastReadSeq = 20, ownSeq = 0 } = {}) {
     const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
       id: string;
     };
-    const { channel, rows } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const { channel, rows } = await serveChannel({ count: 20, lastReadSeq });
     const card = { ...rows[19]!, authorId: me.id, pullRequest };
     rows[19] = card;
+    const own = rows[ownSeq - 1];
+    if (own) own.authorId = me.id;
     let now = 1_000_000;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
@@ -2538,6 +2541,38 @@ describe('ChannelMessages with a pull request message (UL-332)', () => {
 
       expect(await screen.findByRole('button', { name: /new message/ })).toBeInTheDocument();
       expect(view.feed.scrollTop).toBe(200);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('is new to the stand-in: the line stands above it, and it is not read unseen (UL-1044)', async () => {
+    const marks: unknown[] = [];
+    server.use(
+      http.post('*/api/channels/:channelId/read', async ({ request, params }) => {
+        marks.push(await request.json());
+        return HttpResponse.json({
+          channelId: params.channelId,
+          lastReadSeq: '19',
+          unreadCount: 1,
+          mentionCount: 0,
+        });
+      }),
+    );
+    // Unread from 19 on, which the stand-in wrote; 20 is the pull request.
+    const view = await openWithStandIn({ lastReadSeq: 18, ownSeq: 19 });
+    try {
+      const line = screen.getByText('New');
+      const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+      expect(screen.getByText('foreign 19').compareDocumentPosition(line)).toBe(follows);
+      expect(line.compareDocumentPosition(screen.getByTestId('pull-request-card'))).toBe(follows);
+      // Their own message needs no look. jsdom has no IntersectionObserver, so nothing was looked at.
+      await waitFor(() => {
+        expect(marks).toEqual([{ seq: '19' }]);
+      });
+      // The next mark could go out after this pause.
+      await new Promise((resolve) => setTimeout(resolve, MARK_READ_DELAY_MS + 300));
+      expect(marks).toEqual([{ seq: '19' }]);
     } finally {
       view.restore();
     }

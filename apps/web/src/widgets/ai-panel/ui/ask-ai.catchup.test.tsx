@@ -17,7 +17,7 @@ import {
   signOut,
   type AiRequest,
 } from '@/shared/api';
-import { AI_REQUEST_MOCK_ID, aiRequestMock } from '@/shared/api-mocks';
+import { AI_REQUEST_MOCK_ID, aiOfferedHandler, aiRequestMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import type { Locale } from '@/shared/i18n';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
@@ -141,6 +141,7 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     respond = accepted;
     outcome = 'catch-up';
     server.use(
+      aiOfferedHandler(),
       http.post('*/api/ai/requests', async ({ request }) => {
         posts.push((await request.json()) as (typeof posts)[number]);
         return respond();
@@ -266,7 +267,7 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     const held = holdAnswer(accepted);
     respond = held.handler;
     open();
-    await click('AI assistant');
+    await userEvent.click(await screen.findByRole('button', { name: 'AI assistant' }));
     await userEvent.type(screen.getByRole('textbox'), 'Why?{Control>}{Enter}{/Control}');
     await held.asked;
     await close();
@@ -699,7 +700,7 @@ describe('AiPanel: "Catch me up" from a channel (UL-947)', () => {
     await close();
     expect(opener()).toHaveFocus();
     // Opened by its own button, it goes back there.
-    await click('AI assistant');
+    await userEvent.click(await screen.findByRole('button', { name: 'AI assistant' }));
     await close();
     expect(button('AI assistant')).toHaveFocus();
   });

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../core/config/env.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
@@ -81,6 +82,7 @@ export class PushWorkerModule {}
  * exported for the notification delivery of UL-362.
  */
 @Module({
+  imports: [RateLimitModule],
   controllers: [PushController],
   providers: [
     PushConfigService,

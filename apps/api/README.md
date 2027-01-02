@@ -114,6 +114,29 @@ Two compiled replicas behind Traefik start only with the compose profile `realti
 `docker compose --profile realtime up -d --build`, then http://127.0.0.1:58080/api/health
 (`TRAEFIK_PORT`). See the [root README](../../README.md#api-replicas-and-traefik-ul-123).
 
+## Limits on changes and creation (UL-920)
+
+Per user, in Redis, shared by the replicas; the numbers and reasons are in
+`core/rate-limit/rate-limit.policies.ts`. Over a limit the answer is `429 request.rate_limited`
+with `retryAfterMs`; nothing is stored or sent.
+
+| Policy              | Routes                                                                 |
+| ------------------- | ---------------------------------------------------------------------- |
+| `message.change`    | delete a message or reply, add or take back a reaction, pin, unpin     |
+| `conversation.open` | `POST …/direct-messages`                                               |
+| `invite`            | workspace invitation, private channel invitation, add a project member |
+| `create`            | group conversation, channel, project, an attempt at a workspace        |
+| `workspace.create`  | a workspace whose slug is free; a taken or invalid one spends nothing  |
+| `schedule`          | create or change a scheduled message                                   |
+| `push.test`         | `POST /api/push/test`                                                  |
+
+A route with an idempotency key (group conversation, scheduled message) counts after the lookup of
+the stored one, so a retry is answered and costs nothing.
+
+Two caps, both counted under a lock of their own: a channel holds 100 pins
+(`409 pin.limit_reached`), a person has 100 pending scheduled messages
+(`409 scheduled_message.limit_reached`). Rows above a cap stay.
+
 ## Layout
 
 ```

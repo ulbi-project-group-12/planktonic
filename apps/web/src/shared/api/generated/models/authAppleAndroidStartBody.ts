@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthAppleAndroidStartBodyConsent } from './authAppleAndroidStartBodyConsent';
 
 export type AuthAppleAndroidStartBody = {
   /**
@@ -11,4 +12,6 @@ export type AuthAppleAndroidStartBody = {
    * @pattern ^[A-Za-z0-9_-]{43}$
    */
   codeChallenge: string;
+  /** What the person accepted before registering: the versions of the texts that were really on the screen. Leave it out when the person was not asked. Stored only when the request creates an account. */
+  consent?: AuthAppleAndroidStartBodyConsent;
 };

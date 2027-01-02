@@ -3,7 +3,7 @@ import { type APIRequestContext, expect, test } from '@playwright/test';
 import { submitPasswordLogin } from '../support/login.js';
 import { verificationLinkOf } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
-import { resetVerificationLetterQuota } from '../support/rate-limits.js';
+import { resetCreateQuota, resetVerificationLetterQuota } from '../support/rate-limits.js';
 import { seedUsers } from '../support/seed-users.js';
 
 // UL-477: the invite token is the right to join a workspace, so it must never appear in the path
@@ -41,6 +41,7 @@ test('a guest joins through an invite link without the token reaching any reques
 }) => {
   const owner = await bearer(request, seedUsers.owner);
   const slug = `inv-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  await resetCreateQuota();
   const workspace = await request.post('/api/workspaces', {
     headers: owner,
     data: { name: `Invite ${slug}`, slug },

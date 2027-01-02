@@ -20,7 +20,13 @@ export async function registerFreshUser(request: APIRequestContext, prefix = 'em
   // The suite registers more accounts than one client's letter quota allows; see the helper.
   await resetVerificationLetterQuota();
   const response = await request.post('/api/auth/register', {
-    data: { ...user, confirmPassword: user.password },
+    data: {
+      ...user,
+      confirmPassword: user.password,
+      // UL-759: as a client that showed both texts. Older versions stay valid, so a new text does
+      // not break this.
+      consent: { privacyPolicyVersion: '2027-01-02', termsVersion: '1.1' },
+    },
   });
   expect(response.status()).toBe(201);
   return user;

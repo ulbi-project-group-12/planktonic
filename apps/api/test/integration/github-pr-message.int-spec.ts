@@ -1125,3 +1125,105 @@ describe('the message follows the pull request (UL-331)', () => {
     expect(messageTransactions() - before).toBe(2 * numbers.length);
   });
 });
+
+describe('unread to its stand-in author as to every other reader (UL-1044)', () => {
+  interface Unread {
+    lastReadSeq: string;
+    unreadCount: number;
+  }
+  const say = async (who: Person) => {
+    const response = await postMessage(stand.apps[0]!, prs, 'hello', randomUUIDv7(), ids[who]);
+    expect(response.status).toBe(201);
+  };
+  /** The badge in the channel list. */
+  const badge = async (who: Person) => {
+    const response = await api(`/workspaces/${slug}/projects/WEB/channels`, await as(who));
+    expect(response.status).toBe(200);
+    const list = (await response.json()) as (Unread & { id: string })[];
+    const { lastReadSeq, unreadCount } = list.find(({ id }) => id === prs)!;
+    return { lastReadSeq, unreadCount };
+  };
+  /** The answer to "mark read". */
+  const read = async (who: Person, seq: string) => {
+    const response = await api(`/channels/${prs}/read`, await as(who), 'POST', { seq });
+    expect(response.status).toBe(200);
+    const { lastReadSeq, unreadCount } = (await response.json()) as Unread;
+    return { lastReadSeq, unreadCount };
+  };
+
+  it('in the list, in the answer to a mark and in the list again', async () => {
+    await say('admin');
+    await read('reader', '1');
+    await open(2);
+    await open(3);
+    for (const who of ['admin', 'reader'] as const) {
+      expect(await badge(who)).toEqual({ lastReadSeq: '1', unreadCount: 2 });
+      expect(await read(who, '2')).toEqual({ lastReadSeq: '2', unreadCount: 1 });
+      expect(await badge(who)).toEqual({ lastReadSeq: '2', unreadCount: 1 });
+      expect(await read(who, '3')).toEqual({ lastReadSeq: '3', unreadCount: 0 });
+      expect(await badge(who)).toEqual({ lastReadSeq: '3', unreadCount: 0 });
+    }
+  });
+
+  it('a message they write after it does not mark it read, and is not unread itself', async () => {
+    await say('admin');
+    await open();
+    await say('admin');
+    await say('admin');
+    expect(await badge('admin')).toEqual({ lastReadSeq: '1', unreadCount: 1 });
+    expect(await read('admin', '2')).toEqual({ lastReadSeq: '2', unreadCount: 0 });
+    // Nothing is unread before the next one: the pointer goes with it again.
+    await say('admin');
+    expect(await badge('admin')).toEqual({ lastReadSeq: '5', unreadCount: 0 });
+  });
+
+  it('a change of it is nothing new, and a deletion keeps its position', async () => {
+    await say('admin');
+    await open();
+    await read('admin', '2');
+    await deliver('closed', { at: 2, ...titled('Login page', MERGED) });
+    expect(await badge('admin')).toEqual({ lastReadSeq: '2', unreadCount: 0 });
+
+    await open(3);
+    const message = (await posted()).at(-1)!;
+    const response = await deleteMessage(stand.apps[0]!, prs, message.id, ids.moderator);
+    expect(response.ok).toBe(true);
+    await say('admin');
+    expect(await badge('admin')).toEqual({ lastReadSeq: '2', unreadCount: 1 });
+    expect(await read('admin', '3')).toEqual({ lastReadSeq: '3', unreadCount: 0 });
+  });
+
+  it('is counted the same way in the list of groups, which has a query of its own', async () => {
+    const { workspaceId } = await stand.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const members = ['admin', 'reader', 'member'] as const;
+    const group = await stand.prisma.channel.create({
+      data: {
+        workspaceId,
+        type: 'GROUP',
+        createdById: ids.admin,
+        lastSeq: 3n,
+        members: { create: members.map((who) => ({ userId: ids[who], role: 'MEMBER' as const })) },
+      },
+    });
+    // No pull request message is ever posted there: only the rule of the query is asked.
+    const message = { channelId: group.id, authorId: ids.admin, body: 'x', bodyText: 'x' };
+    await stand.prisma.message.createMany({
+      data: (['USER', 'GITHUB', 'STANDUP'] as const).map((kind, index) => ({
+        ...message,
+        kind,
+        seq: BigInt(index + 1),
+        clientMsgId: randomUUIDv7(),
+      })),
+    });
+    const count = async (who: Person) => {
+      const path = `/workspaces/${slug}/group-conversations`;
+      const response = await api(path, await as(who));
+      expect(response.status).toBe(200);
+      return ((await response.json()) as Unread[]).map(({ unreadCount }) => unreadCount);
+    };
+    expect(await count('admin')).toEqual([1]);
+    expect(await count('reader')).toEqual([3]);
+  });
+});
