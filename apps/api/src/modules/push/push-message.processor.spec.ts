@@ -213,7 +213,7 @@ describe('PushMessageProcessor', () => {
       await run('bob');
       expect(pushed()).toEqual(['bob']);
       expect(repository.findChannelRecipients).not.toHaveBeenCalled();
-      // Not once more, and once more, while they stay online.
+      // One later job per message, not one after another while they stay online.
       expect(producer.recipientOnline).not.toHaveBeenCalled();
     });
 
