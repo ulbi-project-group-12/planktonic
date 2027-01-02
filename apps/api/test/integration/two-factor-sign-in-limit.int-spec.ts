@@ -7,17 +7,31 @@ import {
   TwoFactorSetupConfirmResponseSchema,
   TwoFactorSetupStartResponseSchema,
 } from '@app/contracts';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { TwoFactorService } from '../../src/modules/auth/two-factor/two-factor.service.js';
+import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout, WAIT, waitFor } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
   .mockResolvedValue(false);
 afterAll(() => {
   passwordBreach.mockRestore();
+});
+
+// Every letter both instances send; the tests pick theirs by the address and the kind.
+const mailbox = createMailbox();
+const send = vi.spyOn(LogMailTransport.prototype, 'send');
+afterAll(() => {
+  send.mockRestore();
+});
+beforeEach(() => {
+  mailbox.reset();
+  send.mockImplementation(mailbox.capture);
 });
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
@@ -202,5 +216,126 @@ describe('the daily limit of failed second factors at sign-in (UL-924)', () => {
     const refused = await attempt('x'.repeat(43), wrongTotp(account.secret));
     expect(refused.status).toBe(401);
     expect(await stand.redis.keys('ratelimit:two-factor:login:*')).toEqual([]);
+  });
+});
+
+describe('the report of a spent limit to the owner (UL-936)', () => {
+  const limitLetters = (account: Account) =>
+    mailbox.letters.filter(
+      ({ to, idempotencyKey }) =>
+        to === account.email &&
+        idempotencyKey?.startsWith(`two-factor-sign-in-limit/${account.id}/`) === true,
+    );
+  const journal = (account: Account) =>
+    stand.prisma.auditLog.findMany({
+      where: { action: 'two_factor.sign_in', subjectUserId: account.id },
+    });
+
+  /** The row and the letter follow the answer: waits for `count` of each. */
+  async function expectReports(account: Account, count: number): Promise<void> {
+    await waitFor(async () => {
+      expect(limitLetters(account)).toHaveLength(count);
+      expect(await journal(account)).toHaveLength(count);
+    });
+  }
+
+  /** Gives reports that must not come the time to come. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  /** As many attempts at once as the short limit admits, on both instances in turn. */
+  async function parallelRound(account: Account, ticket: string): Promise<number[]> {
+    await endShortWindow();
+    const code = wrongTotp(account.secret);
+    const answers = await Promise.all(
+      [0, 1, 0, 1, 0].map((instance) =>
+        post('/login/two-factor', { ticket, code }, undefined, instance),
+      ),
+    );
+    return answers.map(({ status }) => status);
+  }
+
+  it(
+    'sends one letter and writes one row for 25 parallel wrong codes on two instances',
+    async () => {
+      const account = await accountWithTwoFactor();
+      await stand.prisma.user.update({ where: { id: account.id }, data: { locale: 'ru' } });
+      const ticket = await passwordTicket(account.email);
+      const statuses: number[] = [];
+      for (let round = 0; round < 5; round += 1) {
+        statuses.push(...(await parallelRound(account, ticket)));
+      }
+      expect(statuses.filter((status) => status === 401)).toHaveLength(LIMIT);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+
+      await expectReports(account, 1);
+      // Later refusals, and a sign-in with a recovery code, report nothing more.
+      await parallelRound(account, ticket);
+      const recovered = await attempt(
+        await passwordTicket(account.email),
+        account.recoveryCodes[0]!,
+      );
+      expect(recovered.status).toBe(200);
+      await settle();
+      await expectReports(account, 1);
+
+      const [letter] = limitLetters(account);
+      expect(letter!.html).toContain('lang="ru"');
+      expect(letter!.text).toContain('/settings/security');
+      expect(letter!.text).not.toMatch(/\d{6}|127\.0\.0\.1|::1/);
+      const [row] = await journal(account);
+      expect(row).toMatchObject({
+        actorKind: 'SYSTEM',
+        actorUserId: null,
+        targetType: 'user',
+        targetId: account.id,
+        meta: { outcome: 'throttled', system: 'two-factor-sign-in' },
+      });
+    },
+    caseTimeout(2),
+  );
+
+  it(
+    'reports again when the limit of the next window is spent',
+    async () => {
+      const account = await accountWithTwoFactor();
+      await fail(account, LIMIT);
+      const ticket = await passwordTicket(account.email);
+      // The day ends in two seconds: the mark of the report has to end with it by itself.
+      const limitKeys = await stand.redis.keys('ratelimit:two-factor:login:user:*');
+      expect(limitKeys.length).toBeGreaterThan(0);
+      for (const key of limitKeys) await stand.redis.pExpire(key, 2_000);
+      expect((await attempt(ticket, wrongTotp(account.secret))).status).toBe(429);
+      await expectReports(account, 1);
+      await vi.waitFor(
+        async () => {
+          expect(await stand.redis.keys('ratelimit:two-factor:login:*')).toEqual([]);
+        },
+        { ...WAIT, timeout: 15_000 },
+      );
+
+      await fail(account, LIMIT);
+      await settle();
+      await expectReports(account, 1);
+      expect((await attempt(ticket, wrongTotp(account.secret), 1)).status).toBe(429);
+      await expectReports(account, 2);
+    },
+    caseTimeout(5),
+  );
+
+  it('refuses the same way while the mail is down, and keeps the count', async () => {
+    const account = await accountWithTwoFactor();
+    await fail(account, LIMIT);
+    send.mockImplementation(() => Promise.reject(new Error('transport down')));
+    const ticket = await passwordTicket(account.email);
+    for (const instance of [0, 1]) {
+      const limited = await attempt(ticket, wrongTotp(account.secret), instance);
+      expect(limited.status).toBe(429);
+      expect(TwoFactorRateLimitResponseSchema.parse(await limited.json()).code).toBe(
+        'auth.too_many_two_factor_attempts',
+      );
+    }
+    await waitFor(async () => {
+      expect(await journal(account)).toHaveLength(1);
+    });
   });
 });
