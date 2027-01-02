@@ -367,8 +367,13 @@ describe('AiModelChain: a model an admin holds back (UL-951)', () => {
   });
 
   it('is never tried all the same: the job waits until the first model may be', async () => {
-    for (const two of [forced, { state: 'gone' }] as const) {
-      const { ask, asked, breaker } = setup(['one', 'two'], ['ok'], { one: forced, two });
+    const gone: BreakerPass = { state: 'gone' };
+    for (const [one, two] of [
+      [forced, forced],
+      [forced, gone],
+      [gone, forced],
+    ] as const) {
+      const { ask, asked, breaker } = setup(['one', 'two'], ['ok'], { one, two });
       await expect(ask()).rejects.toMatchObject({ reason: 'models', retryInMs: 45_000 });
       expect(asked()).toEqual([]);
       expect(breaker.nextFreeIn).toHaveBeenCalledExactlyOnceWith([
