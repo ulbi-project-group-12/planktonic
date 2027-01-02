@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useId, useState, type SyntheticEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type FieldError } from 'react-hook-form';
 import { Eye, EyeOff } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, RegisterRequestSchema, type RegisterRequest } from '@app/contracts';
+import { PrivacyLink, SHOWN_TEXTS, TermsLink } from '@/widgets/legal-texts';
 import {
   getApiIssues,
   hasApiStatus,
@@ -17,7 +18,6 @@ import {
 import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
 import { validationMessage, type RegisterField } from '../model/messages';
-import { TermsDialog } from './terms-dialog';
 
 const FIELDS: readonly RegisterField[] = ['name', 'email', 'password', 'confirmPassword'];
 
@@ -57,8 +57,9 @@ function PasswordVisibilityButton({
  * their fields; a server error or a network failure shows a banner and keeps the entered values.
  * On success the user goes to the login screen.
  *
- * The terms checkbox is client-only: the contract has no such field, so it is kept outside the
- * schema and checked on submit together with it.
+ * One checkbox accepts both legal texts. It is kept outside the form's schema, where the consent is
+ * optional for older apps, and is checked on submit together with it; a registration carries the
+ * versions of the texts shown here.
  */
 export function RegisterForm({ next }: { next?: string } = {}) {
   const t = useTranslations('auth');
@@ -69,18 +70,12 @@ export function RegisterForm({ next }: { next?: string } = {}) {
   const [submitError, setSubmitError] = useState<string>();
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsError, setTermsError] = useState(false);
-  const [termsOpen, setTermsOpen] = useState(false);
   const termsCheckboxId = useId();
-  const termsPrefixId = `${termsCheckboxId}-prefix`;
-  const termsLinkId = `${termsCheckboxId}-link`;
-  const termsLinkRef = useRef<HTMLButtonElement>(null);
-  const wasTermsOpenRef = useRef(false);
-  useEffect(() => {
-    if (wasTermsOpenRef.current && !termsOpen) {
-      termsLinkRef.current?.focus();
-    }
-    wasTermsOpenRef.current = termsOpen;
-  }, [termsOpen]);
+  // The checkbox is named by the whole sentence, its two links included.
+  const consentIds = ['terms-prefix', 'terms', 'policy-prefix', 'policy'].map(
+    (part) => `${termsCheckboxId}-${part}`,
+  );
+  const [termsPrefixId, termsLinkId, policyPrefixId, policyLinkId] = consentIds;
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const {
@@ -105,7 +100,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       setSubmitError(undefined);
       if (!termsAccepted) return;
       try {
-        await registerUser.mutateAsync({ data: values });
+        await registerUser.mutateAsync({ data: { ...values, consent: SHOWN_TEXTS } });
         saveVerificationContinuation(next);
         router.push(routes.login(next));
       } catch (error) {
@@ -241,7 +236,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
         <div className="flex items-start gap-2.5">
           <Checkbox
             id={termsCheckboxId}
-            aria-labelledby={`${termsPrefixId} ${termsLinkId}`}
+            aria-labelledby={consentIds.join(' ')}
             checked={termsAccepted}
             onCheckedChange={(checked) => {
               setTermsAccepted(checked);
@@ -258,17 +253,23 @@ export function RegisterForm({ next }: { next?: string } = {}) {
             >
               {t('register.form.termsPrefix')}
             </label>{' '}
-            <button
-              type="button"
+            <TermsLink
               id={termsLinkId}
-              ref={termsLinkRef}
-              onClick={() => {
-                setTermsOpen(true);
+              onAccept={() => {
+                setTermsAccepted(true);
+                setTermsError(false);
               }}
-              className="cursor-pointer text-brand-primary underline-offset-2 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-brand-ring dark:text-brand-text"
             >
               {t('register.form.termsLink')}
-            </button>
+            </TermsLink>{' '}
+            <label
+              htmlFor={termsCheckboxId}
+              id={policyPrefixId}
+              className="cursor-pointer select-none"
+            >
+              {t('register.form.policyPrefix')}
+            </label>{' '}
+            <PrivacyLink id={policyLinkId}>{t('register.form.policyLink')}</PrivacyLink>
           </div>
         </div>
         {termsError ? (
@@ -286,17 +287,6 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       >
         {t('register.form.submit')}
       </Button>
-      <TermsDialog
-        isShown={termsOpen}
-        onClose={() => {
-          setTermsOpen(false);
-        }}
-        onAccept={() => {
-          setTermsAccepted(true);
-          setTermsError(false);
-          setTermsOpen(false);
-        }}
-      />
     </form>
   );
 }

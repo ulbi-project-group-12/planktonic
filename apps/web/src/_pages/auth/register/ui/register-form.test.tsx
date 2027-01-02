@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { RegisterForm } from './register-form';
 
 const push = vi.fn();
@@ -43,6 +44,9 @@ async function fill(user: UserEvent, overrides: Partial<Record<string, string>> 
   if (values.terms !== 'no') await user.click(screen.getByRole('checkbox', { name: /условиями/ }));
 }
 
+const CONSENT_NAME =
+  'I agree to the terms of use and to the processing of my data under the privacy policy';
+
 const submit = () => screen.getByRole('button', { name: 'Создать аккаунт' });
 
 describe('RegisterForm', () => {
@@ -79,7 +83,40 @@ describe('RegisterForm', () => {
       email: 'ada@example.com',
       password: PASSWORD,
       confirmPassword: PASSWORD,
+      consent: { privacyPolicyVersion: PRIVACY_POLICY_VERSION, termsVersion: TERMS_VERSION },
     });
+  });
+
+  it('names both texts in the checkbox and lets the keyboard read them without ticking it', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'en' });
+    const checkbox = screen.getByRole('checkbox', { name: CONSENT_NAME });
+    const policy = screen.getByRole('link', { name: 'privacy policy' });
+    expect(policy).toHaveAttribute('href', '/privacy');
+    expect(policy).toHaveAttribute('target', '_blank');
+
+    checkbox.focus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'terms of use' })).toHaveFocus();
+    await user.tab();
+    expect(policy).toHaveFocus();
+    await user.click(policy);
+
+    expect(checkbox).not.toBeChecked();
+  });
+
+  it('says in the terms dialog that its button accepts the policy too', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'en' });
+
+    await user.click(screen.getByRole('button', { name: 'terms of use' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Accept terms and policy' })).toBeVisible();
+    expect(within(dialog).getByRole('link', { name: 'privacy policy' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
   });
 
   it('toggles each password visibility independently', async () => {
@@ -149,7 +186,9 @@ describe('RegisterForm', () => {
     await fill(user, { terms: 'no' });
     expect(submit()).toBeDisabled();
     expect(posts).toBe(0);
-    expect(screen.queryByText('Нужно согласие с условиями использования')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Нужно согласие с условиями использования и политикой конфиденциальности'),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: /условиями/ }));
     expect(submit()).toBeEnabled();
@@ -308,7 +347,7 @@ describe('RegisterForm', () => {
   const termsLink = () => screen.getByRole('button', { name: /условиями/ });
   const termsDialog = () => screen.getByRole('dialog');
   const termsDialogQuery = () => screen.queryByRole('dialog');
-  const acceptButton = () => screen.getByRole('button', { name: 'Принимаю условия' });
+  const acceptButton = () => screen.getByRole('button', { name: 'Принимаю условия и политику' });
   const closeButton = () => {
     const button = screen
       .getAllByRole('button', { name: 'Закрыть' })
@@ -342,7 +381,9 @@ describe('RegisterForm', () => {
     expect(submitButton).toBeDisabled();
     expect(posts).toBe(0);
     expect(push).not.toHaveBeenCalled();
-    expect(screen.queryByText('Нужно согласие с условиями использования')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Нужно согласие с условиями использования и политикой конфиденциальности'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows all eight sections of the terms of use in the dialog', async () => {
@@ -495,7 +536,7 @@ describe('in English', () => {
     await user.type(password, 'short');
     await user.type(screen.getByLabelText('Repeat password'), 'other');
     // The submit stays disabled until the terms are accepted.
-    await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms of use' }));
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_NAME }));
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Name must be 2 to 15 characters')).toBeVisible();
@@ -519,7 +560,7 @@ describe('in English', () => {
     await user.type(screen.getByLabelText('Email'), 'ada@example.com');
     await user.type(screen.getByLabelText(/^Password/), PASSWORD);
     await user.type(screen.getByLabelText('Repeat password'), PASSWORD);
-    await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms of use' }));
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_NAME }));
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(/This email is already registered/)).toBeVisible();
