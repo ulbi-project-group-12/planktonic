@@ -4,20 +4,31 @@ import { useTranslations } from 'next-intl';
 import type { StandupGetSettings200 } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { Modal, Typography, WaitingNote } from '@/shared/ui';
-import type { StandupPart, StandupParts } from '../model/drafts';
+import type { StandupPart, StandupParts, StandupSchedule } from '../model/drafts';
 
 export interface StandupConflict {
   /** What both have changed. */
   parts: readonly StandupPart[];
   mine: StandupParts;
+  /** Of the schedule, which fields are the person's own. */
+  ownTimes: Record<keyof StandupSchedule, boolean>;
   theirs: StandupParts;
   channels: StandupGetSettings200['channels'];
+}
+
+interface Piece {
+  key: string;
+  text: string;
+  isOwn: boolean;
 }
 
 interface StandupConflictDialogProps {
   conflict: StandupConflict | undefined;
   isShown: boolean;
-  /** The settings are not confirmed since a reconnect: theirs are hidden, and nothing is sent. */
+  /**
+   * The settings are not confirmed since a reconnect: only what the person has changed themselves
+   * is in view, as in the form, and nothing is sent.
+   */
   isWaiting: boolean;
   onSaveMine: () => void;
   onKeepTheirs: () => void;
@@ -47,31 +58,50 @@ export function StandupConflictDialog({
     schedule: t('conflict.schedule'),
     questions: t('questions'),
   };
-  const textOf = (part: StandupPart, { enabled, channelId, schedule, questions }: StandupParts) => {
-    if (part === 'enabled') return enabled ? t('conflict.on') : t('conflict.off');
+  /** The text in pieces, and of each whether it is the person's own. */
+  const piecesOf = (part: StandupPart, side: 'mine' | 'theirs'): Piece[] => {
+    if (!conflict) return [];
+    const isMine = side === 'mine';
+    const { enabled, channelId, schedule, questions } = conflict[side];
+    if (part === 'enabled') {
+      return [{ key: part, text: enabled ? t('conflict.on') : t('conflict.off'), isOwn: isMine }];
+    }
     if (part === 'channelId') {
-      const channel = conflict?.channels.find(({ id }) => id === channelId);
-      return channel ? `# ${channel.name}` : t('channelHidden');
+      const channel = conflict.channels.find(({ id }) => id === channelId);
+      // Never the person's own: also the one they have chosen may be closed by now.
+      return [
+        { key: part, text: channel ? `# ${channel.name}` : t('channelHidden'), isOwn: false },
+      ];
     }
     if (part === 'questions') {
-      return questions.map(({ text }, index) => `${String(index + 1)}. ${text.trim()}`).join('\n');
+      return questions.map(({ rowKey, text, isTyped }, index) => ({
+        key: rowKey,
+        text: `${index === 0 ? '' : '\n'}${String(index + 1)}. ${text.trim()}`,
+        isOwn: isMine && isTyped,
+      }));
     }
     const days = [...schedule.days]
       .sort((a, b) => a - b)
       .map((day) => t(`weekdays.${String(day)}` as 'weekdays.1'));
-    return [days.join(', '), schedule.localTime, schedule.tz].join(' · ');
+    const { ownTimes } = conflict;
+    return [
+      { key: 'days', text: days.join(', '), isOwn: isMine && ownTimes.days },
+      { key: 'localTime', text: ` · ${schedule.localTime}`, isOwn: isMine && ownTimes.localTime },
+      { key: 'tz', text: ` · ${schedule.tz}`, isOwn: isMine && ownTimes.tz },
+    ];
   };
-  const version = (label: string, text: string, isConcealed = false) => (
+  const version = (label: string, pieces: Piece[]) => (
     <div>
       <Typography as="p" size="caption" color="text-secondary">
         {label}
       </Typography>
-      <Typography
-        as="p"
-        size="body-s"
-        className={cn('wrap-anywhere whitespace-pre-wrap', isConcealed && 'invisible')}
-      >
-        {text}
+      <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
+        {pieces.map(({ key, text, isOwn }) => (
+          // Hidden in its place: the window does not change its height.
+          <span key={key} className={cn(isWaiting && !isOwn && 'invisible')}>
+            {text}
+          </span>
+        ))}
       </Typography>
     </div>
   );
@@ -98,8 +128,8 @@ export function StandupConflictDialog({
             <Typography as="h3" size="body-s" className="font-bold">
               {nameOf[part]}
             </Typography>
-            {version(t('conflict.theirs'), textOf(part, conflict.theirs), isWaiting)}
-            {version(t('conflict.mine'), textOf(part, conflict.mine))}
+            {version(t('conflict.theirs'), piecesOf(part, 'theirs'))}
+            {version(t('conflict.mine'), piecesOf(part, 'mine'))}
           </section>
         ))}
         <WaitingNote isShown={isWaiting}>{tCommon('saveWaitsForPage')}</WaitingNote>

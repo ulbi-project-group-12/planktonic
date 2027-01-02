@@ -134,6 +134,16 @@ export function withDrafts(
   return { ...parts, ...own };
 }
 
+/** Which fields of the schedule the person has changed themselves. */
+export function ownTimesOf({ schedule }: Drafts): Record<keyof StandupSchedule, boolean> {
+  const { value, from } = schedule ?? {};
+  return {
+    days: String(value?.days) !== String(from?.days),
+    localTime: value?.localTime !== from?.localTime,
+    tz: value?.tz !== from?.tz,
+  };
+}
+
 export function changePart<Part extends StandupPart>(
   drafts: Drafts,
   part: Part,

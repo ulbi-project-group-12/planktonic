@@ -42,6 +42,8 @@ const PARTS: readonly Part[] = ['enabled', 'channelId', 'schedule', 'questions']
 
 let config: Config | null;
 let canManage: boolean;
+/** What the page has heard last of the right: from a refused save, or from a read after it. */
+let mayEdit: boolean;
 /** The saves that have reached the api, and the values that they have replaced. */
 let sent: UpdateStandupConfigRequest[];
 let replaced: string[];
@@ -68,6 +70,13 @@ const write = (patch: Partial<Config>) => {
 /** The rule of the api: what is stored must be expected, or already the new value. */
 function receive(body: UpdateStandupConfigRequest) {
   sent.push(body);
+  if (!canManage) {
+    mayEdit = false;
+    return HttpResponse.json(
+      { statusCode: 403, code: 'standup.manage_forbidden', message: 'no', error: 'Forbidden' },
+      { status: 403 },
+    );
+  }
   const { expected, questions, ...fields } = UpdateStandupConfigRequestSchema.parse(body);
   const given = {
     ...(fields as Partial<Config>),
@@ -114,6 +123,7 @@ beforeEach(() => {
   startTestSession();
   changes = 0;
   canManage = true;
+  mayEdit = true;
   config = {
     channelId: daily,
     questions: [
@@ -148,7 +158,15 @@ const open = () =>
   openReconnectingPage({
     ui: <StandupSettings workspaceSlug="team" projectKey="WEB" />,
     useEvents: useChannelAccessEvents,
-    parts: { settings: { url: URL, body: settings } },
+    parts: {
+      settings: {
+        url: URL,
+        body: () => {
+          mayEdit = canManage;
+          return settings();
+        },
+      },
+    },
     ready: 'Standup',
   });
 type Page = Awaited<ReturnType<typeof open>>;
@@ -408,6 +426,41 @@ describe('a save of the standup settings next to a colleague’s (UL-1042)', () 
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   }, 15_000);
 
+  it('the window keeps in view only what the person has changed when a reread fails', async () => {
+    const page = await open();
+    set(question(1), 'Mine?');
+    set(time(), '10:00');
+    await page.user.click(channel());
+    await page.user.click(screen.getByRole('option', { name: '# random' }));
+    await page.user.click(toggle());
+    config = { ...config!, channelId: null };
+    channels.push({ id: idOf(103), name: 'theirs', archivedAt: null });
+    write({
+      channelId: idOf(103),
+      tz: 'UTC',
+      questions: [
+        { id: idOf(201), text: 'Theirs?' },
+        { id: idOf(202), text: 'Old second?' },
+      ],
+    });
+    await press(page);
+    channels.pop();
+    const shown = window()!;
+    const text = shown.textContent;
+    const pieces = () =>
+      [...shown.querySelectorAll('section span')].filter(isInView).map((one) => one.textContent);
+    expect(pieces()).toHaveLength(12);
+
+    await page.lose();
+    expect(pieces()).toEqual([' · 10:00', '1. Mine?']);
+    // The rest keeps its place.
+    expect(shown.textContent.replace('You can save once the page has loaded again', '')).toBe(
+      text.replace('You can save once the page has loaded again', ''),
+    );
+    await page.bringBack('reconnect');
+    expect(pieces()).toHaveLength(12);
+  }, 20_000);
+
   it('asks about a change that the colleague saves while the own save is on its way', async () => {
     const page = await open();
     const arrive = holdSaves();
@@ -543,6 +596,103 @@ describe('a save of the standup settings next to a colleague’s (UL-1042)', () 
     ).toHaveLength(1);
   });
 
+  describe('a save that is refused because the right has gone', () => {
+    const forbidden = 'Only project and workspace admins can change the standup settings.';
+    const refused = async () => {
+      const page = await open();
+      set(question(1), 'Mine?');
+      canManage = false;
+      await press(page);
+      expect(question(1)).toBeDisabled();
+      return page;
+    };
+    const event = async (page: Page) => {
+      page.hear(PROJECT_CHANGED_EVENT, changed);
+      await page.settled();
+    };
+
+    it('locks the form until a later read gives the right back, and loses nothing typed', async () => {
+      const page = await refused();
+      await event(page);
+      expect(question(1)).toBeDisabled();
+      canManage = true;
+      await event(page);
+      expect(question(1)).toBeEnabled();
+      expect(question(1)).toHaveValue('Mine?');
+      expect(isInView(save())).toBe(true);
+      expect(screen.queryByText(forbidden)).not.toBeInTheDocument();
+      // Nothing has been saved yet.
+      expect(screen.getByText('Couldn’t save the standup settings')).toBeInTheDocument();
+      await press(page);
+      expect(config?.questions[0]?.text).toBe('Mine?');
+      expect(screen.getByText('Standup settings saved')).toBeInTheDocument();
+    });
+
+    it('unlocks at once when the reread after the refusal gives the right back', async () => {
+      const page = await open();
+      set(question(1), 'Mine?');
+      server.use(
+        http.put(
+          `*${URL}`,
+          () => HttpResponse.json({ code: 'standup.manage_forbidden' }, { status: 403 }),
+          { once: true },
+        ),
+      );
+      fireEvent.click(save());
+      expect(await screen.findByText('Couldn’t save the standup settings')).toBeInTheDocument();
+      await page.settled();
+      expect(question(1)).toBeEnabled();
+      expect(question(1)).toHaveValue('Mine?');
+    });
+
+    it('does not take the right from the cache when the reread fails', async () => {
+      const page = await open();
+      set(question(1), 'Mine?');
+      canManage = false;
+      page.setAll('broken');
+      await press(page);
+      await event(page);
+      expect(page.queryClient.getQueryData(getStandupGetSettingsQueryKey('team', 'WEB'))).toEqual(
+        expect.objectContaining({ canManage: true }),
+      );
+      expect(question(1)).toBeDisabled();
+      // The same settings as the cached ones, but read after the refusal.
+      canManage = true;
+      page.setAll('good');
+      await event(page);
+      expect(question(1)).toBeEnabled();
+      expect(question(1)).toHaveValue('Mine?');
+    });
+
+    it('does not take it from a read that was asked before the refusal', async () => {
+      const page = await open();
+      set(question(1), 'Mine?');
+      page.setAll('held');
+      page.hear(PROJECT_CHANGED_EVENT, changed);
+      await waitFor(() => {
+        expect(page.api.running.settings).toBe(1);
+      });
+      const before = page.api.reads.settings;
+      canManage = false;
+      fireEvent.click(save());
+      // The reread after the refusal.
+      await waitFor(() => {
+        expect(page.api.reads.settings).toBe(before + 1);
+      });
+      // Both are answered now; only the later one may be listened to, and it fails.
+      canManage = true;
+      const queryKey = getStandupGetSettingsQueryKey('team', 'WEB');
+      const count = () => page.queryClient.getQueryState(queryKey)?.dataUpdateCount;
+      const reads = count();
+      page.setAll('broken');
+      page.release();
+      await saved(page);
+      await page.settled();
+      expect(count()).toBe(reads);
+      expect(question(1)).toBeDisabled();
+    });
+  });
+
   it.each([200, 403, 409])(
     'its late answer (%i) does nothing for the next person',
     async (status) => {
@@ -611,6 +761,7 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
       const wrong: string[] = [];
       const own = new Map<'schedule' | 'questions', string>();
       let overtaking: Partial<Config> | undefined;
+      const lastSave = { status: 0 };
       const inForm = () => ({
         schedule: JSON.stringify({ ...berlin, localTime: time().value }),
         questions: JSON.stringify([question(1).value, 'Old second?']),
@@ -631,8 +782,10 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
             const isReplaced = replaced.slice(count).includes(before[part]);
             if (isReplaced && !seen[part].includes(before[part])) wrong.push(before[part]);
             const sentPart = partsOf(body as Partial<Config>)[part];
-            if (sentPart && answer.status !== 409) seen[part].push(JSON.stringify(sentPart));
+            if (sentPart && ![403, 409].includes(answer.status))
+              seen[part].push(JSON.stringify(sentPart));
           }
+          lastSave.status = answer.status;
           return answer;
         }),
       );
@@ -683,11 +836,15 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
         theirs: () => {
           write(theirs());
         },
+        // Taken, or given back: the page hears of it from a read or from a refused save.
+        right: () => {
+          canManage = next() < 0.6;
+        },
         overtake: () => {
           overtaking = theirs();
         },
         save: () => {
-          if (window() || save().disabled) return false;
+          if (window() || save().disabled || !isInView(save())) return false;
           fireEvent.click(save());
           return true;
         },
@@ -707,7 +864,8 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
             else own.delete(part);
           }
           fireEvent.click(button);
-          return isMine;
+          // Without the right it is not sent: the form says so.
+          return isMine && mayEdit;
         },
       };
       for (let count = 0; count < 40; count += 1) {
@@ -716,6 +874,8 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
           'time',
           'text',
           'theirs',
+          'right',
+          'event',
           'save',
           'save',
           'answer',
@@ -732,7 +892,7 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
         await page.settled();
         if (isSaving && window()) asked = inStore();
         // A save that has succeeded leaves nothing of one's own.
-        if (isSaving && saves === 'good' && !window()) {
+        if (isSaving && lastSave.status === 200) {
           own.clear();
         }
         const where = `seed ${String(seed)}: ${log.join(', ')}`;
@@ -741,6 +901,7 @@ describe('the standup settings in any order of edits, saves, lost answers and lo
         expect(page.notices().length, where).toBe(isConfirmed ? 0 : 1);
         expect(save().disabled, where).toBe(!isConfirmed);
         expect(isInView(question(2)), where).toBe(isConfirmed);
+        expect(time().disabled, where).toBe(!mayEdit);
         for (const part of ['schedule', 'questions'] as const) {
           if (own.has(part)) expect(inForm()[part], where).toBe(own.get(part));
           else if (isConfirmed && page.api.modes.settings === 'good' && name === 'event') {

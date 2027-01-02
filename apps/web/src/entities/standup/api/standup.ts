@@ -6,6 +6,7 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import {
   assertSessionStamp,
   getSessionStamp,
@@ -62,13 +63,22 @@ function conflictSettings(error: unknown): StandupGetSettings200 | undefined {
  * Saves what is sent of the standup settings. The api compares what is stored with what the person
  * has seen and writes in one step (UL-1042); its refusal carries the stored settings. Either answer
  * replaces the cache at once. A 403 or 404 means the role or the project changed since the page
- * loaded, so the settings are fetched again and the page stops offering the form.
+ * loaded, so the settings are fetched again and the page stops offering the form. `isForbidden` holds
+ * from a 403 until a read that was asked after it succeeds: that one says what the role is now.
  */
 export function useUpdateStandupSettings(slug: string, key: string) {
   const queryClient = useQueryClient();
   const queryKey = standupKeys.settings(slug, key);
   const state = () => queryClient.getQueryState(queryKey);
-  return useMutation({
+  const readCount = () => state()?.dataUpdateCount;
+  const reads = useSyncExternalStore(
+    useCallback((changed) => queryClient.getQueryCache().subscribe(changed), [queryClient]),
+    readCount,
+    readCount,
+  );
+  /** How many reads had succeeded when a save was forbidden. */
+  const [forbiddenAt, setForbiddenAt] = useState<number>();
+  const update = useMutation({
     mutationFn: async (data: StandupUpdateSettingsBody) => {
       const session = getSessionStamp();
       try {
@@ -81,13 +91,12 @@ export function useUpdateStandupSettings(slug: string, key: string) {
         throw new StandupSettingsConflictError(settings);
       }
     },
-    onMutate: () => ({ session: getSessionStamp(), reads: state()?.dataUpdateCount }),
+    onMutate: () => ({ session: getSessionStamp(), reads: readCount() }),
     onSuccess: (saved, _data, sent) => {
       if (sent.session !== getSessionStamp()) return;
       // One that has ended meanwhile may know of a later change; one still on its way may have been
       // answered before the save, and the reread replaces it.
-      const isReadMeanwhile =
-        state()?.fetchStatus !== 'idle' || state()?.dataUpdateCount !== sent.reads;
+      const isReadMeanwhile = state()?.fetchStatus !== 'idle' || readCount() !== sent.reads;
       // Writing data would also clear a refusal and show the settings again.
       if (!isStandupRunRefused(state()?.error)) {
         queryClient.setQueryData<StandupGetSettings200>(queryKey, (cached) => cached && saved);
@@ -106,10 +115,13 @@ export function useUpdateStandupSettings(slug: string, key: string) {
         // A read on its way may have been answered before the colleague's change.
         void queryClient.invalidateQueries({ queryKey });
       } else if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
+        // The reread gives up a read on its way, so each one that succeeds from now on is a later one.
+        setForbiddenAt(readCount());
         await queryClient.invalidateQueries({ queryKey });
       }
     },
   });
+  return { ...update, isForbidden: hasApiStatus(update.error, 403) && reads === forbiddenAt };
 }
 
 /** Days of the history one request asks for (the api's maximum is 30). */

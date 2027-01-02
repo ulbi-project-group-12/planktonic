@@ -48,6 +48,7 @@ import {
   conflictsOf,
   type Drafts,
   type QuestionRow,
+  ownTimesOf,
   rememberSent,
   type StandupParts,
   toParts,
@@ -165,10 +166,9 @@ function StandupForm({
   const newRowId = useId();
   const newRowsRef = useRef(0);
 
-  // A 403 on save means the role went since the page loaded: the settings stay on screen, read-only
-  // (the refetched settings say canManage: false as well).
-  const isForbidden = hasApiStatus(update.error, 403);
-  const isReadOnly = !settings.canManage || isForbidden;
+  // A 403 on save means the role went since the page loaded: the settings stay on screen, read-only,
+  // until a later read says that the role is back. What the person has changed stays either way.
+  const isReadOnly = !settings.canManage || update.isForbidden;
   // What an admin has seen keeps its place when the right goes: no button moves (UL-836).
   const [hasManaged, setHasManaged] = useState(settings.canManage);
   if (settings.canManage && !hasManaged) setHasManaged(true);
@@ -283,6 +283,7 @@ function StandupForm({
             conflict: {
               parts,
               mine: valuesOf(sent),
+              ownTimes: ownTimesOf(sent),
               theirs: partsOf(now.config),
               channels: now.channels,
             },
@@ -321,7 +322,9 @@ function StandupForm({
   /** What the last save came to. A refusal shown next to its field needs no second text. */
   const failure = () => {
     if (isHidden) return null;
-    if (isForbidden) return errorText({ code: 'standup.manage_forbidden' });
+    if (isReadOnly && hasApiStatus(update.error, 403)) {
+      return errorText({ code: 'standup.manage_forbidden' });
+    }
     if (hasManaged && !settings.canManage) return t('readOnly');
     if (!update.isError || apiIssues.length > 0) return null;
     // The window asks instead.
@@ -329,12 +332,7 @@ function StandupForm({
   };
 
   // Stays in view while the settings are hidden: what the person has put there themselves.
-  const { schedule: whenDraft } = drafts;
-  const isOwn = {
-    days: whenDraft !== undefined && String(schedule.days) !== String(whenDraft.from?.days),
-    localTime: whenDraft !== undefined && schedule.localTime !== whenDraft.from?.localTime,
-    tz: whenDraft !== undefined && schedule.tz !== whenDraft.from?.tz,
-  };
+  const isOwn = ownTimesOf(drafts);
   const daysError = errorOf('days');
   const questionsError = errorOf('questions');
 
