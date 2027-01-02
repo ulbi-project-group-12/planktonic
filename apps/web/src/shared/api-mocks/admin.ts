@@ -121,6 +121,8 @@ type SettingCategory = SystemSetting['category'];
 
 interface MockSetting {
   key: string;
+  /** Nothing reads the key yet (UL-919): the api answers 409 settings.not_applied to a write. */
+  notApplied?: boolean;
   category: SettingCategory;
   categoryName: string;
   description: string;
@@ -156,6 +158,7 @@ function mockSettings(): MockSetting[] {
   return [
     {
       key: 'access.registration_mode',
+      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'Who may create an account: anyone, only with an invitation, or nobody.',
@@ -168,6 +171,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'access.email_domain_allowlist',
+      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'Only these email domains may register; empty allows every domain.',
@@ -180,6 +184,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'access.require_email_verification',
+      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'A new account must confirm its address before it can work.',
@@ -192,6 +197,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'access.user_cap',
+      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'Most active accounts on the instance; null means no cap.',
@@ -204,6 +210,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'access.login_methods',
+      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'Sign-in methods that are on. OAuth keys stay in env.',
@@ -266,6 +273,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'files.upload_enabled',
+      notApplied: true,
       category: 'C',
       categoryName: 'Files',
       description: 'Users may upload files.',
@@ -278,6 +286,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'files.max_size_mb',
+      notApplied: true,
       category: 'C',
       categoryName: 'Files',
       description: 'Largest upload in MB; never above FILE_MAX_SIZE_MB_CEILING.',
@@ -291,6 +300,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'files.allowed_types',
+      notApplied: true,
       category: 'C',
       categoryName: 'Files',
       description: 'Allowed MIME types (type/subtype or type/*); empty allows every type.',
@@ -328,6 +338,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'integrations.github_enabled',
+      notApplied: true,
       category: 'E',
       categoryName: 'Integrations',
       description: 'GitHub integration is available to every workspace.',
@@ -340,6 +351,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'push.include_message_text',
+      notApplied: true,
       category: 'F',
       categoryName: 'Push and notifications',
       description: 'Push notifications carry the message text (otherwise only who and where).',
@@ -352,6 +364,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'rate_limits.api',
+      notApplied: true,
       category: 'G',
       categoryName: 'Rate limits',
       description: 'General API requests per minute by IP and by user; null means no limit.',
@@ -378,6 +391,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'announcement.text',
+      notApplied: true,
       category: 'H',
       categoryName: 'Maintenance',
       description: 'System announcement shown to everyone; null hides it.',
@@ -404,6 +418,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'retention.message_days',
+      notApplied: true,
       category: 'K',
       categoryName: 'Data',
       description: 'Messages older than this many days are deleted; null keeps them forever.',
@@ -417,6 +432,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'features.flags',
+      notApplied: true,
       category: 'M',
       categoryName: 'Feature flags',
       description: 'Feature flags by name: on or off for everyone.',
@@ -429,6 +445,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'security.enforce_two_factor',
+      notApplied: true,
       category: 'N',
       categoryName: 'Security',
       description: 'Who must turn on 2FA, and the grace period in days.',
@@ -438,6 +455,18 @@ function mockSettings(): MockSetting[] {
       env: 'SETTING_SECURITY__ENFORCE_TWO_FACTOR',
       override: null,
       check: isObject,
+    },
+    {
+      key: 'security.password_breach_check',
+      category: 'N',
+      categoryName: 'Security',
+      description: 'New passwords are checked against known breaches.',
+      storage: 'DB',
+      defaultValue: true,
+      value: true,
+      env: 'SETTING_SECURITY__PASSWORD_BREACH_CHECK',
+      override: null,
+      check: isBoolean,
     },
     {
       key: 'security.jwt_access_secret',
@@ -455,6 +484,7 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'observability.grafana_url',
+      notApplied: true,
       category: 'O',
       categoryName: 'Observability',
       description: 'Link to Grafana in the admin.',
@@ -475,6 +505,7 @@ function viewOf(setting: MockSetting): SystemSetting {
     categoryName: setting.categoryName,
     description: setting.description,
     storage: setting.storage,
+    notApplied: setting.notApplied === true,
     env: setting.env,
     requiresReason: setting.requiresReason === true,
   };
@@ -691,6 +722,8 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       return httpError(409, 'settings.env_only', 'Set only in the environment');
     if (setting.lockedByEnv)
       return httpError(409, 'settings.locked_by_env', 'Locked by the environment');
+    if (setting.notApplied)
+      return httpError(409, 'settings.not_applied', 'Nothing reads this setting yet');
     return setting;
   };
 

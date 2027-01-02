@@ -54,7 +54,9 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
   const [warning, setWarning] = useState<string | null>(null);
 
   const descriptionKey = `descriptions.${setting.key}` as Parameters<typeof t>[0];
-  const readOnly = setting.readOnly || setting.lockedByEnv || setting.secret;
+  // A setting nothing reads cannot be saved either (the api answers 409 settings.not_applied),
+  // so the editor is read-only like an env-locked one.
+  const readOnly = setting.readOnly || setting.lockedByEnv || setting.secret || setting.notApplied;
   const dirty = !readOnly && draftChanged(draft, setting);
 
   const closeConfirm = () => {
@@ -149,6 +151,11 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
               {t('secret')}
             </Chip>
           ) : null}
+          {setting.notApplied ? (
+            <Chip palette="warning" fill="subtle">
+              {t('notApplied')}
+            </Chip>
+          ) : null}
           {setting.source === 'db' ? <Chip fill="neutral">{t('overridden')}</Chip> : null}
         </div>
         <Typography size="micro-s" color="text-secondary">
@@ -157,6 +164,11 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
             : // A key added to the api registry later shows the api's English text until then.
               setting.description}
         </Typography>
+        {setting.notApplied ? (
+          <Typography size="micro-s" color="text-secondary">
+            {t('notAppliedHint')}
+          </Typography>
+        ) : null}
       </div>
 
       <div className="flex w-full shrink-0 flex-col gap-2 desktop-s:w-80">

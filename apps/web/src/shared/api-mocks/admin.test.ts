@@ -135,7 +135,7 @@ it('updates a setting, journals the change and rolls it back on restore', async 
 
   const updated = SystemSettingSchema.parse(
     await (
-      await adminFetch('/admin/settings/files.upload_enabled', {
+      await adminFetch('/admin/settings/security.password_breach_check', {
         method: 'PUT',
         body: JSON.stringify({ value: false }),
       })
@@ -147,7 +147,7 @@ it('updates a setting, journals the change and rolls it back on restore', async 
   expect(change).toMatchObject({
     action: 'settings.update',
     targetType: 'setting',
-    targetId: 'files.upload_enabled',
+    targetId: 'security.password_breach_check',
     before: { overridden: false },
     after: { overridden: true, value: false },
   });
@@ -188,8 +188,12 @@ it('refuses the change the api refuses', async () => {
     statusCode: 400,
     code: 'settings.reason_required',
   });
-  await expect((await put('files.upload_enabled', { value: 'yes' })).json()).resolves.toMatchObject(
-    { statusCode: 400, code: 'settings.invalid_value' },
+  await expect(
+    (await put('security.password_breach_check', { value: 'yes' })).json(),
+  ).resolves.toMatchObject({ statusCode: 400, code: 'settings.invalid_value' });
+  // Nothing reads the key (UL-919): the api refuses to save a value that would pretend to work.
+  await expect((await put('files.upload_enabled', { value: false })).json()).resolves.toMatchObject(
+    { statusCode: 409, code: 'settings.not_applied' },
   );
 });
 

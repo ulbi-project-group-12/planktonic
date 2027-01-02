@@ -24,6 +24,8 @@ export type AdminSettings200SettingsItem = {
   lockedByEnv: boolean;
   /** ENV keys and keys locked by env. */
   readOnly: boolean;
+  /** No code reads this setting yet: it changes nothing, and saving it is rejected (409 settings.not_applied). */
+  notApplied: boolean;
   secret: boolean;
   /** For ENV keys: the variable has a value. */
   isSet: boolean;
