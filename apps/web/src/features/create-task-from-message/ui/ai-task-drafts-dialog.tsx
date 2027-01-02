@@ -40,6 +40,7 @@ import {
   DraftTaskRow,
   knownAssignee,
   SETTLED_PRESS_GUARD_MS,
+  wrappingButtonClass,
   type DraftAssignees,
 } from './draft-task-row';
 
@@ -212,6 +213,7 @@ function AiTaskDrafts({
               type="button"
               variant="secondary"
               size="s"
+              className={wrappingButtonClass}
               loading={isSending}
               disabled={isCreating || isConcealed}
               onClick={ai.suggest}

@@ -47,6 +47,10 @@ export function knownAssignee(assigneeId: string | null, assignees: DraftAssigne
  */
 export const SETTLED_PRESS_GUARD_MS = 500;
 
+/** For a small button in the list: with large text on a narrow screen its words take two lines. */
+export const wrappingButtonClass =
+  'h-auto min-h-8 max-w-full py-1 whitespace-normal desktop-s:h-auto desktop-s:min-h-9';
+
 interface DraftTaskRowProps {
   form: UseFormReturn<TaskDraftsFormValues>;
   index: number;
@@ -231,6 +235,7 @@ export function DraftTaskRow({
                     type="button"
                     variant="secondary"
                     size="s"
+                    className={wrappingButtonClass}
                     disabled={blocked}
                     onClick={unlessDoubleTap(onSendAgain)}
                   >
@@ -241,6 +246,7 @@ export function DraftTaskRow({
                   type="button"
                   variant="secondary"
                   size="s"
+                  className={wrappingButtonClass}
                   aria-describedby={removeHintId}
                   // It sends nothing, so it does not wait for the members or for new suggestions.
                   disabled={isConcealed || locked}
