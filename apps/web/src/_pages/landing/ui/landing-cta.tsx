@@ -37,12 +37,14 @@ interface LandingCtaProps {
 
 /**
  * "Sign up". When the app lives on another host, its session is out of reach from here, so this is
- * a plain link to the registration there.
+ * a plain link to the registration there. Nothing while registration is closed: "Log in" stands next
+ * to it.
  */
 export function LandingCta(props: LandingCtaProps) {
   const t = useTranslations('landing.cta');
   const { links, size = 'l', variant, fullWidth, className } = props;
-  if (!links.external) return <SameHostCta {...props} />;
+  if (links.register === null) return null;
+  if (!links.external) return <SameHostCta {...props} register={links.register} />;
   return (
     <AppHostLink
       href={links.register}
@@ -62,12 +64,12 @@ export function LandingCta(props: LandingCtaProps) {
  * is usually already known; otherwise the button waits for it.
  */
 function SameHostCta({
-  links,
+  register,
   size = 'l',
   variant = 'solid',
   fullWidth = false,
   className,
-}: LandingCtaProps) {
+}: Omit<LandingCtaProps, 'links'> & { register: string }) {
   const t = useTranslations('landing.cta');
   const router = useRouter();
   const accessToken = useStore(sessionStore, (state) => state.accessToken);
@@ -102,7 +104,7 @@ function SameHostCta({
           });
           return;
         }
-        router.push(state.accessToken !== undefined ? routes.workspaces() : links.register);
+        router.push(state.accessToken !== undefined ? routes.workspaces() : register);
       } finally {
         setDeciding(false);
       }

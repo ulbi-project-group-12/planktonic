@@ -25,13 +25,15 @@ export function LandingFooter({ links }: Readonly<{ links: LandingLinks }>) {
           <AppHostLink href={links.login} external={links.external} className={footerLinkClassName}>
             {t('logIn')}
           </AppHostLink>
-          <AppHostLink
-            href={links.register}
-            external={links.external}
-            className={footerLinkClassName}
-          >
-            {t('register')}
-          </AppHostLink>
+          {links.register === null ? null : (
+            <AppHostLink
+              href={links.register}
+              external={links.external}
+              className={footerLinkClassName}
+            >
+              {t('register')}
+            </AppHostLink>
+          )}
           <AppHostLink
             href={links.privacy}
             external={links.external}

@@ -1,5 +1,5 @@
 import { headers } from 'next/headers';
-import { routes } from '@/shared/config';
+import { getRegistrationMode, routes } from '@/shared/config';
 import { getRequestOrigin } from '@/shared/lib';
 import { type LandingLinks, SAME_HOST_LINKS } from './links';
 
@@ -13,6 +13,26 @@ import { type LandingLinks, SAME_HOST_LINKS } from './links';
  * `appRootProxy`.
  */
 export async function getLandingLinks(): Promise<LandingLinks> {
+  const [links, closed] = await Promise.all([getHostLinks(), isRegistrationClosed()]);
+  return closed ? { ...links, register: null } : links;
+}
+
+/** The landing must open when the api does not answer, so it waits for the mode only shortly. */
+const MODE_WAIT_MS = 500;
+
+async function isRegistrationClosed(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(undefined);
+    }, MODE_WAIT_MS);
+  });
+  const mode = await Promise.race([getRegistrationMode(), late]);
+  clearTimeout(timer);
+  return mode === 'closed';
+}
+
+async function getHostLinks(): Promise<LandingLinks> {
   const appHost = process.env.APP_HOST?.trim().toLowerCase();
   const landingHost = process.env.LANDING_HOST?.trim().toLowerCase();
   const { hostname, protocol } = new URL(getRequestOrigin(await headers()));
