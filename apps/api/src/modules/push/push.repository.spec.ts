@@ -20,6 +20,7 @@ const member = (userId: string, user: object = {}, archivedAt: Date | null = nul
     dndUntil: null,
     tz: 'UTC',
     workHours: null,
+    locale: null as string | null,
     channelReadStates: [] as { lastReadSeq: bigint }[],
     mentions: [] as { id: string }[],
     ...user,
@@ -90,6 +91,18 @@ describe('PushRepository.findFacts', () => {
       dndUntil,
       tz: 'Asia/Tokyo',
       workHours,
+      locale: 'en',
+    });
+  });
+
+  it.each([
+    [null, 'en'],
+    ['ru', 'ru'],
+  ])('reads the language to write in: %s gives %s', async (locale, expected) => {
+    const { repository } = setup([member('bob', { locale })]);
+
+    expect((await repository.findFacts(message, ['bob'])).get('bob')).toMatchObject({
+      locale: expected,
     });
   });
 });

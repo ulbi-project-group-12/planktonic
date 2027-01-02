@@ -1,11 +1,13 @@
 import { Processor } from '@nestjs/bullmq';
-import { DEFAULT_NOTIFICATION_LEVEL } from '@app/contracts';
+import { DEFAULT_LOCALE, DEFAULT_NOTIFICATION_LEVEL, type Locale } from '@app/contracts';
 import type { Job } from 'bullmq';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
 import { NotificationLevelRepository } from '../notifications/notification-level.repository.js';
+import { newMessageCopy } from './messages/new-message.copy.js';
 import { PushMarks } from './push-marks.js';
 import { PUSH_BODY_MAX_LENGTH, type PushPayload, truncate } from './push-provider.js';
 import {
@@ -18,15 +20,21 @@ import { type PushMessage, PushRepository } from './push.repository.js';
 import { type PushReport, PushSender } from './push.sender.js';
 import { type PushSkipReason, shouldPush } from './should-push.js';
 
-/** What the phone shows for a message: who wrote, where, and the start of the text. */
-export function messagePayload(message: PushMessage): PushPayload {
+/**
+ * What the phone shows for a message: who wrote, where, and the start of the text. With
+ * `withoutText`, the reader's language, the body only says that there is a message.
+ */
+export function messagePayload(message: PushMessage, withoutText?: Locale): PushPayload {
   const direct = message.channel.type === 'DM' || message.channel.type === 'GROUP';
   return {
     title:
       direct || message.channel.name === null
         ? message.authorName
         : `${message.authorName} · #${message.channel.name}`,
-    body: truncate(message.bodyText, PUSH_BODY_MAX_LENGTH),
+    body:
+      withoutText === undefined
+        ? truncate(message.bodyText, PUSH_BODY_MAX_LENGTH)
+        : newMessageCopy(withoutText),
     threadId: message.channelId,
     data: {
       type: 'message',
@@ -61,6 +69,7 @@ export class PushMessageProcessor extends QueueProcessor {
     private readonly sender: PushSender,
     private readonly marks: PushMarks,
     private readonly metrics: MetricsService,
+    private readonly settings: SettingsService,
   ) {
     super();
   }
@@ -83,8 +92,9 @@ export class PushMessageProcessor extends QueueProcessor {
     );
     if (recipients.length === 0) return null;
 
-    // Before the facts: a slow Redis must not make them old.
+    // Both before the facts: a slow Redis or database must not make them old.
     const online = lateFor === undefined ? await this.online(recipients) : new Set<string>();
+    const includeText = await this.includeText();
     const [facts, levels] = await Promise.all([
       this.repository.findFacts(message, recipients),
       this.levels.findMany(recipients, message.channelId),
@@ -112,12 +122,26 @@ export class PushMessageProcessor extends QueueProcessor {
       sendLater.map((userId) => this.producer.recipientOnline(message.id, userId)),
     );
     try {
-      const report = await this.sender.sendToUsers(sendNow, messagePayload(message));
+      const report = await this.sender.sendToUsers(
+        sendNow,
+        includeText
+          ? messagePayload(message)
+          : (userId) => messagePayload(message, facts.get(userId)?.locale ?? DEFAULT_LOCALE),
+      );
       await this.marks.pushed(report.reached, message.channelId, new Date());
       return report;
     } finally {
       await queued;
     }
+  }
+
+  /**
+   * `push.include_message_text` as it is when the push is built (UL-1146): the jobs carry no copy of
+   * it. When it cannot be read (never loaded, or older than a minute and the read fails now) the
+   * answer is no: a push without the text beats one with a text the admin may have switched off.
+   */
+  private async includeText(): Promise<boolean> {
+    return (await this.settings.ensureFresh()) && this.settings.get('push.include_message_text');
   }
 
   private recipients(message: PushMessage): Promise<string[]> {

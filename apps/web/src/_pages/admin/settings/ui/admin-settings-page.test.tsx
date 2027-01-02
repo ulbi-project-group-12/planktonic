@@ -90,9 +90,9 @@ describe('AdminSettingsPage', () => {
   it('marks every not-applied shape read-only: switch, json editor and checkbox group', async () => {
     asAdmin();
     renderPage();
-    await findSetting('push.include_message_text');
+    await findSetting('integrations.github_enabled');
     // A boolean row renders no switch, an object row no JSON editor, a bool-map no checkboxes.
-    expect(screen.queryByRole('switch', { name: 'push.include_message_text' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'integrations.github_enabled' })).toBeNull();
     expect(screen.queryByLabelText('features.flags')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'github' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Not applied yet').length).toBeGreaterThan(3);
