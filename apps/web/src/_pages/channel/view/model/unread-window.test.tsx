@@ -694,6 +694,21 @@ describe('useUnreadWindowTarget', () => {
       });
     });
 
+    it('does not wait for pull request messages it holds, signed by the reader (UL-1044)', () => {
+      const pullRequest = {
+        number: 12,
+        title: 'Add the launch checklist',
+        url: 'https://github.com/acme/web/pull/12',
+        authorLogin: 'octocat',
+        state: 'OPEN' as const,
+        ciState: null,
+        reviewState: null,
+        reviewRequested: 0,
+      };
+      const live = [...range(11, 59), msg(60, { authorId: ME, pullRequest })];
+      expect(openCached(5, { live }).target()).toMatchObject({ pending: false, aroundSeq: null });
+    });
+
     it('does not wait for ever for a count that is too high', () => {
       const feed = openCached(9, { live: cached, refreshing: true });
       expect(feed.target()).toMatchObject({ pending: true });

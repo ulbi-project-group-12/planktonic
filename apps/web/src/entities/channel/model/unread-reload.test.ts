@@ -21,6 +21,16 @@ const ME = '019a8f00-0000-7000-8000-000000000001';
 const PEER = '019a8f00-0000-7000-8000-000000000004';
 const CHANNELS = ['019a8f00-0000-7000-8000-0000000000e1', '019a8f00-0000-7000-8000-0000000000e2'];
 const LATENCY_MS = 100;
+const PULL_REQUEST = {
+  number: 12,
+  title: 'Add the launch checklist',
+  url: 'https://github.com/acme/web/pull/12',
+  authorLogin: 'octocat',
+  state: 'OPEN' as const,
+  ciState: null,
+  reviewState: null,
+  reviewRequested: 0,
+};
 
 const apiError = (status: number) => () => new ApiError(status, undefined);
 
@@ -86,13 +96,14 @@ function open() {
   });
   let stopObserving = observer.subscribe(() => undefined);
 
-  const deliver = (seq: number, { index = 0, own = false } = {}) => {
+  const deliver = (seq: number, { index = 0, own = false, isPullRequest = false } = {}) => {
     handlers.get(MESSAGE_NEW_EVENT)?.({
       message: {
         id: '019a8f00-0000-7000-8000-0000000000f1',
         seq: String(seq),
         channelId: at(index).id,
-        authorId: own ? ME : PEER,
+        // A pull request message is signed by a stand-in (UL-330): here by this user.
+        authorId: own || isPullRequest ? ME : PEER,
         clientMsgId: '019a8f00-0000-7000-8000-0000000000f2',
         body: 'hi',
         createdAt: '2026-12-10T10:00:00.000Z',
@@ -100,6 +111,7 @@ function open() {
         editedAt: null,
         deletedAt: null,
         deletedByModerator: false,
+        ...(isPullRequest && { pullRequest: PULL_REQUEST }),
       },
     });
   };
@@ -1538,5 +1550,105 @@ describe('own messages of another device among the unread ones (UL-796)', () => 
     expect(tab.count()).toBe(4);
     tab.send();
     expect(tab.count()).toBe(5);
+  });
+});
+
+describe('a reader who is the stand-in of pull request messages (UL-1044)', () => {
+  let tab: ReturnType<typeof open>;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    sessionStore.setState({ accessToken: 'token-0' });
+    tab = open();
+    await pass(60_000);
+    tab.server.loads = 0;
+  });
+  afterEach(() => {
+    tab.close();
+    sessionStore.setState({ accessToken: undefined });
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  type Kind = 'peer' | 'own' | 'pull request';
+  /** One message on the server, by its rules: only an own one may move the pointer with it. */
+  const post = (kind: Kind): number => {
+    const channel = tab.server.channels[0]!;
+    const nothingUnread = tab.truth() === 0;
+    const seq = (channel.last += 1);
+    if (kind === 'own') {
+      channel.own.add(seq);
+      if (nothingUnread) channel.read = seq;
+    }
+    return seq;
+  };
+  const announce = (seq: number, kind: Kind) => {
+    tab.deliver(seq, { own: kind === 'own', isPullRequest: kind === 'pull request' });
+  };
+  const read = (seq: number) => {
+    const channel = tab.server.channels[0]!;
+    channel.read = Math.max(channel.read, seq);
+    tab.emit(READ_UPDATED_EVENT, {
+      channelId: channel.id,
+      lastReadSeq: String(channel.read),
+      unreadCount: tab.truth(),
+      mentionCount: 0,
+    });
+  };
+  const sequence = (seed: number) => {
+    let state = seed;
+    return () => (state = (state * 16_807) % 2_147_483_647) / 2_147_483_647;
+  };
+  const seeds = Array.from({ length: 40 }, (_, index) => (index + 1) * 7_919);
+  const pick = (dice: number): Kind => (dice < 0.4 ? 'pull request' : dice < 0.75 ? 'own' : 'peer');
+
+  it.each(seeds)('has the number of the server after every event in order, seed %i', (seed) => {
+    const random = sequence(seed);
+    for (let step = 0; step < 60; step += 1) {
+      const { read: from, last } = tab.server.channels[0]!;
+      if (random() < 0.15) read(from + Math.ceil(random() * (last - from)));
+      else {
+        const kind = pick(random());
+        announce(post(kind), kind);
+      }
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.lastRead()).toBe(String(tab.server.channels[0]!.read));
+    }
+    // Every number came from the events themselves.
+    expect(tab.server.loads).toBe(0);
+  });
+
+  it.each(seeds)('comes to it when they are late, lost or repeated, seed %i', async (seed) => {
+    const random = sequence(seed);
+    const late: [number, Kind][] = [];
+    for (let step = 0; step < 80; step += 1) {
+      const dice = random();
+      const { read: from, last } = tab.server.channels[0]!;
+      if (dice < 0.1) read(from + Math.ceil(random() * (last - from)));
+      else if (dice < 0.6) {
+        const kind = pick(random());
+        const seq = post(kind);
+        const fate = random();
+        if (fate < 0.35) late.push([seq, kind]);
+        else if (fate < 0.9) announce(seq, kind);
+        if (fate > 0.8) announce(seq, kind);
+      } else if (dice < 0.9) {
+        const [event] = late.splice(Math.floor(random() * late.length), 1);
+        if (event) announce(...event);
+      } else tab.server.latency = random() < 0.5 ? LATENCY_MS : 4_000;
+      await pass(random() * 2_000);
+    }
+    for (const event of late) announce(...event);
+    tab.server.latency = LATENCY_MS;
+    await pass(130_000);
+    expect(tab.count()).toBe(tab.truth());
+    expect(tab.lastRead()).toBe(String(tab.server.channels[0]!.read));
+    expect(tab.server.loads).toBeLessThanOrEqual(60);
+
+    // Reading to the end leaves no badge.
+    read(tab.server.channels[0]!.last);
+    expect(tab.count()).toBe(0);
+    await pass(130_000);
+    expect(tab.count()).toBe(0);
   });
 });

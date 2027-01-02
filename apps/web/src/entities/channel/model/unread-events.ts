@@ -14,6 +14,7 @@ import {
   ReadUpdatedEvent,
 } from '@app/contracts';
 import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/shared/api';
+import { isOwnForUnread } from './own-message';
 import {
   applyChannelMention,
   applyChannelMessage,
@@ -33,7 +34,8 @@ import { createUnreadReload } from './unread-reload';
  *   foreign unread position lies before it, exactly as the server decided in its transaction
  *   (UL-787), and only as far as the live positions prove that interval; an unproven gap reloads
  *   the server state instead of guessing. It never clears foreign unread messages by itself
- *   (UL-788);
+ *   (UL-788). A pull request message is from someone else for everybody, its stand-in author too
+ *   (UL-1044);
  * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
  *   same reason; the mark's reply brings it down with the unread count;
  * - `message:updated` / `message:deleted` may take a mention away (the server drops it with the
@@ -58,7 +60,7 @@ export function subscribeToUnread(
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
     if (!parsed.success) return;
-    const { channelId, seq, authorId } = parsed.data.message;
+    const { channelId, seq } = parsed.data.message;
     const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id;
     // Until the user is known, a message cannot be told apart from their own: leave it to a later
     // list load rather than count the user's own message as unread. The answer of a load under way
@@ -68,7 +70,7 @@ export function subscribeToUnread(
       return;
     }
     reload.heard(channelId);
-    if (me.toLowerCase() === authorId.toLowerCase()) {
+    if (isOwnForUnread(parsed.data.message, me)) {
       const effect = applyChannelOwnMessage(queryClient, { channelId, seq }, reload.failed);
       if (effect === 'uncertain') {
         // Events may be overtaken. When the rows before this own send are not all known, only the
