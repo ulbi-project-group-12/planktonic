@@ -88,7 +88,14 @@ export class ScheduledMessagesService {
     const sendAt = this.validSendAt(input.sendAt, now);
     // Only a new one counts (UL-920): a retry of a stored one is answered above, and a request
     // refused for its time costs nothing (the web asks about a lost answer that way, UL-1039).
-    await this.limits.enforce('schedule', authorId);
+    try {
+      await this.limits.enforce('schedule', authorId);
+    } catch (error) {
+      // A copy of this request may have stored it since the lookup above.
+      const won = await this.repository.findByKey(authorId, input.clientMsgId);
+      if (won !== null) return this.retried(won, channelId);
+      throw error;
+    }
     const result = await this.repository.create({
       channelId,
       authorId,

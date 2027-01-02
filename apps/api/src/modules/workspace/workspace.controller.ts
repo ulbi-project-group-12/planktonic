@@ -493,7 +493,9 @@ export class WorkspaceController {
   }
 
   @Post()
-  @RateLimit('workspace.create')
+  // Bounds the attempts, so slugs cannot be tried out without end; WorkspaceService counts the
+  // workspaces themselves against `workspace.create`.
+  @RateLimit('create')
   @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'permission', permission: 'workspace.create' })
   @ApiZodResponse(403, 'Workspace creation forbidden', HttpErrorResponse)

@@ -352,7 +352,7 @@ describe('CreateProjectForm', () => {
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
     expect(
-      await screen.findByText('Слишком много действий подряд. Попробуйте через несколько секунд.'),
+      await screen.findByText('Слишком много действий подряд. Попробуйте позже.'),
     ).toBeInTheDocument();
   });
 

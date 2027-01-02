@@ -384,7 +384,7 @@ describe('CreateWorkspaceForm', () => {
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
     expect(
-      await screen.findByText('Слишком много действий подряд. Попробуйте через несколько секунд.'),
+      await screen.findByText('Слишком много действий подряд. Попробуйте позже.'),
     ).toBeInTheDocument();
   });
 

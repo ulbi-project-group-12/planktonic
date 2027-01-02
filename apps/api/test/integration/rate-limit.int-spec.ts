@@ -359,3 +359,29 @@ describe('test push limit (UL-920)', () => {
     for (const send of sends) send.mockRestore();
   });
 });
+
+describe('limit on new workspaces (UL-920)', () => {
+  it('spends it on free slugs only, and still bounds the attempts', async () => {
+    const userId = await addMember(await createChannel(stand.prisma));
+    const [HOUR] = RATE_LIMIT_POLICIES['workspace.create'];
+    const [TEN_MINUTES] = RATE_LIMIT_POLICIES.create;
+    const taken = `taken-${randomUUIDv7().slice(-12)}`;
+    await stand.prisma.workspace.create({ data: { name: 'Taken', slug: taken } });
+    let attempts = 0;
+    const attempt = async (slug: string) => {
+      attempts += 1;
+      const body = { name: 'New team', slug };
+      return (await call(apps[attempts % 2]!, 'POST', '/workspaces', body, userId)).status;
+    };
+
+    for (let i = 0; i < HOUR.limit + 2; i += 1) expect(await attempt(taken)).toBe(409);
+    expect(await attempt('Not a slug')).toBe(400);
+    for (let i = 0; i < HOUR.limit; i += 1) {
+      expect(await attempt(`${taken}-${String(i)}`)).toBe(201);
+    }
+    expect(await attempt(`${taken}-more`)).toBe(429);
+    expect(await stand.prisma.workspace.count({ where: { slug: `${taken}-more` } })).toBe(0);
+    while (attempts < TEN_MINUTES.limit) expect(await attempt(taken)).toBe(409);
+    expect(await attempt(taken)).toBe(429);
+  }, 60_000);
+});

@@ -93,6 +93,18 @@ describe('ScheduledMessagesService.create', () => {
     expect(limits.enforce).not.toHaveBeenCalled();
   });
 
+  it('answers a copy that stored it while this one was refused (UL-920)', async () => {
+    const create = vi.fn();
+    const findByKey = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(row);
+    const { service, limits } = setup({ create, findByKey });
+    limits.enforce.mockRejectedValue(new HttpException({ code: 'request.rate_limited' }, 429));
+
+    await expect(service.create(CHANNEL, AUTHOR, input, NOW)).resolves.toMatchObject({
+      id: row.id,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('stores it, queues its first version and answers with it', async () => {
     const create = vi.fn().mockResolvedValue({ row, created: true });
     const { service, queue, sender } = setup({ create });

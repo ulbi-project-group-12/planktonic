@@ -33,8 +33,7 @@ it('limits exactly these routes (UL-920 and the ones before it)', async () => {
     }
 
     const changes = 'message.change';
-    const own =
-      /^(message\.change|conversation\.open|invite|create|workspace\.create|schedule|push\.test) /;
+    const own = /^(message\.change|conversation\.open|invite|create|schedule|push\.test) /;
     expect(limited.filter((line) => own.test(line)).sort()).toEqual(
       [
         `${changes} DELETE /channels/:channelId/messages/:messageId`,
@@ -49,7 +48,7 @@ it('limits exactly these routes (UL-920 and the ones before it)', async () => {
         'invite POST /workspaces/:slug/channels/:channelId/invites',
         'invite POST /workspaces/:slug/invites',
         'invite POST /workspaces/:slug/projects/:key/members',
-        'workspace.create POST /workspaces',
+        'create POST /workspaces',
         'schedule PATCH /scheduled-messages/:scheduledMessageId',
         'push.test POST /push/test',
       ].sort(),

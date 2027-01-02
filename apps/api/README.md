@@ -125,8 +125,8 @@ with `retryAfterMs`; nothing is stored or sent.
 | `message.change`    | delete a message or reply, add or take back a reaction, pin, unpin     |
 | `conversation.open` | `POST …/direct-messages`                                               |
 | `invite`            | workspace invitation, private channel invitation, add a project member |
-| `create`            | group conversation, channel, project                                   |
-| `workspace.create`  | `POST /api/workspaces`                                                 |
+| `create`            | group conversation, channel, project, an attempt at a workspace        |
+| `workspace.create`  | a workspace whose slug is free; a taken or invalid one spends nothing  |
 | `schedule`          | create or change a scheduled message                                   |
 | `push.test`         | `POST /api/push/test`                                                  |
 

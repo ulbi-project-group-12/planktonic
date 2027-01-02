@@ -767,6 +767,17 @@ describe('the most pending scheduled messages of one person (UL-920)', () => {
     expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
   });
 
+  it('answers both copies of one create that takes the last place', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);
+    const key = randomUUIDv7();
+
+    const answers = await Promise.all([create(channelId, key), create(channelId, key)]);
+
+    expect(answers.map(({ status }) => status)).toEqual([201, 201]);
+    expect(await held()).toBe(SCHEDULED_MESSAGES_PENDING_MAX);
+  });
+
   it('gives the last place to one of two creates at once', async () => {
     const channelId = await createChannel(stand.prisma);
     await seed(channelId, SCHEDULED_MESSAGES_PENDING_MAX - 1);

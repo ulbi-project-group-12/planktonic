@@ -20,9 +20,11 @@ export interface RateLimitWindow {
  *   and the web asks on every opening from a profile, so it does not share the strict `create`.
  * - `invite`: workspace invitations, private channel invitations and project members, together. 60
  *   per minute fills a new channel with a team of 50, one call each; 300 per hour.
- * - `create`: group conversations, channels and projects, together. 20 per 10 minutes covers setting
- *   up a workspace in one sitting; 60 per day. A retried group create that is stored is not counted.
- * - `workspace.create`: 3 per hour and 10 per day; a person does it a few times ever.
+ * - `create`: group conversations, channels, projects and attempts to create a workspace, together.
+ *   20 per 10 minutes covers setting up a workspace in one sitting; 60 per day. A retried group
+ *   create that is stored is not counted.
+ * - `workspace.create`: 3 per hour and 10 per day; a person does it a few times ever. Counted in
+ *   WorkspaceService once the slug is free, so a taken or invalid one spends nothing of it.
  * - `schedule`: 30 per minute, new scheduled messages and changes of them (planning a week is 5 to 10
  *   messages). A retried create that is stored is not counted.
  * - `push.test`: 5 per minute and 20 per hour; each sends to every subscribed browser of the caller.

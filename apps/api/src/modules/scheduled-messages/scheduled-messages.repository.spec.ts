@@ -276,16 +276,16 @@ describe('ScheduledMessagesRepository.create at the most pending ones (UL-920)',
     sendAt: NEXT_WEEK,
   };
 
-  function at(pending: number) {
+  function at(pending: number, ofThisKey = 0) {
     const create = vi.fn().mockResolvedValue({ id: ID });
     const tx = {
       $executeRaw: vi.fn(),
       $queryRaw: vi.fn(),
       message: { findUnique: vi.fn().mockResolvedValue(null) },
-      // The first count is of the pending ones, the second of the stored key: none.
+      // The first count is of the pending ones, the second of the stored key.
       scheduledMessage: {
         create,
-        count: vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(0),
+        count: vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(ofThisKey),
       },
     };
     const repository = new ScheduledMessagesRepository({
@@ -298,6 +298,13 @@ describe('ScheduledMessagesRepository.create at the most pending ones (UL-920)',
     const { repository, create, lock } = at(SCHEDULED_MESSAGES_PENDING_MAX - 1);
     await expect(repository.create(data)).resolves.toMatchObject({ created: true });
     expect(lock).toHaveBeenCalledBefore(create);
+  });
+
+  it('lets a stored key through to the insert, which its unique index answers', async () => {
+    // A retry that waited for the lock while its first copy took the last place.
+    const { repository, create } = at(SCHEDULED_MESSAGES_PENDING_MAX, 1);
+    await expect(repository.create(data)).resolves.not.toBe('limit');
+    expect(create).toHaveBeenCalled();
   });
 
   it('stores nothing over the cap', async () => {
