@@ -11,6 +11,10 @@ import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'ms
 
 import { ErrorCode, MobilePlatform, ReauthMethod } from './models';
 import type {
+  AdminAiModels200,
+  AdminAiModels401,
+  AdminAiModels403,
+  AdminAiModels404,
   AdminAudit200,
   AdminAudit400,
   AdminAudit401,
@@ -38,6 +42,13 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminRefreshAiCatalog202,
+  AdminRefreshAiCatalog400,
+  AdminRefreshAiCatalog401,
+  AdminRefreshAiCatalog403,
+  AdminRefreshAiCatalog404,
+  AdminRefreshAiCatalog503,
+  AdminRefreshAiCatalogBody,
   AdminReleaseAiGate200,
   AdminReleaseAiGate400,
   AdminReleaseAiGate401,
@@ -45,12 +56,27 @@ import type {
   AdminReleaseAiGate404,
   AdminReleaseAiGate503,
   AdminReleaseAiGateBody,
+  AdminReorderAiModels200,
+  AdminReorderAiModels400,
+  AdminReorderAiModels401,
+  AdminReorderAiModels403,
+  AdminReorderAiModels404,
+  AdminReorderAiModels409,
+  AdminReorderAiModelsBody,
   AdminRestoreSetting200,
   AdminRestoreSetting400,
   AdminRestoreSetting401,
   AdminRestoreSetting403,
   AdminRestoreSetting409,
   AdminRestoreSettingBody,
+  AdminSetAiModelBreaker200,
+  AdminSetAiModelBreaker400,
+  AdminSetAiModelBreaker401,
+  AdminSetAiModelBreaker403,
+  AdminSetAiModelBreaker404,
+  AdminSetAiModelBreaker409,
+  AdminSetAiModelBreaker503,
+  AdminSetAiModelBreakerBody,
   AdminSettings200,
   AdminSettings401,
   AdminSettings403,
@@ -88,6 +114,13 @@ import type {
   AdminUnbanUser403,
   AdminUnbanUser404,
   AdminUnbanUserBody,
+  AdminUpdateAiModel200,
+  AdminUpdateAiModel400,
+  AdminUpdateAiModel401,
+  AdminUpdateAiModel403,
+  AdminUpdateAiModel404,
+  AdminUpdateAiModel409,
+  AdminUpdateAiModelBody,
   AdminUpdateSetting200,
   AdminUpdateSetting400,
   AdminUpdateSetting401,
@@ -5451,6 +5484,1047 @@ export const getAdminReleaseAiGateResponseMock404 = (
 export const getAdminReleaseAiGateResponseMock503 = (
   overrideResponse: Partial<Extract<AdminReleaseAiGate503, object>> = {},
 ): AdminReleaseAiGate503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAiModelsResponseMock = (
+  overrideResponse: Partial<Extract<AdminAiModels200, object>> = {},
+): AdminAiModels200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminAiModelsResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminAiModels200, object>> = {},
+): AdminAiModels200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminAiModelsResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminAiModels401, object>> = {},
+): AdminAiModels401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAiModelsResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminAiModels403, object>> = {},
+): AdminAiModels403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAiModelsResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminAiModels404, object>> = {},
+): AdminAiModels404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel200, object>> = {},
+): AdminUpdateAiModel200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel200, object>> = {},
+): AdminUpdateAiModel200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel400, object>> = {},
+): AdminUpdateAiModel400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel401, object>> = {},
+): AdminUpdateAiModel401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel403, object>> = {},
+): AdminUpdateAiModel403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel404, object>> = {},
+): AdminUpdateAiModel404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateAiModelResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminUpdateAiModel409, object>> = {},
+): AdminUpdateAiModel409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['request.conflict', 'admin.ai_model_unusable'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels200, object>> = {},
+): AdminReorderAiModels200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels200, object>> = {},
+): AdminReorderAiModels200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels400, object>> = {},
+): AdminReorderAiModels400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels401, object>> = {},
+): AdminReorderAiModels401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels403, object>> = {},
+): AdminReorderAiModels403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels404, object>> = {},
+): AdminReorderAiModels404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminReorderAiModelsResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminReorderAiModels409, object>> = {},
+): AdminReorderAiModels409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['request.conflict', 'admin.ai_model_unusable'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker200, object>> = {},
+): AdminSetAiModelBreaker200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker200, object>> = {},
+): AdminSetAiModelBreaker200 => ({
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker400, object>> = {},
+): AdminSetAiModelBreaker400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker401, object>> = {},
+): AdminSetAiModelBreaker401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker403, object>> = {},
+): AdminSetAiModelBreaker403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker404, object>> = {},
+): AdminSetAiModelBreaker404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker409, object>> = {},
+): AdminSetAiModelBreaker409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['request.conflict', 'admin.ai_model_unusable'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  models: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      modelId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      contextLength: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      maxCompletionTokens: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      isFree: faker.datatype.boolean(),
+      supportsStructuredOutputs: faker.datatype.boolean(),
+      enabled: faker.datatype.boolean(),
+      place: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      blockedBy: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['paid', 'no_structured_outputs'] as const),
+        null,
+      ]),
+      disabledReason: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['missing', 'expiring', 'paid'] as const),
+        null,
+      ]),
+      expirationDate: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      missingFromCatalogSince: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      catalogSyncedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      breaker: {
+        state: faker.helpers.arrayElement(['closed', 'open', 'half_open', 'unknown'] as const),
+        cause: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['manual', 'failures', 'upstream', 'unknown_model'] as const),
+          null,
+        ]),
+        leftMs: faker.helpers.arrayElement([
+          faker.number.int({ min: 0, max: 9007199254740991 }),
+          null,
+        ]),
+      },
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSetAiModelBreakerResponseMock503 = (
+  overrideResponse: Partial<Extract<AdminSetAiModelBreaker503, object>> = {},
+): AdminSetAiModelBreaker503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRefreshAiCatalogResponseMock = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog202, object>> = {},
+): AdminRefreshAiCatalog202 => ({ queued: faker.datatype.boolean(), ...overrideResponse });
+
+export const getAdminRefreshAiCatalogResponseMock202 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog202, object>> = {},
+): AdminRefreshAiCatalog202 => ({ queued: faker.datatype.boolean(), ...overrideResponse });
+
+export const getAdminRefreshAiCatalogResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog400, object>> = {},
+): AdminRefreshAiCatalog400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminRefreshAiCatalogResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog401, object>> = {},
+): AdminRefreshAiCatalog401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRefreshAiCatalogResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog403, object>> = {},
+): AdminRefreshAiCatalog403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRefreshAiCatalogResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog404, object>> = {},
+): AdminRefreshAiCatalog404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRefreshAiCatalogResponseMock503 = (
+  overrideResponse: Partial<Extract<AdminRefreshAiCatalog503, object>> = {},
+): AdminRefreshAiCatalog503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -33559,6 +34633,828 @@ export const getAdminReleaseAiGateMockHandler503 = (
   );
 };
 
+export const getAdminAiModelsMockHandler = (
+  overrideResponse?:
+    | AdminAiModels200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminAiModels200> | AdminAiModels200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/ai/models',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAiModelsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAiModelsMockHandler200 = (
+  overrideResponse?:
+    | AdminAiModels200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminAiModels200> | AdminAiModels200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/ai/models',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAiModelsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAiModelsMockHandler401 = (
+  overrideResponse?:
+    | AdminAiModels401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminAiModels401> | AdminAiModels401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/ai/models',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAiModelsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAiModelsMockHandler403 = (
+  overrideResponse?:
+    | AdminAiModels403
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminAiModels403> | AdminAiModels403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/ai/models',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAiModelsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAiModelsMockHandler404 = (
+  overrideResponse?:
+    | AdminAiModels404
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminAiModels404> | AdminAiModels404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/ai/models',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAiModelsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler = (
+  overrideResponse?:
+    | AdminUpdateAiModel200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel200> | AdminUpdateAiModel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler200 = (
+  overrideResponse?:
+    | AdminUpdateAiModel200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel200> | AdminUpdateAiModel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler400 = (
+  overrideResponse?:
+    | AdminUpdateAiModel400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel400> | AdminUpdateAiModel400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler401 = (
+  overrideResponse?:
+    | AdminUpdateAiModel401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel401> | AdminUpdateAiModel401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler403 = (
+  overrideResponse?:
+    | AdminUpdateAiModel403
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel403> | AdminUpdateAiModel403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler404 = (
+  overrideResponse?:
+    | AdminUpdateAiModel404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel404> | AdminUpdateAiModel404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateAiModelMockHandler409 = (
+  overrideResponse?:
+    | AdminUpdateAiModel409
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0],
+      ) => Promise<AdminUpdateAiModel409> | AdminUpdateAiModel409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }, AdminUpdateAiModelBody>(
+    '*/api/admin/ai/models/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AdminUpdateAiModelBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateAiModelResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler = (
+  overrideResponse?:
+    | AdminReorderAiModels200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels200> | AdminReorderAiModels200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler200 = (
+  overrideResponse?:
+    | AdminReorderAiModels200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels200> | AdminReorderAiModels200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler400 = (
+  overrideResponse?:
+    | AdminReorderAiModels400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels400> | AdminReorderAiModels400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler401 = (
+  overrideResponse?:
+    | AdminReorderAiModels401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels401> | AdminReorderAiModels401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler403 = (
+  overrideResponse?:
+    | AdminReorderAiModels403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels403> | AdminReorderAiModels403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler404 = (
+  overrideResponse?:
+    | AdminReorderAiModels404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels404> | AdminReorderAiModels404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminReorderAiModelsMockHandler409 = (
+  overrideResponse?:
+    | AdminReorderAiModels409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0],
+      ) => Promise<AdminReorderAiModels409> | AdminReorderAiModels409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, AdminReorderAiModelsBody>(
+    '*/api/admin/ai/models/order',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminReorderAiModelsBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminReorderAiModelsResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker200> | AdminSetAiModelBreaker200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler200 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker200> | AdminSetAiModelBreaker200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler400 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker400> | AdminSetAiModelBreaker400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler401 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker401> | AdminSetAiModelBreaker401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler403 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker403
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker403> | AdminSetAiModelBreaker403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler404 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker404> | AdminSetAiModelBreaker404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler409 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker409
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker409> | AdminSetAiModelBreaker409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSetAiModelBreakerMockHandler503 = (
+  overrideResponse?:
+    | AdminSetAiModelBreaker503
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+      ) => Promise<AdminSetAiModelBreaker503> | AdminSetAiModelBreaker503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AdminSetAiModelBreakerBody>(
+    '*/api/admin/ai/models/:id/breaker',
+    async (
+      info: Parameters<HttpResponseResolver<{ id: string }, AdminSetAiModelBreakerBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSetAiModelBreakerResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog202> | AdminRefreshAiCatalog202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler202 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog202> | AdminRefreshAiCatalog202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock202(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler400 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog400> | AdminRefreshAiCatalog400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler401 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog401> | AdminRefreshAiCatalog401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler403 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog403> | AdminRefreshAiCatalog403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler404 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog404> | AdminRefreshAiCatalog404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRefreshAiCatalogMockHandler503 = (
+  overrideResponse?:
+    | AdminRefreshAiCatalog503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0],
+      ) => Promise<AdminRefreshAiCatalog503> | AdminRefreshAiCatalog503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRefreshAiCatalogBody>(
+    '*/api/admin/ai/models/catalog/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRefreshAiCatalogBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRefreshAiCatalogResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAdminModeMockHandler = (
   overrideResponse?:
     | AdminMode200
@@ -58475,6 +60371,11 @@ export const getApiMock = () => [
   getAuthListLinkedAccountsMockHandler(),
   getAuthUnlinkGithubMockHandler(),
   getAdminReleaseAiGateMockHandler(),
+  getAdminAiModelsMockHandler(),
+  getAdminUpdateAiModelMockHandler(),
+  getAdminReorderAiModelsMockHandler(),
+  getAdminSetAiModelBreakerMockHandler(),
+  getAdminRefreshAiCatalogMockHandler(),
   getAdminModeMockHandler(),
   getAdminEnterModeMockHandler(),
   getAdminExitModeMockHandler(),

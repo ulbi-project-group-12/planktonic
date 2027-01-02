@@ -126,6 +126,7 @@ export const ErrorCode = {
   adminuser_protected: 'admin.user_protected',
   adminworkspace_not_found: 'admin.workspace_not_found',
   adminworkspace_owner_active: 'admin.workspace_owner_active',
+  adminai_model_unusable: 'admin.ai_model_unusable',
   settingsunknown_key: 'settings.unknown_key',
   settingsenv_only: 'settings.env_only',
   settingslocked_by_env: 'settings.locked_by_env',

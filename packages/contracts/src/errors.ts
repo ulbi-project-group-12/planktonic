@@ -151,6 +151,7 @@ export const ERROR_MESSAGES = {
   'admin.user_protected': 'A platform admin cannot be banned or signed out',
   'admin.workspace_not_found': 'Workspace not found',
   'admin.workspace_owner_active': 'The owner of the workspace is not blocked',
+  'admin.ai_model_unusable': 'The model costs money or returns no structured output',
   'settings.unknown_key': 'Unknown setting',
   'settings.env_only': 'This setting is set only in the environment',
   'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',

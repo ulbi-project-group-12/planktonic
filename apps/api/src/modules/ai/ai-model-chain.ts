@@ -87,6 +87,9 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
   'bad_answer',
 ]);
 
+/** What keeps a model from being asked in its turn. */
+const HELD: ReadonlySet<BreakerPass['state']> = new Set(['open', 'gone', 'busy', 'forced']);
+
 /**
  * The one way to an answer for everything that asks a chat model. A workspace with an own provider that
  * is switched on gets one call to it and no fallback: its text never reaches the shared one (UL-950).
@@ -103,7 +106,7 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
  * - An answer that is not the JSON we asked for: one more try, on the next model.
  * - Every model asked is overloaded upstream: the job waits for the first breaker to end, as it
  *   does for our key's limit, but not for ever ({@link AI_CHAIN_MAX_WAIT_MS}). It waits the same
- *   way while another job tries the only model left.
+ *   way while another job tries the only model left, or an admin holds it back (UL-951).
  * - Anything else ends the call at once. Our own key's limit is one of these: it is shared by all
  *   models, so the job waits ({@link ProviderGateBusyError}).
  *
@@ -215,16 +218,18 @@ export class AiModelChain {
       answeredBadly = failure === 'bad_answer';
     }
     const busy = held.find(({ pass }) => pass.state === 'busy');
-    if (!failedOtherwise && (throttled || busy)) {
+    // An admin's hold ends by itself, so the job waits for it like for an overloaded model.
+    const resting = busy ?? held.find(({ pass }) => pass.state === 'forced');
+    if (!failedOtherwise && (throttled || resting)) {
       // The processor wakes an interactive job no later than its queue limit: past it, a wait would
       // be no wait at all.
       const maxWaitMs =
         request.priority === AI_PRIORITY.INTERACTIVE ? AI_QUEUE_MAX_WAIT_MS : AI_CHAIN_MAX_WAIT_MS;
       const leftMs = askedAt.getTime() + maxWaitMs - Date.now();
-      const wait = await this.waitForModel(throttled ? models : null, leftMs);
+      const wait = await this.waitForModel(throttled || !busy ? models : null, leftMs);
       // It has waited long enough: the job's second attempt would only ask the same models again.
       if (leftMs <= 0) final = true;
-      last = wait ?? last ?? (busy && new AiModelUnavailableError(busy.model.modelId));
+      last = wait ?? last ?? (resting && new AiModelUnavailableError(resting.model.modelId));
     }
     throw withAllTokens(last, spent, { final, unmetered });
   }
@@ -249,7 +254,8 @@ export class AiModelChain {
    * The models that may be tried now, in order. A breaker is asked only when its model's turn
    * comes, so a probe is never taken for a model that is not called. When every model is held
    * back, the first open one is tried anyway, one that is gone only when all are, and one that
-   * another job is trying never. The models held back are added to `held`.
+   * another job is trying, or that an admin holds open, never. The models held back are added to
+   * `held`.
    */
   private async *candidates(
     models: readonly ChainModel[],
@@ -261,7 +267,7 @@ export class AiModelChain {
       // Without Redis one failed question is enough for this call.
       const pass: BreakerPass = redis ? await this.breaker.enter(model) : { state: 'unknown' };
       redis = pass.state !== 'unknown';
-      if (pass.state === 'open' || pass.state === 'gone' || pass.state === 'busy') {
+      if (HELD.has(pass.state)) {
         held.push({ model, pass });
         continue;
       }
@@ -270,11 +276,11 @@ export class AiModelChain {
     }
     if (any) return;
     const is = (state: BreakerPass['state']) => held.find(({ pass }) => pass.state === state);
-    const first = is('open') ?? (is('busy') ? undefined : held[0]);
+    const first = is('open') ?? ((is('busy') ?? is('forced')) ? undefined : held[0]);
     if (!first) return;
     // Asked again: its time may have ended since, and another job may be trying it by now.
     const pass = await this.breaker.enter(first.model);
-    if (pass.state === 'busy') held.push({ model: first.model, pass });
+    if (pass.state === 'busy' || pass.state === 'forced') held.push({ model: first.model, pass });
     else yield { model: first.model, pass };
   }
 

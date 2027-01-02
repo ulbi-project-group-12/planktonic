@@ -163,6 +163,45 @@ of its first record, like a ban. There is no button in the web admin yet.
   Redis has ended the pause all the same. Both name the first record in `meta.requestAuditId`. A
   request without a second record means that its outcome is not known.
 
+## Choose the AI models (UL-951)
+
+The models of the shared AI provider, in Admin Mode; the own provider of a workspace is not among them.
+Every change needs a reason of 3 to 500 characters, asks for the admin's rights again inside the
+transaction of its record, and answers with all models as they are then. There is no screen yet.
+
+| Request                                 | Body                                                          | What it does                                                          |
+| --------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /admin/ai/models`                  |                                                               | those that are on first, in their order, each with its breaker        |
+| `PATCH /admin/ai/models/:id`            | `enabled`, `expected` (`enabled`, `disabledReason`), `reason` | switches a model; one that comes on is the last of the chain          |
+| `PUT /admin/ai/models/order`            | `ids`, `expectedIds`, `reason`                                | orders the models that are on; both lists name all of them            |
+| `POST /admin/ai/models/:id/breaker`     | `state`, `expectedManual`, `reason`                           | `open`: no request uses the model for 15 minutes; `closed`: again now |
+| `POST /admin/ai/models/catalog/refresh` | `reason`                                                      | the worker reads the provider's catalog now                           |
+
+- `expected…` is what the list showed. When another admin or the catalog sync has changed it since, the
+  answer is `409 request.conflict` with the models as they are now, and nothing was changed. A switch or an
+  order that is already as asked answers `200` and records nothing, so a repeat is safe.
+- A model that costs money or returns no structured output (`blockedBy`) cannot be switched on:
+  `409 admin.ai_model_unusable`. Only free models enter the catalog; one that began to cost money stays in
+  the list, switched off.
+- One request asks at most 3 models, so the first three places matter most.
+- Switching the last model off does not stop the AI features: with no model on, requests go to the worker's
+  default `AI_CHAT_MODEL`, without a breaker.
+- Holding the only usable model open does hold them: requests wait and fail if it lasts past their time
+  limit, 10 minutes for questions and catch-ups and 30 minutes for the rest, counted from the request.
+- The catalog sync (every 6 hours) keeps the switch and the order of a model that stays. It switches off
+  one that is gone, expires within a day or costs money, also when an admin had just switched it on.
+- A refresh answers `202`; `queued: false` means that one is waiting or running already. `catalogSyncedAt`
+  tells when it was done. It stays as it was when the provider's answer could not be used (the log of the
+  worker says why) or when the worker's provider is not OpenRouter.
+- A breaker that shows `unknown`: Redis did not answer. The list and the switches work, the breaker
+  requests answer `503`.
+- Requests that wait for overloaded models are not woken by closing a breaker; they ask when their time
+  comes.
+- Audit actions: `ai_model.enable`, `ai_model.disable`, `ai_model.reorder`, `ai_model.breaker` and
+  `ai_catalog.refresh`. The last two are stored before Redis is asked. When it did not confirm, or another
+  admin was quicker, a second record (`ai_model.breaker_failed`, `ai_catalog.refresh_failed`) names the
+  first in `meta.requestAuditId`.
+
 ## Index a channel for the AI search
 
 Set the `EMBED_*` variables on a server only once every api and every worker there runs a version with

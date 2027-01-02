@@ -21,6 +21,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminAiModels200,
+  AdminAiModels401,
+  AdminAiModels403,
+  AdminAiModels404,
   AdminAudit200,
   AdminAudit400,
   AdminAudit401,
@@ -49,6 +53,13 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminRefreshAiCatalog202,
+  AdminRefreshAiCatalog400,
+  AdminRefreshAiCatalog401,
+  AdminRefreshAiCatalog403,
+  AdminRefreshAiCatalog404,
+  AdminRefreshAiCatalog503,
+  AdminRefreshAiCatalogBody,
   AdminReleaseAiGate200,
   AdminReleaseAiGate400,
   AdminReleaseAiGate401,
@@ -56,12 +67,27 @@ import type {
   AdminReleaseAiGate404,
   AdminReleaseAiGate503,
   AdminReleaseAiGateBody,
+  AdminReorderAiModels200,
+  AdminReorderAiModels400,
+  AdminReorderAiModels401,
+  AdminReorderAiModels403,
+  AdminReorderAiModels404,
+  AdminReorderAiModels409,
+  AdminReorderAiModelsBody,
   AdminRestoreSetting200,
   AdminRestoreSetting400,
   AdminRestoreSetting401,
   AdminRestoreSetting403,
   AdminRestoreSetting409,
   AdminRestoreSettingBody,
+  AdminSetAiModelBreaker200,
+  AdminSetAiModelBreaker400,
+  AdminSetAiModelBreaker401,
+  AdminSetAiModelBreaker403,
+  AdminSetAiModelBreaker404,
+  AdminSetAiModelBreaker409,
+  AdminSetAiModelBreaker503,
+  AdminSetAiModelBreakerBody,
   AdminSettings200,
   AdminSettings401,
   AdminSettings403,
@@ -99,6 +125,13 @@ import type {
   AdminUnbanUser403,
   AdminUnbanUser404,
   AdminUnbanUserBody,
+  AdminUpdateAiModel200,
+  AdminUpdateAiModel400,
+  AdminUpdateAiModel401,
+  AdminUpdateAiModel403,
+  AdminUpdateAiModel404,
+  AdminUpdateAiModel409,
+  AdminUpdateAiModelBody,
   AdminUpdateSetting200,
   AdminUpdateSetting400,
   AdminUpdateSetting401,
@@ -6843,6 +6876,637 @@ export const useAdminReleaseAiGate = <
   TContext
 > => {
   return useMutation(getAdminReleaseAiGateMutationOptions(options), queryClient);
+};
+
+export const getAdminAiModelsUrl = () => {
+  return `/api/admin/ai/models`;
+};
+
+/**
+ * @summary The models of the shared AI provider, their order and breakers
+ */
+export const adminAiModels = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminAiModels200> => {
+  return apiFetch<AdminAiModels200>(getAdminAiModelsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminAiModelsQueryKey = () => {
+  return [`/api/admin/ai/models`] as const;
+};
+
+export const getAdminAiModelsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminAiModels>>,
+  TError = ErrorType<AdminAiModels401 | AdminAiModels403 | AdminAiModels404>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAiModels>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminAiModelsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminAiModels>>> = ({ signal }) =>
+    adminAiModels({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminAiModels>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminAiModelsQueryResult = NonNullable<Awaited<ReturnType<typeof adminAiModels>>>;
+export type AdminAiModelsQueryError = ErrorType<
+  AdminAiModels401 | AdminAiModels403 | AdminAiModels404
+>;
+
+/** @summary The models of the shared AI provider, their order and breakers */
+export function useAdminAiModels<
+  TData = Awaited<ReturnType<typeof adminAiModels>>,
+  TError = ErrorType<AdminAiModels401 | AdminAiModels403 | AdminAiModels404>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAiModels>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAiModels>>,
+          TError,
+          Awaited<ReturnType<typeof adminAiModels>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The models of the shared AI provider, their order and breakers */
+export function useAdminAiModels<
+  TData = Awaited<ReturnType<typeof adminAiModels>>,
+  TError = ErrorType<AdminAiModels401 | AdminAiModels403 | AdminAiModels404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAiModels>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAiModels>>,
+          TError,
+          Awaited<ReturnType<typeof adminAiModels>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The models of the shared AI provider, their order and breakers */
+export function useAdminAiModels<
+  TData = Awaited<ReturnType<typeof adminAiModels>>,
+  TError = ErrorType<AdminAiModels401 | AdminAiModels403 | AdminAiModels404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAiModels>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The models of the shared AI provider, their order and breakers */
+export function useAdminAiModels<
+  TData = Awaited<ReturnType<typeof adminAiModels>>,
+  TError = ErrorType<AdminAiModels401 | AdminAiModels403 | AdminAiModels404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAiModels>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminAiModelsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUpdateAiModelUrl = (id: string) => {
+  return `/api/admin/ai/models/${encodeURIComponent(String(id))}`;
+};
+
+/**
+ * A model that comes on is the last of the chain.
+ * @summary Switch a model on or off (journaled)
+ */
+export const adminUpdateAiModel = async (
+  id: string,
+  adminUpdateAiModelBody: AdminUpdateAiModelBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUpdateAiModel200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminUpdateAiModel200>(getAdminUpdateAiModelUrl(id), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminUpdateAiModelBody),
+  });
+};
+
+export const getAdminUpdateAiModelMutationKey = () => ['adminUpdateAiModel'] as const;
+
+export const getAdminUpdateAiModelMutationOptions = <
+  TError = ErrorType<
+    | AdminUpdateAiModel400
+    | AdminUpdateAiModel401
+    | AdminUpdateAiModel403
+    | AdminUpdateAiModel404
+    | AdminUpdateAiModel409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUpdateAiModel>>,
+    TError,
+    AdminUpdateAiModelMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUpdateAiModel>>,
+  TError,
+  AdminUpdateAiModelMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminUpdateAiModelMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUpdateAiModel>>,
+    AdminUpdateAiModelMutationVariables
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminUpdateAiModel(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUpdateAiModelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminUpdateAiModel>>
+>;
+export type AdminUpdateAiModelMutationBody = AdminUpdateAiModelBody;
+export type AdminUpdateAiModelMutationError = ErrorType<
+  | AdminUpdateAiModel400
+  | AdminUpdateAiModel401
+  | AdminUpdateAiModel403
+  | AdminUpdateAiModel404
+  | AdminUpdateAiModel409
+>;
+export type AdminUpdateAiModelMutationVariables = { id: string; data: AdminUpdateAiModelBody };
+
+/**
+ * A model that comes on is the last of the chain.
+ * @summary Switch a model on or off (journaled)
+ */
+export const useAdminUpdateAiModel = <
+  TError = ErrorType<
+    | AdminUpdateAiModel400
+    | AdminUpdateAiModel401
+    | AdminUpdateAiModel403
+    | AdminUpdateAiModel404
+    | AdminUpdateAiModel409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminUpdateAiModel>>,
+      TError,
+      AdminUpdateAiModelMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminUpdateAiModel>>,
+  TError,
+  AdminUpdateAiModelMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminUpdateAiModelMutationOptions(options), queryClient);
+};
+
+export const getAdminReorderAiModelsUrl = () => {
+  return `/api/admin/ai/models/order`;
+};
+
+/**
+ * @summary Order the models that are switched on (journaled)
+ */
+export const adminReorderAiModels = async (
+  adminReorderAiModelsBody: AdminReorderAiModelsBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminReorderAiModels200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminReorderAiModels200>(getAdminReorderAiModelsUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminReorderAiModelsBody),
+  });
+};
+
+export const getAdminReorderAiModelsMutationKey = () => ['adminReorderAiModels'] as const;
+
+export const getAdminReorderAiModelsMutationOptions = <
+  TError = ErrorType<
+    | AdminReorderAiModels400
+    | AdminReorderAiModels401
+    | AdminReorderAiModels403
+    | AdminReorderAiModels404
+    | AdminReorderAiModels409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminReorderAiModels>>,
+    TError,
+    AdminReorderAiModelsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminReorderAiModels>>,
+  TError,
+  AdminReorderAiModelsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminReorderAiModelsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminReorderAiModels>>,
+    AdminReorderAiModelsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminReorderAiModels(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminReorderAiModelsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminReorderAiModels>>
+>;
+export type AdminReorderAiModelsMutationBody = AdminReorderAiModelsBody;
+export type AdminReorderAiModelsMutationError = ErrorType<
+  | AdminReorderAiModels400
+  | AdminReorderAiModels401
+  | AdminReorderAiModels403
+  | AdminReorderAiModels404
+  | AdminReorderAiModels409
+>;
+export type AdminReorderAiModelsMutationVariables = { data: AdminReorderAiModelsBody };
+
+/** @summary Order the models that are switched on (journaled) */
+export const useAdminReorderAiModels = <
+  TError = ErrorType<
+    | AdminReorderAiModels400
+    | AdminReorderAiModels401
+    | AdminReorderAiModels403
+    | AdminReorderAiModels404
+    | AdminReorderAiModels409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminReorderAiModels>>,
+      TError,
+      AdminReorderAiModelsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminReorderAiModels>>,
+  TError,
+  AdminReorderAiModelsMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminReorderAiModelsMutationOptions(options), queryClient);
+};
+
+export const getAdminSetAiModelBreakerUrl = (id: string) => {
+  return `/api/admin/ai/models/${encodeURIComponent(String(id))}/breaker`;
+};
+
+/**
+ * @summary Keep requests off a model for 15 minutes, or let them use it again (journaled)
+ */
+export const adminSetAiModelBreaker = async (
+  id: string,
+  adminSetAiModelBreakerBody: AdminSetAiModelBreakerBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminSetAiModelBreaker200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminSetAiModelBreaker200>(getAdminSetAiModelBreakerUrl(id), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminSetAiModelBreakerBody),
+  });
+};
+
+export const getAdminSetAiModelBreakerMutationKey = () => ['adminSetAiModelBreaker'] as const;
+
+export const getAdminSetAiModelBreakerMutationOptions = <
+  TError = ErrorType<
+    | AdminSetAiModelBreaker400
+    | AdminSetAiModelBreaker401
+    | AdminSetAiModelBreaker403
+    | AdminSetAiModelBreaker404
+    | AdminSetAiModelBreaker409
+    | AdminSetAiModelBreaker503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminSetAiModelBreaker>>,
+    TError,
+    AdminSetAiModelBreakerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminSetAiModelBreaker>>,
+  TError,
+  AdminSetAiModelBreakerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminSetAiModelBreakerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminSetAiModelBreaker>>,
+    AdminSetAiModelBreakerMutationVariables
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminSetAiModelBreaker(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminSetAiModelBreakerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminSetAiModelBreaker>>
+>;
+export type AdminSetAiModelBreakerMutationBody = AdminSetAiModelBreakerBody;
+export type AdminSetAiModelBreakerMutationError = ErrorType<
+  | AdminSetAiModelBreaker400
+  | AdminSetAiModelBreaker401
+  | AdminSetAiModelBreaker403
+  | AdminSetAiModelBreaker404
+  | AdminSetAiModelBreaker409
+  | AdminSetAiModelBreaker503
+>;
+export type AdminSetAiModelBreakerMutationVariables = {
+  id: string;
+  data: AdminSetAiModelBreakerBody;
+};
+
+/** @summary Keep requests off a model for 15 minutes, or let them use it again (journaled) */
+export const useAdminSetAiModelBreaker = <
+  TError = ErrorType<
+    | AdminSetAiModelBreaker400
+    | AdminSetAiModelBreaker401
+    | AdminSetAiModelBreaker403
+    | AdminSetAiModelBreaker404
+    | AdminSetAiModelBreaker409
+    | AdminSetAiModelBreaker503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminSetAiModelBreaker>>,
+      TError,
+      AdminSetAiModelBreakerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminSetAiModelBreaker>>,
+  TError,
+  AdminSetAiModelBreakerMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminSetAiModelBreakerMutationOptions(options), queryClient);
+};
+
+export const getAdminRefreshAiCatalogUrl = () => {
+  return `/api/admin/ai/models/catalog/refresh`;
+};
+
+/**
+ * `catalogSyncedAt` of the models tells when it was done.
+ * @summary Have the worker read the provider’s catalog now (journaled)
+ */
+export const adminRefreshAiCatalog = async (
+  adminRefreshAiCatalogBody: AdminRefreshAiCatalogBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminRefreshAiCatalog202> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminRefreshAiCatalog202>(getAdminRefreshAiCatalogUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminRefreshAiCatalogBody),
+  });
+};
+
+export const getAdminRefreshAiCatalogMutationKey = () => ['adminRefreshAiCatalog'] as const;
+
+export const getAdminRefreshAiCatalogMutationOptions = <
+  TError = ErrorType<
+    | AdminRefreshAiCatalog400
+    | AdminRefreshAiCatalog401
+    | AdminRefreshAiCatalog403
+    | AdminRefreshAiCatalog404
+    | AdminRefreshAiCatalog503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRefreshAiCatalog>>,
+    TError,
+    AdminRefreshAiCatalogMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminRefreshAiCatalog>>,
+  TError,
+  AdminRefreshAiCatalogMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminRefreshAiCatalogMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminRefreshAiCatalog>>,
+    AdminRefreshAiCatalogMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminRefreshAiCatalog(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminRefreshAiCatalogMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminRefreshAiCatalog>>
+>;
+export type AdminRefreshAiCatalogMutationBody = AdminRefreshAiCatalogBody;
+export type AdminRefreshAiCatalogMutationError = ErrorType<
+  | AdminRefreshAiCatalog400
+  | AdminRefreshAiCatalog401
+  | AdminRefreshAiCatalog403
+  | AdminRefreshAiCatalog404
+  | AdminRefreshAiCatalog503
+>;
+export type AdminRefreshAiCatalogMutationVariables = { data: AdminRefreshAiCatalogBody };
+
+/**
+ * `catalogSyncedAt` of the models tells when it was done.
+ * @summary Have the worker read the provider’s catalog now (journaled)
+ */
+export const useAdminRefreshAiCatalog = <
+  TError = ErrorType<
+    | AdminRefreshAiCatalog400
+    | AdminRefreshAiCatalog401
+    | AdminRefreshAiCatalog403
+    | AdminRefreshAiCatalog404
+    | AdminRefreshAiCatalog503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminRefreshAiCatalog>>,
+      TError,
+      AdminRefreshAiCatalogMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminRefreshAiCatalog>>,
+  TError,
+  AdminRefreshAiCatalogMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminRefreshAiCatalogMutationOptions(options), queryClient);
 };
 
 export const getAdminModeUrl = () => {
