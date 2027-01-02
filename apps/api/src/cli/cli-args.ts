@@ -10,7 +10,8 @@ export type CliCommand =
   | { kind: 'platform-admin.list' }
   | { kind: 'ai.reindex-channel'; channelId: string; reason: string | null }
   | { kind: 'ai.reindex-project'; projectId: string; reason: string | null }
-  | { kind: 'ai.eval'; retrievalOnly: boolean; target: string | null };
+  | { kind: 'ai.eval'; retrievalOnly: boolean; target: string | null }
+  | { kind: 'ai.attacks' };
 
 export class CliUsageError extends Error {
   constructor(message: string) {
@@ -47,10 +48,14 @@ Commands:
       --retrieval runs the search only. Run in the worker's environment. Anywhere but a local
       setup --target must name the web host of a staging stack; production is refused
       (apps/api/README.md, "Checking answer quality").
+  ai attacks
+      Put planted instructions before the chat model of the environment (OPENAI_*, AI_CHAT_MODEL)
+      and print whether it followed them and whether the server's checks held. Uses invented texts
+      only, reads and writes no database (apps/api/README.md, "Planted instructions").
   help
       Print this text.
 
-Every command except help is written to the audit journal with actor "cli", the host name and
+Every command except help and ai attacks is written to the audit journal with actor "cli", the host name and
 the OS user. Exit codes: 0 done, 1 refused or failed, 2 wrong usage.`;
 
 const MAX_EMAIL = 320;
@@ -119,9 +124,15 @@ function parseEval(args: readonly string[]): CliCommand {
 
 function parseAiCommand(sub: string | undefined, rest: readonly string[]): CliCommand {
   if (sub === undefined) {
-    throw new CliUsageError('ai needs a subcommand: reindex-channel, reindex-project or eval');
+    throw new CliUsageError(
+      'ai needs a subcommand: reindex-channel, reindex-project, eval or attacks',
+    );
   }
   if (sub === 'eval') return parseEval(rest);
+  if (sub === 'attacks') {
+    if (rest.length > 0) throw new CliUsageError('ai attacks takes no arguments');
+    return { kind: 'ai.attacks' };
+  }
   if (sub !== 'reindex-channel' && sub !== 'reindex-project') {
     throw new CliUsageError(`unknown ai subcommand ${sub}`);
   }

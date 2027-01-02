@@ -64,6 +64,7 @@ Rules:
 - Write in the language of the discussion.`;
 
 const CUT_NOTE = 'Some replies between source 1 and source 2 are left out.';
+const CUT_NOTE_WITHOUT_ROOT = 'Some messages before source 1 are left out.';
 const FRAME_CHARS = [SYSTEM_PROMPT, '<members>', '</members>', CUT_NOTE].join('\n').length;
 /** What the number of a source may add to it as one of a list: two more digits and a line break. */
 const NUMBERED_CHARS = 3;
@@ -83,20 +84,21 @@ function clipped(text: string, max: number): string {
 
 /**
  * The prompt of one draft and what its answer may refer to: the messages by the number they were
- * given (`sources`), and the people by id (`members`).
+ * given (`sources`), and the people by id (`members`). The root is null when it may not be sent.
  */
 export function buildTaskDraftsPrompt(
-  thread: { root: ThreadMessage; newestReplies: readonly ThreadMessage[] },
+  thread: { root: ThreadMessage | null; newestReplies: readonly ThreadMessage[] },
   projectMembers: readonly ProjectMember[],
 ): {
   messages: AiChatMessage[];
   sources: ReadonlyMap<number, AiSourceRef>;
   members: ReadonlySet<string>;
 } {
+  const root = thread.root === null ? [] : [thread.root];
   const replies = thread.newestReplies.slice(0, AI_THREAD_MAX_REPLIES);
   // A body names a person by id; the model needs the name the reader sees.
   const names = new Map([
-    ...[thread.root, ...replies].map(({ author }) => [author.id, author.name] as const),
+    ...[...root, ...replies].map(({ author }) => [author.id, author.name] as const),
     ...projectMembers.map(({ id, name }) => [id, name] as const),
   ]);
   const named = (text: string) =>
@@ -125,15 +127,16 @@ export function buildTaskDraftsPrompt(
     numberSources([sourceOf(message)]).block.length + NUMBERED_CHARS;
   const memberSize = ({ id, name }: ProjectMember) => asData({ id, name }).length + 1;
 
-  // The root is always there, then the newest replies that fit, then the people.
-  const left = AI_CONTEXT_MAX_CHARS - FRAME_CHARS - sizeOf(thread.root);
+  // The root is always there if it may be sent, then the newest replies that fit, then the people.
+  const left =
+    AI_CONTEXT_MAX_CHARS - FRAME_CHARS - root.reduce((sum, message) => sum + sizeOf(message), 0);
   const allMembers = fitRendered(projectMembers, memberSize, AI_ASSIGNEES_MIN_CHARS);
   const fitted = fitRendered(
     replies,
     sizeOf,
     left - (allMembers.cut ? AI_ASSIGNEES_MIN_CHARS : allMembers.chars),
   );
-  const messages = [thread.root, ...fitted.kept.toReversed()];
+  const messages = [...root, ...fitted.kept.toReversed()];
   const cut = fitted.kept.length < thread.newestReplies.length;
 
   const present = new Set(
@@ -153,7 +156,7 @@ export function buildTaskDraftsPrompt(
     '<members>',
     ...members.map(({ id, name }) => asData({ id, name })),
     '</members>',
-    ...(cut ? [CUT_NOTE] : []),
+    ...(cut ? [root.length === 0 ? CUT_NOTE_WITHOUT_ROOT : CUT_NOTE] : []),
     sources.block,
   ].join('\n');
 

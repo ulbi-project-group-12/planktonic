@@ -1,11 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { MessageKind } from '../../generated/prisma/client.js';
+import { messagePlainText } from '../messages/message-plain-text.js';
 import { indexedSources } from './index/ai-chunk.repository.js';
+
+/** The kinds of messages that may go to a model: one about a pull request has its own rule (ADR-0011). */
+const SENT_KINDS: MessageKind[] = ['USER', 'STANDUP'];
 
 const threadMessageSelect = {
   id: true,
   body: true,
   forwardedBody: true,
+  forwardedChannelId: true,
   author: { select: { id: true, name: true } },
 } as const;
 
@@ -19,10 +25,12 @@ const citedInProject = {
 export interface ThreadMessage {
   id: string;
   body: string;
-  /** The text of a forwarded message, as everyone who reads the thread sees it. */
+  /** The text of a forwarded message; null by the rule of `findSourceMessages`. */
   forwardedBody: string | null;
   author: { id: string; name: string };
 }
+
+type ThreadRow = ThreadMessage & { forwardedChannelId: string | null };
 
 export interface ProjectMember {
   id: string;
@@ -49,25 +57,62 @@ export class AiSourcesRepository {
 
   /**
    * The live root of a thread and its newest `take` live replies, newest first; null without a
-   * live root.
+   * live root. The same rule for deleted, forwarded, pull request and empty texts as in
+   * `AiMessageSources`: a root that may not be sent comes as null, its replies do not.
    */
   async findThread(
     channelId: string,
     rootId: string,
     take: number,
-  ): Promise<{ root: ThreadMessage; newestReplies: ThreadMessage[] } | null> {
+  ): Promise<{ root: ThreadMessage | null; newestReplies: ThreadMessage[] } | null> {
     const root = await this.prisma.message.findFirst({
       where: { id: rootId, channelId, parentId: null, deletedAt: null },
-      select: threadMessageSelect,
+      select: { ...threadMessageSelect, kind: true },
     });
     if (root === null) return null;
-    const newestReplies = await this.prisma.message.findMany({
-      where: { parentId: rootId, channelId, deletedAt: null },
-      orderBy: { threadSeq: 'desc' },
-      take,
-      select: threadMessageSelect,
-    });
-    return { root, newestReplies };
+    const { kind, ...first } = root;
+    const [sentRoot = null] = SENT_KINDS.includes(kind)
+      ? await this.sendable(channelId, [first])
+      : [];
+    const newestReplies: ThreadMessage[] = [];
+    let before: number | undefined;
+    // Once, unless messages without a text are among the newest: those take no place.
+    for (;;) {
+      const rows = await this.prisma.message.findMany({
+        where: {
+          parentId: rootId,
+          channelId,
+          deletedAt: null,
+          kind: { in: SENT_KINDS },
+          threadSeq: { lt: before },
+        },
+        orderBy: { threadSeq: 'desc' },
+        take,
+        select: { ...threadMessageSelect, threadSeq: true },
+      });
+      newestReplies.push(...(await this.sendable(channelId, rows)));
+      before = rows.at(-1)?.threadSeq ?? undefined;
+      if (rows.length < take || newestReplies.length >= take || before === undefined) break;
+    }
+    return { root: sentRoot, newestReplies: newestReplies.slice(0, take) };
+  }
+
+  /** The messages with what may be sent of them, without those that have no text left then. */
+  private async sendable(channelId: string, rows: readonly ThreadRow[]): Promise<ThreadMessage[]> {
+    const open = await indexedSources(
+      this.prisma,
+      { channels: { some: { id: channelId } } },
+      rows.flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
+    );
+    return rows
+      .map(({ id, body, author, forwardedBody, forwardedChannelId }) => ({
+        ...{ id, body, author },
+        forwardedBody:
+          forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
+      }))
+      .filter(({ body, forwardedBody }) =>
+        [body, forwardedBody ?? ''].some((text) => messagePlainText(text).trim() !== ''),
+      );
   }
 
   /**
@@ -112,7 +157,7 @@ export class AiSourcesRepository {
         channelId: { in: [...channelIds] },
         channel: { workspaceId, type: { in: ['PUBLIC', 'PRIVATE'] } },
         deletedAt: null,
-        kind: { in: ['USER', 'STANDUP'] },
+        kind: { in: SENT_KINDS },
       },
       select: {
         id: true,
@@ -206,7 +251,7 @@ export class AiSourcesRepository {
       n: number,
     ) => {
       const rows = await this.prisma.message.findMany({
-        where: { ...where, kind: { in: ['USER', 'STANDUP'] } },
+        where: { ...where, kind: { in: SENT_KINDS } },
         orderBy: { seq: 'desc' },
         take: n,
         select: { id: true, seq: true, replyCount: true },

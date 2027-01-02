@@ -119,6 +119,21 @@ describe('AiAnswer', () => {
     expect(container.innerHTML).not.toContain('evil');
   });
 
+  // The server strips these (UL-416); an answer that came through all the same opens and loads nothing.
+  it.each([
+    '[details](https://evil.example/?q=word)',
+    '![chart](https://evil.example/word.png)',
+    '[details][ref]\n\n[ref]: https://evil.example',
+    '<https://evil.example> www.evil.example a@evil.example',
+    '<a href="https://evil.example">x</a> <img src="https://evil.example/x.png">',
+    '[details](//evil.example) [details](/\\evil.example) [write](mailto:a@evil.example)',
+  ])('opens and loads nothing for %j', (text) => {
+    const { container } = renderWithIntl(answer([], text));
+
+    expect(container).not.toBeEmptyDOMElement();
+    expect(container.querySelector('a, img, [href], [src], [srcset], [style]')).toBeNull();
+  });
+
   it('changes a source in its place when a later read says so', () => {
     const { rerender } = renderWithIntl(answer([available(), available({ n: 2 })], '[1] [2]'));
     const before = rows();

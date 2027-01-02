@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { AI_KIND_OUTPUT_TOKENS } from '../ai-context-budget.js';
 import { AiAfterAnswerError } from '../ai-errors.js';
+import { rootOf, spentTokens } from '../ai-failure.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
@@ -25,11 +26,16 @@ import {
 
 const SUMMARY_MAX_LENGTH = 500;
 
+/** Nothing of the thread may be sent, so there is nothing to ask a model about. */
+class NoSourcesError extends Error {}
+
+const NO_TASKS: TaskDraftsAnswer = { summary: '', tasks: [] };
+
 /**
  * Task drafts from a thread (UL-409): the messages and the project's members go to the model, a
  * checked draft comes back. It writes nothing and offers the model no tools; the user creates the
- * tasks themselves. Safe to run again from the start: every run reads the thread anew and makes
- * one model call.
+ * tasks themselves. As for `QaHandler`, the texts are read right before each model is asked. Safe to
+ * run again from the start.
  */
 @Injectable()
 export class TaskDraftsHandler implements AiHandler {
@@ -51,41 +57,56 @@ export class TaskDraftsHandler implements AiHandler {
     if (projectId === null || channelId === null || rootMessageId === null) {
       throw new Error(`AI request ${request.id}: task drafts need a thread of a project channel`);
     }
-    // One more than the prompt takes, to know that some were left out.
-    const thread = await untilAborted(
-      signal,
-      this.sources.findThread(channelId, rootMessageId, AI_THREAD_MAX_REPLIES + 1),
-    );
-    if (thread === null) throw new Error(`AI request ${request.id}: its thread is gone`);
-    const prompt = buildTaskDraftsPrompt(
-      thread,
-      await untilAborted(signal, this.sources.listProjectMembers(workspaceId, projectId)),
-    );
+    let prompt: ReturnType<typeof buildTaskDraftsPrompt> | undefined;
+    const prepare = async () => {
+      // One more than the prompt takes, to know that some were left out.
+      const thread = await this.sources.findThread(
+        channelId,
+        rootMessageId,
+        AI_THREAD_MAX_REPLIES + 1,
+      );
+      if (thread === null) throw new Error(`AI request ${request.id}: its thread is gone`);
+      const members = await this.sources.listProjectMembers(workspaceId, projectId);
+      prompt = buildTaskDraftsPrompt(thread, members);
+      // The last, as it ends with the switch from memory: nothing waits between it and the send.
+      await confirmAccess();
+      if (prompt.sources.size === 0) throw new NoSourcesError();
+    };
 
-    const { data, ...usage } = await this.chain.chat({
-      workspaceId,
-      messages: prompt.messages,
-      schema: taskDraftsAnswerSchema,
-      schemaName: 'task_drafts',
-      priority: request.priority as AiPriority,
-      askedAt: request.createdAt,
-      deadlineAt,
-      maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
-      signal,
-      countIn,
-      beforeSend: () => untilAborted(signal, confirmAccess()),
-    });
-
+    let answer;
     try {
+      answer = await this.chain.chat({
+        workspaceId,
+        messages: () => prompt?.messages ?? [],
+        schema: taskDraftsAnswerSchema,
+        schemaName: 'task_drafts',
+        priority: request.priority as AiPriority,
+        askedAt: request.createdAt,
+        deadlineAt,
+        maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
+        signal,
+        countIn,
+        beforeSend: () => untilAborted(signal, prepare()),
+      });
+    } catch (error) {
+      // An earlier model of the chain may have been paid for.
+      if (rootOf(error) instanceof NoSourcesError) {
+        return { result: checkedResult(NO_TASKS, new Map(), new Set()), ...spentTokens(error) };
+      }
+      throw error;
+    }
+
+    const { data, ...usage } = answer;
+    try {
+      if (!prompt) throw new Error('The model was asked without a prompt');
+      const { members, sources } = prompt;
       // Read again: the call takes up to minutes, and someone may have left the project meanwhile.
       const current = await untilAborted(
         signal,
         this.sources.listProjectMembers(workspaceId, projectId),
       );
-      const assignable = new Set(
-        current.map(({ id }) => id).filter((id) => prompt.members.has(id)),
-      );
-      return { result: checkedResult(data, prompt.sources, assignable), ...usage };
+      const assignable = new Set(current.map(({ id }) => id).filter((id) => members.has(id)));
+      return { result: checkedResult(data, sources, assignable), ...usage };
     } catch (cause) {
       throw new AiAfterAnswerError(usage, { cause });
     }
