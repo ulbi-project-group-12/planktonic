@@ -7,7 +7,7 @@
     "subtitle": "When {product} may reach you outside the app",
     "workHours": {
       "title": "Working hours",
-      "hint": "Outside these hours Telegram and push wait until the next working morning; the notification center keeps everything. Times are in your time zone, {tz}.",
+      "hint": "Outside these hours Telegram waits until your next working hours; push about new messages is not sent at all. Everything stays in the app. Times are in your time zone, {tz}.",
       "enabled": "Limit notifications to working hours",
       "days": "Working days",
       "start": "Start",

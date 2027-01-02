@@ -36,8 +36,8 @@ export class DndController {
   @ApiOperation({
     summary: 'Switch "do not disturb" on for a period',
     description:
-      'Telegram and push wait until the period ends; the in-app notification center fills as ' +
-      'usual. "morning" is the next 09:00 in the user time zone. A new period replaces the ' +
+      'Telegram waits until the period ends and push about new messages is not sent; the in-app ' +
+      'notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the ' +
       'current one.',
     operationId: 'Dnd_set',
   })

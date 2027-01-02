@@ -20921,7 +20921,7 @@ export const getDndSetUrl = () => {
 };
 
 /**
- * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+ * Telegram waits until the period ends and push about new messages is not sent; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
  * @summary Switch "do not disturb" on for a period
  */
 export const dndSet = async (
@@ -20999,7 +20999,7 @@ export type DndSetMutationError = ErrorType<DndSet400 | DndSet401>;
 export type DndSetMutationVariables = { data: DndSetBody };
 
 /**
- * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+ * Telegram waits until the period ends and push about new messages is not sent; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
  * @summary Switch "do not disturb" on for a period
  */
 export const useDndSet = <TError = ErrorType<DndSet400 | DndSet401>, TContext = unknown>(
@@ -21192,7 +21192,7 @@ export const getWorkHoursSetUrl = () => {
 };
 
 /**
- * Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+ * Times are wall-clock times in the user time zone. Outside them Telegram waits and push about new messages is not sent; the in-app notification center fills as usual. null clears them ("always allowed").
  * @summary Set or clear the working hours of the current user
  */
 export const workHoursSet = async (
@@ -21270,7 +21270,7 @@ export type WorkHoursSetMutationError = ErrorType<WorkHoursSet400 | WorkHoursSet
 export type WorkHoursSetMutationVariables = { data: WorkHoursSetBody };
 
 /**
- * Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+ * Times are wall-clock times in the user time zone. Outside them Telegram waits and push about new messages is not sent; the in-app notification center fills as usual. null clears them ("always allowed").
  * @summary Set or clear the working hours of the current user
  */
 export const useWorkHoursSet = <
