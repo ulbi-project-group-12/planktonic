@@ -17,10 +17,10 @@ import { PUSH_PROVIDERS } from '../../src/modules/push/push-providers.js';
 import { PUSH_ONLINE_DELAY_MS, PushProducer } from '../../src/modules/push/push.producer.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { authorization, postMessage } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 import { caseTimeout, WAIT } from './support/wait.js';
 
-const stand = useStand({ instances: ['test-api-1'] });
+const stand = useStand({ instances: ['test-api-1'], rateLimits: NO_RATE_LIMITS });
 const workers: TestingModule[] = [];
 
 afterEach(async () => {
