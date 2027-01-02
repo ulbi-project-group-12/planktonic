@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
+import { buildTaskDraftsPrompt } from './handlers/task-drafts.prompt.js';
 
 it('keeps a forwarded text only of a public or private channel of the workspace', async () => {
   const rows = [
@@ -104,6 +105,54 @@ it('reads a thread of replies with nothing to send a limited number of times (UL
   await expect(repository.findThread('c', 'root', 2)).resolves.toEqual({
     root: null,
     newestReplies: [],
+    cut: true,
   });
   expect(findMany).toHaveBeenCalledTimes(10);
+});
+
+it('says in the prompt that replies beyond the limit of reads are left out (UL-935)', async () => {
+  const author = { id: 'a', name: 'Anna' };
+  const row = (threadSeq: number) => ({
+    id: String(threadSeq),
+    body: threadSeq === 1 ? 'The oldest' : threadSeq === 1_200 ? 'The newest' : ' ',
+    forwardedBody: null,
+    forwardedChannelId: null,
+    author,
+    threadSeq,
+  });
+  const replies = Array.from({ length: 1_200 }, (_, n) => row(1_200 - n));
+  const repository = new AiSourcesRepository({
+    message: {
+      findFirst: () => Promise.resolve({ ...row(0), body: 'The root', kind: 'USER' }),
+      findMany: ({ where, take }: { where: { threadSeq: { lt?: number } }; take: number }) =>
+        Promise.resolve(
+          replies
+            .filter(({ threadSeq }) => threadSeq < (where.threadSeq.lt ?? Infinity))
+            .slice(0, take),
+        ),
+    },
+    channel: { findMany: () => Promise.resolve([]) },
+  } as unknown as PrismaService);
+
+  const thread = await repository.findThread('c', 'root', 101);
+  expect(thread).toMatchObject({ newestReplies: [{ body: 'The newest' }], cut: true });
+  const prompt = buildTaskDraftsPrompt(thread!, []).messages[1]!.content;
+  expect(prompt).toContain('Some replies between source 1 and source 2 are left out.');
+  expect(prompt).not.toContain('The oldest');
+});
+
+it('says nothing is left out of a thread that was read to its end', async () => {
+  const repository = new AiSourcesRepository({
+    message: {
+      findFirst: () =>
+        Promise.resolve({
+          ...{ id: 'root', body: 'The root', forwardedBody: null, forwardedChannelId: null },
+          ...{ author: { id: 'a', name: 'Anna' }, kind: 'USER' },
+        }),
+      findMany: () => Promise.resolve([]),
+    },
+    channel: { findMany: () => Promise.resolve([]) },
+  } as unknown as PrismaService);
+
+  await expect(repository.findThread('c', 'root', 2)).resolves.toMatchObject({ cut: false });
 });

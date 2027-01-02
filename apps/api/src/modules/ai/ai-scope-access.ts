@@ -20,8 +20,8 @@ export interface AskedAiScope extends ResolvedAiScope {
 }
 
 /**
- * `gone`: the author may still read the channel, and the thread of the scope was deleted. Whoever
- * lost access is `denied`, whether the thread is still there or not.
+ * `gone`: the thread of the scope was deleted, and the author still read the channel after it was
+ * found missing. Whoever lost access is `denied`, whether the thread is still there or not.
  */
 export type AiScopeState = 'readable' | 'gone' | 'denied';
 
@@ -98,17 +98,25 @@ export class AiScopeAccess {
     return (await this.stateOf(userId, scope)) === 'readable';
   }
 
-  /** As {@link canStillRead}, for the worker, which tells the author why. Access is read first. */
+  /**
+   * As {@link canStillRead}, for whoever tells the author why. Access is read before the thread, and
+   * again when the thread is missing: it may have been lost, and the thread deleted, in between.
+   */
   async stateOf(userId: string, scope: ResolvedAiScope): Promise<AiScopeState> {
     const user = { id: userId };
     const may = (allowed: boolean) => (allowed ? 'readable' : 'denied');
     if ((await this.access.getWorkspaceRole(user, scope.workspaceId)) === null) return 'denied';
     if (scope.channelId !== null) {
-      const readable = await this.access.can(user, 'channel.read', { channelId: scope.channelId });
-      if (!readable) return 'denied';
+      const channel = { channelId: scope.channelId };
+      if (!(await this.access.can(user, 'channel.read', channel))) return 'denied';
       if (scope.rootMessageId === null) return 'readable';
-      const there = await this.repository.isThreadRoot(scope.channelId, scope.rootMessageId);
-      return there ? 'readable' : 'gone';
+      if (await this.repository.isThreadRoot(scope.channelId, scope.rootMessageId)) {
+        return 'readable';
+      }
+      const stillMember =
+        (await this.access.getWorkspaceRole(user, scope.workspaceId)) !== null &&
+        (await this.access.can(user, 'channel.read', channel));
+      return stillMember ? 'gone' : 'denied';
     }
     if (scope.projectId !== null) {
       return may(

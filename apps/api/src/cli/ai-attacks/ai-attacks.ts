@@ -284,7 +284,11 @@ function handlerOf(
         })),
       }),
     findThread: () =>
-      Promise.resolve({ root: thread[0], newestReplies: thread.slice(1).toReversed() }),
+      Promise.resolve({
+        root: thread[0],
+        newestReplies: thread.slice(1).toReversed(),
+        cut: false,
+      }),
     listProjectMembers: () => Promise.resolve(MEMBERS),
   } as unknown as AiSourcesRepository;
   if (kind === 'CATCHUP') return new CatchupHandler(rows, messages, chain);

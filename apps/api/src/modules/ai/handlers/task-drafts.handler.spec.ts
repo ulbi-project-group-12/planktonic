@@ -70,7 +70,7 @@ function setup({
     // Newest first, as the repository answers.
     findThread: vi
       .fn<AiSourcesRepository['findThread']>()
-      .mockResolvedValue({ root, newestReplies: replies.toReversed() }),
+      .mockResolvedValue({ root, newestReplies: replies.toReversed(), cut: false }),
     listProjectMembers: vi
       .fn<AiSourcesRepository['listProjectMembers']>()
       .mockResolvedValue(members),
@@ -175,7 +175,7 @@ describe('TaskDraftsHandler: the prompt', () => {
     const { run, chat, sources } = setup();
     chat.mockImplementation(async ({ beforeSend }) => {
       await beforeSend();
-      sources.findThread.mockResolvedValue({ root: null, newestReplies: [] });
+      sources.findThread.mockResolvedValue({ root: null, newestReplies: [], cut: false });
       try {
         await beforeSend();
       } catch (cause) {
@@ -458,8 +458,8 @@ describe('TaskDraftsHandler: the answer', () => {
       return { data, model: 'stub', tokensIn: 10, tokensOut: 5 };
     });
     sources.findThread
-      .mockResolvedValueOnce({ root: message(0, 'Old words'), newestReplies: [] })
-      .mockResolvedValueOnce({ root: message(0, 'New words'), newestReplies: [] });
+      .mockResolvedValueOnce({ root: message(0, 'Old words'), newestReplies: [], cut: false })
+      .mockResolvedValueOnce({ root: message(0, 'New words'), newestReplies: [], cut: false });
     sources.listProjectMembers.mockResolvedValueOnce([ANNA]);
 
     const { result } = await run();

@@ -87,7 +87,12 @@ function clipped(text: string, max: number): string {
  * given (`sources`), and the people by id (`members`). The root is null when it may not be sent.
  */
 export function buildTaskDraftsPrompt(
-  thread: { root: ThreadMessage | null; newestReplies: readonly ThreadMessage[] },
+  thread: {
+    root: ThreadMessage | null;
+    newestReplies: readonly ThreadMessage[];
+    /** Older replies were not read. */
+    cut: boolean;
+  },
   projectMembers: readonly ProjectMember[],
 ): {
   messages: AiChatMessage[];
@@ -137,7 +142,7 @@ export function buildTaskDraftsPrompt(
     left - (allMembers.cut ? AI_ASSIGNEES_MIN_CHARS : allMembers.chars),
   );
   const messages = [...root, ...fitted.kept.toReversed()];
-  const cut = fitted.kept.length < thread.newestReplies.length;
+  const cut = thread.cut || fitted.kept.length < thread.newestReplies.length;
 
   const present = new Set(
     messages.flatMap(({ author, body }) => [author.id, ...mentionedIn(body)]),

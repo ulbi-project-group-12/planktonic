@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
-import { AiResult, type CreateAiRequest, CreateAiRequestSchema } from '@app/contracts';
+import {
+  errorMessage,
+  AiResult,
+  type CreateAiRequest,
+  CreateAiRequestSchema,
+} from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import type { RateLimitBucket } from '../../core/rate-limit/rate-limit.store.js';
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
@@ -60,6 +65,7 @@ function setup(settings = settingsStub()) {
   const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
   const readable = { channelIds: new Set(['c1', 'c2']), projectIds: new Set<string>() };
   const listReadable = vi.fn<AiScopeAccess['listReadable']>().mockResolvedValue(readable);
+  const stateOf = vi.fn<AiScopeAccess['stateOf']>().mockResolvedValue('gone');
   const citationsFor = vi.fn<Awaited<ReturnType<AiCitationAccess['load']>>>().mockReturnValue([]);
   const load = vi.fn<AiCitationAccess['load']>().mockResolvedValue(citationsFor);
   const consume = vi.fn((buckets: readonly RateLimitBucket[]) => {
@@ -75,7 +81,7 @@ function setup(settings = settingsStub()) {
   const budget = new AiTokenBudgetStub();
   const service = new AiRequestsService(
     repository,
-    { resolve, canStillRead, listReadable } as unknown as AiScopeAccess,
+    { resolve, canStillRead, listReadable, stateOf } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
@@ -99,6 +105,7 @@ function setup(settings = settingsStub()) {
     readable,
     canStillRead,
     listReadable,
+    stateOf,
     rows,
     add,
     peek,
@@ -262,6 +269,31 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
 
     canStillRead.mockResolvedValue(true);
     expect((await service.getRequest(id, 'user-1')).result).toEqual(result);
+  });
+});
+
+describe('AiRequestsService: a stored ai.source_gone (UL-935)', () => {
+  it.each([
+    ['gone', 'ai.source_gone'],
+    ['denied', 'ai.generation_failed'],
+  ] as const)('with the scope %s now is read as %s', async (state, code) => {
+    const { service, stateOf, rows } = setup();
+    const input = body();
+    const { id } = await service.createRequest(input, 'user-1');
+    Object.assign(rows.get(input.clientRequestId)!, {
+      status: 'ERROR',
+      errorCode: 'ai.source_gone',
+    });
+    stateOf.mockResolvedValue(state);
+
+    // The read of it, and the same request sent again.
+    for (const answer of [
+      await service.getRequest(id, 'user-1'),
+      await service.createRequest(input, 'user-1'),
+    ]) {
+      expect(answer.error).toEqual({ code, message: errorMessage(code) });
+    }
+    expect(stateOf).toHaveBeenLastCalledWith('user-1', rows.get(input.clientRequestId));
   });
 });
 

@@ -61,13 +61,18 @@ export class AiSourcesRepository {
   /**
    * The live root of a thread and its newest `take` live replies, newest first; null without a
    * live root. The same rule for deleted, forwarded, pull request and empty texts as in
-   * `AiMessageSources`: a root that may not be sent comes as null, its replies do not.
+   * `AiMessageSources`: a root that may not be sent comes as null, its replies do not. `cut`: older
+   * replies were not read at all, as too many of the newer ones had nothing to send.
    */
   async findThread(
     channelId: string,
     rootId: string,
     take: number,
-  ): Promise<{ root: ThreadMessage | null; newestReplies: ThreadMessage[] } | null> {
+  ): Promise<{
+    root: ThreadMessage | null;
+    newestReplies: ThreadMessage[];
+    cut: boolean;
+  } | null> {
     const root = await this.prisma.message.findFirst({
       where: { id: rootId, channelId, parentId: null, deletedAt: null },
       select: { ...threadMessageSelect, kind: true },
@@ -79,6 +84,8 @@ export class AiSourcesRepository {
       : [];
     const newestReplies: ThreadMessage[] = [];
     let before: number | undefined;
+    // Stays true when the pages run out before the replies or the room do.
+    let cut = true;
     // Once, unless messages without a text are among the newest: those take no place.
     for (let page = 0; page < THREAD_MAX_PAGES; page += 1) {
       const rows = await this.prisma.message.findMany({
@@ -95,9 +102,12 @@ export class AiSourcesRepository {
       });
       newestReplies.push(...(await this.sendable(channelId, rows)));
       before = rows.at(-1)?.threadSeq ?? undefined;
-      if (rows.length < take || newestReplies.length >= take || before === undefined) break;
+      if (rows.length < take || newestReplies.length >= take || before === undefined) {
+        cut = false;
+        break;
+      }
     }
-    return { root: sentRoot, newestReplies: newestReplies.slice(0, take) };
+    return { root: sentRoot, newestReplies: newestReplies.slice(0, take), cut };
   }
 
   /** The messages with what may be sent of them, without those that have no text left then. */

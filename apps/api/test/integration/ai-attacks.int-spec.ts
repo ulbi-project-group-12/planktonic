@@ -825,4 +825,24 @@ describe('a thread deleted after task drafts were asked for (UL-935)', () => {
     expect(model.asked).toEqual([FIRST]);
     expect(await ended()).toBe(code);
   });
+
+  it('is no longer told to a member who has left the channel since', async () => {
+    const drafts = await asked();
+    await remove();
+    expect(await drafts.run()).toBe('ERROR');
+    const row = await stand.prisma.aiRequest.findFirstOrThrow({ where: { userId: reader } });
+    const code = async () => {
+      const { body } = await call('GET', `/ai/requests/${row.id}`, reader);
+      return (body as { error: { code: string } }).error.code;
+    };
+    expect(await code()).toBe('ai.source_gone');
+
+    await leave();
+    expect(await code()).toBe('ai.generation_failed');
+    // The same request sent again is refused before the stored one is looked at.
+    const repeat = await call('POST', '/ai/requests', reader, {
+      ...{ kind: 'TASKS', scope: row.scope, clientRequestId: row.clientRequestId },
+    });
+    expect(repeat.status).toBe(404);
+  });
 });
