@@ -243,7 +243,7 @@ describe('GithubController.start', () => {
         { headers: { host: 'localhost:3000', ...(cookie ? { cookie } : {}) } },
         mocks.response,
       );
-      const [, setCookie] = mocks.response.setHeader.mock.calls[0] as [string, string | string[]];
+      const [, setCookie] = mocks.response.setHeader.mock.lastCall as [string, string | string[]];
       return { ...mocks, setCookie };
     }
 
@@ -256,6 +256,39 @@ describe('GithubController.start', () => {
         `${INVITE_START_COOKIE}=; SameSite=Strict; Path=/api/auth/github; Max-Age=0`,
       ]);
     });
+
+    it.each([
+      ['too many starts', { error: new HttpException('', 429) }],
+      ['no Redis', { error: new HttpException('', 503) }],
+      ['a fault', { error: new Error('boom') }],
+      ['GitHub not set up', { flow: null }],
+      ['an unknown consent version', { consent: 'p0' }],
+      ['a start on another host', { host: 'www.example.com' }],
+    ] as [string, { error?: Error; flow?: null; consent?: string; host?: string }][])(
+      'clears the cookie when the flow does not start: %s',
+      async (_name, { error, flow, consent, host = 'app.example.com' }) => {
+        const { controller, startLogin, response } = setup('https://app.example.com');
+        if (error) startLogin.mockRejectedValue(error);
+        if (flow === null) startLogin.mockResolvedValue(null as never);
+        const cookie = `${INVITE_START_COOKIE}=the-token`;
+        await controller
+          .start(
+            undefined,
+            '127.0.0.1',
+            { headers: { host, cookie, 'sec-fetch-site': 'same-origin' } },
+            response,
+            consent,
+            consent,
+          )
+          .catch((caught: unknown) => {
+            expect(caught).toBe(error);
+          });
+        expect(response.setHeader).toHaveBeenCalledExactlyOnceWith(
+          'Set-Cookie',
+          `${INVITE_START_COOKIE}=; SameSite=Strict; Path=/api/auth/github; Max-Age=0`,
+        );
+      },
+    );
 
     it.each([undefined, `${INVITE_START_COOKIE}=`, `${INVITE_START_COOKIE}=${'a'.repeat(257)}`])(
       'starts without one when the cookie holds none (%#)',

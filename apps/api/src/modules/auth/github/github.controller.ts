@@ -199,11 +199,16 @@ export class GithubController {
     @Query('privacyPolicyVersion') privacyPolicyVersion?: string,
     @Query('termsVersion') termsVersion?: string,
   ): Promise<void> {
+    // The invitation comes in a cookie of this address, never in the address itself (UL-962). It
+    // serves one start, so every answer below clears it.
+    const inviteToken = parseInviteStartCookie(request.headers.cookie);
+    const clearInvite = clearInviteStartCookie(process.env.NODE_ENV === 'production');
+    if (inviteToken !== undefined) response.setHeader('Set-Cookie', clearInvite);
     // The flow binds the browser with a host-only cookie and ends on the canonical app host
     // (the redirect_uri registered at GitHub), so it must also *start* there: a deployment that
     // serves the app on two hosts would otherwise set the nonce on one host and check it on
     // the other. A start on any other host is first moved to the canonical one — no state is
-    // spent, no cookie is set — and only that second, same-host pass begins the real flow.
+    // spent, no flow cookie is set — and only that second, same-host pass begins the real flow.
     const nextValue = singleQueryValue(next);
     if (!this.isCanonicalHost(request, ip)) {
       const query = new URLSearchParams();
@@ -228,8 +233,6 @@ export class GithubController {
       response.redirect(302, this.doneRedirect('auth.github_state_invalid', safeNext));
       return;
     }
-    // The invitation comes in a cookie of this address, never in the address itself (UL-962).
-    const inviteToken = parseInviteStartCookie(request.headers.cookie);
     let flow;
     try {
       flow = await this.service.startLogin(
@@ -258,9 +261,7 @@ export class GithubController {
     }
     response.setHeader(
       'Set-Cookie',
-      inviteToken === undefined
-        ? flow.nonceCookie
-        : [flow.nonceCookie, clearInviteStartCookie(process.env.NODE_ENV === 'production')],
+      inviteToken === undefined ? flow.nonceCookie : [flow.nonceCookie, clearInvite],
     );
     response.redirect(302, flow.authorizeUrl);
   }
