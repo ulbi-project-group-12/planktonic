@@ -24,17 +24,19 @@ export function useUnconfirmed(
 
 /**
  * A hidden thread has no poll, as the feed has, and a window over it covers Retry: without this the
- * text typed there would wait until the next reconnect (UL-1128).
+ * text typed there would wait until the next reconnect (UL-1128). A read under way goes on, as with
+ * a poll: a long thread can take more than a minute. None hangs for ever, each request has a limit.
  */
-export function useRecoverHidden(isHidden: boolean, retry: () => void): void {
-  const latestRef = useRef(retry);
+export function useRecoverHidden(isHidden: boolean, unconfirmed: Unconfirmed): void {
+  const latestRef = useRef(unconfirmed);
   useEffect(() => {
-    latestRef.current = retry;
+    latestRef.current = unconfirmed;
   });
   useEffect(() => {
     if (!isHidden) return undefined;
     const interval = setInterval(() => {
-      if (focusManager.isFocused()) latestRef.current();
+      const { isReading, retry } = latestRef.current;
+      if (focusManager.isFocused() && !isReading) retry();
     }, FEED_RECOVERY_INTERVAL_MS);
     return () => {
       clearInterval(interval);

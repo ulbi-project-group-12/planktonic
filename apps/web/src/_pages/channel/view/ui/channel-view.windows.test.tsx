@@ -15,7 +15,7 @@ import { renderWithApi, resetReconnectsAround, startTestSession } from '@/shared
 import { Toaster } from '@/shared/ui/toast';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
-import { closeThread, openThread } from '../model/thread';
+import { closeThread, openThread, threadQueryKey } from '../model/thread';
 import { useMarkRead } from '../model/use-mark-read';
 import { ChannelView } from './channel-view';
 
@@ -541,6 +541,104 @@ describe('a window over a thread that cannot be read again (UL-1128)', () => {
       await waitFor(() => {
         expect(title).toBeVisible();
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  /**
+   * A thread of three pages with a window over it, where each request takes 25 s. After a reconnect
+   * the request for what was missed goes first; the whole read begins when the thread is hidden.
+   */
+  async function openLongThread(doesHang: (read: number) => boolean = () => false) {
+    const view = await open();
+    const { title } = await openWindow(view, 'Save as decision', 'thread');
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    const pageAfter = (after: number) => ({
+      root: {
+        ...root,
+        thread: { replyCount: 3, lastReplyAt: root.createdAt, recentReplierIds: [] },
+      },
+      replies: [
+        {
+          ...root,
+          id: uuidv7(),
+          parentId: root.id,
+          threadSeq: after + 1,
+          body: `Reply ${String(after)}`,
+        },
+      ],
+      hasMore: after < 2,
+    });
+    const reads = { begun: 0, givenUp: 0, pages: 0 };
+    server.use(
+      http.get(`*/api/channels/${channelId}/messages/:rootId/replies`, async ({ request }) => {
+        const after = Number(new URL(request.url).searchParams.get('afterThreadSeq'));
+        if (after === 0) reads.begun += 1;
+        if (after < 3) {
+          reads.pages += 1;
+          request.signal.addEventListener('abort', () => (reads.givenUp += 1));
+        }
+        const isHanging = after === 0 && doesHang(reads.begun);
+        await new Promise<void>((resolve) => {
+          if (!isHanging) setTimeout(resolve, 25_000);
+        });
+        if (after === 3) return HttpResponse.json({ ...pageAfter(2), replies: [] });
+        return HttpResponse.json(pageAfter(after));
+      }),
+    );
+    act(() => {
+      view.queryClient.setQueryData(threadQueryKey(channelId, root.id), {
+        pages: [0, 1, 2].map(pageAfter),
+        pageParams: [0, 1, 2],
+      });
+    });
+    view.reconnect();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    return { title, reads, pass };
+  }
+
+  it('lets a read that takes longer than a minute end', async () => {
+    try {
+      const { title, reads, pass } = await openLongThread();
+      await pass(PAGE_CONFIRM_LIMIT_MS + 1000);
+      expect(title).not.toBeVisible();
+      await pass(76_000);
+      expect(reads).toEqual({ begun: 1, givenUp: 0, pages: 3 });
+      expect(title).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('gives up a slow read for a press of Retry only, and begins one', async () => {
+    try {
+      const { title, reads, pass } = await openLongThread();
+      await pass(20_000);
+      retry('thread');
+      await pass(1000);
+      expect(reads).toEqual({ begun: 2, givenUp: 1, pages: 2 });
+      await pass(80_000);
+      expect(reads).toEqual({ begun: 2, givenUp: 1, pages: 4 });
+      expect(title).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('replaces a read that hangs, once the limit of a request has ended it', async () => {
+    try {
+      const { title, reads, pass } = await openLongThread((read) => read === 1);
+      // The time limit of a request (`REQUEST_TIMEOUT_MS`) is 30 s.
+      await pass(PAGE_CONFIRM_LIMIT_MS + 30_000 + 1000);
+      expect(reads).toEqual({ begun: 1, givenUp: 1, pages: 1 });
+      expect(title).not.toBeVisible();
+      await pass(FEED_RECOVERY_INTERVAL_MS + 50_000);
+      expect(reads).toEqual({ begun: 2, givenUp: 1, pages: 4 });
+      expect(title).toBeVisible();
     } finally {
       vi.useRealTimers();
     }

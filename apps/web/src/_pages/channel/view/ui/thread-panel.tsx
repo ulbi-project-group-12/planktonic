@@ -159,7 +159,7 @@ export function ThreadPanel({
   } = useReplyTarget({ channelId, rootId, thread, targetId: targetReplyId, panelRef });
   const unconfirmed = useUnconfirmed(workspaceSlug, channelId, threadQueryKey(channelId, rootId));
   const isHidden = unconfirmed.isHidden && !unavailable && thread.data !== undefined;
-  useRecoverHidden(isHidden, unconfirmed.retry);
+  useRecoverHidden(isHidden, unconfirmed);
   const isNoticeGone = !targetMissing;
   useEffect(() => {
     if (!unavailable && !isNoticeGone) return undefined;
