@@ -59,6 +59,17 @@ export class AiAccessLostError extends Error {
 }
 
 /**
+ * What the request was about (the first message of its thread) was deleted. Nothing more is sent.
+ * Only for an author who can still read the channel: anybody else gets {@link AiAccessLostError}.
+ */
+export class AiSourceGoneError extends Error {
+  constructor() {
+    super('The source of the AI request was deleted');
+    this.name = 'AiSourceGoneError';
+  }
+}
+
+/**
  * The request is no longer this run's: it ended meanwhile (another delivery of the job, a cancel)
  * or runs again elsewhere. Nothing was sent, and the row is not this run's to change.
  */

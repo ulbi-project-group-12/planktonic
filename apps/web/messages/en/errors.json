@@ -353,6 +353,7 @@
       "disabled": "The AI assistant is switched off by the platform administrator.",
       "queue_timeout": "The assistant was too busy and did not get to this request. Try again.",
       "generation_failed": "The assistant could not prepare an answer. Try again.",
+      "source_gone": "The discussion was deleted.",
       "provider_unauthorized": "The AI provider of this workspace rejected its access key.",
       "provider_unreachable": "The AI provider of this workspace is unreachable.",
       "provider_model_not_found": "The AI provider of this workspace has no such model.",

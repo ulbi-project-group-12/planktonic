@@ -92,7 +92,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     turnMs: vi.fn().mockReturnValue(0),
   };
   const publish = vi.fn();
-  const canStillRead = vi.fn().mockResolvedValue(true);
+  const stateOf = vi.fn<AiScopeAccess['stateOf']>().mockResolvedValue('readable');
   const metrics = new MetricsService();
   const cancel: { send: (requestId: string) => void } = { send: () => undefined };
   const cancelBus = {
@@ -105,7 +105,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
   const leftMs = vi.fn().mockResolvedValue(0);
   const processor = new AiGenerateProcessor(
     repository as unknown as AiRequestsRepository,
-    { canStillRead } as unknown as AiScopeAccess,
+    { stateOf } as unknown as AiScopeAccess,
     { publish } as unknown as RealtimePublisher,
     cancelBus as unknown as AiCancelBus,
     [{ kind: 'CATCHUP', run }],
@@ -144,7 +144,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     job,
     metrics,
     cancel,
-    canStillRead,
+    stateOf,
     settings,
     ai,
     ensureFresh,
@@ -526,19 +526,49 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
   });
 
   it('lets the handler ask for access again, and ends the request when it is gone', async () => {
-    const { processor, repository, job, canStillRead } = setup(row(), async ({ confirmAccess }) => {
+    const { processor, repository, job, stateOf } = setup(row(), async ({ confirmAccess }) => {
       await confirmAccess();
       return output;
     });
     await expect(processor.process(job())).resolves.toBe('DONE');
 
-    canStillRead.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    stateOf.mockResolvedValueOnce('readable').mockResolvedValueOnce('denied');
     await expect(processor.process(job())).resolves.toBe('ERROR');
     expect(repository.fail).toHaveBeenCalledWith('request-1', 'RUNNING', 'ai.generation_failed', {
       model: null,
       tokensIn: 0,
       tokensOut: 0,
     });
+  });
+
+  it('says that the source was deleted, before the run and before a send (UL-935)', async () => {
+    const send = vi.fn();
+    const { processor, repository, job, stateOf } = setup(row(), async ({ confirmAccess }) => {
+      await confirmAccess();
+      send();
+      return output;
+    });
+    const nothing = { model: null, tokensIn: 0, tokensOut: 0 };
+
+    stateOf.mockResolvedValueOnce('gone');
+    await expect(processor.process(job())).resolves.toBe('ERROR');
+    expect(repository.claim).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenLastCalledWith(
+      'request-1',
+      'QUEUED',
+      'ai.source_gone',
+      undefined,
+    );
+
+    stateOf.mockResolvedValueOnce('readable').mockResolvedValueOnce('gone');
+    await expect(processor.process(job())).resolves.toBe('ERROR');
+    expect(repository.fail).toHaveBeenLastCalledWith(
+      'request-1',
+      'RUNNING',
+      'ai.source_gone',
+      nothing,
+    );
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('sends nothing and writes nothing once the request is no longer its own (UL-847)', async () => {
@@ -908,9 +938,9 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
 
   it('checks access after the wait for the settings at the start', async () => {
     const run = vi.fn<AiHandler['run']>();
-    const { processor, repository, job, ai, ensureFresh, canStillRead } = setup(row(), run);
+    const { processor, repository, job, ai, ensureFresh, stateOf } = setup(row(), run);
     ensureFresh.mockImplementation(() => {
-      canStillRead.mockResolvedValue(false);
+      stateOf.mockResolvedValue('denied');
       return Promise.resolve(ai.enabled);
     });
 

@@ -1379,7 +1379,9 @@ four long questions at once, GitHub runner, not the server; the time grows with 
 other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
-10 task drafts; the user creates the tasks through the ordinary task API. As in the index, text
+10 task drafts; the user creates the tasks through the ordinary task API. A request about a
+thread whose root was deleted ends `ai.source_gone`, not retried, for an author who still reads the
+channel, and `ai.generation_failed` for any other (a `QA` about a thread too). As in the index, text
 forwarded from a direct or group conversation and messages about pull requests (also the first one of
 the thread) are not sent, nor is a message with no text left; when nothing else is left, no model is asked and the answer has no tasks.
 Citations are stored

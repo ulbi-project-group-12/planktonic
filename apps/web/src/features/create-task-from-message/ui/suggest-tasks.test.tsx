@@ -11,7 +11,7 @@ import {
   aiRequestMock,
   aiTaskDraftsHandlers,
 } from '@/shared/api-mocks';
-import { getTaskListAssigneesQueryKey } from '@/shared/api';
+import { getAiRequestGetQueryKey, getTaskListAssigneesQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -301,6 +301,43 @@ describe('the request for drafts', () => {
     renderThread();
     await open();
     expect(await screen.findByText(/too busy and did not get to this request/)).toBeInTheDocument();
+  });
+
+  it('says that the discussion was deleted (UL-935)', async () => {
+    const error = { code: 'ai.source_gone', message: 'The discussion was deleted' };
+    server.use(
+      http.post('/api/ai/requests', () =>
+        HttpResponse.json({ ...aiRequestMock('error'), kind: 'TASKS', error }, { status: 201 }),
+      ),
+    );
+    renderThread();
+    await open();
+    expect(await screen.findByText('The discussion was deleted.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suggest again' })).not.toBeInTheDocument();
+  });
+
+  it('moves the focus to the text when "Suggest again" goes from under it (UL-935)', async () => {
+    useApi([]);
+    const { queryClient } = renderThread();
+    await open();
+    const again = await screen.findByRole('button', { name: 'Suggest again' });
+    again.focus();
+
+    const error = { code: 'ai.source_gone' as const, message: 'The discussion was deleted' };
+    const id = `${REQUEST.slice(0, -1)}1`;
+    act(() => {
+      queryClient.setQueryData(getAiRequestGetQueryKey(id), {
+        ...aiRequestMock('error'),
+        id,
+        kind: 'TASKS',
+        error,
+      });
+    });
+
+    await waitFor(() => {
+      expect(status()).toHaveFocus();
+    });
+    expect(again).not.toBeInTheDocument();
   });
 
   it('says when a limit lets the next request through, and repeats it under the same id', async () => {

@@ -129,6 +129,8 @@ function AiTaskDrafts({
 
   const isEnded = request !== undefined && !['QUEUED', 'RUNNING'].includes(request.status);
   const isWaiting = !edited && !drafts?.sending && !drafts?.sendError && !ai.lost && !isEnded;
+  // The discussion was deleted: another request could only be refused.
+  const isGone = request?.status === 'ERROR' && request.error?.code === 'ai.source_gone';
   const isSending = drafts?.sending ?? false;
   const isCreating = Boolean(drafts?.run);
   const isConcealed = useIsConcealed();
@@ -142,7 +144,7 @@ function AiTaskDrafts({
   }, []);
   useEffect(() => {
     focusIfLost(statusRef.current);
-  }, [isWaiting, isSending, isCreating, edited?.requestId, edited?.results, ai.cancelling]);
+  }, [isWaiting, isGone, isSending, isCreating, edited?.requestId, edited?.results, ai.cancelling]);
 
   const sendErrorRef = useRef<HTMLDivElement>(null);
   const sendError = drafts?.sendError;
@@ -241,7 +243,7 @@ function AiTaskDrafts({
                 {t('cancel')}
               </Button>
             ) : null}
-            {drafts && !isWaiting && !isSending ? (
+            {drafts && !isWaiting && !isSending && !isGone ? (
               <Button
                 type="button"
                 variant="secondary"

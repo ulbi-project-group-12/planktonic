@@ -19,6 +19,12 @@ export interface AskedAiScope extends ResolvedAiScope {
   channelType: ChannelType | null;
 }
 
+/**
+ * `gone`: the thread of the scope was deleted, and the author still read the channel after it was
+ * found missing. Whoever lost access is `denied`, whether the thread is still there or not.
+ */
+export type AiScopeState = 'readable' | 'gone' | 'denied';
+
 /** What a user may read in one workspace at one moment. Never keep it: rights change. */
 export interface AiReadable {
   channelIds: ReadonlySet<string>;
@@ -87,25 +93,40 @@ export class AiScopeAccess {
     }
   }
 
-  /** The worker's check on the stored ids: may the author still read all of it right now? */
+  /** May the author still read all of the stored scope right now, and is it all there? */
   async canStillRead(userId: string, scope: ResolvedAiScope): Promise<boolean> {
+    return (await this.stateOf(userId, scope)) === 'readable';
+  }
+
+  /**
+   * As {@link canStillRead}, for whoever tells the author why. Access is read before the thread, and
+   * again when the thread is missing: it may have been lost, and the thread deleted, in between.
+   */
+  async stateOf(userId: string, scope: ResolvedAiScope): Promise<AiScopeState> {
     const user = { id: userId };
-    if ((await this.access.getWorkspaceRole(user, scope.workspaceId)) === null) return false;
+    const may = (allowed: boolean) => (allowed ? 'readable' : 'denied');
+    if ((await this.access.getWorkspaceRole(user, scope.workspaceId)) === null) return 'denied';
     if (scope.channelId !== null) {
-      const readable = await this.access.can(user, 'channel.read', { channelId: scope.channelId });
-      if (!readable) return false;
-      return (
-        scope.rootMessageId === null ||
-        this.repository.isThreadRoot(scope.channelId, scope.rootMessageId)
-      );
+      const channel = { channelId: scope.channelId };
+      if (!(await this.access.can(user, 'channel.read', channel))) return 'denied';
+      if (scope.rootMessageId === null) return 'readable';
+      if (await this.repository.isThreadRoot(scope.channelId, scope.rootMessageId)) {
+        return 'readable';
+      }
+      const stillMember =
+        (await this.access.getWorkspaceRole(user, scope.workspaceId)) !== null &&
+        (await this.access.can(user, 'channel.read', channel));
+      return stillMember ? 'gone' : 'denied';
     }
     if (scope.projectId !== null) {
-      return this.access.can(user, 'project.task.read', {
-        workspaceId: scope.workspaceId,
-        projectId: scope.projectId,
-      });
+      return may(
+        await this.access.can(user, 'project.task.read', {
+          workspaceId: scope.workspaceId,
+          projectId: scope.projectId,
+        }),
+      );
     }
-    return true;
+    return 'readable';
   }
 
   /**

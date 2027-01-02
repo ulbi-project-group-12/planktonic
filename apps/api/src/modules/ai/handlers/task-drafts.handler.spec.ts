@@ -12,8 +12,8 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
-import { spentTokens } from '../ai-failure.js';
-import { AiTokensSpentError } from '../ai-failure.js';
+import { AiAccessLostError, AiSourceGoneError } from '../ai-errors.js';
+import { AiTokensSpentError, spentTokens } from '../ai-failure.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
@@ -70,7 +70,7 @@ function setup({
     // Newest first, as the repository answers.
     findThread: vi
       .fn<AiSourcesRepository['findThread']>()
-      .mockResolvedValue({ root, newestReplies: replies.toReversed() }),
+      .mockResolvedValue({ root, newestReplies: replies.toReversed(), cut: false }),
     listProjectMembers: vi
       .fn<AiSourcesRepository['listProjectMembers']>()
       .mockResolvedValue(members),
@@ -175,7 +175,7 @@ describe('TaskDraftsHandler: the prompt', () => {
     const { run, chat, sources } = setup();
     chat.mockImplementation(async ({ beforeSend }) => {
       await beforeSend();
-      sources.findThread.mockResolvedValue({ root: null, newestReplies: [] });
+      sources.findThread.mockResolvedValue({ root: null, newestReplies: [], cut: false });
       try {
         await beforeSend();
       } catch (cause) {
@@ -458,8 +458,8 @@ describe('TaskDraftsHandler: the answer', () => {
       return { data, model: 'stub', tokensIn: 10, tokensOut: 5 };
     });
     sources.findThread
-      .mockResolvedValueOnce({ root: message(0, 'Old words'), newestReplies: [] })
-      .mockResolvedValueOnce({ root: message(0, 'New words'), newestReplies: [] });
+      .mockResolvedValueOnce({ root: message(0, 'Old words'), newestReplies: [], cut: false })
+      .mockResolvedValueOnce({ root: message(0, 'New words'), newestReplies: [], cut: false });
     sources.listProjectMembers.mockResolvedValueOnce([ANNA]);
 
     const { result } = await run();
@@ -522,8 +522,16 @@ describe('TaskDraftsHandler: the answer', () => {
     expect(chat).not.toHaveBeenCalled();
     sources.findThread.mockResolvedValue(null);
     // `beforeSend` throws, which stops the call.
-    await expect(run()).rejects.toThrow(/thread is gone/);
+    await expect(run()).rejects.toThrow(AiSourceGoneError);
     expect(prompt).toThrow();
+  });
+
+  it('does not tell an author without access that the thread was deleted (UL-935)', async () => {
+    const { run, sources, confirmAccess } = setup();
+    sources.findThread.mockResolvedValue(null);
+    confirmAccess.mockRejectedValue(new AiAccessLostError());
+
+    await expect(run()).rejects.toThrow(AiAccessLostError);
   });
 });
 
