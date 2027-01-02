@@ -10,6 +10,9 @@ const ConsentSchema = z
   .object({ privacyPolicyVersion: z.string().min(1), termsVersion: z.string().min(1) })
   .optional();
 
+/** The invitation the person came with (UL-962), for the account the flow may create. */
+const InviteTokenHashSchema = z.string().min(1).optional();
+
 /**
  * What a started flow needs until the callback: the PKCE verifier and the browser-binding nonce
  * (both secrets a presented `state` must match), the validated in-app return address, and for a
@@ -24,6 +27,7 @@ const StateDataSchema = z.object({
   userId: z.string().nullable(),
   locale: Locale,
   consent: ConsentSchema,
+  inviteTokenHash: InviteTokenHashSchema,
 });
 
 export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
@@ -37,6 +41,7 @@ const NativeStateDataSchema = z.object({
   challenge: z.string().min(1),
   locale: Locale,
   consent: ConsentSchema,
+  inviteTokenHash: InviteTokenHashSchema,
 });
 
 export type GithubNativeStateData = z.infer<typeof NativeStateDataSchema>;
@@ -94,6 +99,7 @@ export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
 const AppleAndroidStateSchema = z.object({
   codeChallenge: z.string().min(1),
   consent: ConsentSchema,
+  inviteTokenHash: InviteTokenHashSchema,
 });
 
 export type AppleAndroidState = z.infer<typeof AppleAndroidStateSchema>;
@@ -107,6 +113,7 @@ const AppleAndroidExchangeSchema = z.object({
     .object({ givenName: z.string().optional(), familyName: z.string().optional() })
     .optional(),
   consent: ConsentSchema,
+  inviteTokenHash: InviteTokenHashSchema,
 });
 
 export type AppleAndroidExchange = z.infer<typeof AppleAndroidExchangeSchema>;

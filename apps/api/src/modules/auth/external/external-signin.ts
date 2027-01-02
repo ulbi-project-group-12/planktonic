@@ -4,6 +4,11 @@ import {
   type ExternalAccountRepository,
 } from '../github/github.repository.js';
 import type { AcceptedVersions } from '../registration-consent.repository.js';
+import {
+  type RegistrationDecision,
+  type RegistrationRefusal,
+  RegistrationRefusedError,
+} from '../registration-policy.js';
 
 /**
  * The shared layer of every external sign-in (UL-526): GitHub (UL-160, UL-495), Google (UL-526)
@@ -14,7 +19,9 @@ import type { AcceptedVersions } from '../registration-consent.repository.js';
  * 1. a known link (provider + stable account id) signs its owner in, whatever the email says now;
  * 2. otherwise a verified provider address that matches exactly one verified local account links
  *    to it (insert-only, respecting tombstones and a different deliberate link);
- * 3. otherwise a new account is created with the link.
+ * 3. otherwise a new account is created with the link, if the registration settings allow it.
+ *
+ * The settings (UL-962) are asked by rule 3 alone, so they never refuse a person with an account.
  *
  * The consent of the request (UL-759) is used by rule 3 alone: it belongs to the account it creates.
  * Without one the account is created all the same, because installed apps do not send it yet.
@@ -43,7 +50,9 @@ export type ExternalLoginRefusal =
   /** The owner unlinked this provider account; only a deliberate re-link lifts that. */
   | 'unlinked'
   /** The provider account is linked to someone else. */
-  | 'account_taken';
+  | 'account_taken'
+  /** There is no account, and the registration settings do not let one be created. */
+  | RegistrationRefusal;
 
 export type ExternalLoginResolution =
   | { ok: true; userId: string; link: ExternalLoginLink | null }
@@ -77,6 +86,7 @@ export async function resolveExternalLogin(
   repository: ExternalAccountRepository,
   identity: ExternalIdentity,
   locale: Locale,
+  allowRegistration: (email: string) => Promise<RegistrationDecision>,
   consent?: AcceptedVersions,
 ): Promise<ExternalLoginResolution> {
   const { providerAccountId } = identity;
@@ -137,25 +147,33 @@ export async function resolveExternalLogin(
   const matches = await repository.findActiveUsersByEmails(candidateEmails);
   if (matches.length > 0) return signinMatching(matches);
 
-  let created: { id: string; linkId: string } | null;
+  let created: { id: string; linkId: string } | null = null;
+  let refusal: RegistrationRefusal | null = null;
   try {
-    created = await repository.createUserWithLink({
-      name: deriveName(identity.login, identity.name, providerAccountId, identity.namePrefix),
-      email: identityEmail,
-      locale,
-      providerAccountId,
-      providerLogin: identity.login,
-      consent,
-    });
+    const decision = await allowRegistration(identityEmail);
+    if (decision.ok) {
+      created = await repository.createUserWithLink({
+        name: deriveName(identity.login, identity.name, providerAccountId, identity.namePrefix),
+        permit: decision.permit,
+        locale,
+        providerAccountId,
+        providerLogin: identity.login,
+        consent,
+      });
+    } else {
+      refusal = decision.reason;
+    }
   } catch (error) {
     // The user row itself uses ON CONFLICT, so the unique race that can still escape is the
     // external-account insert: another person's deliberate link of the same account won.
     if (error instanceof ExternalAccountTakenError) return refuse('account_taken');
-    throw error;
+    if (!(error instanceof RegistrationRefusedError)) throw error;
+    refusal = error.reason;
   }
   // The insert conflict can also be the benign race of two sign-ins for the same identity: the
   // winner may already have committed both the user and the link. Re-read that state once
-  // instead of mistaking the winner's success for a deactivated account.
+  // instead of mistaking the winner's success for a deactivated account. A refusal reads it too:
+  // the winner may have registered just before the settings changed, and it is the same person.
   if (!created) {
     const racedLink = await repository.findLinkWithUser(providerAccountId);
     if (racedLink) {
@@ -164,6 +182,8 @@ export async function resolveExternalLogin(
     }
     const racedUsers = await repository.findActiveUsersByEmails(candidateEmails);
     if (racedUsers.length > 0) return signinMatching(racedUsers);
+    // A closed registration is no news to the owner of a blocked account: they hear of the block.
+    if (refusal && !(await repository.isEmailTaken(identityEmail))) return refuse(refusal);
     return refuse('deactivated');
   }
   return signIn(created.id, { id: created.linkId, providerAccountId });

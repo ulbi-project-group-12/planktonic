@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ValidationErrorResponse, ValidationIssue } from '../errors.js';
 import { RegistrationConsentSchema } from '../legal.js';
 import { UserName } from '../user.js';
+import { RegistrationInviteTokenSchema } from './registration.js';
 
 /** Longest address a mailbox can have (RFC 5321 path limit); also keeps `lower(email)` indexable. */
 export const EMAIL_MAX_LENGTH = 254;
@@ -48,6 +49,7 @@ export const RegisterRequestSchema = z
       example: 'example-passphrase',
     }),
     consent: RegistrationConsentSchema.optional(),
+    inviteToken: RegistrationInviteTokenSchema.optional(),
   })
   .refine(({ password, confirmPassword }) => password === confirmPassword, {
     path: ['confirmPassword'],

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { clearPendingInvite, savePendingInvite } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SIGN_IN_NONCE_MAX_AGE_MS, type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import type { AppleSignInConfig, AppleSignInSuccess } from '../model/apple-js';
@@ -145,6 +146,26 @@ describe('AppleSignIn', () => {
     await waitFor(() => {
       expect(sent).toEqual([expect.objectContaining({ identityToken: 'apple.id.token', consent })]);
     });
+    // The step after the answer belongs to this test, not to the next one.
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
+  });
+
+  it('sends the invitation this browser keeps, on the sign-in page too (UL-962)', async () => {
+    savePendingInvite('invite-token-0123456789');
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+
+    await clickApple();
+
+    await waitFor(() => {
+      expect(sent).toEqual([expect.objectContaining({ inviteToken: 'invite-token-0123456789' })]);
+    });
+    // The step after the answer belongs to this test, not to the next one.
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
+    clearPendingInvite();
   });
 
   it('labels the button for sign-up on the register page', async () => {

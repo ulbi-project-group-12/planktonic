@@ -1,4 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
+import {
+  INVITE_START_COOKIE,
+  INVITE_START_COOKIE_PATH,
+  RegistrationInviteTokenSchema,
+} from '@app/contracts';
 
 /** 32 random bytes, unpadded base64url: the 43 characters the ticket and state patterns expect. */
 function generateSecret(): string {
@@ -75,14 +80,11 @@ export function clearOauthNonceCookie(state: string, secure: boolean): string {
   return parts.join('; ');
 }
 
-export function parseOauthNonceCookie(
-  cookieHeader: string | undefined,
-  state: string,
-): string | undefined {
+function readCookie(cookieHeader: string | undefined, wanted: string): string | undefined {
   if (!cookieHeader) return undefined;
   for (const part of cookieHeader.split(';')) {
     const [name, ...rest] = part.trim().split('=');
-    if (name === oauthNonceCookieName(state)) {
+    if (name === wanted) {
       const value = rest.join('=');
       if (!value) return undefined;
       try {
@@ -93,4 +95,28 @@ export function parseOauthNonceCookie(
     }
   }
   return undefined;
+}
+
+export function parseOauthNonceCookie(
+  cookieHeader: string | undefined,
+  state: string,
+): string | undefined {
+  return readCookie(cookieHeader, oauthNonceCookieName(state));
+}
+
+/** The invitation the web left for this start (UL-962); a value that is no token is none. */
+export function parseInviteStartCookie(cookieHeader: string | undefined): string | undefined {
+  return RegistrationInviteTokenSchema.safeParse(readCookie(cookieHeader, INVITE_START_COOKIE))
+    .data;
+}
+
+export function clearInviteStartCookie(secure: boolean): string {
+  const parts = [
+    `${INVITE_START_COOKIE}=`,
+    'SameSite=Strict',
+    `Path=${INVITE_START_COOKIE_PATH}`,
+    'Max-Age=0',
+  ];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
 }

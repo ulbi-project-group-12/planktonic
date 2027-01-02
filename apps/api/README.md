@@ -195,6 +195,53 @@ A database health ping goes controller → service → an indicator in `src/core
   still in the workspace; without them the history stays readable. A DM is never manageable
   (`PATCH` answers 403), and invites and the roster answer 404 for it.
 
+## Who may register (UL-962)
+
+Three admin settings decide whether an account is created, in every way to create one (the form,
+GitHub, Google, Apple):
+
+| Setting                         | Value          | Effect                                                      |
+| ------------------------------- | -------------- | ----------------------------------------------------------- |
+| `access.registration_mode`      | `open`         | anyone registers (the default)                              |
+|                                 | `invite_only`  | only with a workspace invitation that can still be accepted |
+|                                 | `closed`       | nobody registers, an invitation does not help               |
+| `access.email_domain_allowlist` | `[]` or a list | only these domains register; an empty list allows all       |
+| `access.email_domain_denylist`  | `[]` or a list | these domains do not register; wins over the allowed ones   |
+
+- **People with an account are never asked.** They sign in and accept invitations in every mode, also
+  when the settings cannot be read.
+- **Domains match exactly**, also for an invited person: `mail.example.com` is not `example.com`. They are
+  compared in lower case and punycode, as the admin stores them. The address is the one the account
+  gets; an Apple private relay address has the relay's domain.
+- **The invitation** travels as `inviteToken` in the body. The browser start of GitHub is a link, so
+  there it is the cookie `registration_invite` of `/api/auth/github`, never the address. Only its
+  SHA-256 is stored with the flow. Registering does not spend it: the person accepts it afterwards.
+- **Refusals**: 403 `auth.registration_closed`, `auth.registration_invite_required` (one answer for a
+  missing, unknown, revoked, used and expired invitation), `auth.email_domain_not_allowed`. They are
+  decided before any look at the accounts, so they do not tell whether an address is registered.
+  Settings that could not be read for a minute answer 503 and create nothing.
+- **Races**: the transaction that creates the account asks again. An invitation revoked before that
+  gives no account; a later revocation waits, and the account stays. A changed setting holds for
+  every account whose transaction starts after the replica read it: under 2 s when the Redis
+  message about the change arrives, otherwise when the replica reads the settings again, by default
+  within 30 s and never later than 60 s.
+- **Who made the invitation**: removing that person from the workspace revokes their unused links. While
+  they are blocked on the server, their links neither register nor let anyone into the workspace; a
+  block is not waited for like a revocation. A person who only lost the right to invite (a lower role)
+  keeps working links until someone revokes them.
+- **The public route** `GET /api/auth/sign-in-options` names the mode for the screens, never the
+  domains. More fields come later, so a client ignores one it does not know.
+- **The web** keeps the mode for 15 s and only picks what to show: a note instead of the form and the
+  provider buttons when registration is closed, or needs an invitation this browser does not keep. It
+  shows the form when it does not know the mode. A browser keeps an opened invitation for a day,
+  then the link has to be opened again.
+- **If the admin is out of reach**, a variable locks a setting: `SETTING_ACCESS__REGISTRATION_MODE=open`
+  and a restart.
+
+`RegistrationPolicy` (`src/modules/auth/registration-policy.ts`) is the one place that decides. It
+hands out a `RegistrationPermit`, and a repository inserts an account only with one. A test lists the
+files that insert a user and fails on a new one.
+
 ## Environment
 
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the

@@ -2,7 +2,7 @@ import { Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { LandingLinks } from '../model/links';
-import { LandingCta } from './landing-cta';
+import { LandingCta, LandingLoginButton } from './landing-cta';
 
 /** The closing call to action before the footer. */
 export function CtaSection({ links }: Readonly<{ links: LandingLinks }>) {
@@ -24,7 +24,11 @@ export function CtaSection({ links }: Readonly<{ links: LandingLinks }>) {
             {t('lead')}
           </Typography>
           {/* secondary sits on bg-sunken, which reads on the brand fill in both themes. */}
-          <LandingCta links={links} variant="secondary" />
+          {links.register === null ? (
+            <LandingLoginButton links={links} />
+          ) : (
+            <LandingCta links={links} variant="secondary" />
+          )}
         </div>
       </div>
     </section>

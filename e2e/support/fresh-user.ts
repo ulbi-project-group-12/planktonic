@@ -44,6 +44,14 @@ export async function enableTwoFactor(
   request: APIRequestContext,
   user: { email: string; password: string },
 ): Promise<string> {
+  return (await signInWithNewTwoFactor(request, user)).recoveryCode;
+}
+
+/** The same, with the session it was done in: enabling 2FA ends every other one. */
+export async function signInWithNewTwoFactor(
+  request: APIRequestContext,
+  user: { email: string; password: string },
+): Promise<{ accessToken: string; recoveryCode: string }> {
   const login = await request.post('/api/auth/login', {
     data: { email: user.email, password: user.password },
   });
@@ -68,5 +76,5 @@ export async function enableTwoFactor(
   expect(recoveryCodes).toHaveLength(10);
   const [first] = recoveryCodes;
   if (first === undefined) throw new Error('the api returned no recovery codes');
-  return first;
+  return { accessToken, recoveryCode: first };
 }

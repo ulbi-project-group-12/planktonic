@@ -16,4 +16,7 @@ export const AuthCompleteGithubNative403Code = {
   authgithub_account_taken: 'auth.github_account_taken',
   authgithub_email_ambiguous: 'auth.github_email_ambiguous',
   authaccount_blocked: 'auth.account_blocked',
+  authregistration_closed: 'auth.registration_closed',
+  authregistration_invite_required: 'auth.registration_invite_required',
+  authemail_domain_not_allowed: 'auth.email_domain_not_allowed',
 } as const;

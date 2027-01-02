@@ -9,13 +9,14 @@ import { Eye, EyeOff } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, RegisterRequestSchema, type RegisterRequest } from '@app/contracts';
 import { PrivacyLink, SHOWN_TEXTS, TermsLink } from '@/widgets/legal-texts';
 import {
+  getApiErrorCode,
   getApiIssues,
   hasApiStatus,
   isApiError,
   useAuthRegister,
   useApiErrorText,
 } from '@/shared/api';
-import { routes, saveVerificationContinuation } from '@/shared/config';
+import { readPendingInvite, routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
 import { validationMessage, type RegisterField } from '../model/messages';
 
@@ -54,7 +55,7 @@ function PasswordVisibilityButton({
 /**
  * Registration form: validated with the contract's `RegisterRequestSchema`, the same schema the
  * api uses. A 409 lands on the email field, field issues of a 400 (e.g. a weak password) land on
- * their fields; a server error or a network failure shows a banner and keeps the entered values.
+ * their fields, a refused email domain on the email; a refused registration, a server error or a network failure shows a banner and keeps the entered values.
  * On success the user goes to the login screen.
  *
  * One checkbox accepts both legal texts. It is kept outside the form's schema, where the consent is
@@ -100,7 +101,10 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       setSubmitError(undefined);
       if (!termsAccepted) return;
       try {
-        await registerUser.mutateAsync({ data: { ...values, consent: SHOWN_TEXTS } });
+        const inviteToken = readPendingInvite();
+        await registerUser.mutateAsync({
+          data: { ...values, consent: SHOWN_TEXTS, ...(inviteToken ? { inviteToken } : {}) },
+        });
         saveVerificationContinuation(next);
         router.push(routes.login(next));
       } catch (error) {
@@ -114,6 +118,22 @@ export function RegisterForm({ next }: { next?: string } = {}) {
               { shouldFocus: true },
             );
           }
+          return;
+        }
+        if (getApiErrorCode(error)?.code === 'auth.email_domain_not_allowed') {
+          // About the address, like the 409.
+          if (currentValue('email') === values.email) {
+            setError(
+              'email',
+              { type: 'server', message: apiErrorText(error) },
+              { shouldFocus: true },
+            );
+          }
+          return;
+        }
+        // Registration is closed or needs an invitation, or the api cannot tell now (UL-962).
+        if (hasApiStatus(error, 403) || hasApiStatus(error, 503)) {
+          setSubmitError(apiErrorText(error));
           return;
         }
         if (isApiError(error)) {

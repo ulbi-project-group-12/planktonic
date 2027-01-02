@@ -192,7 +192,7 @@ describe('SettingsWriter.update', () => {
   });
 
   it.each([
-    'access.registration_mode',
+    'access.user_cap',
     'access.login_methods',
     'messages.max_length',
     'maintenance.banner',
@@ -285,20 +285,20 @@ describe('SettingsWriter.restore', () => {
 
   it('removes the stored value of a key nothing reads yet, with the hook and the journal', async () => {
     const { writer, repository, audit, tx } = setup({
-      current: 'invite_only',
-      audit: record({ overridden: false }, { targetId: 'access.registration_mode' }),
+      current: 50,
+      audit: record({ overridden: false }, { targetId: 'access.user_cap' }),
     });
     const hook = vi.fn(() => Promise.resolve());
-    writer.registerHook('access.registration_mode', hook);
-    await expect(writer.restore(actor, 'audit-0')).resolves.toBe('access.registration_mode');
-    expect(repository.remove).toHaveBeenCalledWith(tx, 'access.registration_mode');
+    writer.registerHook('access.user_cap', hook);
+    await expect(writer.restore(actor, 'audit-0')).resolves.toBe('access.user_cap');
+    expect(repository.remove).toHaveBeenCalledWith(tx, 'access.user_cap');
     expect(repository.write).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledOnce();
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
         action: 'settings.restore',
-        before: { overridden: true, value: 'invite_only' },
+        before: { overridden: true, value: 50 },
         after: { overridden: false },
       }),
     );
@@ -308,13 +308,7 @@ describe('SettingsWriter.restore', () => {
   it.each([
     ['an unknown key', 'nope.nothing', [], 404, 'settings.unknown_key'],
     ['an ENV key', 'retention.audit_log_days', [], 409, 'settings.env_only'],
-    [
-      'a key env locks',
-      'access.registration_mode',
-      ['access.registration_mode'],
-      409,
-      'settings.locked_by_env',
-    ],
+    ['a key env locks', 'access.user_cap', ['access.user_cap'], 409, 'settings.locked_by_env'],
     ['a missing reason', 'retention.message_days', [], 400, 'settings.reason_required'],
   ] as [string, string, SettingKey[], number, string][])(
     'still refuses to remove a stored value for %s',

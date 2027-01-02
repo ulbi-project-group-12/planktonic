@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RegisterResponseSchema } from '@app/contracts';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { testPermit } from '../registration-policy.testing.js';
 import { RegisterRepository } from './register.repository.js';
 
 const name = "O'Connor";
@@ -23,7 +24,7 @@ describe('RegisterRepository.create', () => {
     const user = { id: '019a8f00-0000-7000-8000-000000000004', name, email };
     $queryRaw.mockResolvedValue([user]);
 
-    const result = await repository.create(name, email, passwordHash, locale);
+    const result = await repository.create(name, await testPermit(email), passwordHash, locale);
 
     expect(result).toEqual(user);
     expect(RegisterResponseSchema.safeParse(result).success).toBe(true);
@@ -41,7 +42,7 @@ describe('RegisterRepository.create', () => {
     const consent = { privacyPolicyVersion: 'p1', termsVersion: 't1' };
     $queryRaw.mockResolvedValueOnce([{ id: 'new-user', name, email }]);
 
-    await repository.create(name, email, passwordHash, locale, consent);
+    await repository.create(name, await testPermit(email), passwordHash, locale, consent);
 
     const row = { userId: 'new-user', source: 'REGISTER_EMAIL', locale };
     expect(createMany).toHaveBeenCalledExactlyOnceWith({
@@ -52,7 +53,9 @@ describe('RegisterRepository.create', () => {
     });
 
     $queryRaw.mockResolvedValueOnce([]);
-    await expect(repository.create(name, email, passwordHash, locale, consent)).resolves.toBeNull();
+    await expect(
+      repository.create(name, await testPermit(email), passwordHash, locale, consent),
+    ).resolves.toBeNull();
     expect(createMany).toHaveBeenCalledOnce();
   });
 
@@ -60,7 +63,9 @@ describe('RegisterRepository.create', () => {
     const { repository, $queryRaw } = setup();
     $queryRaw.mockResolvedValue([]);
 
-    await expect(repository.create(name, email, passwordHash, locale)).resolves.toBeNull();
+    await expect(
+      repository.create(name, await testPermit(email), passwordHash, locale),
+    ).resolves.toBeNull();
     expect($queryRaw).toHaveBeenCalledTimes(1);
   });
 
@@ -69,6 +74,8 @@ describe('RegisterRepository.create', () => {
     const failure = new Error('connection lost');
     $queryRaw.mockRejectedValue(failure);
 
-    await expect(repository.create(name, email, passwordHash, locale)).rejects.toBe(failure);
+    await expect(
+      repository.create(name, await testPermit(email), passwordHash, locale),
+    ).rejects.toBe(failure);
   });
 });

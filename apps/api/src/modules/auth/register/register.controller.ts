@@ -1,11 +1,13 @@
 import { Body, Controller, Headers, Ip, Post } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import {
+  HttpErrorResponse,
   RegisterConflictResponseSchema,
   type RegisterRequest,
   RegisterRequestSchema,
   type RegisterResponse,
   RegisterResponseSchema,
+  RegistrationRefusedResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
@@ -22,7 +24,13 @@ export class RegisterController {
   @ApiOperation({ summary: 'Register a user', operationId: 'Auth_register' })
   @ApiZodResponse(201, 'User registered', RegisterResponseSchema)
   @ApiZodResponse(400, 'Invalid registration fields', ValidationErrorResponse)
+  @ApiZodResponse(
+    403,
+    'Registration is closed, needs a live invitation, or refuses this email domain',
+    RegistrationRefusedResponseSchema,
+  )
   @ApiZodResponse(409, 'Email is already in use', RegisterConflictResponseSchema)
+  @ApiZodResponse(503, 'The registration settings cannot be read now', HttpErrorResponse)
   register(
     @Body({ schema: RegisterRequestSchema }) body: RegisterRequest,
     @Ip() ip: string,

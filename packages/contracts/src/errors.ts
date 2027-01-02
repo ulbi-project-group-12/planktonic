@@ -57,6 +57,9 @@ export const ERROR_MESSAGES = {
   'auth.account_blocked': 'The account is blocked',
   'auth.too_many_login_attempts': 'Too many login attempts',
   'auth.email_taken': 'Email is already in use',
+  'auth.registration_closed': 'Registration is closed',
+  'auth.registration_invite_required': 'Registration needs a valid invitation',
+  'auth.email_domain_not_allowed': 'Registration with this email domain is not allowed',
   'auth.password_too_short': 'Password must be at least {minimum} characters long',
   'auth.password_compromised':
     'This password is too common or has appeared in a data breach. Choose another one.',

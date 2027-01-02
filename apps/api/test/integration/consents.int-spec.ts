@@ -14,6 +14,7 @@ import { GithubClient } from '../../src/modules/auth/github/github.client.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { GoogleIdTokenVerifier } from '../../src/modules/auth/google/google-id-token.verifier.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { testPermit } from '../../src/modules/auth/registration-policy.testing.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { useStand } from './support/stand.js';
@@ -253,7 +254,9 @@ describe('registration by email', () => {
   it('creates no account when the consent cannot be stored', async () => {
     const repository = new RegisterRepository(stand.prisma as unknown as PrismaService);
     const broken = { ...consent, termsVersion: 'a\u0000b' };
-    await expect(repository.create('Ada', EMAIL, '!', 'en', broken)).rejects.toThrow();
+    await expect(
+      repository.create('Ada', await testPermit(EMAIL), '!', 'en', broken),
+    ).rejects.toThrow();
     expect(await users()).toEqual([]);
     expect(await consents()).toEqual([]);
   });
@@ -261,7 +264,7 @@ describe('registration by email', () => {
   it('stores the version the person saw, even when it is not the current one', async () => {
     const repository = new RegisterRepository(stand.prisma as unknown as PrismaService);
     const seen = { privacyPolicyVersion: 'older-policy', termsVersion: 'older-terms' };
-    await repository.create('Ada', EMAIL, '!', 'en', seen);
+    await repository.create('Ada', await testPermit(EMAIL), '!', 'en', seen);
     expect((await consents()).map(({ version }) => version)).toEqual([
       'older-policy',
       'older-terms',
@@ -327,7 +330,6 @@ describe('the external starts', () => {
 describe('the rows belong to one account', () => {
   const identity = {
     name: 'Ada',
-    email: EMAIL,
     locale: 'ru' as const,
     providerAccountId: '4242',
     providerLogin: 'ada',
@@ -340,8 +342,8 @@ describe('the rows belong to one account', () => {
 
   it('two first sign-ins of one person at once leave one account and one pair of rows', async () => {
     const created = await Promise.all([
-      repository.createUserWithLink(identity),
-      repository.createUserWithLink(identity),
+      repository.createUserWithLink({ ...identity, permit: await testPermit(EMAIL) }),
+      repository.createUserWithLink({ ...identity, permit: await testPermit(EMAIL) }),
     ]);
     expect(created.filter((user) => user === null)).toHaveLength(1);
     await expectOneAccountWithConsent('REGISTER_EXTERNAL');
@@ -352,7 +354,9 @@ describe('the rows belong to one account', () => {
       data: { name: 'Ben', email: `${randomUUID()}@example.com`, passwordHash: '!' },
     });
     await repository.upsertLink(other.id, '4242', 'ada', null);
-    await expect(repository.createUserWithLink(identity)).rejects.toThrow();
+    await expect(
+      repository.createUserWithLink({ ...identity, permit: await testPermit(EMAIL) }),
+    ).rejects.toThrow();
     expect((await users()).map((user) => user.id)).toEqual([other.id]);
     expect(await consents()).toEqual([]);
   });
@@ -368,7 +372,10 @@ describe('the rows belong to one account', () => {
   it('they go with the account and with no other', async () => {
     await register(consent);
     const [ada] = await users();
-    await repository.createUserWithLink({ ...identity, email: 'ben@example.com' });
+    await repository.createUserWithLink({
+      ...identity,
+      permit: await testPermit('ben@example.com'),
+    });
     await stand.prisma.user.delete({ where: { id: ada!.id } });
     await expectOneAccountWithConsent('REGISTER_EXTERNAL');
   });

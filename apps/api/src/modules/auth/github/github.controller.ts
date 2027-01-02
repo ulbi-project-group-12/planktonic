@@ -60,7 +60,13 @@ import { refreshCookieValue } from '../session/session.cookie.js';
 import { safeNextPath } from '../email-link/next-path.js';
 import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { requestSessionClient, SessionClient } from '../session/session-client.js';
-import { clearOauthNonceCookie, parseOauthNonceCookie } from './github.secrets.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
+import {
+  clearInviteStartCookie,
+  clearOauthNonceCookie,
+  parseInviteStartCookie,
+  parseOauthNonceCookie,
+} from './github.secrets.js';
 import { GithubOAuthService } from './github.service.js';
 
 interface HeaderRequest {
@@ -169,7 +175,7 @@ export class GithubController {
   @ApiOperation({
     summary: 'Start sign-in with GitHub',
     description:
-      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.',
+      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.',
     operationId: 'Auth_startGithub',
   })
   @ApiQuery({
@@ -193,11 +199,16 @@ export class GithubController {
     @Query('privacyPolicyVersion') privacyPolicyVersion?: string,
     @Query('termsVersion') termsVersion?: string,
   ): Promise<void> {
+    // The invitation comes in a cookie of this address, never in the address itself (UL-962). It
+    // serves one start, so every answer below clears it.
+    const inviteToken = parseInviteStartCookie(request.headers.cookie);
+    const clearInvite = clearInviteStartCookie(process.env.NODE_ENV === 'production');
+    if (inviteToken !== undefined) response.setHeader('Set-Cookie', clearInvite);
     // The flow binds the browser with a host-only cookie and ends on the canonical app host
     // (the redirect_uri registered at GitHub), so it must also *start* there: a deployment that
     // serves the app on two hosts would otherwise set the nonce on one host and check it on
     // the other. A start on any other host is first moved to the canonical one — no state is
-    // spent, no cookie is set — and only that second, same-host pass begins the real flow.
+    // spent, no flow cookie is set — and only that second, same-host pass begins the real flow.
     const nextValue = singleQueryValue(next);
     if (!this.isCanonicalHost(request, ip)) {
       const query = new URLSearchParams();
@@ -224,7 +235,13 @@ export class GithubController {
     }
     let flow;
     try {
-      flow = await this.service.startLogin(safeNext, locale, ip, consent);
+      flow = await this.service.startLogin(
+        safeNext,
+        locale,
+        ip,
+        consent,
+        inviteToken === undefined ? undefined : hashInviteToken(inviteToken),
+      );
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         response.redirect(302, this.doneRedirect('auth.too_many_github_requests', safeNext));
@@ -242,7 +259,10 @@ export class GithubController {
       response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
       return;
     }
-    response.setHeader('Set-Cookie', flow.nonceCookie);
+    response.setHeader(
+      'Set-Cookie',
+      inviteToken === undefined ? flow.nonceCookie : [flow.nonceCookie, clearInvite],
+    );
     response.redirect(302, flow.authorizeUrl);
   }
 
@@ -349,6 +369,7 @@ export class GithubController {
         requestLocale(request.headers['accept-language']),
         ip,
         body.consent,
+        body.inviteToken === undefined ? undefined : hashInviteToken(body.inviteToken),
       );
       if (!flow) throw apiError(503, 'auth.github_unavailable');
       return flow;

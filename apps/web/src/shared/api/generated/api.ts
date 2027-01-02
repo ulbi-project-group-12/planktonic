@@ -286,7 +286,9 @@ import type {
   AuthRefreshBody,
   AuthRegister201,
   AuthRegister400,
+  AuthRegister403,
   AuthRegister409,
+  AuthRegister503,
   AuthRegisterBody,
   AuthRequestEmailLink202,
   AuthRequestEmailLink400,
@@ -308,6 +310,7 @@ import type {
   AuthRevokeSession400,
   AuthRevokeSession401,
   AuthRevokeSession404,
+  AuthSignInOptions503,
   AuthStartGithubLink200,
   AuthStartGithubLink400,
   AuthStartGithubLink429,
@@ -809,6 +812,7 @@ import type {
   SearchMessages422,
   SearchMessagesParams,
   SetNotificationLevelRequest,
+  SignInOptionsResponse,
   StandupAnswer,
   StandupGenerateSummary400,
   StandupGenerateSummary401,
@@ -1250,7 +1254,7 @@ export const authRegister = async (
 export const getAuthRegisterMutationKey = () => ['authRegister'] as const;
 
 export const getAuthRegisterMutationOptions = <
-  TError = ErrorType<AuthRegister400 | AuthRegister409>,
+  TError = ErrorType<AuthRegister400 | AuthRegister403 | AuthRegister409 | AuthRegister503>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1287,12 +1291,14 @@ export const getAuthRegisterMutationOptions = <
 
 export type AuthRegisterMutationResult = NonNullable<Awaited<ReturnType<typeof authRegister>>>;
 export type AuthRegisterMutationBody = AuthRegisterBody;
-export type AuthRegisterMutationError = ErrorType<AuthRegister400 | AuthRegister409>;
+export type AuthRegisterMutationError = ErrorType<
+  AuthRegister400 | AuthRegister403 | AuthRegister409 | AuthRegister503
+>;
 export type AuthRegisterMutationVariables = { data: AuthRegisterBody };
 
 /** @summary Register a user */
 export const useAuthRegister = <
-  TError = ErrorType<AuthRegister400 | AuthRegister409>,
+  TError = ErrorType<AuthRegister400 | AuthRegister403 | AuthRegister409 | AuthRegister503>,
   TContext = unknown,
 >(
   options?: {
@@ -4699,7 +4705,7 @@ export const getAuthStartGithubUrl = (params?: AuthStartGithubParams) => {
 };
 
 /**
- * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.
  * @summary Start sign-in with GitHub
  */
 export const authStartGithub = async (
@@ -4744,7 +4750,7 @@ export type AuthStartGithubQueryResult = NonNullable<Awaited<ReturnType<typeof a
 export type AuthStartGithubQueryError = ErrorType<unknown>;
 
 /**
- * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.
  * @summary Start sign-in with GitHub
  */
 export function useAuthStartGithub<
@@ -4767,7 +4773,7 @@ export function useAuthStartGithub<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.
  * @summary Start sign-in with GitHub
  */
 export function useAuthStartGithub<
@@ -4790,7 +4796,7 @@ export function useAuthStartGithub<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.
  * @summary Start sign-in with GitHub
  */
 export function useAuthStartGithub<
@@ -4805,7 +4811,7 @@ export function useAuthStartGithub<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment. The `registration_invite` cookie carries the token of a workspace invitation, for a new account when registration is by invitation only.
  * @summary Start sign-in with GitHub
  */
 export function useAuthStartGithub<
@@ -6534,6 +6540,134 @@ export function useAuthWebProviders<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getAuthWebProvidersQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthSignInOptionsUrl = () => {
+  return `/api/auth/sign-in-options`;
+};
+
+/**
+ * The registration mode, for the screens only: the server checks every registration itself. More fields come later; ignore an unknown one.
+ * @summary What the sign-in and registration screens may offer
+ */
+export const authSignInOptions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SignInOptionsResponse> => {
+  return apiFetch<SignInOptionsResponse>(getAuthSignInOptionsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthSignInOptionsQueryKey = () => {
+  return [`/api/auth/sign-in-options`] as const;
+};
+
+export const getAuthSignInOptionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof authSignInOptions>>,
+  TError = ErrorType<AuthSignInOptions503>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authSignInOptions>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthSignInOptionsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authSignInOptions>>> = ({ signal }) =>
+    authSignInOptions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authSignInOptions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthSignInOptionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof authSignInOptions>>
+>;
+export type AuthSignInOptionsQueryError = ErrorType<AuthSignInOptions503>;
+
+/**
+ * The registration mode, for the screens only: the server checks every registration itself. More fields come later; ignore an unknown one.
+ * @summary What the sign-in and registration screens may offer
+ */
+export function useAuthSignInOptions<
+  TData = Awaited<ReturnType<typeof authSignInOptions>>,
+  TError = ErrorType<AuthSignInOptions503>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authSignInOptions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authSignInOptions>>,
+          TError,
+          Awaited<ReturnType<typeof authSignInOptions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * The registration mode, for the screens only: the server checks every registration itself. More fields come later; ignore an unknown one.
+ * @summary What the sign-in and registration screens may offer
+ */
+export function useAuthSignInOptions<
+  TData = Awaited<ReturnType<typeof authSignInOptions>>,
+  TError = ErrorType<AuthSignInOptions503>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authSignInOptions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authSignInOptions>>,
+          TError,
+          Awaited<ReturnType<typeof authSignInOptions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * The registration mode, for the screens only: the server checks every registration itself. More fields come later; ignore an unknown one.
+ * @summary What the sign-in and registration screens may offer
+ */
+export function useAuthSignInOptions<
+  TData = Awaited<ReturnType<typeof authSignInOptions>>,
+  TError = ErrorType<AuthSignInOptions503>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authSignInOptions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * The registration mode, for the screens only: the server checks every registration itself. More fields come later; ignore an unknown one.
+ * @summary What the sign-in and registration screens may offer
+ */
+export function useAuthSignInOptions<
+  TData = Awaited<ReturnType<typeof authSignInOptions>>,
+  TError = ErrorType<AuthSignInOptions503>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authSignInOptions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthSignInOptionsQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

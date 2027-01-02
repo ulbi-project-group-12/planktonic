@@ -15,4 +15,7 @@ export const AuthAppleAndroidComplete403Code = {
   authexternal_unlinked: 'auth.external_unlinked',
   authexternal_account_taken: 'auth.external_account_taken',
   authaccount_blocked: 'auth.account_blocked',
+  authregistration_closed: 'auth.registration_closed',
+  authregistration_invite_required: 'auth.registration_invite_required',
+  authemail_domain_not_allowed: 'auth.email_domain_not_allowed',
 } as const;

@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
+import { SAME_HOST_LINKS } from '../model/links';
 import { LandingPage } from './landing-page';
 
 vi.mock('next/navigation', () => ({
@@ -31,6 +32,15 @@ describe('LandingPage in English (the default)', () => {
     ).toHaveAttribute('href', '/privacy');
     // The theme switch lives only in the app; the landing follows the system theme (UL-584).
     expect(screen.queryByRole('button', { name: 'Color theme' })).not.toBeInTheDocument();
+  });
+
+  it('offers only the sign-in while registration is closed (UL-962)', () => {
+    renderWithIntl(<LandingPage links={{ ...SAME_HOST_LINKS, register: null }} />);
+
+    expect(screen.queryByRole('button', { name: 'Sign up' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign up' })).not.toBeInTheDocument();
+    // The header, the hero, the closing section and the footer.
+    expect(screen.getAllByRole('link', { name: 'Log in' })).toHaveLength(4);
   });
 
   it('leaves no Russian text on the English page', () => {

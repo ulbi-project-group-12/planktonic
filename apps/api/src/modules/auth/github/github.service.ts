@@ -19,6 +19,7 @@ import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js'
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { SessionClient } from '../session/session-client.js';
 import type { AcceptedVersions } from '../registration-consent.repository.js';
+import { REGISTRATION_CODES, RegistrationPolicy } from '../registration-policy.js';
 import {
   GithubClient,
   type GithubEmailRow,
@@ -104,6 +105,7 @@ const GITHUB_REFUSAL_CODES = {
   email_ambiguous: 'auth.github_email_ambiguous',
   unlinked: 'auth.github_unlinked',
   account_taken: 'auth.github_account_taken',
+  ...REGISTRATION_CODES,
 } as const satisfies Record<ExternalLoginRefusal, GithubLoginRefusal>;
 
 /** Why a GitHub identity cannot sign in here (`auth.account_blocked`: a deactivated account). */
@@ -166,6 +168,7 @@ export class GithubOAuthService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly twoFactor: TwoFactorService,
+    private readonly registration: RegistrationPolicy,
   ) {}
 
   /**
@@ -211,6 +214,7 @@ export class GithubOAuthService {
     locale: Locale,
     ip: string,
     consent?: AcceptedVersions,
+    inviteTokenHash?: string,
   ): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
     await this.consumeLimit(
@@ -218,7 +222,7 @@ export class GithubOAuthService {
       'github:start:ip',
       this.settings.get('rate_limits.github_oauth').startPerIp,
     );
-    return this.prepareFlow('login', next, null, locale, consent);
+    return this.prepareFlow('login', next, null, locale, consent, inviteTokenHash);
   }
 
   /** `POST /api/auth/github/link`: a signed-in user starts linking; null when not configured. */
@@ -325,7 +329,7 @@ export class GithubOAuthService {
     if (record.mode === 'login') {
       let resolution: LoginResolution;
       try {
-        resolution = await this.resolveLogin(token, ghUser, record.locale, record.consent);
+        resolution = await this.resolveLogin(token, ghUser, record.locale, record);
       } catch (error) {
         if (error instanceof GithubUpstreamError) {
           return failure(donePath, 'auth.github_upstream', true);
@@ -378,6 +382,7 @@ export class GithubOAuthService {
     locale: Locale,
     ip: string,
     consent?: AcceptedVersions,
+    inviteTokenHash?: string,
   ): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> {
     const redirectUri = this.client.nativeRedirectUri();
     if (!this.client.isNativeConfigured() || !redirectUri) return null;
@@ -388,7 +393,11 @@ export class GithubOAuthService {
     );
     const state = generateState();
     await this.connection.run((store) =>
-      store.saveNativeState(state, { challenge: codeChallenge, locale, consent }, STATE_TTL_MS),
+      store.saveNativeState(
+        state,
+        { challenge: codeChallenge, locale, consent, inviteTokenHash },
+        STATE_TTL_MS,
+      ),
     );
     return {
       authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native'),
@@ -464,7 +473,7 @@ export class GithubOAuthService {
     try {
       const token = await this.client.exchangeCode(input.code, input.codeVerifier, 'native');
       const ghUser = await this.client.fetchUser(token);
-      resolution = await this.resolveLogin(token, ghUser, record.locale, record.consent);
+      resolution = await this.resolveLogin(token, ghUser, record.locale, record);
     } catch (error) {
       if (error instanceof GithubUpstreamError) throw apiError(502, 'auth.github_upstream');
       throw error;
@@ -698,6 +707,7 @@ export class GithubOAuthService {
     userId: string | null,
     locale: Locale,
     consent?: AcceptedVersions,
+    inviteTokenHash?: string,
   ): Promise<FlowStart> {
     const state = generateState();
     const nonce = generateNonce();
@@ -705,7 +715,7 @@ export class GithubOAuthService {
     await this.connection.run((store) =>
       store.saveState(
         state,
-        { verifier, nonce, next, mode, userId, locale, consent },
+        { verifier, nonce, next, mode, userId, locale, consent, inviteTokenHash },
         STATE_TTL_MS,
       ),
     );
@@ -725,7 +735,7 @@ export class GithubOAuthService {
     token: string,
     ghUser: GithubUser,
     locale: Locale,
-    consent: AcceptedVersions | undefined,
+    { consent, inviteTokenHash }: { consent?: AcceptedVersions; inviteTokenHash?: string },
   ): Promise<LoginResolution> {
     const resolution = await resolveExternalLogin(
       this.repository,
@@ -756,6 +766,7 @@ export class GithubOAuthService {
         },
       },
       locale,
+      (email) => this.registration.allow({ email, inviteTokenHash }),
       consent,
     );
     return resolution.ok

@@ -31,6 +31,7 @@ export const READING_POST: ReadonlySet<string> = new Set(['POST /api/files/sign'
 /** GET routes an impersonation session reads as the user does, minus closed channels. */
 export const READABLE_GET: ReadonlySet<string> = new Set([
   // Public provider availability, as the login page of an anonymous visitor reads it.
+  'GET /api/auth/sign-in-options',
   'GET /api/auth/web-providers',
   'GET /api/channels/{channelId}/messages',
   // A thread follows its channel's read rule, as the feed does (UL-242).

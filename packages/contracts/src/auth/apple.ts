@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RegistrationConsentSchema } from '../legal.js';
 import { EXTERNAL_ID_TOKEN_MAX_LENGTH, EXTERNAL_NONCE_PATTERN } from './external.js';
+import { RegistrationInviteTokenSchema } from './registration.js';
 
 /**
  * Sign in with Apple (UL-522) on the shared external-provider flow (external.ts):
@@ -59,6 +60,7 @@ export const AppleSignInRequestSchema = z.strictObject({
         'The name Apple shared on the first authorization (it never sends it again); names a new account only.',
     }),
   consent: RegistrationConsentSchema.optional(),
+  inviteToken: RegistrationInviteTokenSchema.optional(),
 });
 
 export type AppleSignInRequest = z.infer<typeof AppleSignInRequestSchema>;
@@ -80,6 +82,7 @@ const PkceChallenge = z
 export const AppleAndroidStartRequestSchema = z.strictObject({
   codeChallenge: PkceChallenge,
   consent: RegistrationConsentSchema.optional(),
+  inviteToken: RegistrationInviteTokenSchema.optional(),
 });
 
 export type AppleAndroidStartRequest = z.infer<typeof AppleAndroidStartRequestSchema>;

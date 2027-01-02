@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getRegistrationMode } from '@/shared/config';
 import { getLandingLinks } from './get-landing-links';
 import { SAME_HOST_LINKS } from './links';
 
@@ -8,6 +9,12 @@ vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(new Headers({ host: request.host, 'x-forwarded-proto': 'https' })),
 }));
 
+vi.mock('@/shared/config', async (original) => ({
+  ...(await original<object>()),
+  getRegistrationMode: vi.fn(),
+}));
+const mode = vi.mocked(getRegistrationMode);
+
 function stubHosts(appHost: string, landingHost: string) {
   vi.stubEnv('APP_HOST', appHost);
   vi.stubEnv('LANDING_HOST', landingHost);
@@ -16,6 +23,7 @@ function stubHosts(appHost: string, landingHost: string) {
 describe('getLandingLinks', () => {
   beforeEach(() => {
     request.host = 'example.com';
+    mode.mockReset().mockResolvedValue('open');
   });
 
   afterEach(() => {
@@ -31,6 +39,25 @@ describe('getLandingLinks', () => {
       privacy: 'https://app.example.com/privacy',
       external: true,
     });
+  });
+
+  it('offers no registration while it is closed (UL-962)', async () => {
+    mode.mockResolvedValue('closed');
+    expect(await getLandingLinks()).toEqual({ ...SAME_HOST_LINKS, register: null });
+  });
+
+  it.each([undefined, 'invite_only'] as const)('offers it when the mode is %s', async (value) => {
+    mode.mockResolvedValue(value);
+    expect(await getLandingLinks()).toEqual(SAME_HOST_LINKS);
+  });
+
+  it('does not wait for an api that hangs', async () => {
+    vi.useFakeTimers();
+    mode.mockReturnValue(new Promise(() => {}));
+    const links = getLandingLinks();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await links).toEqual(SAME_HOST_LINKS);
+    vi.useRealTimers();
   });
 
   it.each([

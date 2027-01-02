@@ -136,6 +136,9 @@ describe('GithubLandingPage', () => {
     ['auth.github_upstream', 'didn’t answer'],
     ['auth.unauthorized', 'deactivated'],
     ['auth.account_blocked', 'deactivated'],
+    ['auth.registration_closed', 'Registration is closed'],
+    ['auth.registration_invite_required', 'by invitation only'],
+    ['auth.email_domain_not_allowed', 'this email domain'],
   ])('explains the fragment error %s', async (code, excerpt) => {
     openPage(`#error=${code}`);
     renderWithApi(<GithubLandingPage />, { locale: 'en' });

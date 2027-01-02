@@ -7,6 +7,7 @@ export {
   createSingleUseNonceCache,
   destinationAfterSignIn,
   type FetchedNonce,
+  GithubStartLink,
   type RenderTwoFactorStep,
   SIGN_IN_NONCE_MAX_AGE_MS,
   type SingleUseNonceCache,

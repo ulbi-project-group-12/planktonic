@@ -1,3 +1,4 @@
+import type { RegistrationMode } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -6,6 +7,7 @@ import { GoogleSignIn } from '@/features/google-sign-in';
 import { LegalNotice } from '@/widgets/legal-texts';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
 import { GITHUB_TERMS_URL, routes, type SignInProviders } from '@/shared/config';
+import { GithubStartLink } from '@/shared/lib';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
@@ -15,7 +17,8 @@ import { LoginForm } from './login-form';
 export function LoginPage({
   next,
   providers = { google: false, apple: false },
-}: { next?: string; providers?: SignInProviders } = {}) {
+  registration,
+}: { next?: string; providers?: SignInProviders; registration?: RegistrationMode } = {}) {
   const t = useTranslations('auth');
   return (
     <main className="flex min-h-[calc(100svh-4rem)] items-center justify-center bg-app p-4">
@@ -55,9 +58,7 @@ export function LoginPage({
           </NextLink>
           {providers.google ? <GoogleSignIn next={next} mode="signin" /> : null}
           {providers.apple ? <AppleSignIn next={next} mode="signin" /> : null}
-          {/* A plain anchor, never the router: the api's start route answers with a redirect
-            chain to GitHub and back, and only a full navigation can follow it. */}
-          <a
+          <GithubStartLink
             href={routes.githubSignIn(next)}
             className={buttonClassName({
               variant: 'secondary',
@@ -67,7 +68,7 @@ export function LoginPage({
             })}
           >
             {t('login.github')}
-          </a>
+          </GithubStartLink>
           {/* GitHub's own terms. */}
           <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
             {t.rich('github.terms', {
@@ -89,10 +90,16 @@ export function LoginPage({
           <LegalNotice mode="signin" />
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
-          {t('login.noAccount')}{' '}
-          <Link href={routes.register(next)} className="font-bold leading-6">
-            {t('login.register')}
-          </Link>
+          {registration === 'closed' ? (
+            t('login.registrationClosed')
+          ) : (
+            <>
+              {t('login.noAccount')}{' '}
+              <Link href={routes.register(next)} className="font-bold leading-6">
+                {t('login.register')}
+              </Link>
+            </>
+          )}
         </Typography>
       </div>
     </main>

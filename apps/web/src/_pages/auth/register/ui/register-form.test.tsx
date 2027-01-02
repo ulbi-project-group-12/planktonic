@@ -4,6 +4,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
+import { clearPendingInvite, savePendingInvite } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { RegisterForm } from './register-form';
@@ -257,6 +258,75 @@ describe('RegisterForm', () => {
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent('Сервер ответил ошибкой');
     expect(banner).not.toHaveTextContent('подключение к сети');
+  });
+
+  it('sends the invitation this browser keeps (UL-962)', async () => {
+    let posted: unknown;
+    server.use(
+      http.post('*/api/auth/register', async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json(
+          { id: 'id', name: 'Ada', email: 'ada@example.com' },
+          { status: 201 },
+        );
+      }),
+    );
+    savePendingInvite('invite-token-0123456789');
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user);
+    await user.click(submit());
+
+    await waitFor(() => {
+      expect(posted).toMatchObject({ inviteToken: 'invite-token-0123456789' });
+    });
+    clearPendingInvite();
+  });
+
+  it.each([
+    [403, 'auth.registration_closed', 'Регистрация закрыта'],
+    [403, 'auth.registration_invite_required', 'Регистрация только по приглашению'],
+    [503, 'service.unavailable', 'Сервис временно недоступен'],
+  ])(
+    'explains a refused registration and keeps what was typed: %s %s',
+    async (status, code, text) => {
+      server.use(
+        http.post('*/api/auth/register', () =>
+          HttpResponse.json({ statusCode: status, code, message: 'x', error: 'x' }, { status }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+      await fill(user);
+      await user.click(submit());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com');
+      expect(screen.getByLabelText(/^Пароль/)).toHaveValue(PASSWORD);
+      expect(screen.getByRole('checkbox', { name: /условиями/ })).toBeChecked();
+    },
+  );
+
+  it('puts a refused email domain next to the email (UL-962)', async () => {
+    server.use(
+      http.post('*/api/auth/register', () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'auth.email_domain_not_allowed', message: 'x', error: 'x' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user);
+    await user.click(submit());
+
+    expect(await screen.findByText(/этого почтового домена/)).toBeVisible();
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows a banner on a network error and keeps the entered values', async () => {

@@ -115,7 +115,13 @@ it('documents the registration request and current responses', async () => {
         },
       },
     });
-    expect(Object.keys(register?.responses ?? {}).sort()).toEqual(['201', '400', '409']);
+    expect(Object.keys(register?.responses ?? {}).sort()).toEqual([
+      '201',
+      '400',
+      '403',
+      '409',
+      '503',
+    ]);
   } finally {
     await app.close();
   }

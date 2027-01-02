@@ -423,7 +423,7 @@ describe('the full circle of a new user', () => {
     await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
     expect(repository.createUserWithLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        email: 'octocat@example.com',
+        permit: expect.objectContaining({ email: 'octocat@example.com' }) as unknown,
         providerAccountId: '42',
         providerLogin: 'octocat',
       }),

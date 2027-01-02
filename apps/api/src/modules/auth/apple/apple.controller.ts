@@ -35,6 +35,7 @@ import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
 import { Public } from '../decorators/public.decorator.js';
 import { deliverRefreshToken } from '../session/refresh-delivery.js';
 import { requestSessionClient } from '../session/session-client.js';
@@ -124,9 +125,13 @@ export class AppleController {
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<LoginResponse> {
     const client = requestSessionClient(request.headers);
+    const { inviteToken, ...signIn } = body;
     return withRetryAfter(response, async () => {
       const { accessToken, refreshToken } = await this.service.signIn(
-        body,
+        {
+          ...signIn,
+          inviteTokenHash: inviteToken === undefined ? undefined : hashInviteToken(inviteToken),
+        },
         request.headers['user-agent'],
         requestLocale(request.headers['accept-language']),
         ip,

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { hashInviteToken } from '../../workspace/invite-token.js';
 import { GithubOAuthStore } from '../github/github.store.js';
+import { openRegistration } from '../registration-policy.testing.js';
 import type { GoogleIdentity } from './google-id-token.verifier.js';
 import { GoogleSignInService } from './google.service.js';
 
@@ -11,7 +13,7 @@ const IDENTITY: GoogleIdentity = {
   nonce: NONCE,
 };
 
-function harness() {
+function harness(registration = openRegistration()) {
   const data = new Map<string, string>();
   const store = new GithubOAuthStore({
     set: (key: string, value: string) => {
@@ -51,6 +53,7 @@ function harness() {
     sessionIssuer as never,
     twoFactor as never,
     limiter as never,
+    registration,
   );
   const signIn = () => service.signIn('id-token', 'UA', 'en', '127.0.0.1', 'WEB');
   return { service, data, verifier, repository, sessionIssuer, twoFactor, limiter, signIn };
@@ -78,7 +81,7 @@ describe('GoogleSignInService', () => {
     expect(session.accessToken).toBe('a');
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith({
       name: 'Ada',
-      email: 'ada@example.com',
+      permit: expect.objectContaining({ email: 'ada@example.com' }) as unknown,
       locale: 'en',
       providerAccountId: '1234567890',
       providerLogin: 'ada@example.com',
@@ -91,6 +94,20 @@ describe('GoogleSignInService', () => {
       'en',
       'WEB',
     );
+  });
+
+  it('asks the registration policy with the hash of the invitation (UL-962)', async () => {
+    const registration = openRegistration();
+    const allow = vi.spyOn(registration, 'allow');
+    const h = harness(registration);
+    h.data.set(`oauth:google:nonce:${NONCE}`, '1');
+
+    await h.service.signIn('id-token', 'UA', 'en', 'ip', 'WEB', undefined, 'the-token');
+
+    expect(allow).toHaveBeenCalledExactlyOnceWith({
+      email: 'ada@example.com',
+      inviteTokenHash: hashInviteToken('the-token'),
+    });
   });
 
   it('spends the nonce: the same token cannot sign in twice', async () => {

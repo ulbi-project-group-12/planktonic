@@ -4,6 +4,7 @@ import type { RegistrationConsent } from '@app/contracts';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
+import { readPendingInvite } from '@/shared/config';
 import { type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
 import { Alert, Button, Link, Typography } from '@/shared/ui';
 import { loadGoogleIdentity } from '../model/google-identity';
@@ -71,7 +72,13 @@ export function GoogleSignIn({
       setBusy(true);
       setError(undefined);
       try {
-        const result = await signInWithGoogle({ idToken, ...(consent ? { consent } : {}) });
+        // A new account may need the invitation this browser keeps (UL-962).
+        const inviteToken = readPendingInvite();
+        const result = await signInWithGoogle({
+          idToken,
+          ...(consent ? { consent } : {}),
+          ...(inviteToken ? { inviteToken } : {}),
+        });
         if (result.kind === 'two_factor_required') {
           if (scopeTwoFactorStep) scopeTwoFactorStep(result.ticket);
           else setLocalTicket(result.ticket);

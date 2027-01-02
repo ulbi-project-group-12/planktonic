@@ -24,11 +24,13 @@ import {
 } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { hashInviteToken } from '../../workspace/invite-token.js';
 import { type ExternalLoginRefusal, resolveExternalLogin } from '../external/external-signin.js';
 import { GithubOAuthConnection } from '../github/github.connection.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
 import type { SessionClient } from '../session/session-client.js';
 import type { AcceptedVersions } from '../registration-consent.repository.js';
+import { REGISTRATION_CODES, RegistrationPolicy } from '../registration-policy.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { type AppleIdentity, AppleIdentityTokenVerifier } from './apple-identity-token.verifier.js';
 import { type AppleCodeExchange, AppleAuthClient } from './apple.client.js';
@@ -94,6 +96,7 @@ const REFUSAL_CODES = {
   unlinked: 'auth.external_unlinked',
   account_taken: 'auth.external_account_taken',
   deactivated: 'auth.account_blocked',
+  ...REGISTRATION_CODES,
 } as const satisfies Record<ExternalLoginRefusal, ExternalSigninRefusedResponse['code']>;
 
 export interface AppleRevocationReport {
@@ -165,6 +168,7 @@ export class AppleSignInService {
     private readonly twoFactor: TwoFactorService,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly registration: RegistrationPolicy,
   ) {}
 
   /** `POST /api/auth/apple/nonce`. Stored under its SHA-256, the form the native apps send Apple. */
@@ -188,7 +192,10 @@ export class AppleSignInService {
    * nothing), then the nonce, spent whatever happens next, so a token is good for one attempt.
    */
   async signIn(
-    request: Omit<AppleSignInRequest, 'consent'> & { consent?: AcceptedVersions },
+    request: Omit<AppleSignInRequest, 'consent' | 'inviteToken'> & {
+      consent?: AcceptedVersions;
+      inviteTokenHash?: string;
+    },
     userAgent: string | undefined,
     locale: Locale,
     ip: string,
@@ -232,6 +239,7 @@ export class AppleSignInService {
           ),
       },
       locale,
+      (email) => this.registration.allow({ email, inviteTokenHash: request.inviteTokenHash }),
       request.consent,
     );
     if (!resolution.ok) throw apiError(403, REFUSAL_CODES[resolution.reason]);
@@ -292,7 +300,12 @@ export class AppleSignInService {
       );
       await store.saveAppleAndroidState(
         state,
-        { codeChallenge: request.codeChallenge, consent: request.consent },
+        {
+          codeChallenge: request.codeChallenge,
+          consent: request.consent,
+          inviteTokenHash:
+            request.inviteToken === undefined ? undefined : hashInviteToken(request.inviteToken),
+        },
         ANDROID_FLOW_TTL_MS,
       );
     });
@@ -357,6 +370,7 @@ export class AppleSignInService {
             authorizationCode,
             ...(name ? { name } : {}),
             consent: flow.consent,
+            inviteTokenHash: flow.inviteTokenHash,
           },
           ANDROID_EXCHANGE_TTL_MS,
         ),
@@ -394,6 +408,7 @@ export class AppleSignInService {
         authorizationCode: exchange.authorizationCode,
         ...(exchange.name ? { name: exchange.name } : {}),
         consent: exchange.consent,
+        inviteTokenHash: exchange.inviteTokenHash,
       },
       userAgent,
       locale,

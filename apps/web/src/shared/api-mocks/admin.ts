@@ -158,7 +158,6 @@ function mockSettings(): MockSetting[] {
   return [
     {
       key: 'access.registration_mode',
-      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
       description: 'Who may create an account: anyone, only with an invitation, or nobody.',
@@ -171,10 +170,10 @@ function mockSettings(): MockSetting[] {
     },
     {
       key: 'access.email_domain_allowlist',
-      notApplied: true,
       category: 'A',
       categoryName: 'Registration',
-      description: 'Only these email domains may register; empty allows every domain.',
+      description:
+        'Only these email domains may register, with an invitation too; a subdomain is a domain of its own. Empty allows every domain.',
       storage: 'DB',
       defaultValue: [],
       value: [],

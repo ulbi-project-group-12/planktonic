@@ -68,7 +68,8 @@ function isSensitiveParam(rawParam: string): boolean {
   const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
   // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
   // query (X-Amz-Signature included), which authorizes whoever holds it.
-  if (key === 'token' || key.startsWith('x-amz-')) return true;
+  // `inviteToken` belongs in a request body (UL-962); a client that puts it here is not logged.
+  if (key === 'token' || key === 'invitetoken' || key.startsWith('x-amz-')) return true;
   // `code` is the OAuth authorization code of `/api/auth/github/callback`. PKCE makes a stolen
   // code useless without the server-side verifier, but a credential is still a credential: it
   // never reaches the log. No route uses a harmless query param of that name, so it is global.
@@ -122,6 +123,7 @@ const SENSITIVE_LOG_KEYS = [
   'token',
   'accessToken',
   'refreshToken',
+  'inviteToken',
   'password',
   'passwordHash',
   'secret',

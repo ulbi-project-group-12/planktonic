@@ -26,6 +26,12 @@ describe('stripSensitiveQueryParams', () => {
     expect(stripSensitiveQueryParams('/api/invites?token=secret')).toBe('/api/invites');
   });
 
+  it('removes an invitation token a client put in the query (UL-962)', () => {
+    expect(stripSensitiveQueryParams('/api/auth/github?inviteToken=secret&next=%2Finvite')).toBe(
+      '/api/auth/github?next=%2Finvite',
+    );
+  });
+
   it('matches param keys case-insensitively and percent-encoded', () => {
     expect(stripSensitiveQueryParams('/x?TOKEN=a&x-amz-algorithm=b&%74oken=c&keep=1')).toBe(
       '/x?keep=1',

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
+import { testPermit } from '../registration-policy.testing.js';
 import { GithubAccountTakenError, GithubOAuthRepository } from './github.repository.js';
 
 describe('GithubOAuthRepository.createUserWithLink', () => {
@@ -21,7 +22,7 @@ describe('GithubOAuthRepository.createUserWithLink', () => {
     await expect(
       repository.createUserWithLink({
         name: 'octocat',
-        email: 'octocat@example.com',
+        permit: await testPermit('octocat@example.com'),
         locale: 'en',
         providerAccountId: '42',
         providerLogin: 'octocat',
