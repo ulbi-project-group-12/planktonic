@@ -1,3 +1,4 @@
+export { GithubStartLink } from './github-start-link';
 export { useFinishSignIn } from './use-finish-sign-in';
 export {
   type RenderTwoFactorStep,

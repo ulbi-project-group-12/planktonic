@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Link2Off } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { REGISTRATION_REFUSAL_CODES } from '@app/contracts';
+import { useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { destinationAfterSignIn } from '@/shared/lib';
 import { Button, Spinner } from '@/shared/ui';
@@ -29,6 +31,7 @@ type Fragment =
  */
 export function GithubLandingPage({ next }: { next?: string } = {}) {
   const t = useTranslations('auth');
+  const apiErrorText = useApiErrorText();
   const router = useRouter();
   const queryClient = useQueryClient();
   const complete = useGithubComplete();
@@ -122,7 +125,10 @@ export function GithubLandingPage({ next }: { next?: string } = {}) {
 
   if (fragment.status === 'error') {
     return (
-      <GithubCard title={t('github.landing.failed')} subtitle={fragmentErrorText(t, fragment.code)}>
+      <GithubCard
+        title={t('github.landing.failed')}
+        subtitle={fragmentErrorText(t, apiErrorText, fragment.code)}
+      >
         <Link2Off className="mx-auto size-10 text-warning-hover dark:text-warning" aria-hidden />
         {backToLogin}
       </GithubCard>
@@ -172,7 +178,13 @@ export function GithubLandingPage({ next }: { next?: string } = {}) {
 }
 
 /** The text of an error the callback redirect carried in the fragment, by its code. */
-function fragmentErrorText(t: ReturnType<typeof useTranslations<'auth'>>, code: string): string {
+function fragmentErrorText(
+  t: ReturnType<typeof useTranslations<'auth'>>,
+  apiErrorText: ReturnType<typeof useApiErrorText>,
+  code: string,
+): string {
+  // No account was created (UL-962): the same words as after the registration form.
+  if (REGISTRATION_REFUSAL_CODES.some((refusal) => refusal === code)) return apiErrorText({ code });
   type Key = Parameters<typeof t>[0];
   const keys: Record<string, Key> = {
     'auth.github_unavailable': 'github.landing.errors.unavailable',

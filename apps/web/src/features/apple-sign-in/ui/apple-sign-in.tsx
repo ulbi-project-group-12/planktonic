@@ -4,6 +4,7 @@ import type { RegistrationConsent } from '@app/contracts';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithApple, useApiErrorText } from '@/shared/api';
+import { readPendingInvite } from '@/shared/config';
 import {
   type FetchedNonce,
   type RenderTwoFactorStep,
@@ -205,11 +206,14 @@ export function AppleSignIn({
       try {
         const name = sharedName(answer.user) ?? rememberedName;
         rememberedName = name;
+        // A new account may need the invitation this browser keeps (UL-962).
+        const inviteToken = readPendingInvite();
         const result = await signInWithApple({
           identityToken: answer.authorization.id_token,
           authorizationCode: answer.authorization.code,
           ...(name ? { name } : {}),
           ...(consent ? { consent } : {}),
+          ...(inviteToken ? { inviteToken } : {}),
         });
         // The api has the account now; the name is not needed again.
         rememberedName = undefined;

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from '@app/contracts';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { clearPendingInvite, savePendingInvite } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, resetGoogleNonceCache } from '../model/google-nonce';
@@ -223,6 +224,25 @@ describe('GoogleSignIn', () => {
     await waitFor(() => {
       expect(sent).toEqual({ idToken: 'id.token.jwt', consent });
     });
+  });
+
+  it('sends the invitation this browser keeps, on the sign-in page too (UL-962)', async () => {
+    let sent: unknown;
+    server.use(
+      http.post('*/api/auth/google', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ accessToken: 'access' });
+      }),
+    );
+    savePendingInvite('invite-token-0123456789');
+    renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+
+    await signInWith('id.token.jwt');
+
+    await waitFor(() => {
+      expect(sent).toEqual({ idToken: 'id.token.jwt', inviteToken: 'invite-token-0123456789' });
+    });
+    clearPendingInvite();
   });
 
   it('asks for the second factor in place of the block when used on its own', async () => {
