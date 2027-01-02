@@ -13,6 +13,11 @@ import { ClientMsgId, MESSAGE_BODY_MAX_LENGTH } from './message.js';
 
 /** How far ahead a message may be scheduled. */
 export const SCHEDULED_MESSAGE_MAX_DAYS_AHEAD = 365;
+/**
+ * The most pending scheduled messages one person has, in all channels (UL-920); over it, a new one is
+ * `409 scheduled_message.limit_reached`.
+ */
+export const SCHEDULED_MESSAGES_PENDING_MAX = 100;
 
 /**
  * How late a send may still go out. A worker that was down longer than this does not post a

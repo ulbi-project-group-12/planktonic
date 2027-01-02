@@ -61,9 +61,11 @@ import {
   WorkspaceSlugConflictResponseSchema,
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { BLOCKED_MEMBERS_NOTE } from './blocked-members-note.js';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -308,6 +310,8 @@ export class WorkspaceController {
   }
 
   @Post(':slug/projects/:key/members')
+  @RateLimit('invite')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'Add a workspace member to a project',
@@ -425,6 +429,8 @@ export class WorkspaceController {
   }
 
   @Post(':slug/projects')
+  @RateLimit('create')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Create a project in a workspace', operationId: 'Project_create' })
   @ApiZodResponse(201, 'Project created', ProjectResponseSchema)
@@ -465,6 +471,8 @@ export class WorkspaceController {
   }
 
   @Post(':slug/invites')
+  @RateLimit('invite')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Create a workspace invitation', operationId: 'Invite_create' })
   @ApiZodResponse(201, 'Invitation created', CreateInviteResponseSchema)
@@ -485,6 +493,10 @@ export class WorkspaceController {
   }
 
   @Post()
+  // Bounds the attempts, so slugs cannot be tried out without end; WorkspaceService counts the
+  // workspaces themselves against `workspace.create`.
+  @RateLimit('create')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @RequireAccess({ kind: 'permission', permission: 'workspace.create' })
   @ApiZodResponse(403, 'Workspace creation forbidden', HttpErrorResponse)
   @ApiOperation({ summary: 'Create a workspace', operationId: 'Workspace_create' })

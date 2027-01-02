@@ -13,6 +13,7 @@ import { WorkspaceRepository } from '../src/modules/workspace/workspace.reposito
 import { WorkspaceService } from '../src/modules/workspace/workspace.service.js';
 import { VoiceRevocationService } from '../src/modules/voice/voice-revocation.service.js';
 import { SettingsService } from '../src/core/settings/settings.service.js';
+import { UserRateLimits } from '../src/core/rate-limit/user-rate-limits.js';
 import { settingsStub } from '../src/core/settings/settings.testing.js';
 
 it('rejects member creation and lets an owner create a link that can be previewed twice', async () => {
@@ -29,6 +30,8 @@ it('rejects member creation and lets an owner create a link that can be previewe
       AccessService,
       { provide: SettingsService, useValue: settingsStub() },
       WorkspaceService,
+      // For the guard of the routes that carry `@RateLimit` (UL-920).
+      { provide: UserRateLimits, useValue: { consume: () => Promise.resolve({ allowed: true }) } },
       { provide: RealtimePublisher, useValue: { publish: vi.fn(), publishToChannel: vi.fn() } },
       { provide: VoiceRevocationService, useValue: { record: vi.fn(), rotate: vi.fn() } },
       { provide: PresenceService, useValue: { online: vi.fn() } },

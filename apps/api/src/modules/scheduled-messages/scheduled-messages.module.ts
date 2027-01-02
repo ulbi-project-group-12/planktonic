@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
@@ -14,7 +15,12 @@ import { ScheduledMessagesService } from './scheduled-messages.service.js';
  * sends them is in `ScheduledMessagesWorkerModule`, imported by `WorkerModule` only.
  */
 @Module({
-  imports: [AccessModule, MessagesModule, QueueModule.forFeature(QUEUES.scheduledMessages)],
+  imports: [
+    AccessModule,
+    MessagesModule,
+    QueueModule.forFeature(QUEUES.scheduledMessages),
+    RateLimitModule,
+  ],
   controllers: [ScheduledMessagesController],
   providers: [
     ScheduledMessagesService,

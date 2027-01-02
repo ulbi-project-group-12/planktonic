@@ -6,7 +6,12 @@
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { GetPinsResponse, MessageResponse, PinResponse } from '@app/contracts';
+import {
+  GetPinsResponse,
+  MessageResponse,
+  PinResponse,
+  PINS_PER_CHANNEL_MAX,
+} from '@app/contracts';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import {
   authorization,
@@ -251,5 +256,69 @@ describe('pins against Postgres', () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: 'validation.failed' });
+  });
+});
+
+describe('the most pins of a channel (UL-920)', () => {
+  /** `count` messages of the channel, the first `pinned` of them pinned, written past the api. */
+  async function seed(channelId: string, count: number, pinned: number): Promise<string[]> {
+    const ids = Array.from({ length: count }, () => randomUUIDv7());
+    await stand.prisma.message.createMany({
+      data: ids.map((id, index) => ({
+        id,
+        channelId,
+        seq: BigInt(index + 1),
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: randomUUIDv7(),
+        body: 'seeded',
+        bodyText: 'seeded',
+      })),
+    });
+    await stand.prisma.pin.createMany({
+      data: ids
+        .slice(0, pinned)
+        .map((messageId) => ({ channelId, messageId, pinnedById: DEFAULT_AUTHOR_ID })),
+    });
+    return ids;
+  }
+  const held = (channelId: string) => stand.prisma.pin.count({ where: { channelId } });
+
+  it('refuses one more with 409, keeps re-pinning a success, and an unpin frees a place', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const ids = await seed(channelId, PINS_PER_CHANNEL_MAX + 1, PINS_PER_CHANNEL_MAX);
+    const [pinned, last] = [ids[0]!, ids[PINS_PER_CHANNEL_MAX]!];
+
+    const refused = await pin(channelId, last);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: 'pin.limit_reached',
+      params: { maximum: PINS_PER_CHANNEL_MAX },
+    });
+    expect(await held(channelId)).toBe(PINS_PER_CHANNEL_MAX);
+    expect((await pin(channelId, pinned)).status).toBe(200);
+
+    expect((await unpin(channelId, pinned)).status).toBe(204);
+    expect((await pin(channelId, last)).status).toBe(200);
+    expect(await held(channelId)).toBe(PINS_PER_CHANNEL_MAX);
+  });
+
+  it('gives the last place to one of two pins at once', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const ids = await seed(channelId, PINS_PER_CHANNEL_MAX + 1, PINS_PER_CHANNEL_MAX - 1);
+
+    const answers = await Promise.all(ids.slice(-2).map((id) => pin(channelId, id)));
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(await held(channelId)).toBe(PINS_PER_CHANNEL_MAX);
+  });
+
+  it('lists every pin of a channel that already holds more, and takes no new one', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const over = PINS_PER_CHANNEL_MAX + 20;
+    const ids = await seed(channelId, over + 1, over);
+
+    expect(await pinnedIds(channelId)).toHaveLength(over);
+    expect((await pin(channelId, ids[over]!)).status).toBe(409);
+    expect(await held(channelId)).toBe(over);
   });
 });

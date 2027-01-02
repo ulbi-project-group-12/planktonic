@@ -20,7 +20,8 @@ describe('unreadCountExcludingOwn (UL-787)', () => {
     expect(sql).toContain('GREATEST(c.last_seq - COALESCE(rs.last_read_seq, 0) -');
     expect(sql).toContain('SELECT count(*) FROM messages om');
     expect(sql).toContain('om.channel_id = c.id');
-    expect(sql).toContain('om.author_id = ?::uuid');
+    // A pull request message is unread to its stand-in author too (UL-1044).
+    expect(sql).toContain("(om.author_id = ?::uuid AND om.kind <> 'GITHUB')");
     expect(sql).toContain('om.seq > COALESCE(rs.last_read_seq, 0)');
     // A soft-deleted foreign message keeps its seq position in the span, as before UL-787.
     expect(sql).not.toContain('deleted_at');
@@ -41,7 +42,8 @@ describe('markOwnMessageRead (UL-787)', () => {
     // Judged on the row as locked by the conflict, not on the statement's snapshot of it (UL-895).
     const condition = sql.slice(sql.indexOf('DO UPDATE'));
     expect(condition).toContain('WHERE EXCLUDED.last_read_seq > rs.last_read_seq AND NOT EXISTS');
-    expect(condition).toContain('fm.author_id <> rs.user_id');
+    // A pull request message signed by the sender is not their own (UL-1044).
+    expect(condition).toContain("NOT (fm.author_id = rs.user_id AND fm.kind <> 'GITHUB')");
     expect(condition).toContain('fm.seq > rs.last_read_seq');
     expect(condition).toContain('fm.seq < EXCLUDED.last_read_seq');
     expect(query.values).toEqual([USER, CHANNEL, 7n]);

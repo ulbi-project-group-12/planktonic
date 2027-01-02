@@ -24,6 +24,7 @@ export {
   useSendChannelRead,
 } from './api/read-state';
 export { canRetryMark } from './model/left-marks';
+export { isOwnForUnread } from './model/own-message';
 export {
   applyChannelMessage,
   applyChannelOwnMessage,

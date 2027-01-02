@@ -5,11 +5,13 @@ import {
   isErrorCode,
   type MessageResponse,
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
+  SCHEDULED_MESSAGES_PENDING_MAX,
   type ScheduledMessageResponse,
   type UpdateScheduledMessageBody,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { ScheduledMessageQueue } from './scheduled-message-queue.js';
 import { ScheduledMessageSender } from './scheduled-message-sender.js';
 import {
@@ -59,6 +61,7 @@ export class ScheduledMessagesService {
     private readonly queue: ScheduledMessageQueue,
     private readonly sender: ScheduledMessageSender,
     private readonly access: AccessService,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /**
@@ -83,13 +86,29 @@ export class ScheduledMessagesService {
     const stored = await this.repository.findByKey(authorId, input.clientMsgId);
     if (stored !== null) return this.retried(stored, channelId);
     const sendAt = this.validSendAt(input.sendAt, now);
-    const { row, created } = await this.repository.create({
+    // Only a new one counts (UL-920): a retry of a stored one is answered above, and a request
+    // refused for its time costs nothing (the web asks about a lost answer that way, UL-1039).
+    try {
+      await this.limits.enforce('schedule', authorId);
+    } catch (error) {
+      // A copy of this request may have stored it since the lookup above.
+      const won = await this.repository.findByKey(authorId, input.clientMsgId);
+      if (won !== null) return this.retried(won, channelId);
+      throw error;
+    }
+    const result = await this.repository.create({
       channelId,
       authorId,
       clientMsgId: input.clientMsgId,
       body: input.body,
       sendAt,
     });
+    if (result === 'limit') {
+      throw apiError(409, 'scheduled_message.limit_reached', {
+        params: { maximum: SCHEDULED_MESSAGES_PENDING_MAX },
+      });
+    }
+    const { row, created } = result;
     if (!created) return this.retried(row, channelId);
     if (row.status === 'PENDING') await this.queue.enqueueOrLeaveToSweep(row);
     this.sender.notify(row);

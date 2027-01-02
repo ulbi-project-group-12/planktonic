@@ -281,8 +281,10 @@ export const ERROR_MESSAGES = {
   'message.react_forbidden': 'Reacting to messages in this channel is forbidden',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
+  'pin.limit_reached': 'A channel holds at most {maximum} pinned messages',
 
   'scheduled_message.not_found': 'Scheduled message not found',
+  'scheduled_message.limit_reached': 'At most {maximum} messages may wait to be sent',
   'scheduled_message.send_at_invalid':
     'The send time must be in the future and at most a year ahead',
   'scheduled_message.sending': 'The scheduled message is being sent right now',

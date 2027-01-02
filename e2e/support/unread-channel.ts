@@ -7,7 +7,7 @@ import {
 } from '@playwright/test';
 import { newClientMsgId } from './client-msg-id.js';
 import type { Translate } from './messages.js';
-import { resetMessageSendQuota } from './rate-limits.js';
+import { resetCreateQuota, resetMessageSendQuota } from './rate-limits.js';
 import { seedUsers, seedWorkspace } from './seed-users.js';
 import { expect } from './test.js';
 
@@ -129,6 +129,7 @@ export async function createChannel(
   const { accessToken } = (await login.json()) as { accessToken: string };
   const headers = { Authorization: `Bearer ${accessToken}` };
 
+  await resetCreateQuota();
   const name = `unread-${randomUUID().slice(0, 8)}`;
   const created = await owner.post(
     `/api/workspaces/${workspaceSlug}/projects/${projectKey}/channels`,

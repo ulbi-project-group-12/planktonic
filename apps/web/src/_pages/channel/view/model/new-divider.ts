@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { createStore, useStore } from 'zustand';
-import { findChannelUnread } from '@/entities/channel';
+import { findChannelUnread, isOwnForUnread } from '@/entities/channel';
 import type { FeedRow } from './outgoing-messages';
 
 /**
@@ -107,13 +107,12 @@ export function dividerRowKey(
 
   let target = first;
   if (currentUserId !== undefined && BigInt(first.message.seq) === boundary) {
-    const me = currentUserId.toLowerCase();
     let expected = boundary;
     let index = firstIndex;
     for (;;) {
       const row = confirmed[index];
       if (row === undefined || BigInt(row.message.seq) !== expected) break;
-      if (row.message.authorId.toLowerCase() !== me) {
+      if (!isOwnForUnread(row.message, currentUserId)) {
         target = row;
         break;
       }

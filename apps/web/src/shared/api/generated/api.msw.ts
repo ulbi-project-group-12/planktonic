@@ -655,6 +655,7 @@ import type {
   PinsPin400,
   PinsPin403,
   PinsPin404,
+  PinsPin409,
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
@@ -9947,6 +9948,17 @@ export const getWorkspaceCreateResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getWorkspaceCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getWorkspaceGetBySlugResponseMock = (
   overrideResponse: Partial<Extract<WorkspaceGetBySlug200, object>> = {},
 ): WorkspaceGetBySlug200 => ({
@@ -10723,6 +10735,17 @@ export const getProjectCreateResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getProjectCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getProjectGetByKeyResponseMock = (
   overrideResponse: Partial<Extract<ProjectGetByKey200, object>> = {},
 ): ProjectGetByKey200 => ({
@@ -11158,6 +11181,17 @@ export const getProjectAddMemberResponseMock409 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -11702,6 +11736,17 @@ export const getInviteCreateResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getInviteCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -12314,6 +12359,17 @@ export const getChannelOpenDirectMessageResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getChannelOpenDirectMessageResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getChannelListGroupConversationsResponseMock =
   (): ChannelListGroupConversations200Item[] =>
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -12536,6 +12592,17 @@ export const getChannelCreateGroupConversationResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getChannelCreateGroupConversationResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getChannelCreateResponseMock = (
   overrideResponse: Partial<Extract<ChannelCreate201, object>> = {},
 ): ChannelCreate201 => ({
@@ -12678,6 +12745,17 @@ export const getChannelCreateResponseMock409 = (
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getChannelCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -12990,6 +13068,17 @@ export const getChannelCreateInviteResponseMock409 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelCreateInviteResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -20253,6 +20342,17 @@ export const getMessagesDeleteResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getMessagesDeleteResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getReactionsAddResponseMock = (
   overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
 ): ReactionsAdd200 => ({
@@ -20350,6 +20450,17 @@ export const getReactionsAddResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getReactionsAddResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getReactionsRemoveResponseMock = (
   overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
 ): ReactionsRemove200 => ({
@@ -20444,6 +20555,17 @@ export const getReactionsRemoveResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -21886,6 +22008,38 @@ export const getPinsPinResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getPinsPinResponseMock409 = (
+  overrideResponse: Partial<Extract<PinsPin409, object>> = {},
+): PinsPin409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPinsPinResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getPinsUnpinResponseMock400 = (
   overrideResponse: Partial<Extract<PinsUnpin400, object>> = {},
 ): PinsUnpin400 => ({
@@ -21952,6 +22106,17 @@ export const getPinsUnpinResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPinsUnpinResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -22239,6 +22404,17 @@ export const getPushTestResponseMock401 = (
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushTestResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -22905,6 +23081,17 @@ export const getScheduledMessagesCreateResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getScheduledMessagesCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getScheduledMessagesListResponseMock = (
   overrideResponse: Partial<Extract<ScheduledMessagesList200, object>> = {},
 ): ScheduledMessagesList200 => ({
@@ -23093,6 +23280,17 @@ export const getScheduledMessagesUpdateResponseMock409 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -25606,12 +25804,27 @@ export const getThreadsDeleteResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getThreadsDeleteResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getSearchMessagesResponseMock = (
   overrideResponse: Partial<Extract<SearchMessages200, object>> = {},
 ): SearchMessages200 => ({
   items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    seq: faker.helpers.arrayElement([
+      (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      null,
+    ]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     channel: {
       id: faker.string.uuid(),
       name: faker.helpers.arrayElement([
@@ -25651,7 +25864,11 @@ export const getSearchMessagesResponseMock200 = (
 ): SearchMessages200 => ({
   items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    seq: faker.helpers.arrayElement([
+      (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      null,
+    ]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     channel: {
       id: faker.string.uuid(),
       name: faker.helpers.arrayElement([
@@ -37980,6 +38197,30 @@ export const getWorkspaceCreateMockHandler409 = (
   );
 };
 
+export const getWorkspaceCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, WorkspaceCreateBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, WorkspaceCreateBody>(
+    '*/api/workspaces',
+    async (info: Parameters<HttpResponseResolver<PathParams, WorkspaceCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getWorkspaceGetBySlugMockHandler = (
   overrideResponse?:
     | WorkspaceGetBySlug200
@@ -39168,6 +39409,30 @@ export const getProjectCreateMockHandler409 = (
   );
 };
 
+export const getProjectCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ProjectCreateBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ProjectCreateBody>(
+    '*/api/workspaces/:slug/projects',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, ProjectCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getProjectGetByKeyMockHandler = (
   overrideResponse?:
     | ProjectGetByKey200
@@ -39818,6 +40083,36 @@ export const getProjectAddMemberMockHandler409 = (
             : overrideResponse
           : getProjectAddMemberResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -40760,6 +41055,30 @@ export const getInviteCreateMockHandler404 = (
   );
 };
 
+export const getInviteCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, InviteCreateBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, InviteCreateBody>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, InviteCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getWorkspaceTransferOwnershipMockHandler = (
   overrideResponse?:
     | WorkspaceTransferOwnership200
@@ -41650,6 +41969,32 @@ export const getChannelOpenDirectMessageMockHandler404 = (
   );
 };
 
+export const getChannelOpenDirectMessageMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelListGroupConversationsMockHandler = (
   overrideResponse?:
     | ChannelListGroupConversations200Item[]
@@ -41952,6 +42297,36 @@ export const getChannelCreateGroupConversationMockHandler409 = (
   );
 };
 
+export const getChannelCreateGroupConversationMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelCreateMockHandler = (
   overrideResponse?:
     | ChannelCreate201
@@ -42128,6 +42503,32 @@ export const getChannelCreateMockHandler409 = (
             : overrideResponse
           : getChannelCreateResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ChannelCreateBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ChannelCreateBody>(
+    '*/api/workspaces/:slug/projects/:key/channels',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ChannelCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -42602,6 +43003,36 @@ export const getChannelCreateInviteMockHandler409 = (
             : overrideResponse
           : getChannelCreateInviteResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateInviteMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string }, ChannelCreateInviteBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }, ChannelCreateInviteBody>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string }, ChannelCreateInviteBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateInviteResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -50878,6 +51309,30 @@ export const getMessagesDeleteMockHandler404 = (
   );
 };
 
+export const getMessagesDeleteMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getReactionsAddMockHandler = (
   overrideResponse?:
     | ReactionsAdd200
@@ -51028,6 +51483,36 @@ export const getReactionsAddMockHandler404 = (
   );
 };
 
+export const getReactionsAddMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getReactionsRemoveMockHandler = (
   overrideResponse?:
     | ReactionsRemove200
@@ -51172,6 +51657,36 @@ export const getReactionsRemoveMockHandler404 = (
             : overrideResponse
           : getReactionsRemoveResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -52895,6 +53410,54 @@ export const getPinsPinMockHandler404 = (
   );
 };
 
+export const getPinsPinMockHandler409 = (
+  overrideResponse?:
+    | PinsPin409
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<PinsPin409> | PinsPin409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/pins/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPinsPinResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPinsPinMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/pins/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPinsPinResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getPinsUnpinMockHandler = (
   overrideResponse?:
     | void
@@ -53003,6 +53566,30 @@ export const getPinsUnpinMockHandler404 = (
             : overrideResponse
           : getPinsUnpinResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPinsUnpinMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/pins/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPinsUnpinResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -53571,6 +54158,30 @@ export const getPushTestMockHandler401 = (
             : overrideResponse
           : getPushTestResponseMock401(),
         { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushTestMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/push/test',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushTestResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -54219,6 +54830,34 @@ export const getScheduledMessagesCreateMockHandler409 = (
   );
 };
 
+export const getScheduledMessagesCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getScheduledMessagesListMockHandler = (
   overrideResponse?:
     | ScheduledMessagesList200
@@ -54435,6 +55074,36 @@ export const getScheduledMessagesUpdateMockHandler409 = (
             : overrideResponse
           : getScheduledMessagesUpdateResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -56616,6 +57285,36 @@ export const getThreadsDeleteMockHandler404 = (
             : overrideResponse
           : getThreadsDeleteResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsDeleteMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; replyId: string }>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; replyId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/replies/:replyId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; replyId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsDeleteResponseMock429(),
+        { status: 429 },
       );
     },
     options,

@@ -11,8 +11,10 @@ import {
   type PushUnsubscribeRequest,
   PushUnsubscribeRequestSchema,
   ValidationErrorResponse,
+  RateLimitedResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { requestLocale } from '../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -86,6 +88,8 @@ export class PushController {
   }
 
   @Post('test')
+  @RateLimit('push.test')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @HttpCode(200)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({

@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { type ChannelUnread, isStaleCopy, type MessageResponse } from '@app/contracts';
-import { findChannelUnread, useGroupConversations } from '@/entities/channel';
+import { findChannelUnread, isOwnForUnread, useGroupConversations } from '@/entities/channel';
 import {
   messagesList,
   type MessagesList200,
@@ -56,7 +56,8 @@ export function unreadWindowKey(channelId: string, aroundSeq: string) {
   return [...unreadWindowsKey(channelId), aroundSeq] as const;
 }
 
-export type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId'>;
+/** What tells a message's position and whether it is the reader's own (`isOwnForUnread`). */
+export type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId' | 'pullRequest'>;
 
 /**
  * One row per position, in order. Live and window rows can both contain one position. Normally the
@@ -66,13 +67,22 @@ export function uniqueBySeq(
   messages: readonly SeqAndAuthor[],
   currentUserId: string,
 ): SeqAndAuthor[] {
-  const me = currentUserId.toLowerCase();
   const byPosition = new Map<string, SeqAndAuthor>();
   for (const message of messages) {
-    if (byPosition.has(message.seq) && message.authorId.toLowerCase() === me) continue;
+    if (byPosition.has(message.seq) && isOwnForUnread(message, currentUserId)) continue;
     byPosition.set(message.seq, message);
   }
   return [...byPosition.values()].sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1));
+}
+
+/**
+ * The positions of the reader's own messages, which the read tracker passes without showing them. Not
+ * one that another copy says is foreign.
+ */
+export function ownSeqs(messages: readonly SeqAndAuthor[], currentUserId: string): string[] {
+  return uniqueBySeq(messages, currentUserId)
+    .filter((message) => isOwnForUnread(message, currentUserId))
+    .map(({ seq }) => seq);
 }
 
 /**
@@ -88,7 +98,6 @@ export function firstUnreadInLoaded(
 ): string | null {
   if (currentUserId === undefined || messages.length === 0) return null;
   const boundary = BigInt(lastReadSeq) + 1n;
-  const me = currentUserId.toLowerCase();
   const rows = uniqueBySeq(messages, currentUserId);
   const firstRow = rows[0];
   if (firstRow === undefined) return null;
@@ -99,7 +108,7 @@ export function firstUnreadInLoaded(
     const seq = BigInt(message.seq);
     if (seq < expected) continue;
     if (seq !== expected) return null;
-    if (seq >= boundary && message.authorId.toLowerCase() !== me) return message.seq;
+    if (seq >= boundary && !isOwnForUnread(message, currentUserId)) return message.seq;
     expected = seq + 1n;
   }
   return null;
@@ -114,10 +123,9 @@ function missesUnread(
   unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'>,
   currentUserId: string,
 ): boolean {
-  const me = currentUserId.toLowerCase();
   const read = BigInt(unread.lastReadSeq);
   const loaded = uniqueBySeq(messages, currentUserId).filter(
-    ({ seq, authorId }) => BigInt(seq) > read && authorId.toLowerCase() !== me,
+    (message) => BigInt(message.seq) > read && !isOwnForUnread(message, currentUserId),
   );
   return loaded.length < unread.unreadCount;
 }

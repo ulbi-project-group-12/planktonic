@@ -1399,6 +1399,23 @@ GitHub does not send a failed delivery again by itself. The App's **Advanced** p
 deliveries of the last 3 days: redeliver the failed ones there, for example after a deploy, an
 outage or a changed webhook secret. Redelivering one the api already has does no harm.
 
+The stack's Traefik limits the webhook path alone, per sender (UL-1067, labels of `api` in
+`compose.prod.yml` and `compose.prod.server.yml`): 20 requests a second, a burst of 100 and 20 at
+a time; an IPv6 /64 is one sender. GitHub sends from a few address ranges
+(<https://api.github.com/meta>, `hooks`), so every repository of an installation may share one
+address, and a push or a merge brings several deliveries at once. The api only checks the signature
+and stores the delivery before it answers 202, so real traffic stays far below these numbers, while
+one address cannot keep the api busy. A refused request gets Traefik's 429 and never reaches the
+api: under **Recent deliveries** it is a failed delivery with response 429, to redeliver a few at a
+time once the burst is over. The Traefik access log has it with `DownstreamStatus` 429 and the
+router `api-github-webhook@docker`. If real deliveries are refused, raise the numbers in
+`compose.prod.yml`. In the deploy that changes them the old and new api containers disagree about
+the limit, so Traefik drops it: the path has none until the old containers stop.
+
+Behind the edge the sender is the address Cloudflare appended to `X-Forwarded-For`, the second from
+the right ("The visitor's address" in [server-setup.md](server-setup.md)). A request without it (an
+address missing from the edge's `CLOUDFLARE_IPS`) shares one bucket with all others like it.
+
 ### Rollback
 
 A rollback by the workflows also checks out the older `compose.prod.yml`: below UL-321 it passes

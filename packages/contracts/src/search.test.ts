@@ -91,6 +91,15 @@ describe('SearchMessagesQuerySchema', () => {
     expect(SearchMessagesQuerySchema.safeParse({ q: 'a', ...filters }).success).toBe(false);
   });
 
+  it('takes replies as true or false, and nothing else (UL-916)', () => {
+    expect(SearchMessagesQuerySchema.parse({ q: 'a', replies: 'true' }).replies).toBe(true);
+    expect(SearchMessagesQuerySchema.parse({ q: 'a', replies: 'false' }).replies).toBe(false);
+    expect(SearchMessagesQuerySchema.parse({ q: 'a' }).replies).toBeUndefined();
+    for (const replies of ['maybe', '1', '', ['true', 'true']]) {
+      expect(SearchMessagesQuerySchema.safeParse({ q: 'a', replies }).success).toBe(false);
+    }
+  });
+
   it('drops unknown keys', () => {
     expect(SearchMessagesQuerySchema.parse({ q: 'a', _: '1' })).not.toHaveProperty('_');
   });
@@ -138,6 +147,7 @@ describe('SearchMessagesResponseSchema', () => {
   const hit = {
     id,
     seq: '42',
+    threadRootId: null,
     channel: { id, name: 'general', type: 'PUBLIC', projectKey: 'WEB' },
     author: { id, name: 'Ann' },
     createdAt: '2026-12-10T10:00:00.000Z',
@@ -167,6 +177,15 @@ describe('SearchMessagesResponseSchema', () => {
     const dm = { ...hit, channel: { id, name: null, type: 'DM', projectKey: null } };
     expect(SearchMessageHitSchema.safeParse(dm).success).toBe(true);
     expect(SearchMessageHitSchema.safeParse({ ...hit, seq: 42 }).success).toBe(false);
+  });
+
+  it('takes a reply with a null seq and the root of its thread (UL-916)', () => {
+    const reply = { ...hit, seq: null, threadRootId: id };
+    expect(SearchMessageHitSchema.safeParse(reply).success).toBe(true);
+    expect(SearchMessageHitSchema.safeParse({ ...hit, seq: undefined }).success).toBe(false);
+    expect(SearchMessageHitSchema.safeParse({ ...hit, threadRootId: undefined }).success).toBe(
+      false,
+    );
   });
 
   it('requires the fragments of the text, each with its match flag', () => {

@@ -39,6 +39,7 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -86,6 +87,7 @@ export class ChannelsService {
     private readonly realtime: RealtimePublisher,
     private readonly voiceRevocations: VoiceRevocationService,
     private readonly settings: SettingsService,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -191,6 +193,9 @@ export class ChannelsService {
     const repeated = await this.findRepeatedGroup(workspace.id, actorId, input);
     if (repeated !== null) return repeated;
     try {
+      // Only a new group counts (UL-920): a retry of a stored one is answered above. Inside the
+      // `try`, so a copy refused while the first one commits is answered with its group.
+      await this.limits.enforce('create', actorId);
       return await this.createNewGroup(slug, workspace.id, actorId, input);
     } catch (error) {
       const stored = await this.findRepeatedGroup(workspace.id, actorId, input);

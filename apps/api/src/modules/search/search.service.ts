@@ -26,7 +26,8 @@ import {
 function toHit(row: MessageHitRow): SearchMessageHit {
   return {
     id: row.id,
-    seq: row.seq.toString(),
+    seq: row.seq?.toString() ?? null,
+    threadRootId: row.parent_id,
     channel: {
       id: row.channel_id,
       name: row.channel_name,
@@ -110,6 +111,7 @@ export class SearchService {
     const search: MessageSearch = {
       readableChannelIds,
       text: query.q,
+      replies: query.replies ?? false,
       withoutPullRequests: hidesMessageText('GITHUB'),
       after: cursor === null ? null : { rank: cursor.rank, id: cursor.id },
       take: query.limit + 1,

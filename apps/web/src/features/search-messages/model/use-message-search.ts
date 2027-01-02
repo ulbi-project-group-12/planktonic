@@ -30,10 +30,16 @@ export function normalizeSearchQuery(raw: string | null | undefined): string {
 export function useMessageSearch(
   workspaceSlug: string,
   q: string,
-  filters: Omit<SearchMessagesParams, 'q' | 'cursor' | 'limit'> = {},
+  filters: Omit<SearchMessagesParams, 'q' | 'cursor' | 'limit' | 'replies'> = {},
   enabled = true,
 ) {
-  const params: SearchMessagesParams = { q, limit: String(SEARCH_RESULTS_PAGE_SIZE), ...filters };
+  const params: SearchMessagesParams = {
+    q,
+    limit: String(SEARCH_RESULTS_PAGE_SIZE),
+    // Replies in threads too (UL-916): the API leaves them out unless asked.
+    replies: 'true',
+    ...filters,
+  };
   const queryKey = getSearchMessagesQueryKey(workspaceSlug, params);
   const isUnconfirmed = useIsQueryInvalidated(queryKey);
   const search = useInfiniteQuery({

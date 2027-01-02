@@ -4,6 +4,7 @@ import {
   PIN_ADDED_EVENT,
   PIN_REMOVED_EVENT,
   type PinResponse,
+  PINS_PER_CHANNEL_MAX,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -51,6 +52,9 @@ export class PinsService {
     await this.assertCanPin(channelId, userId);
     const result = await this.repository.pin(channelId, messageId, userId);
     if (result === null) throw apiError(404, 'message.not_found');
+    if (result === 'limit') {
+      throw apiError(409, 'pin.limit_reached', { params: { maximum: PINS_PER_CHANNEL_MAX } });
+    }
     const pin = toPinResponse(result.row);
     if (result.created) {
       if (result.row.message.kind === 'GITHUB') {

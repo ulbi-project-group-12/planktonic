@@ -59,6 +59,7 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { aiOffered } from '../ai/ai-switch.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
@@ -84,6 +85,7 @@ export class WorkspaceService {
     private readonly voiceRevocations: VoiceRevocationService,
     private readonly presence: PresenceService,
     private readonly settings: SettingsService,
+    private readonly limits: UserRateLimits,
   ) {}
 
   async listForUser(userId: string): Promise<ListWorkspacesResponse> {
@@ -114,7 +116,12 @@ export class WorkspaceService {
   }
 
   async create(input: CreateWorkspaceRequest, userId: string): Promise<WorkspaceResponse> {
-    const workspace = await this.repository.createWithOwner(input, userId);
+    // A taken slug is an ordinary answer and spends nothing of the strict limit (UL-920). The unit
+    // is spent before the insert, or requests sent at once would all pass: two for one free slug
+    // cost two, and the one that loses the unique index gets the same 409.
+    const workspace = (await this.repository.findBySlug(input.slug))
+      ? null
+      : await this.enforceAndCreate(input, userId);
     if (!workspace) {
       const response: WorkspaceSlugConflictResponse = {
         statusCode: 409,
@@ -126,6 +133,11 @@ export class WorkspaceService {
       throw new ConflictException(response);
     }
     return WorkspaceResponseSchema.parse(workspace);
+  }
+
+  private async enforceAndCreate(input: CreateWorkspaceRequest, userId: string) {
+    await this.limits.enforce('workspace.create', userId);
+    return this.repository.createWithOwner(input, userId);
   }
 
   async update(

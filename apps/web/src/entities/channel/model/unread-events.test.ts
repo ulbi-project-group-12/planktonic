@@ -525,3 +525,57 @@ describe('mentions taken away by a delete or an edit (UL-587)', () => {
     expect(socket.handlers.has(MESSAGE_UPDATED_EVENT)).toBe(false);
   });
 });
+
+describe('pull request messages signed by the user (UL-1044)', () => {
+  /** The user connected the repository: the server signs the message with their id. */
+  const pullRequestMessage = (channelId: string, seq: string) => ({
+    message: {
+      ...message(channelId, seq, ME).message,
+      pullRequest: {
+        number: 12,
+        title: 'Add the launch checklist',
+        url: 'https://github.com/acme/web/pull/12',
+        authorLogin: 'octocat',
+        state: 'OPEN' as const,
+        ciState: null,
+        reviewState: null,
+        reviewRequested: 0,
+      },
+    },
+  });
+  const isReloaded = (queryClient: ReturnType<typeof setup>['queryClient']) =>
+    queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'))?.isInvalidated;
+
+  it('count as unread once each, leave the pointer, and load nothing', () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '4'));
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '4'));
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '5'));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 2 });
+    expect(isReloaded(queryClient)).toBe(false);
+  });
+
+  it("stay unread behind the user's next own message, which is not counted", () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '4'));
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5', ME));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 1 });
+    expect(isReloaded(queryClient)).toBe(false);
+  });
+
+  it('do not change the count when they are brought up to date', () => {
+    const { socket, list } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '4'));
+    const changed = pullRequestMessage(RANDOM, '4');
+    socket.emit(MESSAGE_UPDATED_EVENT, { message: { ...changed.message, version: 2 } });
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 1 });
+  });
+
+  it('are gone from the count once they are read', () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, pullRequestMessage(RANDOM, '4'));
+    const read = { channelId: RANDOM, lastReadSeq: '4', unreadCount: 0, mentionCount: 0 };
+    applyChannelRead(queryClient, read, 4n);
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '4', unreadCount: 0 });
+  });
+});

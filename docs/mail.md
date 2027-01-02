@@ -269,3 +269,18 @@ auth.too_many_reauth_attempts` with `Retry-After`. Successes are given back to t
 - Every proof, right or wrong, is journaled as `auth.reauth` (`meta: {outcome, method}`, outcome `success`, `failure`,
   `throttled` or `session_gone`; IP,
   session); enabling 2FA as `two_factor.enable`. The UL-485 notice still follows the enable.
+
+## Spent daily limit of sign-in codes (UL-936)
+
+Twenty wrong authenticator codes in a day, each after a right first factor, spend the account's
+daily limit (UL-924). The first refusal of that window writes one `two_factor.sign_in` journal row
+(`meta: {outcome: throttled}`, actor: the system) and sends the owner one letter, kind
+`two-factor-sign-in-limit`: what happened, when (UTC) and what to check. It carries no code, no IP
+address and no device, and its one link opens the security settings.
+
+- Once per window for all replicas: a mark in Redis that expires just after the window. When Redis
+  does not say whether the mark was there, nothing is sent: a missing letter is better than one
+  per attempt.
+- The `429` waits for neither the journal nor the mail, and a failure of either changes nothing for
+  the sign-in or the limit. A lost letter is not sent again in that window.
+- Recovery codes still work then, and using one sends nothing.

@@ -8,7 +8,7 @@ import {
 import { newClientMsgId } from './client-msg-id.js';
 import { loginAsSeedUser } from './login.js';
 import { t } from './messages.js';
-import { resetMessageSendQuota } from './rate-limits.js';
+import { resetCreateQuota, resetMessageSendQuota } from './rate-limits.js';
 import { type SeedUser, seedUsers, seedWorkspace } from './seed-users.js';
 import { expect } from './test.js';
 
@@ -100,6 +100,7 @@ export async function openSeedUserApi(baseURL: string, user: SeedUser) {
 
   return {
     async createChannel(type: 'PUBLIC' | 'PRIVATE') {
+      await resetCreateQuota();
       const name = `e2e-${uniqueId()}`;
       const created = await api.post(
         `/api/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/channels`,

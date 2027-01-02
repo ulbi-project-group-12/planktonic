@@ -364,6 +364,30 @@ describe('CreateWorkspaceForm', () => {
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 
+  it('says to wait, not that the server failed, over the frequency limit (UL-920)', async () => {
+    server.use(
+      http.post('/api/workspaces', () =>
+        HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'request.rate_limited',
+            message: 'Too many requests, retry later',
+            retryAfterMs: 1000,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
+
+    await user.type(screen.getByLabelText(/Название/), 'My Team');
+    await user.click(continueButton());
+    expect(
+      await screen.findByText('Слишком много действий подряд. Попробуйте позже.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows a banner on a network error and keeps the entered values', async () => {
     server.use(http.post('/api/workspaces', () => HttpResponse.error()));
     const user = userEvent.setup();

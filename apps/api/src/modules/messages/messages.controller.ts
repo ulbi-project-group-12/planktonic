@@ -14,6 +14,7 @@ import {
 } from '@app/contracts';
 import { z } from 'zod';
 import { RequireAccess } from '../../core/access/access.decorator.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -127,6 +128,8 @@ export class MessagesController {
   }
 
   @Delete(':messageId')
+  @RateLimit('message.change')
+  @ApiZodResponse(429, 'Too many requests', RateLimitedResponse)
   @ApiZodResponse(200, 'The soft-deleted message tombstone', MessageResponse)
   @ApiZodResponse(400, 'The channel id or message id failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Deleting this message is forbidden', HttpErrorResponse)

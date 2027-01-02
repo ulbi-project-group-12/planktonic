@@ -9,7 +9,7 @@ import {
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
-import { unreadCountExcludingOwn } from '../read-state/read-state.repository.js';
+import { isOwnForUnread, unreadCountExcludingOwn } from '../read-state/read-state.repository.js';
 import { handOverPrivateChannel } from './hand-over-private-channel.repository.js';
 
 export interface ChannelRow {
@@ -381,9 +381,9 @@ export class ChannelsRepository {
   }
 
   /**
-   * The caller's own messages above their pointer in each listed channel (UL-787): the positions
-   * that the `last_seq − last_read_seq` span counts but that must not be unread. One grouped query
-   * for the whole list; every channel carries its already fetched pointer and `lastSeq` as one
+   * The caller's own messages (`isOwnForUnread`) above their pointer in each listed channel
+   * (UL-787): the positions that the `last_seq − last_read_seq` span counts but that must not be
+   * unread. One grouped query for the whole list; every channel carries its already fetched pointer and `lastSeq` as one
    * VALUES row, so the answer matches that first query's snapshot even when a send lands before this
    * one. The planner can use one `(channel_id, author_id, seq)` index range per channel. No N+1.
    */
@@ -400,7 +400,7 @@ export class ChannelsRepository {
       SELECT m.channel_id AS "channelId", count(*) AS "ownCount"
       FROM (VALUES ${Prisma.join(reads)}) AS rs (channel_id, last_read_seq, last_seq)
       JOIN messages m ON m.channel_id = rs.channel_id
-        AND m.author_id = ${userId}::uuid
+        AND ${isOwnForUnread(Prisma.raw('m'), Prisma.sql`${userId}::uuid`)}
         AND m.seq > rs.last_read_seq
         AND m.seq <= rs.last_seq
       GROUP BY m.channel_id
