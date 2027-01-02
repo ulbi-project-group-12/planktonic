@@ -486,6 +486,18 @@ describe('push.include_message_text (UL-1146)', () => {
     },
   );
 
+  it('follows a change on the very next push of the same worker', async () => {
+    const { state, run, sent } = setup(written('DM'));
+    state.members.delete('eve');
+
+    await run();
+    state.includeText = false;
+    await run();
+    state.includeText = true;
+    await run();
+    expect(sent().map(([, { body }]) => body)).toEqual([secret, 'New message', secret]);
+  });
+
   it('leaves the text out when the setting cannot be read', async () => {
     const { state, run, sent } = setup(written('DM'));
     state.settingsReadable = false;
