@@ -305,6 +305,24 @@ services:
       - traefik.enable=true
       - traefik.http.routers.api.rule=Host(`${APP_HOST:?set APP_HOST}`) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/socket.io/`))
       - traefik.http.routers.api.entrypoints=web
+      # The GitHub webhook alone has a limit per sender (UL-1067; numbers and the refused delivery:
+      # docs/prod-compose.md). `(?i)` and `/?` are the spellings the api also routes to it; the
+      # priority puts this router above `api`, which matches them too.
+      - traefik.http.routers.api-github-webhook.rule=Host(`${APP_HOST:?set APP_HOST}`) && PathRegexp(`(?i)^/api/github/webhooks/?$$`)
+      - traefik.http.routers.api-github-webhook.priority=1000
+      - traefik.http.routers.api-github-webhook.entrypoints=web
+      - traefik.http.routers.api-github-webhook.service=api
+      - traefik.http.routers.api-github-webhook.middlewares=github-webhook-rate,github-webhook-inflight
+      # The sender is the socket peer here (depth 0): no header is read. An IPv6 sender holds a
+      # whole /64, so that is one sender. inFlightReq would count per host without ipstrategy.
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.average=20
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.period=1s
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.burst=100
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.sourcecriterion.ipstrategy.depth=0
+      - traefik.http.middlewares.github-webhook-rate.ratelimit.sourcecriterion.ipstrategy.ipv6subnet=64
+      - traefik.http.middlewares.github-webhook-inflight.inflightreq.amount=20
+      - traefik.http.middlewares.github-webhook-inflight.inflightreq.sourcecriterion.ipstrategy.depth=0
+      - traefik.http.middlewares.github-webhook-inflight.inflightreq.sourcecriterion.ipstrategy.ipv6subnet=64
       - traefik.http.services.api.loadbalancer.server.port=3001
       - traefik.http.services.api.loadbalancer.sticky.cookie.name=io_srv
       - traefik.http.services.api.loadbalancer.sticky.cookie.httponly=true

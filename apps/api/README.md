@@ -508,6 +508,7 @@ wrong signature, or a body changed in transit, gets 401 before anything is parse
 signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
+In the production stack Traefik limits this path per sender ([runbook](../../docs/prod-compose.md#refused-and-lost-deliveries)).
 
 This route alone takes a body of up to 2 MB (UL-322): a pull request with a long description is
 larger than the 100 kB of every other route, and GitHub does not send a refused event again. The
